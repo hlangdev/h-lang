@@ -124,7 +124,18 @@ static int hl_schannel_handshake_loop(HlTlsConn *c, int initial, char *err_buf, 
                 return -1;
             }
             int64_t n = hl_net_tcp_recv(c->sock, c->enc_buf + c->enc_len, c->enc_cap - c->enc_len);
-            if (n <= 0) {
+            if (n < 0) {
+                int werr = WSAGetLastError();
+                if (werr == WSAETIMEDOUT || werr == WSAEWOULDBLOCK) {
+                    hl_tls_set_err(err_buf, err_cap, "TLS handshake timed out");
+                } else if (err_buf && err_cap > 0) {
+                    (void)snprintf(err_buf, err_cap, "TLS handshake recv failed (WSA %d)", werr);
+                } else {
+                    hl_tls_set_err(err_buf, err_cap, "TLS handshake recv failed");
+                }
+                return -1;
+            }
+            if (n == 0) {
                 hl_tls_set_err(err_buf, err_cap, "connection closed during TLS handshake");
                 return -1;
             }

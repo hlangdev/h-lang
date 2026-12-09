@@ -171,15 +171,15 @@ def naked_add_probe(a: I32, b: I32) -> I32
 end
 
 @[nogc]
-def read_va_sum_multi(kind: I32, ap: VaList) -> I64
+def read_va_sum_multi(kind: I32, ap: Ptr[VaList]) -> I64
   if kind == 1
-    va_arg[I32](ap).to_i64
+    va_arg[I32](ap.*).to_i64
   elsif kind == 2
-    va_arg[I64](ap)
+    va_arg[I64](ap.*)
   elsif kind == 3
-    va_arg[F64](ap).trunc().to_i64
+    va_arg[F64](ap.*).trunc().to_i64
   else
-    va_arg[I32](ap).to_i64
+    va_arg[I32](ap.*).to_i64
   end
 end
 
@@ -191,7 +191,7 @@ def dispatch_va_modes(count: I32, ...) -> I64
   i: I32 = 0
   while i < count
     tag = va_arg[I32](ap)
-    acc += read_va_sum_multi(tag, ap)
+    acc += read_va_sum_multi(tag, &ap)
     i += 1
   end
   va_end(ap)
