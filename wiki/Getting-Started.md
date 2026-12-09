@@ -12,7 +12,15 @@ On Linux (`x86_64` or `aarch64`), macOS (`arm64`), and FreeBSD (`x86_64`), insta
 curl -fsSL https://h-lang.dev/install.sh | sh
 ```
 
-The installer accepts `--version <tag>` and `--prefix <dir>` (default `$HOME/.local`) and unpacks `bin/` (`hlc`, `hlfmt`, `hl-lsp`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`) plus `share/h/` (`std/` and runtime archives).
+The installer accepts `--version <tag>` and `--prefix <dir>` (default `$HOME/.local`) and unpacks `bin/` (`hlc`, `hlfmt`, `hl-lsp`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`), `share/h/` (`std/` and runtime archives), and `share/man/` (UNIX man pages).
+
+On **Windows (`x86_64`)**, install with PowerShell (downloads the latest `.zip`, verifies SHA-256 against `SHA256SUMS.txt`, extracts into `%LOCALAPPDATA%\h`, and adds `bin\` to your user `PATH`):
+
+```powershell
+irm https://h-lang.dev/install.ps1 | iex
+```
+
+Or extract `h-<version>-windows-x86_64.zip` manually anywhere and add its `bin\` directory to `PATH` (`hlc.exe` bundles `LLVM-C.dll` and resolves `share\h\` relative to itself). Linking compiled Windows executables requires Visual Studio Build Tools (**Desktop development with C++**, providing `link.exe` and Windows SDK libraries) or MinGW-w64 (`--linker gnu`). Windows release binaries are not Authenticode code-signed yet, so Windows Defender SmartScreen or antivirus scanners may display an unrecognized-app warning on first run; verify checksums with `SHA256SUMS.txt` before running.
 
 Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, `libhl_runtime_win.lib`, and `libhl_runtime_nogc_win.lib`) are published on [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 

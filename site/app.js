@@ -251,6 +251,11 @@ end`
       code:
 `curl -fsSL https://h-lang.dev/install.sh | sh`
     },
+    windows: {
+      note: "Verifies SHA-256, extracts to %LOCALAPPDATA%\\h, and adds bin\\ to User PATH. Needs VS C++ Build Tools (or --linker gnu). Unsigned exe may trigger SmartScreen.",
+      code:
+`irm https://h-lang.dev/install.ps1 | iex`
+    },
     source: {
       note: "Bootstraps from C11, runs make test, and installs hlc and tools to ~/.local.",
       code:
