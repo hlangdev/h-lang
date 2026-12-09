@@ -1,3 +1,4 @@
-bootstrap/*.c linguist-generated=true
+bootstrap/*.c linguist-generated=true -diff
+site/hllib/catalog.js linguist-generated=true -diff
 *.hln linguist-language=Ruby
 
