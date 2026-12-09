@@ -229,13 +229,54 @@ def mkdir_all(dir_path: String) -> Bool
   c_mkdir(dir_path.cstr, 493) == 0 or is_dir(dir_path)
 end
 
+extern "C" def c_fs_rename(old_path: Ptr[U8], new_path: Ptr[U8]) -> I32 = "hl_fs_rename"
+extern "C" def c_fs_realpath(path: Ptr[U8], buf: Ptr[U8], cap: Usize) -> I64 = "hl_fs_realpath"
+
+def rename_file(old_p: String, new_p: String) -> Bool
+  if old_p.len == 0 or new_p.len == 0
+    return false
+  end
+  c_fs_rename(old_p.cstr, new_p.cstr) == 0
+end
+
+def realpath_os(path: String) -> String
+  if path.len == 0
+    return ""
+  end
+  cap: Usize = 4096
+  buf = Array[U8].new()
+  i: Usize = 0
+  while i < cap
+    buf.push(0)
+    i += 1
+  end
+  n = c_fs_realpath(path.cstr, buf.as_slice.ptr, cap)
+  if n < 0
+    return ""
+  end
+  if n.to_usize >= cap
+    cap = n.to_usize + 1
+    buf = Array[U8].new()
+    i = 0
+    while i < cap
+      buf.push(0)
+      i += 1
+    end
+    n = c_fs_realpath(path.cstr, buf.as_slice.ptr, cap)
+    if n < 0 or n.to_usize >= cap
+      return ""
+    end
+  end
+  buf.as_slice.slice(0, n.to_usize).to_string
+end
+
 def remove_all(target_path: String) -> Bool
   lk = c_lpath_kind(target_path.cstr)
   if lk == 0
     return true
   end
   if lk == 3 or lk != 2
-    return c_remove_file(target_path.cstr) == 0
+    return c_remove_file(target_path.cstr) == 0 or c_rmdir(target_path.cstr) == 0
   end
   names = list_dir_names(target_path)
   if names != nil

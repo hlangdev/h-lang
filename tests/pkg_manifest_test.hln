@@ -1,0 +1,219 @@
+import "std/test" as t
+import "std/fs" as fs
+import "std/str" as str
+import "../compiler/manifest" as mf
+import "../compiler/pkg_archive" as pa
+
+def clean_test_dir(p: String) -> Void
+  _ = fs.remove_all(p)
+end
+
+def test_manifest_dev_patch_link_roundtrip() -> Void
+  tmp_root = fs.temp_dir()
+  proj = "#{tmp_root}/h_mf_unit_proj"
+  clean_test_dir(proj)
+  t.assert(fs.mkdir_all(proj), "mkdir proj")
+
+  toml = "[package]\nname = \"demo\"\nversion = \"0.2.0\"\nentry = \"src/main.hln\"\nopt = 2\n\n" + \
+    "[dependencies]\nfoo = \"../foo\"\nbar = { github = \"acme/bar\", tag = \"v1.2.3\" }\n\n" + \
+    "[dev-dependencies]\ntestkit = \"../testkit\"\n\n" + \
+    "[patch]\nbar = \"../local_bar\"\n\n" + \
+    "[link]\nlibs = [\"z\", \"m\"]\nflags = [\"-Wl,--as-needed\"]\n\n" + \
+    "[link.linux]\nlibs = [\"pthread\", \"dl\"]\nlib_dirs = [\"./native/linux\"]\n\n" + \
+    "[link.windows]\nlibs = [\"ws2_32\", \"user32\"]\nlib_dirs = [\"./native/win\"]\n"
+
+  t.assert(fs.write_file("#{proj}/h.toml", toml), "write h.toml")
+
+  cfg = mf.load_manifest_data(proj)
+  t.assert(cfg.found, "manifest found")
+  t.assert(cfg.err_msg == nil, "no manifest parse error")
+  t.assert_eq_str(cfg.name, "demo", "package name")
+  t.assert_eq_u64(cfg.deps.len.to_u64, 2, "2 dependencies")
+  t.assert_eq_u64(cfg.dev_deps.len.to_u64, 1, "1 dev-dependency")
+  t.assert_eq_str(cfg.dev_deps[0].name, "testkit", "dev-dep name")
+  t.assert_eq_u64(cfg.patches.len.to_u64, 1, "1 patch override")
+  p = cfg.find_patch("bar")
+  t.assert(p != nil, "find_patch bar")
+  if p != nil
+    t.assert_eq_str(p.raw_local_path, "../local_bar", "patch raw path")
+  end
+
+  # Verify target-OS link flag collection and deduplication
+  lin_flags = Array[String].new()
+  mf.collect_link_flags_for_os(cfg, "linux", lin_flags)
+  t.assert(lin_flags.len >= 5, "linux link flags collected")
+  t.assert_eq_str(lin_flags[0], "-lz", "common lib -lz")
+  t.assert_eq_str(lin_flags[1], "-lm", "common lib -lm")
+  t.assert_eq_str(lin_flags[2], "-Wl,--as-needed", "common flag")
+  t.assert_eq_str(lin_flags[3], "-L#{proj}/native/linux", "resolved linux lib_dir")
+  t.assert_eq_str(lin_flags[4], "-lpthread", "linux lib -lpthread")
+
+  win_flags = Array[String].new()
+  mf.collect_link_flags_for_os(cfg, "windows", win_flags)
+  has_ws2 = false
+  has_pthread = false
+  wi: Usize = 0
+  while wi < win_flags.len
+    if win_flags[wi] == "-lws2_32"
+      has_ws2 = true
+    elsif win_flags[wi] == "-lpthread"
+      has_pthread = true
+    end
+    wi += 1
+  end
+  t.assert(has_ws2, "windows link includes ws2_32")
+  t.assert(!has_pthread, "windows link excludes linux pthread")
+
+  # Verify lossless TOML roundtrip preserves dev-dependencies, patch, and OS link sections
+  rt_toml = mf.format_manifest_toml(cfg)
+  t.assert(fs.write_file("#{proj}/h.toml", rt_toml), "rewrite h.toml")
+  cfg2 = mf.load_manifest_data(proj)
+  t.assert(cfg2.found and cfg2.err_msg == nil, "reloaded manifest clean")
+  t.assert_eq_u64(cfg2.dev_deps.len.to_u64, 1, "dev-dep preserved")
+  t.assert_eq_u64(cfg2.patches.len.to_u64, 1, "patch preserved")
+  t.assert_eq_u64(cfg2.link_windows.libs.len.to_u64, 2, "windows link preserved")
+
+  clean_test_dir(proj)
+end
+
+def test_transitive_link_merging_and_cached_patch_walk() -> Void
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_mf_trans_ws"
+  clean_test_dir(ws)
+  app = "#{ws}/app"
+  patch_a = "#{ws}/patch_a"
+  trans_b = "#{ws}/trans_b"
+  t.assert(fs.mkdir_all(app), "mkdir app")
+  t.assert(fs.mkdir_all(patch_a), "mkdir patch_a")
+  t.assert(fs.mkdir_all(trans_b), "mkdir trans_b")
+
+  t.assert(
+    fs.write_file("#{trans_b}/h.toml", "[package]\nname = \"trans_b\"\nversion = \"0.1.0\"\n\n[link.linux]\nlibs = [\"m\", \"rt\"]\n"),
+    "write trans_b h.toml"
+  )
+  t.assert(
+    fs.write_file("#{patch_a}/h.toml", "[package]\nname = \"pkg_a\"\nversion = \"0.9.0\"\n\n[dependencies]\ntrans_b = \"../trans_b\"\n\n[link]\nlibs = [\"m\"]\n"),
+    "write patch_a h.toml"
+  )
+  t.assert(
+    fs.write_file("#{app}/h.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\npkg_a = { github = \"acme/pkg_a\", tag = \"v0.1.0\" }\n\n[patch]\npkg_a = \"../patch_a\"\n"),
+    "write app h.toml"
+  )
+
+  # collect_cached_dep_dirs should honor [patch] offline without h.lock
+  names = Array[String].new()
+  dirs = Array[String].new()
+  mf.collect_cached_dep_dirs(app, names, dirs)
+  t.assert_eq_u64(names.len.to_u64, 2, "resolved patched + transitive offline")
+  t.assert_eq_str(names[0], "pkg_a", "patched pkg_a resolved")
+  t.assert_eq_str(dirs[0], "#{app}/../patch_a", "patched dir")
+  t.assert_eq_str(names[1], "trans_b", "transitive dep from patched pkg resolved")
+
+  # collect_transitive_link_flags should merge and deduplicate -lm and -lrt
+  merged = Array[String].new()
+  mf.collect_transitive_link_flags(app, dirs, "linux", merged)
+  m_count: U64 = 0
+  has_rt = false
+  mi: Usize = 0
+  while mi < merged.len
+    if merged[mi] == "-lm"
+      m_count += 1
+    elsif merged[mi] == "-lrt"
+      has_rt = true
+    end
+    mi += 1
+  end
+  t.assert_eq_u64(m_count, 1, "-lm deduplicated across transitive deps")
+  t.assert(has_rt, "-lrt merged from transitive dep")
+
+  clean_test_dir(ws)
+end
+
+def test_manifest_validation_and_toml_edge_cases() -> Void
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_manifest_val_test"
+  clean_test_dir(ws)
+  t.assert(fs.mkdir(ws), "mkdir validation workspace")
+
+  # Unknown section rejected
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\n[bogus]\nx = 1\n"), "write bogus")
+  m1 = mf.load_manifest_data(ws)
+  t.assert(m1.err_msg != nil, "reject unknown section [bogus]")
+
+  # Out-of-range opt rejected
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nopt = 9\n"), "write bad opt")
+  m2 = mf.load_manifest_data(ws)
+  t.assert(m2.err_msg != nil, "reject invalid opt = 9")
+
+  # Path traversal in entry rejected
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"../escape.hln\"\n"), "write bad entry")
+  m3 = mf.load_manifest_data(ws)
+  t.assert(m3.err_msg != nil, "reject .. traversal in entry")
+
+  # Unsafe dep name and unknown inline key rejected
+  t.assert(fs.write_file("#{ws}/h.toml", "[dependencies]\n\"bad/../x\" = \"../a\"\n"), "write unsafe dep name")
+  m4 = mf.load_manifest_data(ws)
+  t.assert(m4.err_msg != nil, "reject unsafe dependency name")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[dependencies]\nfoo = { github = \"o/r\", revv = \"abc\" }\n"), "write bad key")
+  m5 = mf.load_manifest_data(ws)
+  t.assert(m5.err_msg != nil, "reject unknown inline dependency key")
+
+  # Quoted '#' preservation, multiline [link] array, -framework dedup, omitted entry preservation
+  toml_ok = "[package]\nname = \"q#demo\" # inline comment\n\n[link]\nflags = [\n  \"-framework\", \"CoreFoundation\",\n  \"-framework\", \"CoreFoundation\",\n  \"-lfoo#bar\"\n]\n"
+  t.assert(fs.write_file("#{ws}/h.toml", toml_ok), "write quoted + multiline toml")
+  m6 = mf.load_manifest_data(ws)
+  t.assert(m6.err_msg == nil, "quoted hash and multiline link array parse cleanly")
+  t.assert_eq_str(m6.name, "q#demo", "preserve # inside quotes while stripping inline comment")
+  fmt = mf.format_manifest_toml(m6)
+  t.assert(!str.contains(fmt, "entry = \"src/main.hln\""), "format_manifest_toml preserves omitted entry")
+
+  merged = Array[String].new()
+  mf.mf_append_link_section(m6.link_common, ws, merged)
+  fw_cnt: U64 = 0
+  li: Usize = 0
+  while li < merged.len
+    if merged[li] == "-framework"
+      fw_cnt += 1
+    end
+    li += 1
+  end
+  t.assert_eq_u64(fw_cnt, 1, "-framework CoreFoundation pair deduplicated without dropping second arg")
+
+  clean_test_dir(ws)
+end
+
+def test_pkg_archive_hardening() -> Void
+  err = pa.PkgErrBox.new()
+  t.assert(pa.pa_sanitize_rel_path("C:evil/file", err) == nil, "reject Windows drive-letter prefix in archive path")
+  err = pa.PkgErrBox.new()
+  t.assert(pa.pa_sanitize_rel_path("a/../b", err) == nil, "reject parent directory traversal in archive path")
+  err = pa.PkgErrBox.new()
+  t.assert(pa.pa_sanitize_rel_path("/abs/path", err) == nil, "reject leading slash in archive path")
+
+  short_tar = Array[U8].new()
+  short_tar.push(0)
+  short_tar.push(0)
+  t.assert(!pa.pa_verify_tar_checksum(short_tar.as_slice), "reject <512B tar header")
+
+  t.assert(!pa.pa_te_has_chunked("notchunked, deflate"), "exact Transfer-Encoding chunked token check")
+  t.assert(pa.pa_te_has_chunked("gzip, chunked"), "comma-delimited Transfer-Encoding chunked check")
+
+  s1 = "a;ext=1"
+  s2 = "aXYZ"
+  s3 = ""
+  t.assert_eq_i64(pa.pa_parse_chunk_sz(s1.slice(0, s1.len)), 10, "parse chunk size with extension")
+  t.assert_eq_i64(pa.pa_parse_chunk_sz(s2.slice(0, s2.len)), -1, "reject trailing garbage in chunk size")
+  t.assert_eq_i64(pa.pa_parse_chunk_sz(s3.slice(0, s3.len)), -1, "reject empty chunk size")
+
+  rerr = pa.PkgErrBox.new()
+  base = pa.pa_parse_url("https://example.com/a/b/c", rerr)
+  t.assert(base != nil and rerr.msg == nil, "parse valid https base URL")
+  if base != nil
+    redir = pa.pa_resolve_redirect(base, "../v2/pkg.tar.gz", rerr)
+    t.assert(redir != nil and rerr.msg == nil, "resolve relative ../ redirect cleanly")
+    if redir != nil
+      t.assert_eq_str(redir.target, "/a/v2/pkg.tar.gz", "normalized redirect path")
+    end
+  end
+end

@@ -1,70 +1,162 @@
 extern "C" def hl_eputs(s: Ptr[U8]) -> Void
+extern "C" def hl_puts_len(s: Ptr[U8], len: Usize) -> I32
 
 hl_test_fails: I64 = 0
 hl_test_checks: I64 = 0
 
+@[nogc]
+def test_buf_push(buf: Ptr[U8], pos: Usize, cap: Usize, b: U8) -> Usize
+  if pos + 1 < cap
+    buf[pos] = b
+    return pos + 1
+  end
+  pos
+end
+
+@[nogc]
+def test_buf_push_str(buf: Ptr[U8], pos: Usize, cap: Usize, s: String) -> Usize
+  p = pos
+  i: Usize = 0
+  while i < s.len and p + 1 < cap
+    buf[p] = s[i]
+    p += 1
+    i += 1
+  end
+  p
+end
+
+@[nogc]
+def test_buf_push_u64(buf: Ptr[U8], pos: Usize, cap: Usize, val: U64) -> Usize
+  tmp = StaticArray[U8, 32].zero()
+  n: Usize = 0
+  v = val
+  if v == 0
+    tmp[0] = '0'
+    n = 1
+  else
+    while v > 0 and n < 32
+      d = (v % 10).to_u8
+      tmp[n] = '0' + d
+      n += 1
+      v /= 10
+    end
+  end
+  p = pos
+  while n > 0 and p + 1 < cap
+    n -= 1
+    buf[p] = tmp[n]
+    p += 1
+  end
+  p
+end
+
+@[nogc]
+def test_buf_push_i64(buf: Ptr[U8], pos: Usize, cap: Usize, val: I64) -> Usize
+  p = pos
+  uv: U64 = 0
+  if val < 0
+    p = test_buf_push(buf, p, cap, '-')
+    # Handle I64 minimum without signed negation overflow
+    uv = (-(val + 1)).to_u64 + 1
+  else
+    uv = val.to_u64
+  end
+  test_buf_push_u64(buf, p, cap, uv)
+end
+
+@[nogc]
 def reset_counts() -> Void
   hl_test_fails = 0
   hl_test_checks = 0
 end
 
+@[nogc]
 def fail_count() -> I64
   hl_test_fails
 end
 
+@[nogc]
 def check_count() -> I64
   hl_test_checks
 end
 
+@[nogc]
 def fail(msg: String) -> Void
   hl_test_checks += 1
   hl_test_fails += 1
-  err = "    FAIL: #{msg}"
-  hl_eputs(err.cstr)
+  buf = StaticArray[U8, 512].zero()
+  p: Usize = 0
+  p = test_buf_push_str(&buf[0], p, 512, "    FAIL: ")
+  p = test_buf_push_str(&buf[0], p, 512, msg)
+  buf[p] = 0
+  hl_eputs(&buf[0])
 end
 
+@[nogc]
 def assert(cond: Bool, msg: String) -> Void
   hl_test_checks += 1
   if !cond
     hl_test_fails += 1
-    err = "    FAIL: #{msg}"
-    hl_eputs(err.cstr)
+    buf = StaticArray[U8, 512].zero()
+    p: Usize = 0
+    p = test_buf_push_str(&buf[0], p, 512, "    FAIL: ")
+    p = test_buf_push_str(&buf[0], p, 512, msg)
+    buf[p] = 0
+    hl_eputs(&buf[0])
   end
 end
 
 def assert_eq[T](actual: T, expected: T, msg: String) -> Void
   hl_test_checks += 1
   if actual != expected
-    hl_test_fails += 1
-    err = "    FAIL: #{msg}"
-    hl_eputs(err.cstr)
+    fail(msg)
+    hl_test_checks -= 1
   end
 end
 
 def assert_neq[T](actual: T, unexpected: T, msg: String) -> Void
   hl_test_checks += 1
   if actual == unexpected
-    hl_test_fails += 1
-    err = "    FAIL: #{msg}"
-    hl_eputs(err.cstr)
+    fail(msg)
+    hl_test_checks -= 1
   end
 end
 
+@[nogc]
 def assert_eq_i64(actual: I64, expected: I64, msg: String) -> Void
   hl_test_checks += 1
   if actual != expected
     hl_test_fails += 1
-    err = "    FAIL: #{msg} (got #{actual}, expected #{expected})"
-    hl_eputs(err.cstr)
+    buf = StaticArray[U8, 512].zero()
+    p: Usize = 0
+    p = test_buf_push_str(&buf[0], p, 512, "    FAIL: ")
+    p = test_buf_push_str(&buf[0], p, 512, msg)
+    p = test_buf_push_str(&buf[0], p, 512, " (got ")
+    p = test_buf_push_i64(&buf[0], p, 512, actual)
+    p = test_buf_push_str(&buf[0], p, 512, ", expected ")
+    p = test_buf_push_i64(&buf[0], p, 512, expected)
+    p = test_buf_push(&buf[0], p, 512, ')')
+    buf[p] = 0
+    hl_eputs(&buf[0])
   end
 end
 
+@[nogc]
 def assert_eq_u64(actual: U64, expected: U64, msg: String) -> Void
   hl_test_checks += 1
   if actual != expected
     hl_test_fails += 1
-    err = "    FAIL: #{msg} (got #{actual}, expected #{expected})"
-    hl_eputs(err.cstr)
+    buf = StaticArray[U8, 512].zero()
+    p: Usize = 0
+    p = test_buf_push_str(&buf[0], p, 512, "    FAIL: ")
+    p = test_buf_push_str(&buf[0], p, 512, msg)
+    p = test_buf_push_str(&buf[0], p, 512, " (got ")
+    p = test_buf_push_u64(&buf[0], p, 512, actual)
+    p = test_buf_push_str(&buf[0], p, 512, ", expected ")
+    p = test_buf_push_u64(&buf[0], p, 512, expected)
+    p = test_buf_push(&buf[0], p, 512, ')')
+    buf[p] = 0
+    hl_eputs(&buf[0])
   end
 end
 
@@ -77,11 +169,57 @@ def assert_eq_str(actual: String, expected: String, msg: String) -> Void
   end
 end
 
+@[nogc]
 def assert_eq_bool(actual: Bool, expected: Bool, msg: String) -> Void
   hl_test_checks += 1
   if actual != expected
     hl_test_fails += 1
-    err = "    FAIL: #{msg} (got #{actual}, expected #{expected})"
-    hl_eputs(err.cstr)
+    buf = StaticArray[U8, 512].zero()
+    p: Usize = 0
+    p = test_buf_push_str(&buf[0], p, 512, "    FAIL: ")
+    p = test_buf_push_str(&buf[0], p, 512, msg)
+    p = test_buf_push_str(&buf[0], p, 512, " (got ")
+    if actual
+      p = test_buf_push_str(&buf[0], p, 512, "true")
+    else
+      p = test_buf_push_str(&buf[0], p, 512, "false")
+    end
+    p = test_buf_push_str(&buf[0], p, 512, ", expected ")
+    if expected
+      p = test_buf_push_str(&buf[0], p, 512, "true")
+    else
+      p = test_buf_push_str(&buf[0], p, 512, "false")
+    end
+    p = test_buf_push(&buf[0], p, 512, ')')
+    buf[p] = 0
+    hl_eputs(&buf[0])
   end
+end
+
+@[nogc]
+def report_case(ok: Bool, name: String) -> Void
+  buf = StaticArray[U8, 512].zero()
+  p: Usize = 0
+  if ok
+    p = test_buf_push_str(&buf[0], p, 512, "  PASS ")
+  else
+    p = test_buf_push_str(&buf[0], p, 512, "  FAIL ")
+  end
+  p = test_buf_push_str(&buf[0], p, 512, name)
+  _ = hl_puts_len(&buf[0], p)
+end
+
+@[nogc]
+def report_summary(file: String, passed: I64, failed: I64) -> Void
+  buf = StaticArray[U8, 512].zero()
+  p: Usize = 0
+  p = test_buf_push_str(&buf[0], p, 512, file)
+  p = test_buf_push_str(&buf[0], p, 512, ": ")
+  p = test_buf_push_i64(&buf[0], p, 512, passed)
+  p = test_buf_push_str(&buf[0], p, 512, " passed, ")
+  p = test_buf_push_i64(&buf[0], p, 512, failed)
+  p = test_buf_push_str(&buf[0], p, 512, " failed (")
+  p = test_buf_push_i64(&buf[0], p, 512, hl_test_checks)
+  p = test_buf_push_str(&buf[0], p, 512, " checks)")
+  _ = hl_puts_len(&buf[0], p)
 end

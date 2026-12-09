@@ -31,6 +31,7 @@ class Lexer
   line: I64
   col: I64
   interp_depth: I64
+  interp_braces: Array[I64]
   resume_string: Bool
   err_msg: String?
   err_line: I64
@@ -41,6 +42,7 @@ class Lexer
     @line = 1
     @col = 1
     @interp_depth = 0
+    @interp_braces = Array[I64].new()
     @resume_string = false
     @err_msg = nil
     @err_line = 0
@@ -176,6 +178,7 @@ class Lexer
       if !is_plain and c == '#' and self.peek(0) == 123
         _ = self.advance()
         @interp_depth += 1
+        @interp_braces.push(0)
         return Token.new(TokenKind.str_part, bytes.as_slice.to_string, ln, cl)
       end
       if c == '\\'
@@ -352,7 +355,13 @@ class Lexer
       return self.lex_number(start, ln, cl, ch)
     end
 
-    if ch == 125 and @interp_depth > 0
+    if ch == 125 and @interp_braces.len > 0
+      top_i = @interp_braces.len - 1
+      if @interp_braces[top_i] > 0
+        @interp_braces[top_i] = @interp_braces[top_i] - 1
+        return Token.new(TokenKind.rbrace, "}", ln, cl)
+      end
+      _ = @interp_braces.pop
       @interp_depth -= 1
       @resume_string = true
       return Token.new(TokenKind.interp_end, "}", ln, cl)
@@ -368,6 +377,10 @@ class Lexer
     when ']'
       Token.new(TokenKind.rbracket, "]", ln, cl)
     when '{'
+      if @interp_braces.len > 0
+        top_i2 = @interp_braces.len - 1
+        @interp_braces[top_i2] = @interp_braces[top_i2] + 1
+      end
       Token.new(TokenKind.lbrace, "{", ln, cl)
     when '}'
       Token.new(TokenKind.rbrace, "}", ln, cl)

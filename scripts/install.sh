@@ -54,10 +54,21 @@ fi
 if [ -d "$REPO_ROOT/std/archive" ]; then
   cp "$REPO_ROOT"/std/archive/*.hln "$PREFIX/share/h/std/archive/"
 fi
+if [ -d "$REPO_ROOT/man" ]; then
+  for sec in 1 3 7; do
+    if [ -d "$REPO_ROOT/man/man$sec" ]; then
+      mkdir -p "$PREFIX/share/man/man$sec"
+      for mf in "$REPO_ROOT/man/man$sec"/*."$sec"; do
+        [ -f "$mf" ] && cp "$mf" "$PREFIX/share/man/man$sec/"
+      done
+    fi
+  done
+fi
 
 echo "Installed H toolchain to $PREFIX:"
 echo "  Binaries : $PREFIX/bin/{hlc,hlfmt,hl-lsp,hlpkg,hl-bindgen-cpp,hl-bindgen-v,hlcheck,hlrun}"
 echo "  Stdlib   : $PREFIX/share/h/std/"
 echo "  Runtime  : $PREFIX/share/h/libhl_runtime_h.o"
+echo "  Manpages : $PREFIX/share/man/man{1,3,7}/"
 echo ""
 echo "Ensure $PREFIX/bin is in your PATH, then run: hlc run <file.hln>"

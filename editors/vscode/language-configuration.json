@@ -23,7 +23,7 @@
   ],
   "folding": {
     "markers": {
-      "start": "^\\s*(?:def|mut\\s+def|struct|class|enum|interface|if|unless|while|for|match|with_arena)\\b",
+      "start": "^\\s*(?:def|mut\\s+def|struct|union|class|enum|interface|if|unless|while|for|match|with_arena)\\b",
       "end": "^\\s*end\\b"
     }
   }

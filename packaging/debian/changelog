@@ -1,3 +1,9 @@
+h-lang (0.3.4-1~ppa1~noble1) noble; urgency=medium
+
+  * Release H 0.3.4: hlpkg lifecycle commands and manifest extensions, UNIX man pages, and compiler/runtime/stdlib/tooling fixes.
+
+ -- @MAINTAINER@  Wed, 09 Dec 2026 16:15:00 -0600
+
 h-lang (0.3.3-1~ppa1~noble1) noble; urgency=medium
 
   * Initial Ubuntu PPA package for H 0.3.3.

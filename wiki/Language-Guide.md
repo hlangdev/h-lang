@@ -101,10 +101,11 @@ Assigning to `_` explicitly discards an expression result (`_ = fs.remove(path)`
 
 ### Module-Level Globals
 
-Top-level globals require an explicit type annotation and initializer:
+Mutable top-level globals require an explicit type annotation and initializer, while `const` infers its type from the initializer when omitted:
 
 ```ruby
 g_counter: I64 = 0
+const max_items = 64
 ```
 
 ### Operators

@@ -42,10 +42,113 @@ end
 
 def mf_unquote(s: String) -> String
   t = mf_trim(s)
-  if t.len >= 2 and t[0] == 34 and t[t.len - 1] == 34
+  if t.len >= 2 and t[0] == 39 and t[t.len - 1] == 39
     return t.slice(1, t.len - 1).to_string
   end
+  if t.len >= 2 and t[0] == 34 and t[t.len - 1] == 34
+    out = Array[U8].new()
+    i: Usize = 1
+    lim = t.len - 1
+    while i < lim
+      b = t[i]
+      if b == '\\' and i + 1 < lim
+        nxt = t[i + 1]
+        if nxt == 'n'
+          out.push('\n')
+        elsif nxt == 'r'
+          out.push('\r')
+        elsif nxt == 't'
+          out.push('\t')
+        elsif nxt == '"' or nxt == '\\' or nxt == '/'
+          out.push(nxt)
+        else
+          out.push(nxt)
+        end
+        i += 2
+        next
+      end
+      out.push(b)
+      i += 1
+    end
+    return out.as_slice.to_string
+  end
   t
+end
+
+def mf_escape_toml(s: String) -> String
+  out = Array[U8].new()
+  i: Usize = 0
+  while i < s.len
+    b = s[i]
+    if b == '\\'
+      out.push('\\')
+      out.push('\\')
+    elsif b == 34
+      out.push('\\')
+      out.push(34)
+    elsif b == '\n'
+      out.push('\\')
+      out.push('n')
+    elsif b == '\r'
+      out.push('\\')
+      out.push('r')
+    elsif b == '\t'
+      out.push('\\')
+      out.push('t')
+    elsif b >= 32
+      out.push(b)
+    end
+    i += 1
+  end
+  out.as_slice.to_string
+end
+
+def mf_join_dir(dir: String, rel: String) -> String
+  if dir.len == 0 or dir == "."
+    return rel
+  end
+  clean_d = mf_strip_slash(dir)
+  if clean_d == "/"
+    return "/#{rel}"
+  end
+  "#{clean_d}/#{rel}"
+end
+
+def mf_is_safe_pkg_name(name: String) -> Bool
+  if name.len == 0 or name == "." or name == ".."
+    return false
+  end
+  i: Usize = 0
+  while i < name.len
+    b = name[i]
+    if b == 0 or b == '/' or b == '\\' or b == ':'
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def mf_sanitize_cache_name(name: String) -> String
+  if mf_is_safe_pkg_name(name)
+    return name
+  end
+  out = Array[U8].new()
+  i: Usize = 0
+  while i < name.len
+    b = name[i]
+    if b == 0 or b == '/' or b == '\\' or b == ':'
+      out.push('_')
+    else
+      out.push(b)
+    end
+    i += 1
+  end
+  res = out.as_slice.to_string
+  if res.len == 0 or res == "." or res == ".."
+    return "_pkg_"
+  end
+  res
 end
 
 def mf_starts_with(s: String, pre: String) -> Bool
@@ -81,18 +184,99 @@ def mf_split_lines(s: String) -> Array[String]
 end
 
 def mf_strip_inline_comment(ln: String) -> String
-  in_q = false
+  in_dq = false
+  in_sq = false
   i: Usize = 0
   while i < ln.len
     b = ln[i]
-    if b == 34
-      in_q = !in_q
-    elsif b == '#' and !in_q
-      return mf_trim(ln.slice(0, i).to_string)
+    if in_dq
+      if b == '\\' and i + 1 < ln.len
+        i += 2
+        next
+      elsif b == 34
+        in_dq = false
+      end
+    elsif in_sq
+      if b == 39
+        in_sq = false
+      end
+    else
+      if b == 34
+        in_dq = true
+      elsif b == 39
+        in_sq = true
+      elsif b == '#'
+        return mf_trim(ln.slice(0, i).to_string)
+      end
     end
     i += 1
   end
   mf_trim(ln)
+end
+
+def mf_find_unquoted_eq(ln: String) -> I64
+  in_dq = false
+  in_sq = false
+  j: Usize = 0
+  while j < ln.len
+    b = ln[j]
+    if in_dq
+      if b == '\\' and j + 1 < ln.len
+        j += 2
+        next
+      elsif b == 34
+        in_dq = false
+      end
+    elsif in_sq
+      if b == 39
+        in_sq = false
+      end
+    else
+      if b == 34
+        in_dq = true
+      elsif b == 39
+        in_sq = true
+      elsif b == '='
+        return j.to_i64
+      end
+    end
+    j += 1
+  end
+  -1
+end
+
+def mf_array_bracket_delta(s: String) -> I64
+  delta: I64 = 0
+  in_dq = false
+  in_sq = false
+  i: Usize = 0
+  while i < s.len
+    b = s[i]
+    if in_dq
+      if b == '\\' and i + 1 < s.len
+        i += 2
+        next
+      elsif b == 34
+        in_dq = false
+      end
+    elsif in_sq
+      if b == 39
+        in_sq = false
+      end
+    else
+      if b == 34
+        in_dq = true
+      elsif b == 39
+        in_sq = true
+      elsif b == '['
+        delta += 1
+      elsif b == ']'
+        delta -= 1
+      end
+    end
+    i += 1
+  end
+  delta
 end
 
 # DepSpec.kind: 0 = local path (universal/offline), 1 = remote archive (github or url)
@@ -119,6 +303,119 @@ class DepSpec
   end
 end
 
+def mf_ends_with(s: String, suf: String) -> Bool
+  if s.len < suf.len
+    return false
+  end
+  s.slice(s.len - suf.len, s.len).to_string == suf
+end
+
+def mf_split_ws(s: String) -> Array[String]
+  out = Array[String].new()
+  i: Usize = 0
+  while i < s.len
+    while i < s.len and (s[i] == ' ' or s[i] == '\t')
+      i += 1
+    end
+    st = i
+    while i < s.len and s[i] != ' ' and s[i] != '\t'
+      i += 1
+    end
+    if i > st
+      out.push(s.slice(st, i).to_string)
+    end
+  end
+  out
+end
+
+def mf_parse_string_list(rhs_raw: String) -> Array[String]
+  out = Array[String].new()
+  t = mf_trim(rhs_raw)
+  if t.len >= 2 and t[0] == '[' and t[t.len - 1] == ']'
+    inner = mf_trim(t.slice(1, t.len - 1).to_string)
+    in_dq = false
+    in_sq = false
+    start: Usize = 0
+    i: Usize = 0
+    while i < inner.len
+      b = inner[i]
+      if in_dq
+        if b == '\\' and i + 1 < inner.len
+          i += 2
+          next
+        elsif b == 34
+          in_dq = false
+        end
+      elsif in_sq
+        if b == 39
+          in_sq = false
+        end
+      else
+        if b == 34
+          in_dq = true
+        elsif b == 39
+          in_sq = true
+        elsif b == ','
+          item = mf_unquote(inner.slice(start, i).to_string)
+          if item.len > 0
+            out.push(item)
+          end
+          start = i + 1
+        end
+      end
+      i += 1
+    end
+    if start < inner.len
+      item = mf_unquote(inner.slice(start, inner.len).to_string)
+      if item.len > 0
+        out.push(item)
+      end
+    end
+    return out
+  end
+  v = mf_unquote(t)
+  if v.len > 0
+    ws = mf_split_ws(v)
+    wi: Usize = 0
+    while wi < ws.len
+      out.push(ws[wi])
+      wi += 1
+    end
+  end
+  out
+end
+
+def mf_format_string_array(arr: Array[String]) -> String
+  out = "["
+  i: Usize = 0
+  while i < arr.len
+    if i > 0
+      out = out + ", "
+    end
+    out = out + "\"#{mf_escape_toml(arr[i])}\""
+    i += 1
+  end
+  out + "]"
+end
+
+class LinkSection
+  libs: Array[String]
+  lib_dirs: Array[String]
+  flags: Array[String]
+  frameworks: Array[String]
+
+  def initialize()
+    @libs = Array[String].new()
+    @lib_dirs = Array[String].new()
+    @flags = Array[String].new()
+    @frameworks = Array[String].new()
+  end
+
+  def is_empty() -> Bool
+    @libs.len == 0 and @lib_dirs.len == 0 and @flags.len == 0 and @frameworks.len == 0
+  end
+end
+
 class ManifestData
   found: Bool
   dir_path: String
@@ -132,6 +429,13 @@ class ManifestData
   freestanding: Bool
   libs: String
   deps: Array[DepSpec]
+  dev_deps: Array[DepSpec]
+  patches: Array[DepSpec]
+  link_common: LinkSection
+  link_linux: LinkSection
+  link_windows: LinkSection
+  link_macos: LinkSection
+  link_freebsd: LinkSection
   err_msg: String?
 
   def initialize()
@@ -147,7 +451,25 @@ class ManifestData
     @freestanding = false
     @libs = ""
     @deps = Array[DepSpec].new()
+    @dev_deps = Array[DepSpec].new()
+    @patches = Array[DepSpec].new()
+    @link_common = LinkSection.new()
+    @link_linux = LinkSection.new()
+    @link_windows = LinkSection.new()
+    @link_macos = LinkSection.new()
+    @link_freebsd = LinkSection.new()
     @err_msg = nil
+  end
+
+  def find_patch(dep_name: String) -> DepSpec?
+    i: Usize = 0
+    while i < @patches.len
+      if @patches[i].name == dep_name
+        return @patches[i]
+      end
+      i += 1
+    end
+    nil
   end
 end
 
@@ -219,16 +541,32 @@ end
 def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> DepSpec?
   # Split comma-separated k = "v" pairs outside quotes
   pairs = Array[String].new()
-  in_q = false
+  in_dq = false
+  in_sq = false
   start: Usize = 0
   i: Usize = 0
   while i < body.len
     b = body[i]
-    if b == 34
-      in_q = !in_q
-    elsif b == ',' and !in_q
-      pairs.push(mf_trim(body.slice(start, i).to_string))
-      start = i + 1
+    if in_dq
+      if b == '\\' and i + 1 < body.len
+        i += 2
+        next
+      elsif b == 34
+        in_dq = false
+      end
+    elsif in_sq
+      if b == 39
+        in_sq = false
+      end
+    else
+      if b == 34
+        in_dq = true
+      elsif b == 39
+        in_sq = true
+      elsif b == ','
+        pairs.push(mf_trim(body.slice(start, i).to_string))
+        start = i + 1
+      end
     end
     i += 1
   end
@@ -246,15 +584,7 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
   while pi < pairs.len
     item = pairs[pi]
     if item.len > 0
-      eq_i: I64 = -1
-      j: Usize = 0
-      while j < item.len
-        if item[j] == '='
-          eq_i = j.to_i64
-          break
-        end
-        j += 1
-      end
+      eq_i = mf_find_unquoted_eq(item)
       if eq_i <= 0
         return nil
       end
@@ -270,6 +600,8 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
         tag_val = v
       elsif k == "rev"
         rev_val = v
+      else
+        return nil
       end
     end
     pi += 1
@@ -278,7 +610,7 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
   if p_val.len > 0
     resolved = p_val
     if dir_path.len > 0 and dir_path != "." and !mf_is_abs(p_val)
-      resolved = "#{mf_strip_slash(dir_path)}/#{p_val}"
+      resolved = mf_join_dir(dir_path, p_val)
     end
     return DepSpec.new(dep_name, 0, resolved, p_val, "", "", "", "")
   end
@@ -298,6 +630,71 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
   nil
 end
 
+def mf_parse_dep_kv(dep_name: String, dclean: String, rhs_raw: String) -> DepSpec?
+  if rhs_raw.len >= 2 and rhs_raw[0] == '{' and rhs_raw[rhs_raw.len - 1] == '}'
+    tbody = mf_trim(rhs_raw.slice(1, rhs_raw.len - 1).to_string)
+    return parse_inline_dep_table(dep_name, dclean, tbody)
+  end
+  v = mf_unquote(rhs_raw)
+  if v.len == 0
+    return nil
+  end
+  dep_p = v
+  if dclean != "." and !mf_is_abs(v)
+    dep_p = mf_join_dir(dclean, v)
+  end
+  DepSpec.new(dep_name, 0, dep_p, v, "", "", "", "")
+end
+
+def mf_select_link_section(cfg: ManifestData, sec: String) -> LinkSection?
+  if sec == "link"
+    return cfg.link_common
+  elsif sec == "link.linux"
+    return cfg.link_linux
+  elsif sec == "link.windows"
+    return cfg.link_windows
+  elsif sec == "link.macos"
+    return cfg.link_macos
+  elsif sec == "link.freebsd"
+    return cfg.link_freebsd
+  end
+  nil
+end
+
+def mf_parse_link_kv(lsec: LinkSection, k: String, rhs_raw: String) -> Bool
+  vals = mf_parse_string_list(rhs_raw)
+  if k == "libs"
+    i: Usize = 0
+    while i < vals.len
+      lsec.libs.push(vals[i])
+      i += 1
+    end
+    return true
+  elsif k == "lib_dirs" or k == "paths" or k == "search_dirs"
+    i: Usize = 0
+    while i < vals.len
+      lsec.lib_dirs.push(vals[i])
+      i += 1
+    end
+    return true
+  elsif k == "flags" or k == "args"
+    i: Usize = 0
+    while i < vals.len
+      lsec.flags.push(vals[i])
+      i += 1
+    end
+    return true
+  elsif k == "frameworks"
+    i: Usize = 0
+    while i < vals.len
+      lsec.frameworks.push(vals[i])
+      i += 1
+    end
+    return true
+  end
+  false
+end
+
 def load_manifest_data(dir_path: String) -> ManifestData
   cfg = ManifestData.new()
   dclean = "."
@@ -308,7 +705,7 @@ def load_manifest_data(dir_path: String) -> ManifestData
 
   mpath = "h.toml"
   if dclean != "."
-    mpath = "#{dclean}/h.toml"
+    mpath = mf_join_dir(dclean, "h.toml")
   end
   src = os.read_file(mpath)
   if src == nil
@@ -327,72 +724,109 @@ def load_manifest_data(dir_path: String) -> ManifestData
       end
       if ln[0] == '[' and ln[ln.len - 1] == ']'
         section = mf_trim(ln.slice(1, ln.len - 1).to_string)
+        known_sec = (section == "package" or section == "build" or section == "dependencies" or section == "dev-dependencies" or section == "patch" or mf_select_link_section(cfg, section) != nil)
+        if !known_sec
+          cfg.err_msg = "unknown manifest section '[#{section}]' in #{mpath}"
+        end
         i += 1
         next
       end
-      eq_idx: I64 = -1
-      in_q = false
-      j: Usize = 0
-      while j < ln.len
-        if ln[j] == 34
-          in_q = !in_q
-        elsif ln[j] == '=' and !in_q
-          eq_idx = j.to_i64
-          break
-        end
-        j += 1
-      end
+      eq_idx = mf_find_unquoted_eq(ln)
       if eq_idx > 0
         k = mf_trim(ln.slice(0, eq_idx.to_usize).to_string)
         rhs_raw = mf_trim(ln.slice(eq_idx.to_usize + 1, ln.len).to_string)
-        if section == "dependencies"
-          if rhs_raw.len >= 2 and rhs_raw[0] == '{' and rhs_raw[rhs_raw.len - 1] == '}'
-            tbody = mf_trim(rhs_raw.slice(1, rhs_raw.len - 1).to_string)
-            dspec = parse_inline_dep_table(k, dclean, tbody)
+        bdepth = mf_array_bracket_delta(rhs_raw)
+        while bdepth > 0 and i + 1 < lines.len
+          i += 1
+          cont = mf_strip_inline_comment(lines[i])
+          if cont.len > 0
+            rhs_raw = rhs_raw + " " + cont
+            bdepth += mf_array_bracket_delta(cont)
+          end
+        end
+        if section == "dependencies" or section == "dev-dependencies"
+          if !mf_is_safe_pkg_name(k)
+            cfg.err_msg = "invalid dependency name '#{k}' in #{mpath}"
+          else
+            dspec = mf_parse_dep_kv(k, dclean, rhs_raw)
             if dspec == nil
               cfg.err_msg = "invalid dependency specification for '#{k}' in #{mpath}"
             elsif dspec != nil
-              cfg.deps.push(dspec)
+              if section == "dev-dependencies"
+                cfg.dev_deps.push(dspec)
+              else
+                cfg.deps.push(dspec)
+              end
             end
-          else
-            v = mf_unquote(rhs_raw)
-            dep_p = v
-            if dclean != "." and !mf_is_abs(v)
-              dep_p = "#{dclean}/#{v}"
-            end
-            cfg.deps.push(DepSpec.new(k, 0, dep_p, v, "", "", "", ""))
           end
-        elsif section == "" or section == "package" or section == "build"
-          v = mf_unquote(rhs_raw)
-          if k == "name"
-            cfg.name = v
-          elsif k == "version"
-            cfg.version = v
-          elsif k == "entry"
-            cfg.raw_entry = v
-            if dclean != "."
-              cfg.entry = "#{dclean}/#{v}"
-            else
-              cfg.entry = v
+        elsif section == "patch"
+          if !mf_is_safe_pkg_name(k)
+            cfg.err_msg = "invalid [patch] dependency name '#{k}' in #{mpath}"
+          else
+            pspec = mf_parse_dep_kv(k, dclean, rhs_raw)
+            if pspec == nil or pspec.kind != 0
+              cfg.err_msg = "invalid [patch] local path override for '#{k}' in #{mpath}"
+            elsif pspec != nil
+              cfg.patches.push(pspec)
             end
-          elsif k == "opt"
-            if v == "0"
-              cfg.opt = 0
-            elsif v == "1"
-              cfg.opt = 1
-            elsif v == "2"
-              cfg.opt = 2
-            elsif v == "3"
-              cfg.opt = 3
+          end
+        else
+          lsec = mf_select_link_section(cfg, section)
+          if lsec != nil
+            if !mf_parse_link_kv(lsec, k, rhs_raw)
+              cfg.err_msg = "unknown key '#{k}' in [#{section}] in #{mpath}"
             end
-          elsif k == "debug"
-            cfg.debug = (v == "true")
-          elsif k == "nogc"
-            cfg.nogc = (v == "true")
-          elsif k == "freestanding"
-            cfg.freestanding = (v == "true")
-          elsif k == "libs"
-            cfg.libs = v
+          elsif section == "" or section == "package" or section == "build"
+            v = mf_unquote(rhs_raw)
+            if k == "name"
+              cfg.name = v
+            elsif k == "version"
+              cfg.version = v
+            elsif k == "entry"
+              if mf_is_abs(v)
+                cfg.err_msg = "absolute 'entry' path '#{v}' is not allowed in #{mpath}"
+              else
+                has_nul = false
+                ei_v: Usize = 0
+                while ei_v < v.len
+                  if v[ei_v] == 0
+                    has_nul = true
+                    break
+                  end
+                  ei_v += 1
+                end
+                if has_nul or v == ".." or mf_starts_with(v, "../") or mf_starts_with(v, "..\\")
+                  cfg.err_msg = "unsafe 'entry' path '#{v}' in #{mpath}"
+                else
+                  cfg.raw_entry = v
+                  if dclean != "."
+                    cfg.entry = mf_join_dir(dclean, v)
+                  else
+                    cfg.entry = v
+                  end
+                end
+              end
+            elsif k == "opt"
+              if v == "0"
+                cfg.opt = 0
+              elsif v == "1"
+                cfg.opt = 1
+              elsif v == "2"
+                cfg.opt = 2
+              elsif v == "3"
+                cfg.opt = 3
+              else
+                cfg.err_msg = "invalid 'opt' value '#{v}' in #{mpath} (expected 0-3)"
+              end
+            elsif k == "debug"
+              cfg.debug = (v == "true")
+            elsif k == "nogc"
+              cfg.nogc = (v == "true")
+            elsif k == "freestanding"
+              cfg.freestanding = (v == "true")
+            elsif k == "libs"
+              cfg.libs = v
+            end
           end
         end
       end
@@ -406,7 +840,7 @@ def load_lockfile(dir_path: String) -> LockFileData
   lf = LockFileData.new()
   lpath = "h.lock"
   if dir_path.len > 0 and dir_path != "."
-    lpath = "#{mf_strip_slash(dir_path)}/h.lock"
+    lpath = mf_join_dir(dir_path, "h.lock")
   end
   src = os.read_file(lpath)
   if src == nil
@@ -501,9 +935,9 @@ def format_lockfile(lf: LockFileData) -> String
   while k < sorted.len
     e = sorted[k]
     out = out + "\n[[package]]\n"
-    out = out + "name = \"#{e.name}\"\n"
-    out = out + "url = \"#{e.url}\"\n"
-    out = out + "sha256 = \"#{e.sha256}\"\n"
+    out = out + "name = \"#{mf_escape_toml(e.name)}\"\n"
+    out = out + "url = \"#{mf_escape_toml(e.url)}\"\n"
+    out = out + "sha256 = \"#{mf_escape_toml(e.sha256)}\"\n"
     k += 1
   end
   out
@@ -547,46 +981,104 @@ def detect_pkg_cache_dir() -> String
 end
 
 def cached_pkg_dir(cache_root: String, name: String, sha256: String) -> String
+  safe_n = mf_sanitize_cache_name(name)
   prefix = sha256
   if prefix.len > 16
     prefix = prefix.slice(0, 16).to_string
   end
   if os.os_name() == "windows"
-    return "#{mf_strip_slash(cache_root)}\\#{name}-#{prefix}"
+    return "#{mf_strip_slash(cache_root)}\\#{safe_n}-#{prefix}"
   end
-  "#{mf_strip_slash(cache_root)}/#{name}-#{prefix}"
+  mf_join_dir(cache_root, "#{safe_n}-#{prefix}")
+end
+
+def mf_hex_eq_ci(a: String, b: String) -> Bool
+  if a.len != b.len
+    return false
+  end
+  i: Usize = 0
+  while i < a.len
+    ca = a[i]
+    cb = b[i]
+    if ca >= 'A' and ca <= 'F'
+      ca = ca + 32
+    end
+    if cb >= 'A' and cb <= 'F'
+      cb = cb + 32
+    end
+    if ca != cb
+      return false
+    end
+    i += 1
+  end
+  true
 end
 
 def is_pkg_cached(pkg_dir: String) -> Bool
-  os.file_exists("#{mf_strip_slash(pkg_dir)}/.hl_ok")
+  os.file_exists(mf_join_dir(pkg_dir, ".hl_ok"))
+end
+
+def is_pkg_cached_for_sha(pkg_dir: String, expected_sha: String) -> Bool
+  if !is_pkg_cached(pkg_dir)
+    return false
+  end
+  if expected_sha.len == 0
+    return true
+  end
+  raw = os.read_file(mf_join_dir(pkg_dir, ".hl_ok"))
+  if raw == nil
+    return false
+  end
+  if raw != nil
+    return mf_hex_eq_ci(mf_trim(raw), expected_sha)
+  end
+  false
 end
 
 def format_dep_toml_line(d: DepSpec) -> String
   if d.kind == 0
-    return "#{d.name} = \"#{d.raw_local_path}\""
+    return "#{d.name} = \"#{mf_escape_toml(d.raw_local_path)}\""
   end
   if d.github.len > 0
     if d.tag.len > 0
-      return "#{d.name} = { github = \"#{d.github}\", tag = \"#{d.tag}\" }"
+      return "#{d.name} = { github = \"#{mf_escape_toml(d.github)}\", tag = \"#{mf_escape_toml(d.tag)}\" }"
     end
-    return "#{d.name} = { github = \"#{d.github}\", rev = \"#{d.rev}\" }"
+    return "#{d.name} = { github = \"#{mf_escape_toml(d.github)}\", rev = \"#{mf_escape_toml(d.rev)}\" }"
   end
-  "#{d.name} = { url = \"#{d.url}\" }"
+  "#{d.name} = { url = \"#{mf_escape_toml(d.url)}\" }"
+end
+
+def mf_format_link_section_toml(header: String, sec: LinkSection) -> String
+  if sec.is_empty()
+    return ""
+  end
+  out = "\n[#{header}]\n"
+  if sec.libs.len > 0
+    out = out + "libs = " + mf_format_string_array(sec.libs) + "\n"
+  end
+  if sec.lib_dirs.len > 0
+    out = out + "lib_dirs = " + mf_format_string_array(sec.lib_dirs) + "\n"
+  end
+  if sec.flags.len > 0
+    out = out + "flags = " + mf_format_string_array(sec.flags) + "\n"
+  end
+  if sec.frameworks.len > 0
+    out = out + "frameworks = " + mf_format_string_array(sec.frameworks) + "\n"
+  end
+  out
 end
 
 def format_manifest_toml(cfg: ManifestData) -> String
   out = "[package]\n"
   if cfg.name.len > 0
-    out = out + "name = \"#{cfg.name}\"\n"
+    out = out + "name = \"#{mf_escape_toml(cfg.name)}\"\n"
   end
   if cfg.version.len > 0
-    out = out + "version = \"#{cfg.version}\"\n"
+    out = out + "version = \"#{mf_escape_toml(cfg.version)}\"\n"
   end
-  ent = cfg.raw_entry
-  if ent.len == 0
-    ent = "src/main.hln"
+  if cfg.raw_entry.len > 0
+    out = out + "entry = \"#{mf_escape_toml(cfg.raw_entry)}\"\n"
   end
-  out = out + "entry = \"#{ent}\"\n"
   if cfg.opt >= 0
     out = out + "opt = #{cfg.opt}\n"
   end
@@ -600,7 +1092,7 @@ def format_manifest_toml(cfg: ManifestData) -> String
     out = out + "freestanding = true\n"
   end
   if cfg.libs.len > 0
-    out = out + "libs = \"#{cfg.libs}\"\n"
+    out = out + "libs = \"#{mf_escape_toml(cfg.libs)}\"\n"
   end
   if cfg.deps.len > 0
     out = out + "\n[dependencies]\n"
@@ -610,11 +1102,189 @@ def format_manifest_toml(cfg: ManifestData) -> String
       i += 1
     end
   end
+  if cfg.dev_deps.len > 0
+    out = out + "\n[dev-dependencies]\n"
+    i: Usize = 0
+    while i < cfg.dev_deps.len
+      out = out + format_dep_toml_line(cfg.dev_deps[i]) + "\n"
+      i += 1
+    end
+  end
+  if cfg.patches.len > 0
+    out = out + "\n[patch]\n"
+    i: Usize = 0
+    while i < cfg.patches.len
+      out = out + "#{cfg.patches[i].name} = \"#{mf_escape_toml(cfg.patches[i].raw_local_path)}\"\n"
+      i += 1
+    end
+  end
+  out = out + mf_format_link_section_toml("link", cfg.link_common)
+  out = out + mf_format_link_section_toml("link.linux", cfg.link_linux)
+  out = out + mf_format_link_section_toml("link.windows", cfg.link_windows)
+  out = out + mf_format_link_section_toml("link.macos", cfg.link_macos)
+  out = out + mf_format_link_section_toml("link.freebsd", cfg.link_freebsd)
   out
+end
+
+def mf_push_link_unique(out: Array[String], tok: String) -> Void
+  i: Usize = 0
+  while i < out.len
+    if out[i] == tok
+      return
+    end
+    i += 1
+  end
+  out.push(tok)
+end
+
+def mf_is_paired_flag(fl: String) -> Bool
+  fl == "-framework" or fl == "-Xlinker" or fl == "-isystem" or fl == "-L" or fl == "-l"
+end
+
+def mf_push_pair_unique(out: Array[String], flag: String, val: String) -> Void
+  i: Usize = 0
+  while i + 1 < out.len
+    if out[i] == flag and out[i + 1] == val
+      return
+    end
+    i += 1
+  end
+  out.push(flag)
+  out.push(val)
+end
+
+def mf_push_framework_unique(out: Array[String], fw: String) -> Void
+  mf_push_pair_unique(out, "-framework", fw)
+end
+
+def mf_push_flag_unique(out: Array[String], fl: String) -> Void
+  if !mf_is_paired_flag(fl)
+    mf_push_link_unique(out, fl)
+  else
+    out.push(fl)
+  end
+end
+
+def mf_is_lib_file_arg(tok: String) -> Bool
+  mf_starts_with(tok, "-") or mf_starts_with(tok, "/LIBPATH:") or mf_ends_with(tok, ".a") or mf_ends_with(tok, ".lib") or mf_ends_with(tok, ".so") or mf_ends_with(tok, ".dll") or mf_ends_with(tok, ".dylib") or mf_ends_with(tok, ".o") or mf_ends_with(tok, ".obj")
+end
+
+def mf_resolve_rel_to_base(p: String, base_dir: String) -> String
+  rel_p = p
+  if mf_starts_with(rel_p, "./") and rel_p.len > 2
+    rel_p = rel_p.slice(2, rel_p.len).to_string
+  elsif mf_starts_with(rel_p, ".\\") and rel_p.len > 2
+    rel_p = rel_p.slice(2, rel_p.len).to_string
+  end
+  if base_dir.len > 0 and base_dir != "." and !mf_is_abs(p)
+    return mf_join_dir(base_dir, rel_p)
+  end
+  rel_p
+end
+
+def mf_append_link_section(sec: LinkSection, base_dir: String, out: Array[String]) -> Void
+  di: Usize = 0
+  while di < sec.lib_dirs.len
+    p = sec.lib_dirs[di]
+    if p.len > 0
+      if mf_starts_with(p, "-L") or mf_starts_with(p, "/LIBPATH:")
+        mf_push_link_unique(out, p)
+      else
+        res = mf_resolve_rel_to_base(p, base_dir)
+        mf_push_link_unique(out, "-L" + res)
+      end
+    end
+    di += 1
+  end
+  li: Usize = 0
+  while li < sec.libs.len
+    libn = sec.libs[li]
+    if libn.len > 0
+      if mf_is_lib_file_arg(libn)
+        if !mf_starts_with(libn, "-") and !mf_starts_with(libn, "/LIBPATH:") and !mf_is_abs(libn)
+          mf_push_link_unique(out, mf_resolve_rel_to_base(libn, base_dir))
+        else
+          mf_push_link_unique(out, libn)
+        end
+      else
+        mf_push_link_unique(out, "-l" + libn)
+      end
+    end
+    li += 1
+  end
+  fi: Usize = 0
+  while fi < sec.frameworks.len
+    fw = sec.frameworks[fi]
+    if fw.len > 0
+      mf_push_framework_unique(out, fw)
+    end
+    fi += 1
+  end
+  gi: Usize = 0
+  while gi < sec.flags.len
+    fl = sec.flags[gi]
+    if fl.len > 0
+      if mf_is_paired_flag(fl) and gi + 1 < sec.flags.len
+        mf_push_pair_unique(out, fl, sec.flags[gi + 1])
+        gi += 2
+        next
+      end
+      mf_push_flag_unique(out, fl)
+    end
+    gi += 1
+  end
+end
+
+def collect_link_flags_for_os(mf: ManifestData, target_os: String, out: Array[String]) -> Void
+  if !mf.found
+    return
+  end
+  if mf.libs.len > 0
+    legacy = mf_split_ws(mf.libs)
+    i: Usize = 0
+    while i < legacy.len
+      tok = legacy[i]
+      if mf_is_paired_flag(tok) and i + 1 < legacy.len
+        mf_push_pair_unique(out, tok, legacy[i + 1])
+        i += 2
+        next
+      end
+      if mf_is_lib_file_arg(tok)
+        mf_push_link_unique(out, tok)
+      else
+        mf_push_link_unique(out, "-l" + tok)
+      end
+      i += 1
+    end
+  end
+  mf_append_link_section(mf.link_common, mf.dir_path, out)
+  if target_os == "linux"
+    mf_append_link_section(mf.link_linux, mf.dir_path, out)
+  elsif target_os == "windows"
+    mf_append_link_section(mf.link_windows, mf.dir_path, out)
+  elsif target_os == "macos"
+    mf_append_link_section(mf.link_macos, mf.dir_path, out)
+  elsif target_os == "freebsd"
+    mf_append_link_section(mf.link_freebsd, mf.dir_path, out)
+  end
+end
+
+def collect_transitive_link_flags(root_dir: String, dep_dirs: Array[String], target_os: String, out: Array[String]) -> Void
+  if root_dir.len > 0
+    root_mf = load_manifest_data(root_dir)
+    collect_link_flags_for_os(root_mf, target_os, out)
+  end
+  i: Usize = 0
+  while i < dep_dirs.len
+    dmf = load_manifest_data(dep_dirs[i])
+    collect_link_flags_for_os(dmf, target_os, out)
+    i += 1
+  end
 end
 
 # Walk cached + local dependencies for read-only consumers (e.g. hl-lsp or offline resolution)
 def collect_cached_dep_dirs(root_dir: String, out_names: Array[String], out_dirs: Array[String]) -> Void
+  root_mf = load_manifest_data(root_dir)
   lf = load_lockfile(root_dir)
   cache_root = detect_pkg_cache_dir()
   queue = Array[String].new()
@@ -624,11 +1294,16 @@ def collect_cached_dep_dirs(root_dir: String, out_names: Array[String], out_dirs
   qi: Usize = 0
   while qi < queue.len
     cur_dir = queue[qi]
+    is_root = (qi == 0)
     qi += 1
+    cur_canon = os.realpath_os(cur_dir)
+    if cur_canon.len == 0
+      cur_canon = cur_dir
+    end
     already = false
     si: Usize = 0
     while si < seen_dirs.len
-      if seen_dirs[si] == cur_dir
+      if seen_dirs[si] == cur_canon
         already = true
         break
       end
@@ -637,43 +1312,74 @@ def collect_cached_dep_dirs(root_dir: String, out_names: Array[String], out_dirs
     if already
       next
     end
-    seen_dirs.push(cur_dir)
+    seen_dirs.push(cur_canon)
 
     mf = load_manifest_data(cur_dir)
-    if !mf.found
+    if !mf.found or mf.err_msg != nil
       next
     end
+    combined = Array[DepSpec].new()
+    di0: Usize = 0
+    while di0 < mf.deps.len
+      combined.push(mf.deps[di0])
+      di0 += 1
+    end
+    if is_root
+      di1: Usize = 0
+      while di1 < mf.dev_deps.len
+        combined.push(mf.dev_deps[di1])
+        di1 += 1
+      end
+    end
+
     di: Usize = 0
-    while di < mf.deps.len
-      d = mf.deps[di]
+    while di < combined.len
+      d = combined[di]
       resolved_dir = ""
-      if d.kind == 0
+      patch = root_mf.find_patch(d.name)
+      if patch != nil
+        if os.is_dir(patch.local_path)
+          resolved_dir = patch.local_path
+        end
+      elsif d.kind == 0
         resolved_dir = d.local_path
       else
         le = lf.find_by_name(d.name)
-        if le != nil
+        if le != nil and le.url == d.url
           cand = cached_pkg_dir(cache_root, d.name, le.sha256)
-          if is_pkg_cached(cand)
+          if is_pkg_cached_for_sha(cand, le.sha256)
             resolved_dir = cand
           end
         end
       end
 
       if resolved_dir.len > 0
-        exists_n = false
+        res_canon = os.realpath_os(resolved_dir)
+        if res_canon.len == 0
+          res_canon = resolved_dir
+        end
+        existing_idx: I64 = -1
         ei: Usize = 0
         while ei < out_names.len
           if out_names[ei] == d.name
-            exists_n = true
+            existing_idx = ei.to_i64
             break
           end
           ei += 1
         end
-        if !exists_n
+        if existing_idx < 0
           out_names.push(d.name)
           out_dirs.push(resolved_dir)
+          queue.push(resolved_dir)
+        else
+          prev_canon = os.realpath_os(out_dirs[existing_idx.to_usize])
+          if prev_canon.len == 0
+            prev_canon = out_dirs[existing_idx.to_usize]
+          end
+          if prev_canon == res_canon
+            queue.push(resolved_dir)
+          end
         end
-        queue.push(resolved_dir)
       end
       di += 1
     end

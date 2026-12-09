@@ -666,10 +666,7 @@ def parse_target_triple(triple: String, host_os: String, host_arch: String) -> T
   if os_s.len == 0
     os_s = "linux"
   end
-  abi = "gnu"
-  if os_s == "windows"
-    abi = "msvc"
-  end
+  abi = ""
 
   if triple.len > 0
     if str_starts_with_ast(triple, "aarch64") or str_starts_with_ast(triple, "arm64")
@@ -698,12 +695,24 @@ def parse_target_triple(triple: String, host_os: String, host_arch: String) -> T
       abi = "msvc"
     elsif str_contains_ast(triple, "gnueabihf")
       abi = "gnueabihf"
+    elsif str_contains_ast(triple, "gnueabi")
+      abi = "gnueabi"
     elsif str_contains_ast(triple, "musl")
       abi = "musl"
     elsif str_contains_ast(triple, "gnu") or str_contains_ast(triple, "mingw")
       abi = "gnu"
-    elsif str_contains_ast(triple, "none") or str_contains_ast(triple, "eabi")
+    elsif str_contains_ast(triple, "none") or str_contains_ast(triple, "elf") or str_contains_ast(triple, "eabi")
       abi = "none"
+    end
+  end
+
+  if abi.len == 0
+    if os_s == "windows"
+      abi = "msvc"
+    elsif os_s == "none"
+      abi = "none"
+    else
+      abi = "gnu"
     end
   end
 
@@ -1418,7 +1427,9 @@ def clone_expr(e: Expr) -> Expr
     pi: Usize = 0
     while pi < arm.patterns.len
       pat = arm.patterns[pi]
-      pats_c.push(MatchPat.new(pat.is_enum_pat, pat.enum_name, pat.variant_name, pat.bindings, clone_expr_opt(pat.expr)))
+      cloned_pat = MatchPat.new(pat.is_enum_pat, pat.enum_name, pat.variant_name, pat.bindings, clone_expr_opt(pat.expr))
+      cloned_pat.mod_alias = pat.mod_alias
+      pats_c.push(cloned_pat)
       pi += 1
     end
     arms_c.push(MatchArm.new(pats_c, clone_stmts(arm.body), arm.line))
@@ -1457,6 +1468,14 @@ def clone_expr(e: Expr) -> Expr
     e.cl_nogc,
     e.line
   )
+  ne.mod_alias = e.mod_alias
+  fnames_c = Array[String].new()
+  fi_c: Usize = 0
+  while fi_c < e.field_names.len
+    fnames_c.push(e.field_names[fi_c])
+    fi_c += 1
+  end
+  ne.field_names = fnames_c
   targs_c = Array[TypeRef].new()
   ti: Usize = 0
   while ti < e.type_args.len

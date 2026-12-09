@@ -83,6 +83,9 @@ def str_less_fs(a: String, b: String) -> Bool
 end
 
 def read_file(path: String) -> String?
+  if fs_has_nul(path)
+    return nil
+  end
   with_arena(64) do |a|
     len_slot = a.alloc[Usize]()
     raw = c_read_file(path.cstr, len_slot)
@@ -93,31 +96,64 @@ def read_file(path: String) -> String?
   nil
 end
 
+@[nogc]
+def fs_has_nul(s: String) -> Bool
+  i: Usize = 0
+  while i < s.len
+    if s[i] == 0
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
 def write_file(path: String, content: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_write_file(path.cstr, content.cstr, content.len) == 0
 end
 
 def exists(path: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_file_exists(path.cstr) != 0
 end
 
 def is_file(path: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_path_kind(path.cstr) == 1
 end
 
 def is_dir(path: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_path_kind(path.cstr) == 2
 end
 
 def is_symlink(path: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_lpath_kind(path.cstr) == 3
 end
 
 def is_executable(path: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_is_executable(path.cstr) != 0
 end
 
 def file_size(path: String) -> I64?
+  if fs_has_nul(path)
+    return nil
+  end
   sz = c_file_size(path.cstr)
   if sz < 0
     return nil
@@ -126,10 +162,16 @@ def file_size(path: String) -> I64?
 end
 
 def mkdir(path: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_mkdir(path.cstr, 493) == 0
 end
 
 def remove(path: String) -> Bool
+  if fs_has_nul(path)
+    return false
+  end
   c_remove_file(path.cstr) == 0
 end
 
@@ -147,6 +189,9 @@ def decode_entry_kind(raw: U8) -> DirEntryKind
 end
 
 def list_dir(path: String) -> Result[Array[DirEntry], String]
+  if fs_has_nul(path)
+    return Result[Array[DirEntry], String].err("invalid NUL byte in path")
+  end
   with_arena(64) do |a|
     kinds_slot = a.alloc[Ptr[U8]?]()
     count_slot = a.alloc[Usize]()
@@ -526,8 +571,11 @@ def mkdir_all(dir_path: String) -> Bool
 end
 
 def remove_all(target_path: String) -> Bool
+  if fs_has_nul(target_path)
+    return false
+  end
   if is_symlink(target_path)
-    return remove(target_path)
+    return remove(target_path) or rmdir(target_path)
   end
   if !exists(target_path)
     return true

@@ -1,0 +1,37 @@
+.TH HLRUN 1 "December 2026" "H 0.3.4" "User Commands"
+.SH NAME
+hlrun \- directory executable and tasks.json launcher
+.SH SYNOPSIS
+.B hlrun \-\-list
+\fIdir\fR
+.br
+.B hlrun \-\-check
+\fIdir\fR
+.br
+.B hlrun
+[\fB\-\-capture\fR] [\fB\-\-json\fR] \fIdir\fR \fItarget\fR [\fB\-\-\fR \fIargs...\fR]
+.SH DESCRIPTION
+.B hlrun
+inspects, validates, and runs executables or \fItasks.json\fR targets rooted under a workspace directory \fIdir\fR with path-traversal protection and cross-platform executable detection.
+.SH OPTIONS
+.TP
+.BR \-\-list
+List available executables and \fItasks.json\fR targets under \fIdir\fR.
+.TP
+.BR \-\-check
+Validate directory integrity and verify \fItasks.json\fR command targets exist cleanly.
+.TP
+.BR \-\-capture
+Capture child standard output and standard error through pipes instead of inheriting stdio.
+.TP
+.BR \-\-json
+With \fB\-\-capture\fR, output a JSON object containing \fIstatus\fR, \fIstdout\fR, and \fIstderr\fR.
+.TP
+.BR \-h ", " \-\-help
+Print usage summary and exit.
+.SH SEE ALSO
+.BR h-lang (7),
+.BR hlc (1),
+.BR hlcheck (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

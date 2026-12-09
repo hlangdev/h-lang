@@ -14,63 +14,114 @@ import "../compiler/parser" as parser
 import "../compiler/typecheck" as typecheck
 import "../compiler/manifest" as manifest
 
-extern "C" def c_read(fd: I32, buf: Ptr[U8], count: Usize) -> I64 = "read"
-extern "C" def c_write(fd: I32, buf: Ptr[U8], count: Usize) -> I64 = "write"
+extern "C" def c_std_handle(which: I32) -> I64 = "hl_file_std_handle"
+extern "C" def c_file_read(fd: I64, buf: Ptr[U8], count: Usize) -> I64 = "hl_file_read"
+extern "C" def c_file_write(fd: I64, buf: Ptr[U8], count: Usize) -> I64 = "hl_file_write"
 
-def read_byte_stdin() -> I32
-  with_arena(16) do |a|
-    b = a.alloc[U8]()
-    n = c_read(0, b, 1)
-    if n <= 0
-      return -1
-    end
-    return b.*.to_i32
+class LspStdinBuf
+  fd: I64
+  buf: Array[U8]
+  pos: Usize
+
+  def initialize()
+    @fd = c_std_handle(0)
+    @buf = Array[U8].new()
+    @pos = 0
   end
-  -1
-end
 
-def read_line_stdin() -> String?
-  bytes = Array[U8].new()
-  while true
-    ch = read_byte_stdin()
-    if ch < 0
-      if bytes.len == 0
-        return nil
+  def fill() -> Bool
+    @buf = Array[U8].new()
+    @pos = 0
+    if @fd < 0
+      return false
+    end
+    chunk = Array[U8].new()
+    i: Usize = 0
+    while i < 4096
+      chunk.push(0)
+      i += 1
+    end
+    rn = c_file_read(@fd, chunk.as_slice.ptr, 4096)
+    if rn <= 0
+      return false
+    end
+    ri: Usize = 0
+    while ri < rn.to_usize
+      @buf.push(chunk[ri])
+      ri += 1
+    end
+    true
+  end
+
+  def read_byte() -> I32
+    if @pos >= @buf.len
+      if !self.fill()
+        return -1
       end
-      break
     end
-    if ch == 10
-      break
-    end
-    if ch != 13
-      bytes.push(ch.to_u8)
-    end
+    b = @buf[@pos].to_i32
+    @pos += 1
+    b
   end
-  bytes.as_slice.to_string
-end
 
-def read_exact_stdin(len: Usize) -> String?
-  if len == 0
-    return ""
-  end
-  bytes = Array[U8].new()
-  i: Usize = 0
-  while i < len
-    ch = read_byte_stdin()
-    if ch < 0
-      return nil
+  def read_line() -> String?
+    bytes = Array[U8].new()
+    while true
+      ch = self.read_byte()
+      if ch < 0
+        if bytes.len == 0
+          return nil
+        end
+        break
+      end
+      if ch == 10
+        break
+      end
+      if ch != 13
+        bytes.push(ch.to_u8)
+      end
     end
-    bytes.push(ch.to_u8)
-    i += 1
+    bytes.as_slice.to_string
   end
-  bytes.as_slice.to_string
+
+  def read_exact(len: Usize) -> String?
+    if len == 0
+      return ""
+    end
+    out = Array[U8].new()
+    while out.len < len
+      if @pos < @buf.len
+        avail = @buf.len - @pos
+        need = len - out.len
+        take = avail
+        if need < take
+          take = need
+        end
+        ti: Usize = 0
+        while ti < take
+          out.push(@buf[@pos + ti])
+          ti += 1
+        end
+        @pos += take
+      else
+        if !self.fill()
+          return nil
+        end
+      end
+    end
+    out.as_slice.to_string
+  end
 end
 
 def write_all_stdout(s: String) -> Void
+  fd = c_std_handle(1)
+  if fd < 0
+    return
+  end
   total: Usize = 0
   while total < s.len
     rem = s.len - total
-    n = c_write(1, s.cstr.offset(total.to_i64), rem)
+    n = c_file_write(fd, s.cstr.offset(total.to_i64), rem)
     if n <= 0
       return
     end
@@ -107,11 +158,11 @@ def starts_with_ci(s: String, prefix: String) -> Bool
   true
 end
 
-def read_lsp_message() -> String?
+def read_lsp_message(sin: LspStdinBuf) -> String?
   content_len: I64 = -1
   saw_header = false
   while true
-    line = read_line_stdin()
+    line = sin.read_line()
     if line == nil
       return nil
     end
@@ -138,7 +189,7 @@ def read_lsp_message() -> String?
   if content_len < 0
     return nil
   end
-  read_exact_stdin(content_len.to_usize)
+  sin.read_exact(content_len.to_usize)
 end
 
 def make_pos(line0: I64, col0: I64) -> JsonValue
@@ -272,6 +323,83 @@ def percent_decode_uri(s: String) -> String
   out.as_slice.to_string
 end
 
+def canon_path_lsp(p: String) -> String
+  if p.len == 0
+    return ""
+  end
+  rp = os.realpath_os(p)
+  if rp.len > 0
+    return rp
+  end
+  p
+end
+
+def path_to_uri_lsp(p: String) -> String
+  if str.starts_with(p, "file://")
+    return p
+  end
+  cp = canon_path_lsp(p)
+  norm = Array[U8].new()
+  i: Usize = 0
+  while i < cp.len
+    b = cp[i]
+    if b == '\\'
+      norm.push('/')
+    else
+      norm.push(b)
+    end
+    i += 1
+  end
+  s = norm.as_slice.to_string
+  if s.len >= 2 and s[1] == ':'
+    return "file:///#{s}"
+  end
+  if s.len > 0 and s[0] == '/'
+    return "file://#{s}"
+  end
+  "file:///#{s}"
+end
+
+def line_len_lsp(src: String, line0: I64) -> I64
+  lines = str.split(src, '\n')
+  if line0 < 0 or line0.to_usize >= lines.len
+    return 1
+  end
+  l = lines[line0.to_usize]
+  n = l.len
+  if n > 0 and l[n - 1] == '\r'
+    n -= 1
+  end
+  if n == 0
+    return 1
+  end
+  n.to_i64
+end
+
+def find_word_col_lsp(src: String, line0: I64, word: String) -> I64
+  lines = str.split(src, '\n')
+  if line0 < 0 or line0.to_usize >= lines.len or word.len == 0
+    return 0
+  end
+  ln = lines[line0.to_usize]
+  if word.len > ln.len
+    return 0
+  end
+  i: Usize = 0
+  lim = ln.len - word.len
+  while i <= lim
+    if ln.slice(i, i + word.len).to_string == word
+      left_ok = (i == 0 or !is_word_byte(ln[i - 1]))
+      right_ok = (i + word.len == ln.len or !is_word_byte(ln[i + word.len]))
+      if left_ok and right_ok
+        return i.to_i64
+      end
+    end
+    i += 1
+  end
+  0
+end
+
 def uri_to_path(uri: String) -> String
   if str.starts_with(uri, "file://localhost/")
     p = percent_decode_uri(uri.slice(16, uri.len).to_string)
@@ -353,10 +481,14 @@ end
 def find_project_root_lsp(file_path: String) -> String
   cur = path_dir_lsp(file_path)
   depth: I32 = 0
-  while depth < 12
+  while depth < 256
     cand = "h.toml"
     if cur != "."
-      cand = "#{cur}/h.toml"
+      if cur == "/"
+        cand = "/h.toml"
+      else
+        cand = "#{cur}/h.toml"
+      end
     end
     if fs.exists(cand)
       return cur
@@ -382,13 +514,15 @@ class LspLoader
   dep_names: Array[String]
   dep_dirs: Array[String]
   search_dirs: Array[String]
+  overlay_docs: StrMap
   h_home: String
   target_info: TargetInfo
   ok: Bool
   err_msg: String?
   err_line: I64
+  err_col: I64
 
-  def initialize()
+  def initialize(@overlay_docs: StrMap)
     @mods = Array[ModuleAst].new()
     @loaded_paths = Array[String].new()
     @loaded_ids = Array[I32].new()
@@ -401,6 +535,7 @@ class LspLoader
     @ok = true
     @err_msg = nil
     @err_line = 1
+    @err_col = 1
   end
 
   def discover_project(file_path: String) -> Void
@@ -412,20 +547,34 @@ class LspLoader
         src_d = "#{proj}/src"
       end
       if fs.is_dir(src_d)
-        @search_dirs.push(src_d)
+        @search_dirs.push(canon_path_lsp(src_d))
       end
     end
   end
 
   def find_loaded(path: String) -> I32
+    cp = canon_path_lsp(path)
     i: Usize = 0
     while i < @loaded_paths.len
-      if @loaded_paths[i] == path
+      if @loaded_paths[i] == cp
         return @loaded_ids[i]
       end
       i += 1
     end
     -1
+  end
+
+  def read_overlay_or_disk(path: String) -> String?
+    cp = canon_path_lsp(path)
+    ov = @overlay_docs.get(cp)
+    if ov != nil
+      return ov
+    end
+    ov2 = @overlay_docs.get(path)
+    if ov2 != nil
+      return ov2
+    end
+    fs.read_file(path)
   end
 
   def resolve_imp(parent_dir: String, imp_path: String) -> String
@@ -510,30 +659,39 @@ class LspLoader
   end
 
   def load_text(file_path: String, text: String, is_entry: Bool) -> I32
-    ex = self.find_loaded(file_path)
+    cp_self = canon_path_lsp(file_path)
+    ex = self.find_loaded(cp_self)
     if ex >= 0
       return ex
     end
     vi: Usize = 0
     while vi < @visiting.len
-      if @visiting[vi] == file_path
+      if @visiting[vi] == cp_self
         if @err_msg == nil
           @err_msg = "import cycle involving '#{file_path}'"
           @err_line = 1
+          @err_col = 1
         end
         @ok = false
         return -1
       end
       vi += 1
     end
-    @visiting.push(file_path)
+    @visiting.push(cp_self)
     lex = Lexer.new(text)
     toks = lex.tokenize_all()
     lerr = lex.err_msg
     if lerr != nil
       if @err_msg == nil
-        @err_msg = "lex error in '#{file_path}': #{lerr}"
-        @err_line = 1
+        if is_entry
+          @err_msg = lerr
+          @err_line = lex.err_line
+          @err_col = lex.err_col
+        else
+          @err_msg = "lex error in '#{file_path}':#{lex.err_line}: #{lerr}"
+          @err_line = 1
+          @err_col = 1
+        end
       end
       @ok = false
       _ = @visiting.pop
@@ -541,36 +699,45 @@ class LspLoader
     end
     mname = "main"
     if !is_entry
-      mname = path_stem_lsp(file_path)
+      mname = path_stem_lsp(cp_self)
     end
     p = Parser.new(toks)
-    m = p.parse_module(-1, mname, file_path, is_entry)
+    m = p.parse_module(-1, mname, cp_self, is_entry)
     m.source = text
     perr = p.err_msg
     if perr != nil
       if @err_msg == nil
-        @err_msg = "parse error in '#{file_path}': #{perr}"
-        @err_line = 1
+        if is_entry
+          @err_msg = perr
+          @err_line = p.err_line
+          @err_col = p.err_col
+        else
+          @err_msg = "parse error in '#{file_path}':#{p.err_line}: #{perr}"
+          @err_line = 1
+          @err_col = 1
+        end
       end
       @ok = false
       _ = @visiting.pop
       return -1
     end
-    pdir = path_dir_lsp(file_path)
+    pdir = path_dir_lsp(cp_self)
     active_imports = Array[ImportDecl].new()
     ii: Usize = 0
     while ii < m.imports.len
       imp = m.imports[ii]
       if ast.eval_cfg(imp.cfg, @target_info)
-        cp = self.resolve_imp(pdir, imp.path)
-        csrc = fs.read_file(cp)
+        cp = canon_path_lsp(self.resolve_imp(pdir, imp.path))
+        csrc = self.read_overlay_or_disk(cp)
         if csrc == nil
           if @err_msg == nil
             @err_msg = "cannot resolve import '#{imp.path}'"
             if is_entry
               @err_line = imp.line
+              @err_col = 1
             else
               @err_line = 1
+              @err_col = 1
             end
           end
           @ok = false
@@ -581,6 +748,7 @@ class LspLoader
         if cid < 0
           if is_entry and @err_msg != nil and @err_line <= 1
             @err_line = imp.line
+            @err_col = 1
           end
           @ok = false
           _ = @visiting.pop
@@ -606,79 +774,97 @@ class LspLoader
       end
     end
     @mods.push(m)
-    @loaded_paths.push(file_path)
+    @loaded_paths.push(cp_self)
     @loaded_ids.push(mid)
     mid
   end
 end
 
-def publish_diagnostics(uri: String, text: String) -> Void
-  diags = Array[JsonValue].new()
-  lex = Lexer.new(text)
-  toks = lex.tokenize_all()
-  lerr = lex.err_msg
-  if lerr != nil
-    d = json.j_obj([
-      JsonField.new("range", make_range(lex.err_line - 1, lex.err_col - 1, lex.err_col)),
-      JsonField.new("severity", json.j_int(1)),
-      JsonField.new("source", json.j_str("hlc")),
-      JsonField.new("message", json.j_str(lerr))
-    ])
-    diags.push(d)
-  else
-    p = Parser.new(toks)
-    _ = p.parse_module(0, "doc", uri, true)
-    perr = p.err_msg
-    if perr != nil
-      d = json.j_obj([
-        JsonField.new("range", make_range(p.err_line - 1, p.err_col - 1, p.err_col)),
-        JsonField.new("severity", json.j_int(1)),
-        JsonField.new("source", json.j_str("hlc")),
-        JsonField.new("message", json.j_str(perr))
-      ])
-      diags.push(d)
-    else
-      fpath = uri_to_path(uri)
-      ldr = LspLoader.new()
-      ldr.discover_project(fpath)
-      eid = ldr.load_text(fpath, text, true)
-      if eid >= 0 and ldr.ok
-        tc = TypeChecker.new()
-        tc.check_modules(ldr.mods)
-        ti: Usize = 0
-        while ti < tc.diags.len
-          td = tc.diags[ti]
-          if td.file_path == fpath
-            ln0 = td.line - 1
-            if ln0 < 0
-              ln0 = 0
-            end
-            d = json.j_obj([
-              JsonField.new("range", make_range(ln0, 0, 80)),
-              JsonField.new("severity", json.j_int(1)),
-              JsonField.new("source", json.j_str("hlc")),
-              JsonField.new("message", json.j_str(td.msg))
-            ])
-            diags.push(d)
-          end
-          ti += 1
-        end
-      else
-        ierr = ldr.err_msg
-        if ierr != nil
-          iln0 = ldr.err_line - 1
-          if iln0 < 0
-            iln0 = 0
-          end
-          d = json.j_obj([
-            JsonField.new("range", make_range(iln0, 0, 80)),
-            JsonField.new("severity", json.j_int(1)),
-            JsonField.new("source", json.j_str("hlc")),
-            JsonField.new("message", json.j_str(ierr))
-          ])
-          diags.push(d)
+def find_import_line_for_file(ldr: LspLoader, entry_idx: I32, target_file: String) -> I64
+  if entry_idx < 0 or entry_idx.to_usize >= ldr.mods.len
+    return 1
+  end
+  em = ldr.mods[entry_idx.to_usize]
+  tf = canon_path_lsp(target_file)
+  i: Usize = 0
+  while i < em.import_ids.len
+    cid = em.import_ids[i]
+    if cid >= 0 and cid.to_usize < ldr.mods.len
+      if ldr.mods[cid.to_usize].file_path == tf
+        if i < em.imports.len
+          return em.imports[i].line
         end
       end
+    end
+    i += 1
+  end
+  1
+end
+
+def publish_diagnostics(uri: String, text: String, overlay: StrMap) -> Void
+  diags = Array[JsonValue].new()
+  fpath = canon_path_lsp(uri_to_path(uri))
+  ldr = LspLoader.new(overlay)
+  ldr.discover_project(fpath)
+  eid = ldr.load_text(fpath, text, true)
+  if eid >= 0 and ldr.ok
+    tc = TypeChecker.new()
+    tc.check_modules(ldr.mods)
+    ti: Usize = 0
+    while ti < tc.diags.len
+      td = tc.diags[ti]
+      td_path = canon_path_lsp(td.file_path)
+      if td_path == fpath
+        ln0 = td.line - 1
+        if ln0 < 0
+          ln0 = 0
+        end
+        d = json.j_obj([
+          JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
+          JsonField.new("severity", json.j_int(1)),
+          JsonField.new("source", json.j_str("hlc")),
+          JsonField.new("message", json.j_str(td.msg))
+        ])
+        diags.push(d)
+      else
+        imp_ln = find_import_line_for_file(ldr, eid, td_path)
+        ln0 = imp_ln - 1
+        if ln0 < 0
+          ln0 = 0
+        end
+        d = json.j_obj([
+          JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
+          JsonField.new("severity", json.j_int(1)),
+          JsonField.new("source", json.j_str("hlc")),
+          JsonField.new("message", json.j_str("In #{td.file_path}:#{td.line}: #{td.msg}"))
+        ])
+        diags.push(d)
+      end
+      ti += 1
+    end
+  else
+    ierr = ldr.err_msg
+    if ierr != nil
+      iln0 = ldr.err_line - 1
+      if iln0 < 0
+        iln0 = 0
+      end
+      icol0 = ldr.err_col - 1
+      if icol0 < 0
+        icol0 = 0
+      end
+      end_c = icol0 + 1
+      llen = line_len_lsp(text, iln0)
+      if icol0 == 0 and llen > 0
+        end_c = llen
+      end
+      d = json.j_obj([
+        JsonField.new("range", make_range(iln0, icol0, end_c)),
+        JsonField.new("severity", json.j_int(1)),
+        JsonField.new("source", json.j_str("hlc")),
+        JsonField.new("message", json.j_str(ierr))
+      ])
+      diags.push(d)
     end
   end
 
@@ -691,6 +877,85 @@ def publish_diagnostics(uri: String, text: String) -> Void
     ]))
   ])
   send_lsp(notif)
+end
+
+def format_type_lsp(t: TypeRef?) -> String
+  if t == nil
+    return "Void"
+  end
+  match t.kind
+  when .void_t
+    "Void"
+  when .bool_t
+    "Bool"
+  when .i8_t
+    "I8"
+  when .i16_t
+    "I16"
+  when .i32_t
+    "I32"
+  when .i64_t
+    "I64"
+  when .isize_t
+    "Isize"
+  when .u8_t
+    "U8"
+  when .u16_t
+    "U16"
+  when .u32_t
+    "U32"
+  when .u64_t
+    "U64"
+  when .usize_t
+    "Usize"
+  when .f32_t
+    "F32"
+  when .f64_t
+    "F64"
+  when .string_t
+    "String"
+  when .arena_t
+    "Arena"
+  when .va_list_t
+    "VaList"
+  when .ptr_t
+    "Ptr[#{format_type_lsp(t.inner)}]"
+  when .array_t
+    "Array[#{format_type_lsp(t.inner)}]"
+  when .slice_t
+    "Slice[#{format_type_lsp(t.inner)}]"
+  when .static_array_t
+    "StaticArray[#{format_type_lsp(t.inner)}, #{t.arr_len}]"
+  when .opt_t
+    "#{format_type_lsp(t.inner)}?"
+  when .fn_t
+    pre = ""
+    if t.fn_nogc
+      pre = "@[nogc] "
+    end
+    ps = Array[String].new()
+    pi: Usize = 0
+    while pi < t.fn_params.len
+      ps.push(format_type_lsp(t.fn_params[pi]))
+      pi += 1
+    end
+    "#{pre}Fn(#{str.join(ps, ", ")}) -> #{format_type_lsp(t.fn_ret)}"
+  when .named_t
+    base = t.name
+    if t.mod_alias.len > 0
+      base = "#{t.mod_alias}.#{t.name}"
+    end
+    if t.type_args.len > 0
+      ts = Array[String].new()
+      ti: Usize = 0
+      while ti < t.type_args.len
+        ts.push(format_type_lsp(t.type_args[ti]))
+        ti += 1
+      end
+      base = "#{base}[#{str.join(ts, ", ")}]"
+    end
+    base
+  end
 end
 
 def format_fn_sig(fd: FnDecl) -> String
@@ -727,25 +992,76 @@ def format_fn_sig(fd: FnDecl) -> String
     out = out + p.name
     pt = p.ty
     if pt != nil
-      out = out + ": " + ast.type_mangle(pt)
+      out = out + ": " + format_type_lsp(pt)
     end
     pi += 1
   end
-  out + ") -> " + ast.type_mangle(fd.ret)
+  out + ") -> " + format_type_lsp(fd.ret)
 end
 
-def make_doc_symbol(name: String, kind: I64, line1: I64) -> JsonValue
+def make_doc_symbol(name: String, kind: I64, line1: I64, col0: I64) -> JsonValue
   l0 = line1 - 1
   if l0 < 0
     l0 = 0
   end
-  r = make_range(l0, 0, name.len.to_i64)
+  c0 = col0
+  if c0 < 0
+    c0 = 0
+  end
+  r = make_range(l0, c0, c0 + name.len.to_i64)
   json.j_obj([
     JsonField.new("name", json.j_str(name)),
     JsonField.new("kind", json.j_int(kind)),
     JsonField.new("range", r),
     JsonField.new("selectionRange", r)
   ])
+end
+
+def load_lsp_context(uri: String, text: String, overlay: StrMap) -> LspLoader
+  fpath = canon_path_lsp(uri_to_path(uri))
+  ldr = LspLoader.new(overlay)
+  ldr.discover_project(fpath)
+  eid = ldr.load_text(fpath, text, true)
+  if eid < 0
+    m = parse_doc_ast(uri, text)
+    if m != nil
+      m.file_path = fpath
+      m.source = text
+      m.id = ldr.mods.len.to_i32
+      ldr.mods.push(m)
+      ldr.loaded_paths.push(fpath)
+      ldr.loaded_ids.push(m.id)
+    end
+  end
+  ldr
+end
+
+def find_entry_mod(ldr: LspLoader, fpath: String) -> ModuleAst?
+  cp = canon_path_lsp(fpath)
+  i: Usize = 0
+  while i < ldr.mods.len
+    if canon_path_lsp(ldr.mods[i].file_path) == cp
+      return ldr.mods[i]
+    end
+    i += 1
+  end
+  if ldr.mods.len > 0
+    return ldr.mods[ldr.mods.len - 1]
+  end
+  nil
+end
+
+def find_extern_line_lsp(src: String, name: String) -> I64
+  lines = str.split(src, '\n')
+  i: Usize = 0
+  while i < lines.len
+    t = str.trim(lines[i])
+    if str.starts_with(t, "extern ") and str.contains(t, "def #{name}(")
+      return i.to_i64 + 1
+    end
+    i += 1
+  end
+  1
 end
 
 def handle_document_symbols(uri: String, text: String) -> JsonValue
@@ -755,13 +1071,41 @@ def handle_document_symbols(uri: String, text: String) -> JsonValue
     return json.j_arr(syms)
   end
   i: Usize = 0
+  while i < m.globals.len
+    gd = m.globals[i]
+    gk: I64 = 13
+    if gd.is_const
+      gk = 14
+    end
+    c0 = find_word_col_lsp(text, gd.line - 1, gd.name)
+    syms.push(make_doc_symbol(gd.name, gk, gd.line, c0))
+    i += 1
+  end
+  i = 0
+  while i < m.externs.len
+    ex = m.externs[i]
+    ex_ln = find_extern_line_lsp(text, ex.name)
+    c0 = find_word_col_lsp(text, ex_ln - 1, ex.name)
+    syms.push(make_doc_symbol(ex.name, 12, ex_ln, c0))
+    i += 1
+  end
+  i = 0
   while i < m.interfaces.len
-    syms.push(make_doc_symbol(m.interfaces[i].name, 11, m.interfaces[i].line))
+    id_d = m.interfaces[i]
+    c0 = find_word_col_lsp(text, id_d.line - 1, id_d.name)
+    syms.push(make_doc_symbol(id_d.name, 11, id_d.line, c0))
     i += 1
   end
   i = 0
   while i < m.enums.len
-    syms.push(make_doc_symbol(m.enums[i].name, 10, m.enums[i].line))
+    ed = m.enums[i]
+    c0 = find_word_col_lsp(text, ed.line - 1, ed.name)
+    syms.push(make_doc_symbol(ed.name, 10, ed.line, c0))
+    vi: Usize = 0
+    while vi < ed.variants.len
+      syms.push(make_doc_symbol("#{ed.name}.#{ed.variants[vi].name}", 22, ed.line, c0))
+      vi += 1
+    end
     i += 1
   end
   i = 0
@@ -771,152 +1115,325 @@ def handle_document_symbols(uri: String, text: String) -> JsonValue
     if ad.is_class
       k = 5
     end
-    syms.push(make_doc_symbol(ad.name, k, ad.line))
+    ac0 = find_word_col_lsp(text, ad.line - 1, ad.name)
+    syms.push(make_doc_symbol(ad.name, k, ad.line, ac0))
+    fi: Usize = 0
+    while fi < ad.fields.len
+      syms.push(make_doc_symbol("#{ad.name}.#{ad.fields[fi].name}", 8, ad.line, ac0))
+      fi += 1
+    end
     mi: Usize = 0
     while mi < ad.methods.len
-      syms.push(make_doc_symbol("#{ad.name}.#{ad.methods[mi].name}", 6, ad.methods[mi].line))
+      md = ad.methods[mi]
+      mc0 = find_word_col_lsp(text, md.line - 1, md.name)
+      syms.push(make_doc_symbol("#{ad.name}.#{md.name}", 6, md.line, mc0))
       mi += 1
     end
     i += 1
   end
   i = 0
   while i < m.fns.len
-    syms.push(make_doc_symbol(m.fns[i].name, 12, m.fns[i].line))
+    fd = m.fns[i]
+    fc0 = find_word_col_lsp(text, fd.line - 1, fd.name)
+    syms.push(make_doc_symbol(fd.name, 12, fd.line, fc0))
     i += 1
   end
   json.j_arr(syms)
 end
 
-def handle_definition(uri: String, text: String, line0: I64, col0: I64) -> JsonValue
-  word = word_at_position(text, line0, col0)
-  if word.len == 0
-    return json.j_null()
+def dot_lhs_at_position(src: String, line0: I64, col0: I64) -> String
+  lines = str.split(src, '\n')
+  if line0 < 0 or line0.to_usize >= lines.len or col0 <= 0
+    return ""
   end
-  m = parse_doc_ast(uri, text)
-  if m == nil
-    return json.j_null()
+  ln = lines[line0.to_usize]
+  if ln.len == 0
+    return ""
   end
-  found_line: I64 = -1
+  pos = utf16_col_to_byte_offset(ln, col0)
+  if pos >= ln.len
+    pos = ln.len - 1
+  end
+  if !is_word_byte(ln[pos]) and pos > 0 and is_word_byte(ln[pos - 1])
+    pos -= 1
+  end
+  while pos > 0 and is_word_byte(ln[pos - 1])
+    pos -= 1
+  end
+  if pos < 2 or ln[pos - 1] != '.'
+    return ""
+  end
+  end_lhs = pos - 1
+  if !is_word_byte(ln[end_lhs - 1])
+    return ""
+  end
+  st = end_lhs
+  while st > 0 and is_word_byte(ln[st - 1])
+    st -= 1
+  end
+  ln.slice(st, end_lhs).to_string
+end
+
+def import_alias_name(imp: ImportDecl) -> String
+  if imp.alias.len > 0
+    return imp.alias
+  end
+  path_stem_lsp(imp.path)
+end
+
+def find_def_in_mod(m: ModuleAst, word: String) -> I64
   i: Usize = 0
   while i < m.fns.len
     if m.fns[i].name == word
-      found_line = m.fns[i].line
-      break
+      return m.fns[i].line
     end
     i += 1
   end
-  if found_line < 0
-    i = 0
-    while i < m.aggs.len
-      if m.aggs[i].name == word
-        found_line = m.aggs[i].line
-        break
-      end
-      mi: Usize = 0
-      while mi < m.aggs[i].methods.len
-        if m.aggs[i].methods[mi].name == word
-          found_line = m.aggs[i].methods[mi].line
-          break
-        end
-        mi += 1
-      end
-      if found_line >= 0
-        break
-      end
-      i += 1
+  i = 0
+  while i < m.globals.len
+    if m.globals[i].name == word
+      return m.globals[i].line
     end
+    i += 1
   end
-  if found_line < 0
-    i = 0
-    while i < m.enums.len
-      if m.enums[i].name == word
-        found_line = m.enums[i].line
-        break
-      end
-      i += 1
+  i = 0
+  while i < m.externs.len
+    if m.externs[i].name == word
+      return find_extern_line_lsp(m.source, m.externs[i].name)
     end
+    i += 1
   end
-  if found_line < 0
-    i = 0
-    while i < m.interfaces.len
-      if m.interfaces[i].name == word
-        found_line = m.interfaces[i].line
-        break
-      end
-      i += 1
+  i = 0
+  while i < m.aggs.len
+    if m.aggs[i].name == word
+      return m.aggs[i].line
     end
+    mi: Usize = 0
+    while mi < m.aggs[i].methods.len
+      if m.aggs[i].methods[mi].name == word
+        return m.aggs[i].methods[mi].line
+      end
+      mi += 1
+    end
+    fi: Usize = 0
+    while fi < m.aggs[i].fields.len
+      if m.aggs[i].fields[fi].name == word
+        return m.aggs[i].line
+      end
+      fi += 1
+    end
+    i += 1
   end
-  if found_line < 0
-    return json.j_null()
+  i = 0
+  while i < m.enums.len
+    if m.enums[i].name == word
+      return m.enums[i].line
+    end
+    vi: Usize = 0
+    while vi < m.enums[i].variants.len
+      if m.enums[i].variants[vi].name == word
+        return m.enums[i].line
+      end
+      vi += 1
+    end
+    i += 1
   end
-  json.j_obj([
-    JsonField.new("uri", json.j_str(uri)),
-    JsonField.new("range", make_range(found_line - 1, 0, word.len.to_i64))
-  ])
+  i = 0
+  while i < m.interfaces.len
+    if m.interfaces[i].name == word
+      return m.interfaces[i].line
+    end
+    i += 1
+  end
+  -1
 end
 
-def handle_hover(uri: String, text: String, line0: I64, col0: I64) -> JsonValue
+def handle_definition(uri: String, text: String, line0: I64, col0: I64, overlay: StrMap) -> JsonValue
   word = word_at_position(text, line0, col0)
   if word.len == 0
     return json.j_null()
   end
-  m = parse_doc_ast(uri, text)
-  if m == nil
+  ldr = load_lsp_context(uri, text, overlay)
+  if ldr.mods.len == 0
+    return json.j_null()
+  end
+  entry_m = find_entry_mod(ldr, uri_to_path(uri))
+  lhs = dot_lhs_at_position(text, line0, col0)
+  if lhs.len > 0 and entry_m != nil
+    ii: Usize = 0
+    while ii < entry_m.imports.len
+      if import_alias_name(entry_m.imports[ii]) == lhs and ii < entry_m.import_ids.len
+        cid = entry_m.import_ids[ii]
+        if cid >= 0 and cid.to_usize < ldr.mods.len
+          tm = ldr.mods[cid.to_usize]
+          fl = find_def_in_mod(tm, word)
+          if fl >= 0
+            c0 = find_word_col_lsp(tm.source, fl - 1, word)
+            return json.j_obj([
+              JsonField.new("uri", json.j_str(path_to_uri_lsp(tm.file_path))),
+              JsonField.new("range", make_range(fl - 1, c0, c0 + word.len.to_i64))
+            ])
+          end
+        end
+      end
+      ii += 1
+    end
+  end
+
+  if entry_m != nil
+    fl = find_def_in_mod(entry_m, word)
+    if fl >= 0
+      c0 = find_word_col_lsp(text, fl - 1, word)
+      return json.j_obj([
+        JsonField.new("uri", json.j_str(uri)),
+        JsonField.new("range", make_range(fl - 1, c0, c0 + word.len.to_i64))
+      ])
+    end
+  end
+  mi: Usize = ldr.mods.len
+  while mi > 0
+    mi -= 1
+    tm = ldr.mods[mi]
+    fl = find_def_in_mod(tm, word)
+    if fl >= 0
+      c0 = find_word_col_lsp(tm.source, fl - 1, word)
+      turi = uri
+      if entry_m == nil or tm.id != entry_m.id
+        turi = path_to_uri_lsp(tm.file_path)
+      end
+      return json.j_obj([
+        JsonField.new("uri", json.j_str(turi)),
+        JsonField.new("range", make_range(fl - 1, c0, c0 + word.len.to_i64))
+      ])
+    end
+  end
+  json.j_null()
+end
+
+def find_hover_in_mod(m: ModuleAst, word: String) -> String
+  i: Usize = 0
+  while i < m.fns.len
+    if m.fns[i].name == word
+      return format_fn_sig(m.fns[i])
+    end
+    i += 1
+  end
+  i = 0
+  while i < m.globals.len
+    gd = m.globals[i]
+    if gd.name == word
+      kw = "var"
+      if gd.is_const
+        kw = "const"
+      end
+      return "#{kw} #{gd.name}: #{format_type_lsp(gd.ty)}"
+    end
+    i += 1
+  end
+  i = 0
+  while i < m.externs.len
+    ex = m.externs[i]
+    if ex.name == word
+      ps = Array[String].new()
+      pi: Usize = 0
+      while pi < ex.params.len
+        p = ex.params[pi]
+        ps.push("#{p.name}: #{format_type_lsp(p.ty)}")
+        pi += 1
+      end
+      return "extern def #{ex.name}(#{str.join(ps, ", ")}) -> #{format_type_lsp(ex.ret)}"
+    end
+    i += 1
+  end
+  i = 0
+  while i < m.aggs.len
+    ad = m.aggs[i]
+    if ad.name == word
+      kw = "struct"
+      if ad.is_class
+        kw = "class"
+      end
+      return "#{kw} #{ad.name} (#{ad.fields.len} fields, #{ad.methods.len} methods)"
+    end
+    mi: Usize = 0
+    while mi < ad.methods.len
+      if ad.methods[mi].name == word
+        return "#{ad.name}.#{format_fn_sig(ad.methods[mi])}"
+      end
+      mi += 1
+    end
+    fi: Usize = 0
+    while fi < ad.fields.len
+      if ad.fields[fi].name == word
+        return "#{ad.name}.#{ad.fields[fi].name}: #{format_type_lsp(ad.fields[fi].ty)}"
+      end
+      fi += 1
+    end
+    i += 1
+  end
+  i = 0
+  while i < m.enums.len
+    ed = m.enums[i]
+    if ed.name == word
+      return "enum #{ed.name} (#{ed.variants.len} variants)"
+    end
+    vi: Usize = 0
+    while vi < ed.variants.len
+      if ed.variants[vi].name == word
+        return "enum #{ed.name}.#{ed.variants[vi].name}"
+      end
+      vi += 1
+    end
+    i += 1
+  end
+  i = 0
+  while i < m.interfaces.len
+    if m.interfaces[i].name == word
+      return "interface #{m.interfaces[i].name} (#{m.interfaces[i].methods.len} methods)"
+    end
+    i += 1
+  end
+  ""
+end
+
+def handle_hover(uri: String, text: String, line0: I64, col0: I64, overlay: StrMap) -> JsonValue
+  word = word_at_position(text, line0, col0)
+  if word.len == 0
+    return json.j_null()
+  end
+  ldr = load_lsp_context(uri, text, overlay)
+  if ldr.mods.len == 0
     return json.j_null()
   end
   info = ""
-  i: Usize = 0
-  while i < m.fns.len
-    if m.fns[i].name == word
-      info = format_fn_sig(m.fns[i])
-      break
+  entry_m = find_entry_mod(ldr, uri_to_path(uri))
+  lhs = dot_lhs_at_position(text, line0, col0)
+  if lhs.len > 0 and entry_m != nil
+    ii: Usize = 0
+    while ii < entry_m.imports.len
+      if import_alias_name(entry_m.imports[ii]) == lhs and ii < entry_m.import_ids.len
+        cid = entry_m.import_ids[ii]
+        if cid >= 0 and cid.to_usize < ldr.mods.len
+          info = find_hover_in_mod(ldr.mods[cid.to_usize], word)
+          if info.len > 0
+            break
+          end
+        end
+      end
+      ii += 1
     end
-    i += 1
+  end
+  if info.len == 0 and entry_m != nil
+    info = find_hover_in_mod(entry_m, word)
   end
   if info.len == 0
-    i = 0
-    while i < m.aggs.len
-      ad = m.aggs[i]
-      if ad.name == word
-        kw = "struct"
-        if ad.is_class
-          kw = "class"
-        end
-        info = "#{kw} #{ad.name} (#{ad.fields.len} fields, #{ad.methods.len} methods)"
-        break
-      end
-      mi: Usize = 0
-      while mi < ad.methods.len
-        if ad.methods[mi].name == word
-          info = "#{ad.name}.#{format_fn_sig(ad.methods[mi])}"
-          break
-        end
-        mi += 1
-      end
+    mi: Usize = ldr.mods.len
+    while mi > 0
+      mi -= 1
+      info = find_hover_in_mod(ldr.mods[mi], word)
       if info.len > 0
         break
       end
-      i += 1
-    end
-  end
-  if info.len == 0
-    i = 0
-    while i < m.enums.len
-      if m.enums[i].name == word
-        info = "enum #{m.enums[i].name} (#{m.enums[i].variants.len} variants)"
-        break
-      end
-      i += 1
-    end
-  end
-  if info.len == 0
-    i = 0
-    while i < m.interfaces.len
-      if m.interfaces[i].name == word
-        info = "interface #{m.interfaces[i].name} (#{m.interfaces[i].methods.len} methods)"
-        break
-      end
-      i += 1
     end
   end
   if info.len == 0
@@ -937,41 +1454,166 @@ def make_comp_item(label: String, kind: I64) -> JsonValue
   ])
 end
 
-def handle_completion(uri: String, text: String) -> JsonValue
+def match_comp_prefix(label: String, pref: String) -> Bool
+  if pref.len == 0
+    return true
+  end
+  starts_with_ci(label, pref)
+end
+
+def add_comp_unique(items: Array[JsonValue], seen: Array[String], label: String, kind: I64, pref: String) -> Void
+  if !match_comp_prefix(label, pref)
+    return
+  end
+  i: Usize = 0
+  while i < seen.len
+    if seen[i] == label
+      return
+    end
+    i += 1
+  end
+  seen.push(label)
+  items.push(make_comp_item(label, kind))
+end
+
+def add_mod_comps(items: Array[JsonValue], seen: Array[String], m: ModuleAst, pref: String) -> Void
+  i: Usize = 0
+  while i < m.fns.len
+    add_comp_unique(items, seen, m.fns[i].name, 3, pref)
+    i += 1
+  end
+  i = 0
+  while i < m.globals.len
+    gk: I64 = 6
+    if m.globals[i].is_const
+      gk = 21
+    end
+    add_comp_unique(items, seen, m.globals[i].name, gk, pref)
+    i += 1
+  end
+  i = 0
+  while i < m.externs.len
+    add_comp_unique(items, seen, m.externs[i].name, 3, pref)
+    i += 1
+  end
+  i = 0
+  while i < m.aggs.len
+    add_comp_unique(items, seen, m.aggs[i].name, 7, pref)
+    i += 1
+  end
+  i = 0
+  while i < m.enums.len
+    add_comp_unique(items, seen, m.enums[i].name, 13, pref)
+    i += 1
+  end
+  i = 0
+  while i < m.interfaces.len
+    add_comp_unique(items, seen, m.interfaces[i].name, 8, pref)
+    i += 1
+  end
+end
+
+def handle_completion(uri: String, text: String, line0: I64, col0: I64, overlay: StrMap) -> JsonValue
   items = Array[JsonValue].new()
-  kws = ["def", "mut", "struct", "class", "enum", "interface", "const", "if", "elsif", "else", "unless", "while", "match", "when", "return", "defer", "with_arena", "import", "extern", "end"]
+  seen = Array[String].new()
+
+  lines = str.split(text, '\n')
+  in_dot = false
+  dot_lhs = ""
+  pref = ""
+  if line0 >= 0 and line0.to_usize < lines.len
+    ln = lines[line0.to_usize]
+    cur_pos = utf16_col_to_byte_offset(ln, col0)
+    if cur_pos > ln.len
+      cur_pos = ln.len
+    end
+    wstart = cur_pos
+    while wstart > 0 and is_word_byte(ln[wstart - 1])
+      wstart -= 1
+    end
+    pref = ln.slice(wstart, cur_pos).to_string
+    if wstart > 0 and ln[wstart - 1] == '.'
+      in_dot = true
+      lhs_end = wstart - 1
+      lhs_st = lhs_end
+      while lhs_st > 0 and is_word_byte(ln[lhs_st - 1])
+        lhs_st -= 1
+      end
+      dot_lhs = ln.slice(lhs_st, lhs_end).to_string
+    end
+  end
+
+  ldr = load_lsp_context(uri, text, overlay)
+  entry_m = find_entry_mod(ldr, uri_to_path(uri))
+
+  if in_dot
+    if dot_lhs.len > 0 and entry_m != nil
+      ii: Usize = 0
+      while ii < entry_m.imports.len
+        if import_alias_name(entry_m.imports[ii]) == dot_lhs and ii < entry_m.import_ids.len
+          cid = entry_m.import_ids[ii]
+          if cid >= 0 and cid.to_usize < ldr.mods.len
+            add_mod_comps(items, seen, ldr.mods[cid.to_usize], pref)
+          end
+        end
+        ii += 1
+      end
+      mi: Usize = 0
+      while mi < ldr.mods.len
+        tm = ldr.mods[mi]
+        ai: Usize = 0
+        while ai < tm.aggs.len
+          ad = tm.aggs[ai]
+          if ad.name == dot_lhs
+            fi: Usize = 0
+            while fi < ad.fields.len
+              add_comp_unique(items, seen, ad.fields[fi].name, 5, pref)
+              fi += 1
+            end
+            mdi: Usize = 0
+            while mdi < ad.methods.len
+              add_comp_unique(items, seen, ad.methods[mdi].name, 2, pref)
+              mdi += 1
+            end
+          end
+          ai += 1
+        end
+        ei: Usize = 0
+        while ei < tm.enums.len
+          ed = tm.enums[ei]
+          if ed.name == dot_lhs
+            vi: Usize = 0
+            while vi < ed.variants.len
+              add_comp_unique(items, seen, ed.variants[vi].name, 20, pref)
+              vi += 1
+            end
+          end
+          ei += 1
+        end
+        mi += 1
+      end
+    end
+    return json.j_arr(items)
+  end
+
+  kws = ["def", "mut", "pub", "struct", "class", "union", "enum", "interface", "const", "if", "elsif", "else", "unless", "while", "for", "in", "break", "next", "match", "when", "return", "defer", "with_arena", "import", "extern", "do", "and", "or", "not", "true", "false", "nil", "unsafe", "as", "is", "self", "end"]
   i: Usize = 0
   while i < kws.len
-    items.push(make_comp_item(kws[i], 14))
+    add_comp_unique(items, seen, kws[i], 14, pref)
     i += 1
   end
-  btys = ["I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Void", "String", "Array", "Slice", "StaticArray", "Ptr", "Arena", "Result"]
+  btys = ["I8", "I16", "I32", "I64", "Isize", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Void", "String", "Array", "Slice", "StaticArray", "Ptr", "Arena", "VaList", "Fn", "Result"]
   i = 0
   while i < btys.len
-    items.push(make_comp_item(btys[i], 25))
+    add_comp_unique(items, seen, btys[i], 25, pref)
     i += 1
   end
-  m = parse_doc_ast(uri, text)
-  if m != nil
-    i = 0
-    while i < m.fns.len
-      items.push(make_comp_item(m.fns[i].name, 3))
-      i += 1
-    end
-    i = 0
-    while i < m.aggs.len
-      items.push(make_comp_item(m.aggs[i].name, 7))
-      i += 1
-    end
-    i = 0
-    while i < m.enums.len
-      items.push(make_comp_item(m.enums[i].name, 13))
-      i += 1
-    end
-    i = 0
-    while i < m.interfaces.len
-      items.push(make_comp_item(m.interfaces[i].name, 8))
-      i += 1
+  if entry_m != nil
+    add_mod_comps(items, seen, entry_m, pref)
+    ii: Usize = 0
+    while ii < entry_m.imports.len
+      add_comp_unique(items, seen, import_alias_name(entry_m.imports[ii]), 9, pref)
+      ii += 1
     end
   end
   json.j_arr(items)
@@ -999,19 +1641,26 @@ def send_error_response(id_val: JsonValue, code: I64, msg: String) -> Void
 end
 
 def main() -> I32
+  sin = LspStdinBuf.new()
   docs = StrMap.new()
+  doc_paths = StrMap.new()
   shutdown_req = false
 
   while true
-    raw = read_lsp_message()
+    raw = read_lsp_message(sin)
     if raw == nil
       break
     end
     parsed = json.parse(raw)
     match parsed
     when .err(_)
+      send_error_response(json.j_null(), -32700, "parse error")
       next
     when .ok(msg)
+      if json.as_obj(msg) == nil
+        send_error_response(json.j_null(), -32600, "invalid JSON-RPC request")
+        next
+      end
       method = json.obj_get_str(msg, "method") ?? ""
       id_opt = json.obj_get(msg, "id")
       params_opt = json.obj_get(msg, "params")
@@ -1036,6 +1685,7 @@ def main() -> I32
             JsonField.new("serverInfo", info)
           ]))
         end
+      elsif method == "initialized" or method == "$/cancelRequest"
       elsif method == "shutdown"
         shutdown_req = true
         if id_opt != nil
@@ -1053,7 +1703,8 @@ def main() -> I32
             uri = json.obj_get_str(td, "uri") ?? ""
             txt = json.obj_get_str(td, "text") ?? ""
             docs.set(uri, txt)
-            publish_diagnostics(uri, txt)
+            doc_paths.set(canon_path_lsp(uri_to_path(uri)), txt)
+            publish_diagnostics(uri, txt, doc_paths)
           end
         end
       elsif method == "textDocument/didChange"
@@ -1064,9 +1715,12 @@ def main() -> I32
             uri = json.obj_get_str(td, "uri") ?? ""
             carr = json.as_arr(changes)
             if carr != nil and carr.len > 0
-              txt = json.obj_get_str(carr[carr.len - 1], "text") ?? ""
-              docs.set(uri, txt)
-              publish_diagnostics(uri, txt)
+              txt_opt = json.obj_get_str(carr[carr.len - 1], "text")
+              if txt_opt != nil
+                docs.set(uri, txt_opt)
+                doc_paths.set(canon_path_lsp(uri_to_path(uri)), txt_opt)
+                publish_diagnostics(uri, txt_opt, doc_paths)
+              end
             end
           end
         end
@@ -1076,6 +1730,7 @@ def main() -> I32
           if td != nil
             uri = json.obj_get_str(td, "uri") ?? ""
             _ = docs.remove(uri)
+            _ = doc_paths.remove(canon_path_lsp(uri_to_path(uri)))
           end
         end
       elsif method == "textDocument/documentSymbol"
@@ -1103,7 +1758,7 @@ def main() -> I32
               line0 = json.obj_get_i64(pos, "line") ?? 0
               col0 = json.obj_get_i64(pos, "character") ?? 0
               txt = docs.get(uri) ?? ""
-              send_response(id_opt, handle_definition(uri, txt, line0, col0))
+              send_response(id_opt, handle_definition(uri, txt, line0, col0, doc_paths))
             else
               send_error_response(id_opt, -32602, "missing textDocument or position param")
             end
@@ -1121,7 +1776,7 @@ def main() -> I32
               line0 = json.obj_get_i64(pos, "line") ?? 0
               col0 = json.obj_get_i64(pos, "character") ?? 0
               txt = docs.get(uri) ?? ""
-              send_response(id_opt, handle_hover(uri, txt, line0, col0))
+              send_response(id_opt, handle_hover(uri, txt, line0, col0, doc_paths))
             else
               send_error_response(id_opt, -32602, "missing textDocument or position param")
             end
@@ -1133,10 +1788,17 @@ def main() -> I32
         if id_opt != nil
           if params_opt != nil
             td = json.obj_get(params_opt, "textDocument")
+            pos = json.obj_get(params_opt, "position")
             if td != nil
               uri = json.obj_get_str(td, "uri") ?? ""
+              line0: I64 = 0
+              col0: I64 = 0
+              if pos != nil
+                line0 = json.obj_get_i64(pos, "line") ?? 0
+                col0 = json.obj_get_i64(pos, "character") ?? 0
+              end
               txt = docs.get(uri) ?? ""
-              send_response(id_opt, handle_completion(uri, txt))
+              send_response(id_opt, handle_completion(uri, txt, line0, col0, doc_paths))
             else
               send_error_response(id_opt, -32602, "missing textDocument param")
             end

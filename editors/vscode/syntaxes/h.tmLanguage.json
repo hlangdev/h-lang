@@ -22,7 +22,7 @@
     },
     "attributes": {
       "name": "meta.attribute.h",
-      "match": "@\\[[a-zA-Z0-9_(),\\s]+\\]"
+      "match": "@\\[(?:[^\\]\"]|\"(?:\\\\.|[^\"\\\\])*\")*\\]"
     },
     "strings": {
       "name": "string.quoted.double.h",
@@ -49,7 +49,7 @@
     },
     "keywords": {
       "name": "keyword.control.h",
-      "match": "\\b(def|mut|end|struct|class|enum|interface|const|if|elsif|else|unless|while|for|in|match|when|break|next|return|extern|import|as|and|or|not|do|with_arena|defer|fn|yield)\\b"
+      "match": "\\b(def|mut|end|struct|union|class|enum|interface|const|if|elsif|else|unless|while|for|in|match|when|break|next|return|extern|import|and|or|not|do|with_arena|defer|fn|yield)\\b"
     },
     "constants": {
       "name": "constant.language.h",
@@ -76,7 +76,7 @@
     },
     "operators": {
       "name": "keyword.operator.h",
-      "match": "(\\.\\.=|\\.\\.|&\\.|\\.\\*|\\?\\?|->|<<|>>|==|!=|<=|>=|\\+=|-=|\\*=|/=|&&|\\|\\||[=+\\-*/%<>!&|^~?])"
+      "match": "(\\.\\.\\.|\\.\\.=|\\.\\.|&\\.|\\.\\*|\\?\\?|->|<<=|>>=|<<|>>|==|!=|<=|>=|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|&&|\\|\\||[=+\\-*/%<>!&|^~?])"
     }
   }
 }

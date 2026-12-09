@@ -69,6 +69,11 @@ void hl_os_write_stderr(const char *data, size_t len);
 void hl_os_write_stdout(const char *data, size_t len);
 void hl_os_flush_stdout(void);
 void hl_os_write_stdout_line(const char *data, size_t len);
+void *hl_os_fopen_utf8(const char *path, const char *mode);
+int32_t hl_os_remove_utf8(const char *path);
+#ifndef _WIN32
+void hl_os_ignore_sigpipe_for_tls(void);
+#endif
 int64_t hl_os_file_seek_end_tell(void *file_handle);
 int32_t hl_os_file_has_error(void *file_handle);
 int32_t hl_os_format_f64(double val, char *buf, size_t cap);
@@ -161,7 +166,10 @@ void *hl_gc_alloc(size_t size);
 void *hl_gc_alloc_atomic(size_t size);
 void *hl_gc_alloc_typed(size_t size, uint64_t ptr_mask);
 void hl_gc_notify_multithreaded(void);
+void hl_gc_notify_multithreaded_locked(void);
 void hl_gc_add_root(void *ptr, size_t size);
+void hl_gc_add_thread_root(void *ptr, size_t size);
+void hl_gc_register_tls_roots_fn(void (*cb)(void));
 void hl_gc_remove_root(void *ptr);
 void hl_gc_collect(void);
 size_t hl_gc_live_bytes(void);
@@ -172,6 +180,8 @@ void hl_os_gc_init(void);
 void hl_os_gc_set_multithreaded(void);
 void hl_os_gc_lock(void);
 void hl_os_gc_unlock(void);
+void hl_os_gc_add_thread_root(void *ptr, size_t size);
+void hl_os_gc_register_tls_roots_fn(void (*cb)(void));
 void hl_os_gc_stop_and_scan(HlGcMarkFn mark_cb);
 void hl_os_gc_stop_and_scan_ex(HlGcMarkFn mark_cb, HlGcMarkFn bump_cb);
 size_t hl_os_gc_thread_count(void);
@@ -234,7 +244,7 @@ int32_t hl_puts(const char *cstr);
 int32_t hl_puts_len(const char *ptr, size_t len);
 void hl_panic(const char *msg);
 
-/* Cross-platform dynamic library loader (POSIX dlopen / Win32 LoadLibraryA) */
+/* Cross-platform dynamic library loader (POSIX dlopen / Win32 LoadLibraryW) */
 void *hl_dlopen(const char *path, int32_t flags);
 void *hl_dlsym(void *handle, const char *symbol);
 int32_t hl_dlclose(void *handle);

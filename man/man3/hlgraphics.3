@@ -1,0 +1,49 @@
+.TH HLGRAPHICS 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hlgraphics \- 2D rendering, typography, and GPU graphics library for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIbuntatoes/hlgraphics@v0.1.0\fR
+.PP
+.B import "hlgraphics/canvas"
+.SH DESCRIPTION
+.B hlgraphics
+provides an \fB@[nogc]\fR ARGB8888 software canvas with SDF shapes, gradients, shadows, FreeType text rasterization (plus a built-in 8x8 fallback bitmap font), 3D projection helpers, and dynamic Vulkan WSI/device capability probing with AMD, NVIDIA, and Intel quirk profiles (MIT license).
+.SH MODULES
+.TP
+.B hlgraphics
+Package root importing all submodules (\fIsrc/lib.hln\fR).
+.TP
+.B hlgraphics/color
+ARGB8888 color math, alpha blending, interpolation, and dark/light themes.
+.TP
+.B hlgraphics/font8x8
+Embedded 8x8 ASCII fallback bitmap font.
+.TP
+.B hlgraphics/font
+Dynamic \fIlibfreetype.so.6\fR glyph rasterizer and alpha bitmap cache.
+.TP
+.B hlgraphics/canvas
+\fB@[nogc]\fR 2D framebuffer renderer, clip stack, gradients, shadows, and PPM export.
+.TP
+.B hlgraphics/gpu
+Dynamic \fIlibvulkan.so.1\fR probe and AMD / NVIDIA / Intel WSI quirk classification.
+.TP
+.B hlgraphics/render3d\fR, \fBhlgraphics/vk\fR, \fBhlgraphics/vk_shaders
+3D scene helpers, Vulkan rendering backend, and embedded shader wrappers.
+.SH INSTALL
+In a project initialized with \fBhlpkg seed\fR:
+.PP
+.RS
+hlpkg pin buntatoes/hlgraphics@v0.1.0
+.br
+hlpkg sync \-\-locked
+.RE
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlwin (3),
+.BR hlgui (3),
+.BR hlshaders (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

@@ -124,12 +124,8 @@ end
 
 @[nogc]
 def has_nul_byte(content: String) -> Bool
-  limit = content.len
-  if limit > 8192
-    limit = 8192
-  end
   i: Usize = 0
-  while i < limit
+  while i < content.len
     if content[i] == 0
       return true
     end
@@ -259,7 +255,7 @@ def check_file_contents(fpath: String, content: String, opts: CheckOptions, rep:
     end
   end
 
-  if path.has_ext(fpath, ".json")
+  if str.to_lower(path.extension(fpath)) == ".json"
     jres = json.parse(content)
     match jres
     when .ok(_)
@@ -327,7 +323,7 @@ def check_target(target: String, opts: CheckOptions, rep: CheckReport) -> Result
     check_single_file(target, opts, rep)
     return Result[Bool, String].ok(true)
   end
-  Result[Bool, String].ok(true)
+  Result[Bool, String].err("unsupported target file type (FIFO/device/socket): '#{target}'")
 end
 
 def format_issue(iss: CheckIssue) -> String

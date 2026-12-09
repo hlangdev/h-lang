@@ -19,11 +19,11 @@ extern "C" def c_memset(dst: Ptr[Void], v: I32, n: Usize) -> Ptr[Void] = "memset
 extern "C" def c_memcmp(a: Ptr[Void], b: Ptr[Void], n: Usize) -> I32 = "memcmp"
 extern "C" def c_strlen(s: Ptr[U8]) -> Usize = "strlen"
 extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
-extern "C" def c_fopen(path: Ptr[U8], mode: Ptr[U8]) -> Ptr[Void]? = "fopen"
+extern "C" def hl_os_fopen_utf8(path: Ptr[U8], mode: Ptr[U8]) -> Ptr[Void]? = "hl_os_fopen_utf8"
+extern "C" def hl_os_remove_utf8(path: Ptr[U8]) -> I32 = "hl_os_remove_utf8"
 extern "C" def c_fclose(f: Ptr[Void]) -> I32 = "fclose"
 extern "C" def c_fread(ptr: Ptr[Void], sz: Usize, nmemb: Usize, f: Ptr[Void]) -> Usize = "fread"
 extern "C" def c_fwrite(ptr: Ptr[Void], sz: Usize, nmemb: Usize, f: Ptr[Void]) -> Usize = "fwrite"
-extern "C" def c_remove(path: Ptr[U8]) -> I32 = "remove"
 extern "C" def c_abort() -> Void = "abort"
 
 @[repr(C)]
@@ -115,7 +115,7 @@ def hl_read_file(path: Ptr[U8]?, out_len: Ptr[Usize]?) -> Ptr[U8]?
     return nil
   end
   if path != nil
-    f = c_fopen(path, "rb")
+    f = hl_os_fopen_utf8(path, "rb")
     if f == nil
       return nil
     end
@@ -142,8 +142,13 @@ def hl_read_file(path: Ptr[U8]?, out_len: Ptr[Usize]?) -> Ptr[U8]?
       while true
         rem = cap - len
         if rem == 0
+          usize_max: Usize = ~(0.to_usize)
+          if cap > (usize_max >> 1) - 1
+            _ = c_fclose(f)
+            return nil
+          end
           new_cap = cap * 2
-          if new_cap <= cap
+          if new_cap <= cap or new_cap >= usize_max
             _ = c_fclose(f)
             return nil
           end
@@ -182,7 +187,7 @@ end
 @[nogc]
 def hl_write_file(path: Ptr[U8]?, data: Ptr[U8]?, len: Usize) -> I32
   if path != nil
-    f = c_fopen(path, "wb")
+    f = hl_os_fopen_utf8(path, "wb")
     if f != nil
       if len > 0
         if data != nil
@@ -204,7 +209,7 @@ end
 @[nogc]
 def hl_remove_file(path: Ptr[U8]?) -> I32
   if path != nil
-    if c_remove(path) == 0
+    if hl_os_remove_utf8(path) == 0
       return 0
     end
   end

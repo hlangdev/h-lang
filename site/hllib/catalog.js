@@ -1287,7 +1287,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.3.3",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/ffi.hln",
       "nogcModule": false,
-      "summary": "Cross-platform runtime dynamic library loader backed by dlopen/dlsym on POSIX and LoadLibraryA/GetProcAddress on Windows.",
+      "summary": "Cross-platform runtime dynamic library loader backed by dlopen/dlsym on POSIX and LoadLibraryW/GetProcAddress on Windows.",
       "note": "Core DynLib operations and open helpers are @[nogc] and work in both GC and --no-gc builds.",
       "importCode": "import \"std/ffi\" as ffi\n# or short form:\nimport ffi",
       "example": "import \"std/ffi\" as ffi\n\nlib = ffi.open(\"libm.so.6\", ffi.rtld_lazy)\nif lib != nil\n  mut l = lib\n  sym = l.sym(\"cos\")\n  _ = l.close()\nend",

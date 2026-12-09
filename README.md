@@ -21,9 +21,9 @@ H was originally built for use in my own projects as a **Hybrid** compiled langu
 - **Flexible memory management:** H-written segregated slab mark-and-sweep GC (`runtime/hl_gc.hln`) by default, per-function `@[nogc]` compile-time verification, slab arenas (`with_arena`), manual `Heap` allocation, collector-free `--no-gc` builds, and zero-libc `--freestanding` builds.
 - **Two backends (optional LLVM):** Compiles ahead of time through LLVM-C (`-O0` through `-O3`, LLVM 19+; developed with LLVM 23) with no VM at runtime, plus optional `--backend c` / `--emit-c` (covers the compiler bootstrap subset and rejects unsupported features).
 - **Direct native object FFI & C headers:** Compile freestanding H modules to native `.o`/`.obj` files with `--symbol-prefix` isolation and `--emit-c-header` C11 headers (payload enums and classes are omitted from C headers).
-- **Cross-compilation & native libraries:** Linux `x86_64` and Windows `x86_64` are verified in CI, Linux `AArch64` execution is verified under `qemu-aarch64`, and `hlc` emits objects for `armv7a`, `arm-none-eabi`, `i686`, and Windows `aarch64` (native ARM32 and Windows ARM64 execution are not run in CI). Supports executables, `--shared` libraries (`.so`/`.dll`, `--def`, freestanding `lld-link` `/NOENTRY` & `--entry`), and `--static-lib` archives (`.a`/`.lib`).
+- **Cross-compilation & native libraries:** Linux `x86_64` and Windows `x86_64` are verified on push/PR CI, release archives are built and tested on Linux `x86_64`/`AArch64`, macOS `arm64`, FreeBSD `x86_64`, and Windows `x86_64`, Linux `AArch64` is also tested under `qemu-aarch64`, and `hlc` emits objects for `armv7a`, `arm-none-eabi`, `i686`, and Windows `aarch64` (native ARM32 and Windows ARM64 execution are not run in CI). Supports executables, `--shared` libraries (`.so`/`.dll`, `--def`, `-e`/`--entry`), and `--static-lib` archives (`.a`/`.lib`).
 - **C, C++, and V interop:** Target-aware C ABI struct lowering (`SysV64`, `Win64`, `AAPCS64`, `AAPCS32`, `x86`, `thiscall`), direct `extern "C"` calls, `@[export]` / `@[callconv(...)]` / `@[cfg(...)]` / `@[repr(...)]` integer enums, `utf16("...")` literals, inline/external assembly, runtime dynamic loading (`std/ffi`), C++ shim generation (`hl-bindgen-cpp`), and bidirectional V interop (`std/interop/v` and `hl-bindgen-v`).
-- **Built-in standard library:** Filesystem, processes, threads, atomics/locks, JSON, hashing (`crc32`, `adler32`, `sha1`, `sha256`), compression/archives (`flate`, `gzip`, `bzip2`, `zip`, `tar`), DNS + dual-stack IPv4/IPv6 networking (`std/net`), outgoing OS-verified TLS 1.2/1.3 client (`std/tls`; server-side TLS is not included), and HTTP/1.1 client (`std/http`; no HTTP/2).
+- **Built-in standard library:** Filesystem, processes, threads, atomics/locks, JSON, hashing (`crc32`, `adler32`, `sha1`, `sha256`), compression/archives (`flate`, `gzip`, `bzip2`, `zip`, `tar`), DNS + dual-stack IPv4/IPv6 networking (`std/net`), outgoing OS-verified TLS 1.2/1.3 client (`std/tls`; server-side TLS is not included), and HTTP/1.1 client and server (`std/http`; no HTTP/2).
 - **Self-hosted toolchain:** The compiler (`hlc`), standard library (`std/`), decentralized SHA-256 package manager (`hlpkg` with `h.toml` + `h.lock`), formatter (`hlfmt`), language server (`hl-lsp`), and test runner (`hlc test`) are written in H and verified via a two-stage bit-for-bit fixed-point bootstrap (requiring only C11 and optionally LLVM 19+, with zero Boehm `libgc` dependency).
 
 **All features are subject to change depending on the needs and wants of myself and others.**
@@ -86,7 +86,7 @@ sudo apt install h-lang
 brew install buntatoes/tap/h-lang
 ```
 
-**Prebuilt archives:** Linux `x86_64` and Windows `x86_64` tarballs/zips are available on [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
+**Prebuilt archives:** Linux `x86_64`/`ARM64`, macOS `arm64`, FreeBSD `x86_64`, and Windows `x86_64` tarballs/zips are available on [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 
 ### Requirements
 

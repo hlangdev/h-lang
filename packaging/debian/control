@@ -4,7 +4,7 @@ Priority: optional
 Maintainer: @MAINTAINER@
 Build-Depends:
  debhelper-compat (= 13),
- llvm-22-dev | llvm-21-dev | llvm-20-dev | llvm-19-dev | llvm-dev
+ llvm-23-dev | llvm-22-dev | llvm-21-dev | llvm-20-dev | llvm-19-dev | llvm-dev
 Standards-Version: 4.6.2
 Homepage: https://h-lang.dev
 Vcs-Browser: https://github.com/buntatoes/h-lang

@@ -59,6 +59,14 @@ class TcpStream
     if @handle < 0
       return Result[String, String].err("socket closed")
     end
+    if max_bytes == 0
+      return Result[String, String].ok("")
+    end
+    z: Usize = 0
+    max_u = ~z
+    if max_bytes > max_u - 64
+      return Result[String, String].err("read size overflow")
+    end
     with_arena(max_bytes + 64) do |a|
       sl = a.alloc_slice[U8](max_bytes)
       n = c_net_tcp_recv(@handle, sl.ptr, max_bytes)
@@ -252,6 +260,14 @@ class UdpSocket
   def recv(max_bytes: Usize) -> Result[String, String]
     if @handle < 0
       return Result[String, String].err("udp socket closed")
+    end
+    if max_bytes == 0
+      return Result[String, String].ok("")
+    end
+    z: Usize = 0
+    max_u = ~z
+    if max_bytes > max_u - 64
+      return Result[String, String].err("recv size overflow")
     end
     with_arena(max_bytes + 64) do |a|
       sl = a.alloc_slice[U8](max_bytes)

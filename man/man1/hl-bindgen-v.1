@@ -1,0 +1,40 @@
+.TH HL-BINDGEN-V 1 "December 2026" "H 0.3.4" "User Commands"
+.SH NAME
+hl-bindgen-v \- bidirectional binding generator between V and H
+.SH SYNOPSIS
+.B hl-bindgen-v
+\fIinput.v|dir\fR [\fB\-\-out\-hl\fR \fIbind.hln\fR] [\fB\-\-emit\-v\-shim\fR \fIshim.v\fR] [\fB\-\-shim\-prefix\fR \fIpfx\fR]
+.br
+.B hl-bindgen-v
+\fB\-\-from\-h\fR \fIinput.hln\fR [\fB\-\-out\-v\fR \fIbind.v\fR] [\fB\-\-module\fR \fIname\fR] [\fB\-\-header\fR \fIh.h\fR] [\fB\-\-obj\fR \fIh.o\fR] [\fB\-\-lib\fR \fIname\fR]
+.SH DESCRIPTION
+.B hl-bindgen-v
+generates H bindings for V shared libraries (including optional \fB\-\-emit\-v\-shim\fR wrappers for idiomatic V functions, methods, \fI?T\fR options, and \fI!T\fR results), or generates V wrapper modules from freestanding H sources with \fB\-\-from\-h\fR.
+.SH OPTIONS
+.TP
+.BR \-\-out\-hl " " \fIpath\fR
+Output path for generated H bindings when binding V code.
+.TP
+.BR \-\-emit\-v\-shim " " \fIpath\fR
+Generate a companion V \fI@[export: '...']\fR shim file alongside H bindings.
+.TP
+.BR \-\-shim\-prefix " " \fIpfx\fR
+Custom C symbol prefix for generated V shim exports.
+.TP
+.BR \-\-from\-h " " \fIinput.hln\fR
+Switch to reverse mode, scanning H \fB@[repr(C)] struct\fR, \fB@[repr(...)] enum\fR, \fBconst\fR, and \fB@[export]\fR functions.
+.TP
+.BR \-\-out\-v " " \fIpath\fR
+Output path for generated V bindings in \fB\-\-from\-h\fR mode.
+.TP
+.BR \-\-module " " \fIname\fR ", " \-\-header " " \fIh.h\fR ", " \-\-obj " " \fIh.o\fR ", " \-\-lib " " \fIname\fR
+Emit V \fImodule\fR header and \fI#flag\fR / \fI#include\fR directives for linking the H object or library.
+.TP
+.BR \-h ", " \-\-help
+Print usage summary and exit.
+.SH SEE ALSO
+.BR h-lang (7),
+.BR hlc (1),
+.BR hl-bindgen-cpp (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

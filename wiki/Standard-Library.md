@@ -44,7 +44,7 @@ For foreign interop (`std/interop/v`, `hl-bindgen-cpp`, and `hl-bindgen-v`), see
 | `std/http` | HTTP/1.1 server and HTTP/HTTPS client (`std/net` + `std/tls` + `std/url` + `std/compress/gzip`): chunked decoding, gzip decompression, redirects, and SSE (no HTTP/2) |
 | `std/thread` | OS threads registered with the H collector (POSIX pthreads / Win32 threads), plus `Mutex`, `CondVar`, and generic `Channel[T]` |
 | `std/sync` | `@[nogc]` hardware atomics (`AtomicI32`..`AtomicUsize`, `AtomicBool`), memory fences, `cpu_pause`, and `SpinLock` |
-| `std/ffi` | Runtime shared-library loader (`DynLib` via `dlopen`/`LoadLibraryA`) |
+| `std/ffi` | Runtime shared-library loader (`DynLib` via `dlopen`/`LoadLibraryW`) |
 | `std/hash/*` | Pure-H `crc32`, `adler32`, `sha1`, and `sha256` digests and incremental classes |
 | `std/compress/*` | Pure-H `flate`, `gzip`, `bzip2` (decode), and `zip` (ZIP32/ZIP64 reader) codecs |
 | `std/archive/tar` | Pure-H POSIX USTAR / PAX / GNU LongLink `.tar` reader and `.tar.gz` extractor |
@@ -107,7 +107,7 @@ All functions in `std/math` are `@[nogc]` (including the `extern "C"` bindings t
 
 Cross-platform `/` and `\` path utilities:
 
-- `@[nogc] is_sep(ch: U8) -> Bool`
+- `is_sep(ch: U8) -> Bool`
 - `dirname(path: String) -> String` — parent directory (`"."` if no separator, `"/"` for POSIX root)
 - `basename(path: String) -> String` — final path component
 - `extension(path: String) -> String` — extension including leading `.` (e.g. `".hln"`, or `""` for dotfiles/no extension)
@@ -249,9 +249,9 @@ OS cryptographic random bytes backed by `getrandom` (with `/dev/urandom` fallbac
 - `class PipedProcess` (`pid: I32`, `stdin: File`, `stdout: File`, `stderr: File`, `close_pipes() -> Void`, `wait() -> Result[I32, String]`, `kill(sig: I32 = 15) -> Bool`)
 - `spawn_piped(prog: String, argv_list: Array[String]) -> Result[PipedProcess, String]`: direct argv launch with streaming stdin/stdout/stderr `File` pipes
 - Async-signal-safe interrupt handling (`SIGINT`/`SIGTERM` on POSIX, `SetConsoleCtrlHandler` on Windows):
-  - `@[nogc] watch_interrupt() -> Void`
-  - `@[nogc] interrupted() -> Bool`
-  - `@[nogc] reset_interrupt() -> Void`
+  - `watch_interrupt() -> Void`
+  - `interrupted() -> Bool`
+  - `reset_interrupt() -> Void`
 
 ---
 
@@ -552,8 +552,10 @@ Zero-GC (`@[nogc]`) hardware atomic value wrappers, memory ordering constants, f
 
 ### Atomic Structs & `SpinLock`
 
-- `@[repr(C)] struct AtomicI32`, `AtomicU32`, `AtomicI64`, `AtomicU64`, `AtomicUsize`:
+- `@[repr(C)] struct AtomicI32`, `AtomicU32`, `AtomicI64`, `AtomicU64`:
   - `new(v)` / `zero()`, `mut def load()`, `load_acquire()`, `load_monotonic()`, `mut def store(v)`, `store_release(v)`, `mut def swap(v)`, `mut def fetch_add(delta)`, `mut def fetch_sub(delta)`, `mut def fetch_and(mask)` / `fetch_or(mask)` / `fetch_xor(mask)`, `mut def cas(expected, desired) -> Bool`, `mut def cmpxchg(expected, desired)`
+- `@[repr(C)] struct AtomicUsize`:
+  - `new(v)` / `zero()`, `mut def load()`, `load_acquire()`, `mut def store(v)`, `store_release(v)`, `mut def swap(v)`, `mut def fetch_add(delta)`, `mut def fetch_sub(delta)`, `mut def cas(expected, desired) -> Bool`
 - `@[repr(C)] struct AtomicBool` (backed by 1-byte `U8` storage so LLVM atomic loads/stores stay byte-sized): `new(v: U8)`, `mut def load() -> Bool`, `load_acquire() -> Bool`, `mut def store(v: Bool)`, `mut def swap(v: Bool) -> Bool`, `mut def cas(expected: Bool, desired: Bool) -> Bool`
 - `@[repr(C)] struct SpinLock`: `SpinLock.zero()`, `@[nogc] mut def try_lock() -> Bool`, `@[nogc] mut def lock()`, `@[nogc] mut def unlock()`
 
@@ -561,16 +563,16 @@ Zero-GC (`@[nogc]`) hardware atomic value wrappers, memory ordering constants, f
 
 ## `std/ffi`
 
-Runtime shared-library loading (`DynLib`) backed by `runtime/hl_ffi.c` (`dlopen`/`dlsym`/`dlclose`/`dlerror` on POSIX; `LoadLibraryA`/`GetModuleHandleA`/`GetProcAddress`/`FreeLibrary`/`FormatMessageA` on Windows, using ANSI paths on Windows rather than wide UTF-16 paths).
+Runtime shared-library loading (`DynLib`) backed by `runtime/hl_ffi.c` (`dlopen`/`dlsym`/`dlclose`/`dlerror` on POSIX; `LoadLibraryW`/`GetModuleHandleW`/`GetProcAddress`/`FreeLibrary` on Windows with UTF-16 paths).
 
 ### Functions & `DynLib`
 
 - `const rtld_now = 0`, `rtld_lazy = 1`, `rtld_global = 2`
-- `@[nogc] open_cstr(path: Ptr[U8], flags: I32 = 0) -> DynLib?`, `@[nogc] open_self() -> DynLib?`, `@[nogc] last_error_cstr() -> Ptr[U8]` (usable under `--no-gc`)
-- `open(path: String, flags: I32 = 0) -> DynLib?`, `last_error() -> String`
+- `@[nogc] open_cstr(path: Ptr[U8]?, flags: I32 = 0) -> DynLib?`, `@[nogc] open_self() -> DynLib?`, `@[nogc] last_error_cstr() -> Ptr[U8]` (usable under `--no-gc`)
+- `@[nogc] open(path: String, flags: I32 = 0) -> DynLib?`, `last_error() -> String`
 - `struct DynLib`:
-  - `@[nogc] sym_cstr(name: Ptr[U8]) -> Ptr[Void]?`, `sym(name: String) -> Ptr[Void]?` (combine with `.as_fn[@[nogc] @[callconv("...")] Fn(...) -> R]()` or `.as_ptr[T]()`)
-  - `@[nogc] close() -> Bool`
+  - `@[nogc] sym_cstr(name: Ptr[U8]) -> Ptr[Void]?`, `@[nogc] sym(name: String) -> Ptr[Void]?` (combine with `.as_fn[@[nogc] @[callconv("...")] Fn(...) -> R]()` or `.as_ptr[T]()`)
+  - `@[nogc] mut def close() -> Bool`, `@[nogc] def is_open() -> Bool`
 
 ---
 

@@ -240,6 +240,10 @@ def resolve_entry_path(raw: String) -> String
   if os.file_exists(cand)
     return cand
   end
+  cand_src = "#{cleaned}/src/main.hln"
+  if os.file_exists(cand_src)
+    return cand_src
+  end
   cleaned
 end
 
@@ -333,6 +337,16 @@ def detect_runtime_path(h_home: String, target_triple: String, linker_opt: Strin
     cands.push("#{h_home}/build/lib/libhl_runtime_#{ti.arch}.o")
     cands.push("build/lib/libhl_runtime_#{ti.arch}.o")
   end
+  if !is_cross_arch and !is_cross_os
+    ep_rt = os.exe_path()
+    if ep_rt.len > 0
+      exe_par = path_dirname(path_dirname(ep_rt))
+      if exe_par.len > 0
+        cands.push("#{exe_par}/lib/libhl_runtime_h.o")
+        cands.push("#{exe_par}/share/h/libhl_runtime_h.o")
+      end
+    end
+  end
   cands.push("#{h_home}/libhl_runtime_h.o")
   cands.push("#{h_home}/lib/libhl_runtime_h.o")
   cands.push("#{h_home}/build/lib/libhl_runtime_h.o")
@@ -415,6 +429,16 @@ def detect_nogc_runtime_path(h_home: String, target_triple: String, linker_opt: 
       i_c += 1
     end
     return ""
+  end
+  if !is_cross_arch and !is_cross_os
+    ep_ng = os.exe_path()
+    if ep_ng.len > 0
+      exe_par_ng = path_dirname(path_dirname(ep_ng))
+      if exe_par_ng.len > 0
+        cands.push("#{exe_par_ng}/lib/libhl_runtime_nogc.a")
+        cands.push("#{exe_par_ng}/share/h/libhl_runtime_nogc.a")
+      end
+    end
   end
   cands.push("#{h_home}/libhl_runtime_nogc.a")
   cands.push("#{h_home}/lib/libhl_runtime_nogc.a")
@@ -854,9 +878,6 @@ def link_windows_gnu(
     end
     i += 1
   end
-  if is_shared and freestanding_mode
-    args.push("-nostdlib")
-  end
   if !freestanding_mode
     args.push("-lws2_32")
     args.push("-lsecur32")
@@ -961,6 +982,15 @@ def link_windows_msvc(
       i += 1
       args.push("/ENTRY:#{extra_link[i]}")
       has_entry = true
+    elsif has_prefix(el, "-l") and el.len > 2
+      libn = el.slice(2, el.len).to_string
+      if has_suffix(libn, ".lib") or has_suffix(libn, ".a")
+        args.push(libn)
+      else
+        args.push("#{libn}.lib")
+      end
+    elsif has_prefix(el, "-L") and el.len > 2
+      args.push("/LIBPATH:#{el.slice(2, el.len).to_string}")
     else
       if has_prefix(el, "/ENTRY:") or has_prefix(el, "/entry:")
         has_entry = true
@@ -1467,9 +1497,17 @@ def run_test_file(
   opt_level: I32,
   debug_info: Bool,
   target_triple: String,
+  cpu_name: String,
+  reloc_mode: I32,
+  default_visibility: String,
+  symbol_prefix: String,
+  no_gc_mode: Bool,
+  freestanding_mode: Bool,
   linker_opt: String,
   backend: String,
-  cfg_flags: Array[String]
+  cfg_flags: Array[String],
+  cc_opt: String,
+  sysroot_opt: String
 ) -> Bool
   src = os.read_file(tfile)
   if src == nil
@@ -1493,6 +1531,8 @@ def run_test_file(
       return false
     end
     ti_pre = ast.parse_target_triple(target_triple, os.os_name(), os.arch_name())
+    ti_pre.is_nogc = no_gc_mode
+    ti_pre.is_freestanding = freestanding_mode
     cfi_pre: Usize = 0
     while cfi_pre < cfg_flags.len
       ti_pre.add_flag(cfg_flags[cfi_pre])
@@ -1534,16 +1574,38 @@ def run_test_file(
     tn = test_names[ti]
     hsrc = hsrc + "  b_#{ti} = _hl_t.fail_count()\n"
     hsrc = hsrc + "  _hl_s.#{tn}()\n"
-    hsrc = hsrc + "  if _hl_t.fail_count() == b_#{ti}\n"
-    hsrc = hsrc + "    puts(\"  PASS #{tn}\")\n"
-    hsrc = hsrc + "    passed += 1\n"
-    hsrc = hsrc + "  else\n"
-    hsrc = hsrc + "    puts(\"  FAIL #{tn}\")\n"
-    hsrc = hsrc + "    failed += 1\n"
-    hsrc = hsrc + "  end\n"
+    if freestanding_mode
+      hsrc = hsrc + "  if _hl_t.fail_count() == b_#{ti}\n"
+      hsrc = hsrc + "    passed += 1\n"
+      hsrc = hsrc + "  else\n"
+      hsrc = hsrc + "    failed += 1\n"
+      hsrc = hsrc + "  end\n"
+    elsif no_gc_mode
+      hsrc = hsrc + "  if _hl_t.fail_count() == b_#{ti}\n"
+      hsrc = hsrc + "    _hl_t.report_case(true, \"#{tn}\")\n"
+      hsrc = hsrc + "    passed += 1\n"
+      hsrc = hsrc + "  else\n"
+      hsrc = hsrc + "    _hl_t.report_case(false, \"#{tn}\")\n"
+      hsrc = hsrc + "    failed += 1\n"
+      hsrc = hsrc + "  end\n"
+    else
+      hsrc = hsrc + "  if _hl_t.fail_count() == b_#{ti}\n"
+      hsrc = hsrc + "    puts(\"  PASS #{tn}\")\n"
+      hsrc = hsrc + "    passed += 1\n"
+      hsrc = hsrc + "  else\n"
+      hsrc = hsrc + "    puts(\"  FAIL #{tn}\")\n"
+      hsrc = hsrc + "    failed += 1\n"
+      hsrc = hsrc + "  end\n"
+    end
     ti += 1
   end
-  hsrc = hsrc + "  puts(\"#{tfile_imp}: \#{passed} passed, \#{failed} failed (\#{_hl_t.check_count()} checks)\")\n"
+  if !freestanding_mode
+    if no_gc_mode
+      hsrc = hsrc + "  _hl_t.report_summary(\"#{tfile_imp}\", passed, failed)\n"
+    else
+      hsrc = hsrc + "  puts(\"#{tfile_imp}: \#{passed} passed, \#{failed} failed (\#{_hl_t.check_count()} checks)\")\n"
+    end
+  end
   hsrc = hsrc + "  if failed > 0\n"
   hsrc = hsrc + "    return 1\n"
   hsrc = hsrc + "  end\n"
@@ -1557,6 +1619,8 @@ def run_test_file(
 
   loader = ModuleLoader.new()
   ti_t = ast.parse_target_triple(target_triple, os.os_name(), os.arch_name())
+  ti_t.is_nogc = no_gc_mode
+  ti_t.is_freestanding = freestanding_mode
   cfi_t: Usize = 0
   while cfi_t < cfg_flags.len
     ti_t.add_flag(cfg_flags[cfi_t])
@@ -1590,6 +1654,11 @@ def run_test_file(
     tc.add_cfg_flag(cfg_flags[cfi_t2])
     cfi_t2 += 1
   end
+  if freestanding_mode
+    tc.enable_freestanding()
+  elsif no_gc_mode
+    tc.enable_no_gc()
+  end
   tc.check_modules(loader.mods)
   if tc.has_err()
     di: Usize = 0
@@ -1601,13 +1670,13 @@ def run_test_file(
     return false
   end
 
-  ok = compile_checked_to_obj(backend, tfile, tc, loader.mods, target_triple, "", -1, "", "", false, false, false, debug_info, cfg_flags, obj_path, opt_level, "", "")
+  ok = compile_checked_to_obj(backend, tfile, tc, loader.mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, false, debug_info, cfg_flags, obj_path, opt_level, cc_opt, sysroot_opt)
   _ = os.remove_file(harness_path)
   if !ok
     return false
   end
 
-  link_rc = link_executable(obj_path, runtime_path, extra_link, exe_path, debug_info, target_triple, linker_opt, false, "", "")
+  link_rc = link_executable(obj_path, runtime_path, extra_link, exe_path, debug_info, target_triple, linker_opt, freestanding_mode, cc_opt, sysroot_opt)
   _ = os.remove_file(obj_path)
   if link_rc != 0
     os.eputs("hlc test: link failed for '#{tfile}'")
@@ -1629,9 +1698,17 @@ def run_test_suite(
   opt_level: I32,
   debug_info: Bool,
   target_triple: String,
+  cpu_name: String,
+  reloc_mode: I32,
+  default_visibility: String,
+  symbol_prefix: String,
+  no_gc_mode: Bool,
+  freestanding_mode: Bool,
   linker_opt: String,
   backend: String,
-  cfg_flags: Array[String]
+  cfg_flags: Array[String],
+  cc_opt: String,
+  sysroot_opt: String
 ) -> I32
   files = Array[String].new()
   tpath = target_path
@@ -1664,7 +1741,7 @@ def run_test_suite(
   failed_files: I64 = 0
   i: Usize = 0
   while i < files.len
-    if run_test_file(files[i], runtime_path, extra_link, inc_dirs, dep_names, dep_dirs, opt_level, debug_info, target_triple, linker_opt, backend, cfg_flags)
+    if run_test_file(files[i], runtime_path, extra_link, inc_dirs, dep_names, dep_dirs, opt_level, debug_info, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, linker_opt, backend, cfg_flags, cc_opt, sysroot_opt)
       passed_files += 1
     else
       failed_files += 1
@@ -1677,30 +1754,6 @@ def run_test_suite(
     return 1
   end
   0
-end
-
-def append_manifest_libs(ls: String, extra_link: Array[String]) -> Void
-  if ls.len == 0
-    return
-  end
-  li: Usize = 0
-  while li < ls.len
-    while li < ls.len and (ls[li] == ' ' or ls[li] == '\t')
-      li += 1
-    end
-    lstart = li
-    while li < ls.len and ls[li] != ' ' and ls[li] != '\t'
-      li += 1
-    end
-    if li > lstart
-      libn = ls.slice(lstart, li).to_string
-      if has_prefix(libn, "-")
-        extra_link.push(libn)
-      else
-        extra_link.push("-l" + libn)
-      end
-    end
-  end
 end
 
 def main() -> I32
@@ -1755,7 +1808,7 @@ def main() -> I32
     elsif arg == "build"
       # default build mode
     elsif arg == "-V" or arg == "--version"
-      puts("hlc 0.3.3")
+      puts("hlc 0.3.4")
       return 0
     elsif arg == "--locked"
       locked_mode = true
@@ -1992,7 +2045,13 @@ def main() -> I32
         if !debug_info and mcfg_t.debug
           debug_info = true
         end
-        append_manifest_libs(mcfg_t.libs, extra_link)
+        if !no_gc_mode and mcfg_t.nogc
+          no_gc_mode = true
+        end
+        if !freestanding_mode and mcfg_t.freestanding
+          freestanding_mode = true
+          no_gc_mode = true
+        end
         src_inc = "src"
         if proj_dir != "."
           src_inc = "#{proj_dir}/src"
@@ -2001,15 +2060,23 @@ def main() -> I32
           inc_dirs.push(src_inc)
         end
         perr_t = PkgErrBox.new()
-        if !pkg.resolve_project_dependencies(proj_dir, locked_mode, offline_mode, dep_names, dep_dirs, perr_t)
+        if !pkg.resolve_project_dependencies_ex(proj_dir, locked_mode, offline_mode, true, !locked_mode, dep_names, dep_dirs, perr_t)
           tmsg = perr_t.msg ?? "dependency resolution failed"
           os.eputs("hlc test: #{tmsg}")
           return 1
         end
+        link_ti_t = ast.parse_target_triple(target_triple, os.os_name(), os.arch_name())
+        manifest.collect_transitive_link_flags(proj_dir, dep_dirs, link_ti_t.os, extra_link)
       end
     end
 
-    return run_test_suite(test_target, runtime_path, extra_link, inc_dirs, dep_names, dep_dirs, opt_level, debug_info, target_triple, linker_opt, backend, cfg_flags)
+    if freestanding_mode and !runtime_explicit
+      runtime_path = ""
+    elsif no_gc_mode and !runtime_explicit
+      runtime_path = detect_nogc_runtime_path(h_home, target_triple, linker_opt)
+    end
+
+    return run_test_suite(test_target, runtime_path, extra_link, inc_dirs, dep_names, dep_dirs, opt_level, debug_info, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, linker_opt, backend, cfg_flags, cc_opt, sysroot_opt)
   end
 
   if input_path.len == 0 or (!has_suffix(input_path, ".hln") and os.file_exists("#{strip_trailing_slash(input_path)}/h.toml"))
@@ -2044,13 +2111,21 @@ def main() -> I32
         freestanding_mode = true
         no_gc_mode = true
       end
-      append_manifest_libs(mcfg.libs, extra_link)
+      src_inc_b = "src"
+      if mproj != "."
+        src_inc_b = "#{mproj}/src"
+      end
+      if os.is_dir(src_inc_b)
+        inc_dirs.push(src_inc_b)
+      end
       perr = PkgErrBox.new()
-      if !pkg.resolve_project_dependencies(mproj, locked_mode, offline_mode, dep_names, dep_dirs, perr)
+      if !pkg.resolve_project_dependencies_ex(mproj, locked_mode, offline_mode, false, !locked_mode, dep_names, dep_dirs, perr)
         pmsg = perr.msg ?? "dependency resolution failed"
         os.eputs("hlc: #{pmsg}")
         return 1
       end
+      link_ti_b = ast.parse_target_triple(target_triple, os.os_name(), os.arch_name())
+      manifest.collect_transitive_link_flags(mproj, dep_dirs, link_ti_b.os, extra_link)
     end
   end
 

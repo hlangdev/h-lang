@@ -1,0 +1,25 @@
+.TH HLFMT 1 "December 2026" "H 0.3.4" "User Commands"
+.SH NAME
+hlfmt \- canonical source code formatter for H (.hln)
+.SH SYNOPSIS
+.B hlfmt
+[\fB\-\-write\fR|\fB\-w\fR] [\fB\-\-check\fR|\fB\-c\fR] \fIfile.hln\fR [...]
+.SH DESCRIPTION
+.B hlfmt
+formats H (\fI.hln\fR) source files using 2-space indentation per block level, aligns \fBmatch\fR / \fBwhen\fR / \fBelse\fR arms, keeps bodyless \fBinterface\fR method signatures unindented, tracks bracket and line-continuation depth, strips trailing whitespace, collapses consecutive blank lines, and ensures a single trailing newline.
+.SH OPTIONS
+.TP
+.BR \-w ", " \-\-write
+Rewrite files in place when formatting changes.
+.TP
+.BR \-c ", " \-\-check
+Do not modify files; exit non-zero if any input file differs from canonical formatting.
+.TP
+.BR \-h ", " \-\-help
+Print usage summary and exit.
+.SH SEE ALSO
+.BR h-lang (7),
+.BR hlc (1),
+.BR hlcheck (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

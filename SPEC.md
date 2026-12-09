@@ -3,7 +3,7 @@
 **File Extension:** `.hln`
 **Compiler Binary:** `hlc`
 **Compilation Model:** Ahead-of-time (AOT) native compilation via LLVM-C (`LLVM 19+`, optional) or `--backend c` (`--emit-c`)
-**Targets:** Linux `x86_64` and Windows `x86_64` (CI-tested), Linux `aarch64` (verified via `qemu-aarch64`), plus cross-target object emission for `armv7a-linux-gnueabihf`, `arm-none-eabi`, `i686-linux-gnu`, `i686-pc-windows-msvc`, and `aarch64-pc-windows-msvc` (native ARM32, Windows ARM64, and macOS GC runtimes are not tested in CI)
+**Targets:** Linux `x86_64` and Windows `x86_64` (push/PR CI-tested), Linux `aarch64` (`qemu-aarch64` and release CI), macOS `arm64`, and FreeBSD `x86_64` (release CI), plus cross-target object emission for `armv7a-linux-gnueabihf`, `arm-none-eabi`, `i686-linux-gnu`, `i686-pc-windows-msvc`, and `aarch64-pc-windows-msvc` (native ARM32 and Windows ARM64 runtimes are not tested in CI).
 
 ---
 
@@ -132,13 +132,13 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
 ### 3.9 Tooling, Debugging, Installs & Project Manifests
 - **DWARF Debug Info (`-g`):** Emits DWARF compile unit, file/line tables, subprograms, and scalar/pointer parameter and local variable records via LLVM `DIBuilder` (`LLVMDIBuilderInsertDeclareRecordAtEnd`, requiring LLVM 19+). Composite DWARF types for structs/classes are not emitted yet.
 - **Native Test Runner (`hlc test`):** Discovers `*_test.hln` files and `def test_*()` functions, compiles them with `std/test`, and reports per-test `PASS` / `FAIL` status.
-- **Project Manifest (`h.toml`) & Package Manager (`hlpkg`):** `hlc build`, `hlc run`, and `hlc test` read `h.toml` (`name`, `entry`, `opt`, `debug`, `nogc`, `libs`, `[dependencies]`). `hlpkg` pins local paths (lockfile-free) and remote GitHub/URL archives by SHA-256 digest in `h.lock` (`--locked`, `--offline`).
-- **Standalone Installation & Import Resolution:** `hlc` resolves `std/`, `libhl_runtime_h.o`, and `libhl_runtime_nogc.a` relative to its own executable location (`/proc/self/exe` on Linux, `GetModuleFileNameW` on Windows), via `$H_HOME`, or via `-I <dir>`. `scripts/install.sh` installs `hlc`, `hlpkg`, `hlfmt`, `hl-lsp`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`, `std/`, and runtime libraries to `$PREFIX` (default `$HOME/.local`).
-- **Developer Tools (`tools/` & `editors/`):** Pure-H source formatter (`hlfmt`), zero-`libLLVM` JSON-RPC 2.0 Language Server (`hl-lsp`, sharing `compiler/typecheck.hln` for multi-file diagnostics with single-file AST hover/definition/symbols/completions), `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, plus VS Code and Neovim editor configs under `editors/`.
+- **Project Manifest (`h.toml`) & Package Manager (`hlpkg`):** `hlc build`, `hlc run`, and `hlc test` read `h.toml` (`name`, `version`, `entry`, `opt`, `debug`, `nogc`, `freestanding`, `libs`, `[build]`, `[dependencies]`, `[dev-dependencies]`, `[patch]`, and `[link]` / `[link.<os>]`). `hlpkg` provides `seed`, `pin [--dev]`, `sync [--dev]`, `drop`, `update`, `tree`, `verify`, and `install`, pinning remote GitHub/URL archives by SHA-256 digest in `h.lock` (`--locked`, `--offline`) while honoring local path dependencies and `[patch]` overrides.
+- **Standalone Installation & Import Resolution:** `hlc` resolves `std/`, `libhl_runtime_h.o`, and `libhl_runtime_nogc.a` relative to its own executable location (`/proc/self/exe` on Linux, `GetModuleFileNameW` on Windows), via `$H_HOME`, or via `-I <dir>`. `scripts/install.sh` installs `hlc`, `hlpkg`, `hlfmt`, `hl-lsp`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`, `std/`, runtime libraries, and man pages (`share/man/`) to `$PREFIX` (default `$HOME/.local`).
+- **Developer Tools (`tools/` & `editors/`):** Pure-H source formatter (`hlfmt`), zero-`libLLVM` JSON-RPC 2.0 Language Server (`hl-lsp`, sharing `compiler/typecheck.hln` with canonical unsaved overlays for multi-file diagnostics, cross-file go-to-definition/hover/dot-completion, and outline symbols), `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, plus VS Code and Neovim editor configs under `editors/`.
 
 ### 3.10 Systems Layout, Conditional Compilation, Assembly & Backends
 - **Layout & Low-Level Intrinsics:**
-  - `union`, `@[packed]` (byte-packed fields, alignment 1; no C bitfields), `@[align(N)]`, `StructOrUnion.zero()`, `sizeof[T]()`, `alignof[T]()`, `offsetof[T, field]()`, `static_assert(cond, "msg")`, `bitcast[T](val)`, `addr_of(place)` / `&expr`, `field_parent_ptr[T, field](ptr)`, `volatile_load(ptr)`, `volatile_store(ptr, val)`, `Atomic[T]` (`std/sync`), and `@[thread_local]` globals.
+  - `union`, `@[packed]` (byte-packed fields, alignment 1; no C bitfields), `@[align(N)]`, `StructOrUnion.zero()`, `sizeof[T]()`, `alignof[T]()`, `offsetof[T, field]()`, `static_assert(cond, "msg")`, `bitcast[T](val)`, `&expr`, `field_parent_ptr[Parent](field_ptr, field)`, `ptr.volatile_load()`, `ptr.volatile_store(val)`, atomic primitives (`AtomicI32`, `AtomicU32`, `AtomicI64`, `AtomicU64`, `AtomicUsize`, `AtomicBool`, `SpinLock`, `Atomic.fence`, `Atomic.pause` in `std/sync`), and `@[thread_local]` globals.
   - `utf16("...")` emits a compile-time NUL-terminated UTF-16LE `Slice[U16]` in `.rodata`.
   - `@[repr(U8 | I8 | U16 | I16 | U32 | I32 | U64 | I64 | Usize | Isize)]` enums support explicit integer discriminants, `Enum.from_raw(raw)`, and explicit integer casts (`.to_u32`, `.to_i16`, etc.).
 - **Symbols, Calling Conventions & Linking:**
@@ -146,8 +146,8 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
   - `--no-gc` omits the GC runtime across executables, `--shared` (`.so`/`.dll`, plus `--def <file.def>` on Windows), and `--static-lib` (`.a`/`.lib`); `--freestanding` omits libc and CRT startup, using inline memory/string helpers.
   - Target/codegen flags: `--target <triple>`, `--cpu <name>`, `--pic` / `--no-pic` / `--reloc <mode>`, `--visibility <viz>`, `--linker <gnu|msvc>`, `--cc <bin>`, `--sysroot <dir>`, and pass-through linker flags (`-static`, `-nostdlib`, `-T`, `-e`, `--entry`, `-pie`, `-no-pie`, `-m32`).
 - **Conditional Compilation & Target Introspection:**
-  - `@[cfg(...)]` supports `os = "..."`, `arch = "..."`, `abi = "..."`, `ptr_bits = 32|64`, `endian = "little"|"big"`, shorthand keys (`linux`, `windows`, `macos`, `x86_64`, `aarch64`, `arm`, `x86`, `freestanding`, `no_gc`), custom `--cfg <flag>` flags, and boolean combinators `all(...)`, `any(...)`, `not(...)` on declarations and `import` statements.
-  - `Target.os`, `Target.arch`, `Target.abi`, `Target.ptr_bits`, and `Target.endian` evaluate at compile time.
+  - `@[cfg(...)]` supports `os = "..."`, `arch = "..."`, `abi = "..."`, `ptr_bits = 32|64`, shorthand keys (`linux`, `windows`, `macos`, `freebsd`, `x86_64`, `aarch64`, `arm64`, `arm`, `x86`, `freestanding`, `nogc`, `no_gc`), custom `--cfg <flag>` flags, and boolean combinators `all(...)`, `any(...)`, `not(...)` on declarations and `import` statements.
+  - `Target.os`, `Target.arch`, `Target.abi`, `Target.ptr_bits`, `Target.is_windows`, `Target.is_linux`, `Target.is_64bit`, `Target.is_freestanding`, and `Target.is_nogc` evaluate at compile time.
 - **Inline & External Assembly:**
   - LLVM inline assembly (`asm`, `asm_intel`, `asm_pure`), module-level `global_asm`, `@[callconv("naked")]`, and `.s`/`.S` assembly source inputs.
 - **Optional LLVM & Backends CLI:**

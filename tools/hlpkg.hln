@@ -10,10 +10,15 @@ def print_usage() -> Void
   os.eputs("")
   os.eputs("Commands:")
   os.eputs("  seed [name]                                      Create h.toml, src/main.hln, and tests/")
-  os.eputs("  pin <owner/repo@tag | https://... | ../path>     Add dependency and pin SHA-256 in h.lock")
-  os.eputs("      [--name <alias>]")
-  os.eputs("  sync [--locked] [--offline] [dir]                Download and verify dependencies in h.toml / h.lock")
+  os.eputs("  pin [--dev] <owner/repo@tag | https://... | ../path>")
+  os.eputs("      [--name <alias>]                             Add dependency and pin SHA-256 in h.lock")
+  os.eputs("  update [name] [--tag <tag> | --rev <sha>]        Refresh or bump remote dependencies with rollback")
+  os.eputs("  sync [--dev] [--locked] [--offline] [dir]        Download and verify dependencies in h.toml / h.lock")
+  os.eputs("  tree [--dev] [--offline] [dir]                   Inspect dependency graph, patches, and SHA-256 prefixes")
+  os.eputs("  verify [--dev] [dir]                             Verify h.lock, .hl_ok cache markers, and local paths offline")
   os.eputs("  drop <name>                                      Remove dependency from h.toml and prune h.lock")
+  os.eputs("  install <owner/repo@tag | https://... | ./path>  Build and install standalone H CLI binary")
+  os.eputs("      [--name <bin>] [--opt <0-3>] [--bin-dir <dir>]")
   os.eputs("")
   os.eputs("Flags:")
   os.eputs("  -V, --version                                    Print hlpkg version")
@@ -29,7 +34,7 @@ def main() -> I32
 
   cmd = os.argv(1)
   if cmd == "-V" or cmd == "--version"
-    puts("hlpkg 0.3.3")
+    puts("hlpkg 0.3.4")
     return 0
   end
   if cmd == "-h" or cmd == "--help" or cmd == "help"
@@ -48,13 +53,21 @@ def main() -> I32
     return pkg.cmd_seed(sub_args)
   elsif cmd == "pin"
     return pkg.cmd_pin(sub_args)
+  elsif cmd == "update"
+    return pkg.cmd_update(sub_args)
   elsif cmd == "sync"
     return pkg.cmd_sync(sub_args)
+  elsif cmd == "tree"
+    return pkg.cmd_tree(sub_args)
+  elsif cmd == "verify"
+    return pkg.cmd_verify(sub_args)
   elsif cmd == "drop"
     return pkg.cmd_drop(sub_args)
+  elsif cmd == "install"
+    return pkg.cmd_install(sub_args)
   end
 
-  os.eputs("hlpkg: unknown command '#{cmd}' (expected seed, pin, sync, or drop)")
+  os.eputs("hlpkg: unknown command '#{cmd}' (expected seed, pin, update, sync, tree, verify, drop, or install)")
   print_usage()
   1
 end

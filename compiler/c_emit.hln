@@ -231,7 +231,7 @@ def ce_is_header_extern(sym: String) -> Bool
 end
 
 def ce_is_runtime_preamble_sym(sym: String) -> Bool
-  sym == "hl_init_args" or sym == "hl_gc_alloc" or sym == "hl_gc_alloc_atomic" or sym == "hl_gc_alloc_typed" or sym == "hl_gc_add_root" or sym == "hl_array_new" or sym == "hl_array_new_atomic" or sym == "hl_array_push_slot" or sym == "hl_array_push_slot_atomic" or sym == "hl_array_pop_slot" or sym == "hl_bounds_check" or sym == "hl_slice_check" or sym == "hl_arena_create" or sym == "hl_arena_alloc" or sym == "hl_arena_destroy" or sym == "hl_str_concat_len" or sym == "hl_str_eq_len" or sym == "hl_i64_to_str_len" or sym == "hl_u64_to_str_len" or sym == "hl_f64_to_str_len" or sym == "hl_bool_to_str_len" or sym == "hl_cstr_len" or sym == "hl_str_from_bytes" or sym == "hl_puts" or sym == "hl_puts_len"
+  sym == "hl_init_args" or sym == "hl_gc_alloc" or sym == "hl_gc_alloc_atomic" or sym == "hl_gc_alloc_typed" or sym == "hl_gc_add_root" or sym == "hl_gc_add_thread_root" or sym == "hl_gc_register_tls_roots_fn" or sym == "hl_array_new" or sym == "hl_array_new_atomic" or sym == "hl_array_push_slot" or sym == "hl_array_push_slot_atomic" or sym == "hl_array_pop_slot" or sym == "hl_bounds_check" or sym == "hl_slice_check" or sym == "hl_arena_create" or sym == "hl_arena_alloc" or sym == "hl_arena_destroy" or sym == "hl_str_concat_len" or sym == "hl_str_eq_len" or sym == "hl_i64_to_str_len" or sym == "hl_u64_to_str_len" or sym == "hl_f64_to_str_len" or sym == "hl_bool_to_str_len" or sym == "hl_cstr_len" or sym == "hl_str_from_bytes" or sym == "hl_puts" or sym == "hl_puts_len"
 end
 
 def ce_is_plain_num_expr(e: Expr) -> Bool
@@ -1690,12 +1690,12 @@ class CEmitter
               ct = self.c_type(inn)
               if bv.ty.kind == TypeKind.array_t
                 itmp = self.fresh("_idx")
-                self.emit_line("size_t #{itmp} = #{ic.expr};")
+                self.emit_line("size_t #{itmp} = #{self.ce_checked_usize_expr(iv, st.line)};")
                 self.emit_line("hl_bounds_check(#{itmp}, (#{bv.expr})->len);")
                 self.emit_line("((#{ct} *)((#{bv.expr})->data))[#{itmp}] = #{vc.expr};")
               elsif bv.ty.kind == TypeKind.slice_t
                 itmp = self.fresh("_idx")
-                self.emit_line("size_t #{itmp} = #{ic.expr};")
+                self.emit_line("size_t #{itmp} = #{self.ce_checked_usize_expr(iv, st.line)};")
                 self.emit_line("hl_bounds_check(#{itmp}, (#{bv.expr}).len);")
                 self.emit_line("((#{ct} *)((#{bv.expr}).ptr))[#{itmp}] = #{vc.expr};")
               elsif bv.ty.kind == TypeKind.ptr_t
@@ -2038,7 +2038,7 @@ class CEmitter
           if bv.ty.kind == TypeKind.string_t
             itmp = self.fresh("_idx")
             rtmp = self.fresh("_ch")
-            self.emit_line("size_t #{itmp} = #{ic.expr};")
+            self.emit_line("size_t #{itmp} = #{self.ce_checked_usize_expr(iv, e.line)};")
             self.emit_line("hl_bounds_check(#{itmp}, (#{bv.expr}).len);")
             self.emit_line("uint8_t #{rtmp} = (#{bv.expr}).ptr[#{itmp}];")
             return CVal.new(rtmp, ast.type_simple(TypeKind.u8_t), false)
@@ -2049,14 +2049,14 @@ class CEmitter
             if bv.ty.kind == TypeKind.array_t
               itmp = self.fresh("_idx")
               rtmp = self.fresh("_el")
-              self.emit_line("size_t #{itmp} = #{ic.expr};")
+              self.emit_line("size_t #{itmp} = #{self.ce_checked_usize_expr(iv, e.line)};")
               self.emit_line("hl_bounds_check(#{itmp}, (#{bv.expr})->len);")
               self.emit_line("#{ct} #{rtmp} = ((#{ct} *)((#{bv.expr})->data))[#{itmp}];")
               return CVal.new(rtmp, inn, false)
             elsif bv.ty.kind == TypeKind.slice_t
               itmp = self.fresh("_idx")
               rtmp = self.fresh("_el")
-              self.emit_line("size_t #{itmp} = #{ic.expr};")
+              self.emit_line("size_t #{itmp} = #{self.ce_checked_usize_expr(iv, e.line)};")
               self.emit_line("hl_bounds_check(#{itmp}, (#{bv.expr}).len);")
               self.emit_line("#{ct} #{rtmp} = ((#{ct} *)((#{bv.expr}).ptr))[#{itmp}];")
               return CVal.new(rtmp, inn, false)
@@ -2359,14 +2359,23 @@ class CEmitter
     if ast.type_is_int(lv.ty) and ast.type_is_int(rv.ty)
       lbw = ast.type_bit_width_for(lv.ty, @target_info.ptr_bits)
       rbw = ast.type_bit_width_for(rv.ty, @target_info.ptr_bits)
-      if lbw != rbw
-        if e.bop == BinOp.shl or e.bop == BinOp.shr
-          rv = self.coerce_cval(rv, lv.ty, e.line)
-        elsif rbw > lbw
-          lv = self.coerce_cval(lv, rv.ty, e.line)
-        else
+      if e.bop == BinOp.shl or e.bop == BinOp.shr
+        if !ast.type_eql(rv.ty, lv.ty)
           rv = self.coerce_cval(rv, lv.ty, e.line)
         end
+      elsif rbw > lbw or (rbw == lbw and !ast.type_eql(lv.ty, rv.ty) and ast.type_is_unsigned_int(rv.ty))
+        lv = self.coerce_cval(lv, rv.ty, e.line)
+      elsif lbw != rbw or !ast.type_eql(lv.ty, rv.ty)
+        rv = self.coerce_cval(rv, lv.ty, e.line)
+      end
+      if !ast.type_eql(lv.ty, rv.ty) and e.bop != BinOp.shl and e.bop != BinOp.shr
+        rv = self.coerce_cval(rv, lv.ty, e.line)
+      end
+      # Ensure sub-int integer widths explicitly keep their narrowed C type before C integer promotion
+      if lbw < 32 or rbw < 32
+        ct_n = self.c_type(lv.ty)
+        lv = CVal.new("((#{ct_n})(#{lv.expr}))", lv.ty, false)
+        rv = CVal.new("((#{ct_n})(#{rv.expr}))", lv.ty, false)
       end
     elsif ast.type_is_float(lv.ty) and ast.type_is_float(rv.ty)
       if lv.ty.kind != rv.ty.kind
@@ -2934,11 +2943,10 @@ class CEmitter
         end
         if e.text == "alloc_slice" and e.args.len == 1
           cv = self.emit_expr_expected(e.args[0], ast.type_simple(TypeKind.usize_t))
-          cc = self.coerce_cval(cv, ast.type_simple(TypeKind.usize_t), e.line)
           cn = self.fresh("_an")
           sl = self.fresh("_asl")
-          self.emit_line("size_t #{cn} = #{cc.expr};")
-          self.emit_line("HlSlice #{sl} = { hl_arena_alloc(#{recv.expr}, #{cn} * sizeof(#{ct}), _Alignof(#{ct})), #{cn} };")
+          self.emit_line("size_t #{cn} = #{self.ce_checked_usize_expr(cv, e.line)};")
+          self.emit_line("HlSlice #{sl} = { hl_arena_alloc(#{recv.expr}, __hl_checked_mul_sz(#{cn}, sizeof(#{ct})), _Alignof(#{ct})), #{cn} };")
           return CVal.new(sl, ast.type_slice(targ), false)
         end
       end
@@ -3044,12 +3052,12 @@ class CEmitter
         return CVal.new("((#{recv.expr}).ptr)", ast.type_ptr(ast.type_simple(TypeKind.u8_t)), false)
       end
       if e.text == "slice" and e.args.len == 2
-        s0 = self.coerce_cval(self.emit_expr_expected(e.args[0], ast.type_simple(TypeKind.usize_t)), ast.type_simple(TypeKind.usize_t), e.line)
-        s1 = self.coerce_cval(self.emit_expr_expected(e.args[1], ast.type_simple(TypeKind.usize_t)), ast.type_simple(TypeKind.usize_t), e.line)
+        s0 = self.emit_expr_expected(e.args[0], ast.type_simple(TypeKind.usize_t))
+        s1 = self.emit_expr_expected(e.args[1], ast.type_simple(TypeKind.usize_t))
         a0 = self.fresh("_s0")
         a1 = self.fresh("_s1")
         sl = self.fresh("_sl")
-        self.emit_line("size_t #{a0} = #{s0.expr}; size_t #{a1} = #{s1.expr};")
+        self.emit_line("size_t #{a0} = #{self.ce_checked_usize_expr(s0, e.line)}; size_t #{a1} = #{self.ce_checked_usize_expr(s1, e.line)};")
         self.emit_line("hl_slice_check(#{a0}, #{a1}, (#{recv.expr}).len);")
         self.emit_line("HlSlice #{sl} = { (void *)((#{recv.expr}).ptr + #{a0}), #{a1} - #{a0} };")
         return CVal.new(sl, ast.type_slice(ast.type_simple(TypeKind.u8_t)), false)
@@ -3070,13 +3078,13 @@ class CEmitter
       end
       if e.text == "slice" and e.args.len == 2
         if inn != nil
-          s0 = self.coerce_cval(self.emit_expr_expected(e.args[0], ast.type_simple(TypeKind.usize_t)), ast.type_simple(TypeKind.usize_t), e.line)
-          s1 = self.coerce_cval(self.emit_expr_expected(e.args[1], ast.type_simple(TypeKind.usize_t)), ast.type_simple(TypeKind.usize_t), e.line)
+          s0 = self.emit_expr_expected(e.args[0], ast.type_simple(TypeKind.usize_t))
+          s1 = self.emit_expr_expected(e.args[1], ast.type_simple(TypeKind.usize_t))
           a0 = self.fresh("_s0")
           a1 = self.fresh("_s1")
           sl = self.fresh("_sl")
           ct = self.c_type(inn)
-          self.emit_line("size_t #{a0} = #{s0.expr}; size_t #{a1} = #{s1.expr};")
+          self.emit_line("size_t #{a0} = #{self.ce_checked_usize_expr(s0, e.line)}; size_t #{a1} = #{self.ce_checked_usize_expr(s1, e.line)};")
           self.emit_line("hl_slice_check(#{a0}, #{a1}, (#{recv.expr}).len);")
           self.emit_line("HlSlice #{sl} = { (void *)(((#{ct} *)((#{recv.expr}).ptr)) + #{a0}), #{a1} - #{a0} };")
           return CVal.new(sl, ast.type_slice(inn), false)
@@ -3500,12 +3508,31 @@ class CEmitter
     end
   end
 
+  def ce_checked_usize_expr(v: CVal, line: I64) -> String
+    if ast.type_is_int(v.ty)
+      fb = ast.type_bit_width_for(v.ty, @target_info.ptr_bits)
+      is_u = ast.type_is_unsigned_int(v.ty)
+      if fb > @target_info.ptr_bits or !is_u
+        su = "false"
+        if !is_u
+          su = "true"
+        end
+        return "__hl_chk_sz((uint64_t)(#{v.expr}), #{su})"
+      end
+    end
+    self.coerce_cval(v, ast.type_simple(TypeKind.usize_t), line).expr
+  end
+
   def emit_fn_sig(fe: CFn) -> String
     parts = Array[String].new()
     if fe.is_extern
       parts.push("extern ")
     elsif !fe.is_export
       parts.push("static ")
+    end
+    cc_a = self.c_callconv_attr(fe.callconv)
+    if cc_a.len > 0
+      parts.push(cc_a)
     end
     parts.push(self.c_type(fe.ret_ty))
     parts.push(" ")
@@ -3656,6 +3683,10 @@ class CEmitter
     fi: Usize = 0
     while fi < tc.fns.len
       tf = tc.fns[fi]
+      if @no_gc_mode and !tf.is_nogc and !tf.is_extern
+        fi += 1
+        next
+      end
       if tf.uses_yield
         self.set_err(0, "--emit-c does not support yield function '#{tf.short_name}'")
         return nil
@@ -3679,6 +3710,7 @@ class CEmitter
       end
       fe = CFn.new(tf.owner_mod, tf.short_name, tf.sym_name, csym, tf.param_tys, tf.ret_ty, tf.is_extern, tf.is_variadic, tf.is_mut, tf.ast_decl, ce_agg)
       fe.is_export = tf.is_export
+      fe.callconv = tf.callconv
       @fns.push(fe)
       if tf.sym_name == "__hl_user_main"
         @has_user_main = true
@@ -3711,12 +3743,17 @@ class CEmitter
       else
         self.emit_line("(void)argc; (void)argv;")
       end
+      has_tls_gc_roots = false
       rgi: Usize = 0
       while rgi < @globals.len
         rg = @globals[rgi]
         @cur_mod_id = rg.owner_mod
         if !@no_gc_mode and self.type_may_hold_gc_ptr(rg.ty)
-          self.emit_line("hl_gc_add_root((void *)&#{rg.c_sym}, sizeof(#{rg.c_sym}));")
+          if rg.is_thread_local
+            has_tls_gc_roots = true
+          else
+            self.emit_line("hl_gc_add_root((void *)&#{rg.c_sym}, sizeof(#{rg.c_sym}));")
+          end
         end
         iex = rg.init_expr
         if iex != nil
@@ -3730,6 +3767,9 @@ class CEmitter
           self.emit_line("#{rg.c_sym} = #{ic.expr};")
         end
         rgi += 1
+      end
+      if has_tls_gc_roots
+        self.emit_line("hl_gc_register_tls_roots_fn(__hl_tls_roots_init);")
       end
       um = @user_main_fn
       if um != nil
@@ -3756,12 +3796,17 @@ class CEmitter
       end
       if need_linit
         self.emit("static void __attribute__((constructor)) __hl_lib_init(void) {\n")
+        has_ltls_gc = false
         lgi = 0
         while lgi < @globals.len
           rg = @globals[lgi]
           @cur_mod_id = rg.owner_mod
           if !@no_gc_mode and self.type_may_hold_gc_ptr(rg.ty)
-            self.emit_line("hl_gc_add_root((void *)&#{rg.c_sym}, sizeof(#{rg.c_sym}));")
+            if rg.is_thread_local
+              has_ltls_gc = true
+            else
+              self.emit_line("hl_gc_add_root((void *)&#{rg.c_sym}, sizeof(#{rg.c_sym}));")
+            end
           end
           iex = rg.init_expr
           if iex != nil
@@ -3775,6 +3820,9 @@ class CEmitter
             self.emit_line("#{rg.c_sym} = #{ic.expr};")
           end
           lgi += 1
+        end
+        if has_ltls_gc
+          self.emit_line("hl_gc_register_tls_roots_fn(__hl_tls_roots_init);")
         end
         self.emit("}\n")
       end
@@ -3815,19 +3863,22 @@ class CEmitter
       hdr.push("static inline void __hl_fs_memcpy(void *d, const void *s, size_t n) { uint8_t *dp = (uint8_t *)d; const uint8_t *sp = (const uint8_t *)s; size_t i = 0; while (i < n) { dp[i] = sp[i]; i++; } }\n")
       hdr.push("static inline void hl_bounds_check(size_t index, size_t len) { if (index >= len) __builtin_trap(); }\n")
       hdr.push("static inline void hl_slice_check(size_t start, size_t stop, size_t len) { if (start > stop || stop > len) __builtin_trap(); }\n")
+      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || (!is_signed && v > (uint64_t)SIZE_MAX) || (is_signed && (int64_t)v > (int64_t)SIZE_MAX)) hl_bounds_check(0, 0); return (size_t)v; }\n")
       hdr.push("static inline size_t hl_cstr_len(uint8_t *s) { size_t n = 0; if (!s) return 0; while (s[n]) n++; return n; }\n")
       hdr.push("static inline bool hl_str_eq_len(uint8_t *a_ptr, size_t a_len, uint8_t *b_ptr, size_t b_len) { if (a_len != b_len) return false; size_t i = 0; while (i < a_len) { if (a_ptr[i] != b_ptr[i]) return false; i++; } return true; }\n\n")
     elsif @no_gc_mode
       hdr.push("static inline void hl_bounds_check(size_t index, size_t len) { if (index >= len) abort(); }\n")
       hdr.push("static inline void hl_slice_check(size_t start, size_t stop, size_t len) { if (start > stop || stop > len) abort(); }\n")
+      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || (!is_signed && v > (uint64_t)SIZE_MAX) || (is_signed && (int64_t)v > (int64_t)SIZE_MAX)) hl_bounds_check(0, 0); return (size_t)v; }\n")
+      hdr.push("static inline size_t __hl_checked_mul_sz(size_t a, size_t b) { if (b != 0 && a > SIZE_MAX / b) abort(); return a * b; }\n")
       hdr.push("static inline size_t hl_cstr_len(uint8_t *s) { size_t n = 0; if (!s) return 0; while (s[n]) n++; return n; }\n")
       hdr.push("static inline bool hl_str_eq_len(uint8_t *a_ptr, size_t a_len, uint8_t *b_ptr, size_t b_len) { if (a_len != b_len) return false; size_t i = 0; while (i < a_len) { if (a_ptr[i] != b_ptr[i]) return false; i++; } return true; }\n")
       hdr.push("static inline int32_t hl_puts(uint8_t *cstr) { if (!cstr) return 0; return (int32_t)puts((const char *)cstr); }\n")
       hdr.push("static inline int32_t hl_puts_len(uint8_t *ptr, size_t len) { if (ptr && len > 0) fwrite(ptr, 1, len, stdout); fputc('\\n', stdout); return 0; }\n")
       hdr.push("typedef struct HlArenaBlk { struct HlArenaBlk *prev; size_t cap; size_t used; } HlArenaBlk;\n")
       hdr.push("struct HlArena { HlArenaBlk *cur; };\n")
-      hdr.push("static inline HlArena *hl_arena_create(size_t initial_cap) { size_t cap = initial_cap < 256 ? 256 : initial_cap; HlArena *a = (HlArena *)malloc(sizeof(HlArena)); if (!a) abort(); HlArenaBlk *b = (HlArenaBlk *)malloc(sizeof(HlArenaBlk) + cap); if (!b) abort(); b->prev = NULL; b->cap = cap; b->used = 0; a->cur = b; return a; }\n")
-      hdr.push("static inline void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) { size_t sz = size == 0 ? 1 : size; size_t al = align == 0 ? 1 : align; HlArenaBlk *b = arena->cur; size_t base = (size_t)((uint8_t *)b + sizeof(HlArenaBlk)); size_t cur = base + b->used; size_t aligned = (cur + al - 1) & ~(al - 1); size_t new_used = (aligned - base) + sz; if (new_used <= b->cap) { b->used = new_used; memset((void *)aligned, 0, sz); return (void *)aligned; } size_t need = sz + al; size_t cap = need > 4096 ? need : 4096; HlArenaBlk *nb = (HlArenaBlk *)malloc(sizeof(HlArenaBlk) + cap); if (!nb) abort(); nb->prev = b; nb->cap = cap; nb->used = 0; arena->cur = nb; base = (size_t)((uint8_t *)nb + sizeof(HlArenaBlk)); aligned = (base + al - 1) & ~(al - 1); nb->used = (aligned - base) + sz; memset((void *)aligned, 0, sz); return (void *)aligned; }\n")
+      hdr.push("static inline HlArena *hl_arena_create(size_t initial_cap) { size_t cap = initial_cap < 256 ? 256 : initial_cap; if (cap > SIZE_MAX - sizeof(HlArenaBlk)) abort(); HlArena *a = (HlArena *)malloc(sizeof(HlArena)); if (!a) abort(); HlArenaBlk *b = (HlArenaBlk *)malloc(sizeof(HlArenaBlk) + cap); if (!b) abort(); b->prev = NULL; b->cap = cap; b->used = 0; a->cur = b; return a; }\n")
+      hdr.push("static inline void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) { size_t sz = size == 0 ? 1 : size; size_t al = align == 0 ? 1 : align; HlArenaBlk *b = arena->cur; size_t base = (size_t)((uint8_t *)b + sizeof(HlArenaBlk)); size_t cur = base + b->used; size_t rem_al = cur & (al - 1); size_t pad = rem_al == 0 ? 0 : (al - rem_al); size_t avail = b->used <= b->cap ? (b->cap - b->used) : 0; if (pad <= avail && sz <= avail - pad) { size_t aligned = cur + pad; b->used = b->used + pad + sz; memset((void *)aligned, 0, sz); return (void *)aligned; } if (sz > SIZE_MAX - al) abort(); size_t need = sz + al; size_t cap = need > 4096 ? need : 4096; if (cap > SIZE_MAX - sizeof(HlArenaBlk)) abort(); HlArenaBlk *nb = (HlArenaBlk *)malloc(sizeof(HlArenaBlk) + cap); if (!nb) abort(); nb->prev = b; nb->cap = cap; nb->used = 0; arena->cur = nb; base = (size_t)((uint8_t *)nb + sizeof(HlArenaBlk)); size_t rem2 = base & (al - 1); size_t pad2 = rem2 == 0 ? 0 : (al - rem2); if (pad2 > cap || sz > cap - pad2) abort(); size_t aligned = base + pad2; nb->used = pad2 + sz; memset((void *)aligned, 0, sz); return (void *)aligned; }\n")
       hdr.push("static inline void hl_arena_destroy(HlArena *arena) { if (!arena) return; HlArenaBlk *b = arena->cur; while (b) { HlArenaBlk *p = b->prev; free(b); b = p; } free(arena); }\n\n")
     else
       hdr.push("extern void hl_init_args(int32_t argc, char **argv);\n")
@@ -3835,6 +3886,8 @@ class CEmitter
       hdr.push("extern void *hl_gc_alloc_atomic(size_t size);\n")
       hdr.push("extern void *hl_gc_alloc_typed(size_t size, uint64_t ptr_mask);\n")
       hdr.push("extern void hl_gc_add_root(void *ptr, size_t size);\n")
+      hdr.push("extern void hl_gc_add_thread_root(void *ptr, size_t size);\n")
+      hdr.push("extern void hl_gc_register_tls_roots_fn(void (*cb)(void));\n")
       hdr.push("extern HlArray *hl_array_new(size_t elem_size, size_t init_len);\n")
       hdr.push("extern HlArray *hl_array_new_atomic(size_t elem_size, size_t init_len);\n")
       hdr.push("extern void *hl_array_push_slot(HlArray *arr, size_t elem_size);\n")
@@ -3842,6 +3895,8 @@ class CEmitter
       hdr.push("extern void *hl_array_pop_slot(HlArray *arr, size_t elem_size);\n")
       hdr.push("extern void hl_bounds_check(size_t index, size_t len);\n")
       hdr.push("extern void hl_slice_check(size_t start, size_t stop, size_t len);\n")
+      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || (!is_signed && v > (uint64_t)SIZE_MAX) || (is_signed && (int64_t)v > (int64_t)SIZE_MAX)) hl_bounds_check(0, 0); return (size_t)v; }\n")
+      hdr.push("static inline size_t __hl_checked_mul_sz(size_t a, size_t b) { if (b != 0 && a > SIZE_MAX / b) abort(); return a * b; }\n")
       hdr.push("extern HlArena *hl_arena_create(size_t initial_cap);\n")
       hdr.push("extern void *hl_arena_alloc(HlArena *arena, size_t size, size_t align);\n")
       hdr.push("extern void hl_arena_destroy(HlArena *arena);\n")
@@ -3961,6 +4016,7 @@ class CEmitter
     hdr.push("\n")
 
     # Globals
+    tls_gc_lines = Array[String].new()
     gi = 0
     while gi < @globals.len
       g = @globals[gi]
@@ -3968,9 +4024,21 @@ class CEmitter
       tl_pfx = ""
       if g.is_thread_local
         tl_pfx = "_Thread_local "
+        if !@no_gc_mode and self.type_may_hold_gc_ptr(g.ty)
+          tls_gc_lines.push("  hl_gc_add_thread_root((void *)&#{g.c_sym}, sizeof(#{g.c_sym}));\n")
+        end
       end
       hdr.push("static #{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
       gi += 1
+    end
+    if tls_gc_lines.len > 0
+      hdr.push("static void __hl_tls_roots_init(void) {\n")
+      tgi: Usize = 0
+      while tgi < tls_gc_lines.len
+        hdr.push(tls_gc_lines[tgi])
+        tgi += 1
+      end
+      hdr.push("}\n")
     end
     if @globals.len > 0
       hdr.push("\n")
@@ -3999,12 +4067,49 @@ class CEmitter
   end
 
   def c_callconv_attr(cc: String) -> String
+    if cc.len == 0
+      return ""
+    end
+    is_msvc = (@target_info.os == "windows" and @target_info.abi == "msvc")
+    if is_msvc
+      if cc == "vectorcall"
+        return "__vectorcall "
+      elsif @target_info.arch == "x86"
+        if cc == "stdcall" or cc == "winapi"
+          return "__stdcall "
+        elsif cc == "thiscall"
+          return "__thiscall "
+        elsif cc == "fastcall"
+          return "__fastcall "
+        elsif cc == "cdecl"
+          return "__cdecl "
+        end
+      end
+      return ""
+    end
     if cc == "win64"
       return "__attribute__((ms_abi)) "
     elsif cc == "sysv64"
       return "__attribute__((sysv_abi)) "
+    elsif cc == "winapi"
+      if @target_info.arch == "x86"
+        return "__attribute__((stdcall)) "
+      elsif @target_info.arch == "x86_64"
+        return "__attribute__((ms_abi)) "
+      end
+      return ""
     elsif cc == "stdcall"
+      if @target_info.arch == "x86_64"
+        return "__attribute__((ms_abi)) "
+      end
       return "__attribute__((stdcall)) "
+    elsif cc == "thiscall"
+      if @target_info.arch == "x86_64"
+        return "__attribute__((ms_abi)) "
+      end
+      return "__attribute__((thiscall)) "
+    elsif cc == "vectorcall"
+      return "__attribute__((vectorcall)) "
     elsif cc == "cdecl"
       return "__attribute__((cdecl)) "
     elsif cc == "fastcall"
@@ -4048,6 +4153,9 @@ class CEmitter
           end
           pp.push(self.c_hdr_decl(ft.fn_params[pi], ""))
           pi += 1
+        end
+        if ft.fn_variadic
+          pp.push(", ...")
         end
       end
       cc_a = self.c_callconv_attr(ft.fn_callconv)

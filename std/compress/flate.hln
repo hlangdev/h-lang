@@ -908,7 +908,7 @@ def compress_fixed(data: Slice[U8]) -> Array[U8]
     ti += 1
   end
 
-  head = Heap.alloc_slice[I32](32768)
+  head = Heap.alloc_slice[I64](32768)
   defer Heap.free_slice(head)
   hi: Usize = 0
   while hi < 32768
@@ -924,7 +924,7 @@ def compress_fixed(data: Slice[U8]) -> Array[U8]
     if pos + 3 <= n
       h = lz_hash3(data[pos], data[pos + 1], data[pos + 2])
       cand = head[h]
-      head[h] = pos.to_i32
+      head[h] = pos.to_i64
       if cand >= 0
         cpos = cand.to_usize
         dist = pos - cpos
@@ -982,7 +982,7 @@ def compress_fixed(data: Slice[U8]) -> Array[U8]
       step: Usize = 1
       while step < best_len and pos + step + 3 <= n
         sh = lz_hash3(data[pos + step], data[pos + step + 1], data[pos + step + 2])
-        head[sh] = (pos + step).to_i32
+        head[sh] = (pos + step).to_i64
         step += 1
       end
       pos += best_len

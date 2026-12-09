@@ -92,6 +92,11 @@ class TlsStream
       if max_bytes == 0
         return Result[String, String].ok("")
       end
+      z: Usize = 0
+      max_u = ~z
+      if max_bytes > max_u - 64
+        return Result[String, String].err("TLS read size overflow")
+      end
       with_arena(max_bytes + 64) do |a|
         sl = a.alloc_slice[U8](max_bytes)
         n = c_tls_read(r, sl.ptr, max_bytes)

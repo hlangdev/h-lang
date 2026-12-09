@@ -1,0 +1,34 @@
+.TH HLGUI 3 "December 2026" "H 0.2.0" "H Library Manual"
+.SH NAME
+hlgui \- immediate-mode GUI toolkit for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIbuntatoes/hlgui@v0.2.0\fR
+.PP
+.B import "hlgui/ui"
+.SH DESCRIPTION
+.B hlgui
+is an immediate-mode graphical user interface library written in H (MIT license). It builds atop
+.BR hlgraphics (3)
+and
+.BR hlwin (3)
+to provide structured layout stacks (\fBvstack\fR, \fBhstack\fR, \fBcolumns\fR, \fBpanel\fR) and immediate-mode widgets (\fBheader_bar\fR, \fBtabs\fR, \fBbutton\fR, \fBtoggle\fR, \fBcheckbox\fR, \fBslider\fR, \fBprogress_bar\fR, \fBlabel\fR, \fBbadge\fR).
+.SH MODULES
+.TP
+.B hlgui/ui
+Core \fBLayoutFrame\fR, \fBInputState\fR, and \fBUi\fR immediate-mode widget renderer (\fIsrc/ui.hln\fR).
+.SH INSTALL
+Pin as a project dependency in \fIh.toml\fR or with \fBhlpkg\fR:
+.PP
+.RS
+hlpkg pin buntatoes/hlgui@v0.2.0
+.br
+hlpkg sync
+.RE
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlgraphics (3),
+.BR hlwin (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

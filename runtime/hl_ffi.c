@@ -5,6 +5,7 @@
 #include "hl_runtime.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -46,9 +47,30 @@ void *hl_dlopen(const char *path, int32_t flags) {
     g_hl_dlerr[0] = '\0';
     HMODULE h = NULL;
     if (!path || path[0] == '\0') {
-        h = GetModuleHandleA(NULL);
+        h = GetModuleHandleW(NULL);
     } else {
-        h = LoadLibraryA(path);
+        int need = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+        if (need <= 0) {
+            hl_ffi_save_win32_err(GetLastError());
+            return NULL;
+        }
+        wchar_t stack_buf[512];
+        wchar_t *wpath = stack_buf;
+        if (need > (int)(sizeof(stack_buf) / sizeof(stack_buf[0]))) {
+            wpath = (wchar_t *)malloc((size_t)need * sizeof(wchar_t));
+            if (!wpath) {
+                hl_ffi_save_win32_err(ERROR_OUTOFMEMORY);
+                return NULL;
+            }
+        }
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wpath, need) <= 0) {
+            DWORD err = GetLastError();
+            if (wpath != stack_buf) free(wpath);
+            hl_ffi_save_win32_err(err);
+            return NULL;
+        }
+        h = LoadLibraryW(wpath);
+        if (wpath != stack_buf) free(wpath);
     }
     if (!h) {
         hl_ffi_save_win32_err(GetLastError());
@@ -76,6 +98,9 @@ void *hl_dlsym(void *handle, const char *symbol) {
 int32_t hl_dlclose(void *handle) {
     g_hl_dlerr[0] = '\0';
     if (!handle) return -1;
+    if ((HMODULE)handle == GetModuleHandleW(NULL)) {
+        return 0;
+    }
     if (!FreeLibrary((HMODULE)handle)) {
         hl_ffi_save_win32_err(GetLastError());
         return -1;

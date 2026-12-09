@@ -163,6 +163,9 @@ def decode_le(data: Slice[U8]) -> String
     end
     i += 2
   end
+  if i < data.len
+    push_utf8_cp(out, 0xFFFD)
+  end
   out.as_slice.to_string
 end
 
@@ -186,6 +189,9 @@ def decode_be(data: Slice[U8]) -> String
       push_utf8_cp(out, u)
     end
     i += 2
+  end
+  if i < data.len
+    push_utf8_cp(out, 0xFFFD)
   end
   out.as_slice.to_string
 end

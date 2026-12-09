@@ -1,0 +1,47 @@
+.TH HL-ZBENCH 3 "December 2026" "H 0.2.0" "H Library Manual"
+.SH NAME
+hl-zbench \- compression and tensor benchmark library and CLI for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIbuntatoes/hl\-zbench@v0.2.0\fR \fB\-\-name\fR \fIhl_zbench\fR
+.PP
+.B import "hl_zbench"
+.br
+.B hl-zbench
+[\fB\-\-zip\fR|\fB\-\-tensor\fR] [\fB\-\-vs\fR] [\fB\-\-scaling\fR] [\fB\-T\fR \fIthreads\fR] [\fIfile\fR]
+.SH DESCRIPTION
+.B hl-zbench
+is a benchmark library and CLI written in H for
+.BR hl-zip (3)
+and
+.BR hltensor (3)
+(MIT-CMU license). It provides deterministic compression and tensor corpora, round-trip checks, quantization and L3/cold-DRAM matrix sweeps, multi-thread scaling sweeps, \fI.safetensors\fR shard checks, and external comparisons against \fIzstd\fR, \fIlz4\fR, \fIgzip\fR, \fIbzip2\fR, and \fIxz\fR.
+.SH MODULES
+.TP
+.B hl_zbench
+Combined corpus generators and benchmark runners (\fIsrc/lib.hln\fR).
+.TP
+.B hl_zbench/fmt
+Host CPU count detection, integer range parsing, and table formatting utilities.
+.TP
+.B hl_zbench/tensor_bench
+Tensor corpora (\fBBF16\fR dense/sparse, \fBFP16\fR, \fBFP32\fR), \fBHLT1\fR, byte-plane+\fBhlz\fR, and quantized GEMV/GEMM benchmark runners.
+.SH INSTALL
+Pin as a dependency inside an H project:
+.PP
+.RS
+hlpkg pin buntatoes/hl\-zbench@v0.2.0 \-\-name hl_zbench
+.RE
+.PP
+Install the standalone \fBhl-zbench\fR executable:
+.PP
+.RS
+hlpkg install buntatoes/hl\-zbench@v0.2.0 \-\-name hl\-zbench
+.RE
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hl-zip (3),
+.BR hltensor (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

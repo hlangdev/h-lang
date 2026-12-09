@@ -97,7 +97,8 @@ int64_t hl_time_monotonic_ns(void) {
 void hl_time_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
 #ifdef _WIN32
-    Sleep((DWORD)ms);
+    DWORD d = ms > 0x7FFFFFFFLL ? (DWORD)0x7FFFFFFF : (DWORD)ms;
+    Sleep(d);
 #else
     struct timespec req;
     req.tv_sec = (time_t)(ms / 1000);
@@ -107,4 +108,15 @@ void hl_time_sleep_ms(int64_t ms) {
         break;
     }
 #endif
+}
+
+int32_t hl_puts(const char *cstr) {
+    return (int32_t)puts(cstr ? cstr : "nil");
+}
+
+int32_t hl_puts_len(const char *ptr, size_t len) {
+    if (ptr && len > 0) {
+        (void)fwrite(ptr, 1, len, stdout);
+    }
+    return (int32_t)fputc('\n', stdout);
 }

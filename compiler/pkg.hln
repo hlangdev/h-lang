@@ -106,6 +106,29 @@ def pk_is_hex40(s: String) -> Bool
   true
 end
 
+def pk_is_hex64(s: String) -> Bool
+  if s.len != 64
+    return false
+  end
+  i: Usize = 0
+  while i < 64
+    b = s[i]
+    ok = (b >= '0' and b <= '9') or (b >= 'a' and b <= 'f') or (b >= 'A' and b <= 'F')
+    if !ok
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def pk_is_cached_marker_valid(pkg_dir: String, expected_sha: String) -> Bool
+  if expected_sha.len > 0 and !pk_is_hex64(expected_sha)
+    return false
+  end
+  manifest.is_pkg_cached_for_sha(pkg_dir, expected_sha)
+end
+
 def ensure_cached_remote_pkg(
   cache_root: String,
   dep_name: String,
@@ -115,9 +138,17 @@ def ensure_cached_remote_pkg(
   out_sha: Array[String],
   err: PkgErrBox
 ) -> String?
+  if !manifest.mf_is_safe_pkg_name(dep_name)
+    err.fail("invalid package dependency name '#{dep_name}'")
+    return nil
+  end
   if expected_sha.len > 0
+    if !pk_is_hex64(expected_sha)
+      err.fail("invalid expected SHA-256 for '#{dep_name}': '#{expected_sha}'")
+      return nil
+    end
     existing_dir = manifest.cached_pkg_dir(cache_root, dep_name, expected_sha)
-    if manifest.is_pkg_cached(existing_dir)
+    if pk_is_cached_marker_valid(existing_dir, expected_sha)
       out_sha.push(expected_sha)
       return existing_dir
     end
@@ -135,26 +166,38 @@ def ensure_cached_remote_pkg(
   if raw_opt != nil
     raw = raw_opt
     got_sha = pkg_archive.pkg_sha256_hex(raw.as_slice)
-    if expected_sha.len > 0 and got_sha != expected_sha
+    if expected_sha.len > 0 and !manifest.mf_hex_eq_ci(got_sha, expected_sha)
       err.fail("SHA-256 mismatch for package '#{dep_name}' (#{dep_url}): expected #{expected_sha}, got #{got_sha}")
       return nil
     end
 
     pkg_dir = manifest.cached_pkg_dir(cache_root, dep_name, got_sha)
-    if manifest.is_pkg_cached(pkg_dir)
+    if pk_is_cached_marker_valid(pkg_dir, got_sha)
       out_sha.push(got_sha)
       return pkg_dir
     end
 
-    _ = os.remove_all(pkg_dir)
-    if !pkg_archive.pkg_extract_archive(raw.as_slice, pkg_dir, err)
-      _ = os.remove_all(pkg_dir)
+    if !os.mkdir_all(cache_root)
+      err.fail("failed creating package cache directory '#{cache_root}'")
+      return nil
+    end
+    stage_dir = "#{pkg_dir}.tmp_#{os.getpid()}"
+    _ = os.remove_all(stage_dir)
+    if !pkg_archive.pkg_extract_archive(raw.as_slice, stage_dir, err)
+      _ = os.remove_all(stage_dir)
       return nil
     end
 
-    ok_marker = "#{pkg_dir}/.hl_ok"
+    ok_marker = "#{stage_dir}/.hl_ok"
     if os.write_file(ok_marker, "#{got_sha}\n") != 0
+      _ = os.remove_all(stage_dir)
       err.fail("failed writing cache marker '#{ok_marker}'")
+      return nil
+    end
+    _ = os.remove_all(pkg_dir)
+    if !os.rename_file(stage_dir, pkg_dir)
+      _ = os.remove_all(stage_dir)
+      err.fail("failed moving staged package cache directory into '#{pkg_dir}'")
       return nil
     end
     out_sha.push(got_sha)
@@ -163,12 +206,22 @@ def ensure_cached_remote_pkg(
   nil
 end
 
+def pk_canon_path(p: String) -> String
+  rp = os.realpath_os(p)
+  if rp.len > 0
+    return rp
+  end
+  p
+end
+
 # Resolve all direct and transitive dependencies for a project directory.
-# Local path dependencies resolve directly on disk without touching h.lock or network.
-def resolve_project_dependencies(
+# [patch] and local path dependencies resolve directly on disk without touching h.lock or network.
+def resolve_project_dependencies_ex(
   root_dir: String,
   locked: Bool,
   offline: Bool,
+  include_dev: Bool,
+  write_lock: Bool,
   out_names: Array[String],
   out_dirs: Array[String],
   err: PkgErrBox
@@ -190,22 +243,24 @@ def resolve_project_dependencies(
 
   lf = manifest.load_lockfile(droot)
   lock_dirty = false
-  used_remote_names = Array[String].new()
   cache_root = manifest.detect_pkg_cache_dir()
 
   queue = Array[String].new()
   seen_pkg_dirs = Array[String].new()
+  out_urls = Array[String].new()
   queue.push(droot)
 
   qi: Usize = 0
   while qi < queue.len
     cur_dir = queue[qi]
+    is_root = (qi == 0)
     qi += 1
 
+    cur_canon = pk_canon_path(cur_dir)
     already_seen = false
     si: Usize = 0
     while si < seen_pkg_dirs.len
-      if seen_pkg_dirs[si] == cur_dir
+      if seen_pkg_dirs[si] == cur_canon
         already_seen = true
         break
       end
@@ -214,7 +269,7 @@ def resolve_project_dependencies(
     if already_seen
       next
     end
-    seen_pkg_dirs.push(cur_dir)
+    seen_pkg_dirs.push(cur_canon)
 
     mf = manifest.load_manifest_data(cur_dir)
     if !mf.found
@@ -226,19 +281,68 @@ def resolve_project_dependencies(
       return false
     end
 
-    di: Usize = 0
-    while di < mf.deps.len
-      d = mf.deps[di]
-      resolved_dir = ""
+    combined_deps = Array[DepSpec].new()
+    di0: Usize = 0
+    while di0 < mf.deps.len
+      combined_deps.push(mf.deps[di0])
+      di0 += 1
+    end
+    if is_root and include_dev
+      di1: Usize = 0
+      while di1 < mf.dev_deps.len
+        combined_deps.push(mf.dev_deps[di1])
+        di1 += 1
+      end
+    end
 
-      if d.kind == 0
+    di: Usize = 0
+    while di < combined_deps.len
+      d = combined_deps[di]
+      resolved_dir = ""
+      dep_origin = ""
+
+      patch = root_mf.find_patch(d.name)
+      if patch != nil
+        # Root [patch] local path override — zero network, h.lock untouched
+        if !os.is_dir(patch.local_path)
+          err.fail("patch override '#{d.name}' directory not found: '#{patch.local_path}'")
+          return false
+        end
+        resolved_dir = patch.local_path
+        dep_origin = "patch:" + pk_canon_path(resolved_dir)
+      elsif d.kind == 0
         # Universal local path dependency — zero network, zero h.lock requirement
         if !os.is_dir(d.local_path)
           err.fail("local path dependency '#{d.name}' directory not found: '#{d.local_path}'")
           return false
         end
         resolved_dir = d.local_path
+        dep_origin = "path:" + pk_canon_path(resolved_dir)
       else
+        dep_origin = "url:" + d.url
+      end
+
+      existing_idx: I64 = -1
+      ei: Usize = 0
+      while ei < out_names.len
+        if out_names[ei] == d.name
+          existing_idx = ei.to_i64
+          break
+        end
+        ei += 1
+      end
+      if existing_idx >= 0
+        prev_origin = out_urls[existing_idx.to_usize]
+        if prev_origin != dep_origin
+          err.fail("conflicting dependency sources for '#{d.name}': '#{prev_origin}' vs '#{dep_origin}'")
+          return false
+        end
+        queue.push(out_dirs[existing_idx.to_usize])
+        di += 1
+        next
+      end
+
+      if patch == nil and d.kind != 0
         le = lf.find_by_name(d.name)
         expected_sha = ""
         if locked
@@ -273,45 +377,26 @@ def resolve_project_dependencies(
             lf.upsert(d.name, d.url, final_sha)
             lock_dirty = true
           elsif le != nil
-            if le.url != d.url or le.sha256 != final_sha
+            if le.url != d.url or !manifest.mf_hex_eq_ci(le.sha256, final_sha)
               lf.upsert(d.name, d.url, final_sha)
               lock_dirty = true
             end
           end
-          used_remote_names.push(d.name)
         end
       end
 
-      # Check for conflicting definitions of the same dependency name
-      existing_idx: I64 = -1
-      ei: Usize = 0
-      while ei < out_names.len
-        if out_names[ei] == d.name
-          existing_idx = ei.to_i64
-          break
-        end
-        ei += 1
-      end
-      if existing_idx >= 0
-        prev_dir = out_dirs[existing_idx.to_usize]
-        if prev_dir != resolved_dir
-          err.fail("conflicting dependency paths for '#{d.name}': '#{prev_dir}' vs '#{resolved_dir}'")
-          return false
-        end
-      else
-        out_names.push(d.name)
-        out_dirs.push(resolved_dir)
-      end
-
+      out_names.push(d.name)
+      out_dirs.push(resolved_dir)
+      out_urls.push(dep_origin)
       queue.push(resolved_dir)
       di += 1
     end
   end
 
-  if lock_dirty and !locked and lf.entries.len > 0
+  if write_lock and lock_dirty and !locked and lf.entries.len > 0
     lpath = "h.lock"
     if droot != "."
-      lpath = "#{droot}/h.lock"
+      lpath = manifest.mf_join_dir(droot, "h.lock")
     end
     if os.write_file(lpath, manifest.format_lockfile(lf)) != 0
       err.fail("failed writing lockfile '#{lpath}'")
@@ -320,6 +405,17 @@ def resolve_project_dependencies(
   end
 
   true
+end
+
+def resolve_project_dependencies(
+  root_dir: String,
+  locked: Bool,
+  offline: Bool,
+  out_names: Array[String],
+  out_dirs: Array[String],
+  err: PkgErrBox
+) -> Bool
+  resolve_project_dependencies_ex(root_dir, locked, offline, false, true, out_names, out_dirs, err)
 end
 
 # ---------- CLI Commands: seed, pin, sync, drop ----------
@@ -391,7 +487,18 @@ def parse_add_spec(spec: String, alias_override: String, err: PkgErrBox) -> DepS
     clean_p = manifest.mf_strip_slash(spec)
     nm = alias_override
     if nm.len == 0
-      nm = pk_sanitize_ident(pk_basename(clean_p))
+      base_p = pk_basename(clean_p)
+      if base_p == "." or base_p == ".." or base_p.len == 0
+        rp = os.realpath_os(clean_p)
+        if rp.len > 0
+          base_p = pk_basename(rp)
+        end
+      end
+      if base_p == "." or base_p == ".." or base_p == "/" or base_p.len == 0
+        nm = "app"
+      else
+        nm = pk_sanitize_ident(base_p)
+      end
     end
     return DepSpec.new(nm, 0, clean_p, clean_p, "", "", "", "")
   end
@@ -426,11 +533,17 @@ end
 def cmd_pin(args: Array[String]) -> I32
   spec = ""
   alias_name = ""
+  pin_dev = false
   i: Usize = 0
   while i < args.len
     a = args[i]
+    if a == "--dev"
+      pin_dev = true
+      i += 1
+      next
+    end
     if a == "--name" or a == "--as"
-      if i + 1 >= args.len
+      if i + 1 >= args.len or args[i + 1].len == 0
         os.eputs("hlpkg pin: missing value after #{a}")
         return 1
       end
@@ -448,7 +561,7 @@ def cmd_pin(args: Array[String]) -> I32
   end
 
   if spec.len == 0
-    os.eputs("Usage: hlpkg pin <owner/repo@tag | https://... | ../path> [--name <alias>]")
+    os.eputs("Usage: hlpkg pin [--dev] <owner/repo@tag | https://... | ../path> [--name <alias>]")
     return 1
   end
 
@@ -473,21 +586,34 @@ def cmd_pin(args: Array[String]) -> I32
 
   if d_opt != nil
     d = d_opt
-    # Replace or append in cfg.deps
+    target_list = cfg.deps
+    if pin_dev
+      target_list = cfg.dev_deps
+    end
+    # Replace or append in target dependency list
     replaced = false
     di: Usize = 0
-    while di < cfg.deps.len
-      if cfg.deps[di].name == d.name
-        cfg.deps[di] = d
+    while di < target_list.len
+      if target_list[di].name == d.name
+        target_list[di] = d
         replaced = true
         break
       end
       di += 1
     end
     if !replaced
-      cfg.deps.push(d)
+      target_list.push(d)
     end
 
+    prev_toml_opt = os.read_file("h.toml")
+    if prev_toml_opt == nil
+      os.eputs("hlpkg pin: failed reading existing h.toml for rollback")
+      return 1
+    end
+    prev_toml = ""
+    if prev_toml_opt != nil
+      prev_toml = prev_toml_opt
+    end
     prev_lock_raw = os.read_file("h.lock")
     # If switching to local path, drop any stale lock entry for that name
     if d.kind == 0
@@ -512,38 +638,37 @@ def cmd_pin(args: Array[String]) -> I32
         if le != nil
           if le.url != d.url
             lf_prev.remove_name(d.name)
-            _ = os.write_file("h.lock", manifest.format_lockfile(lf_prev))
+            if lf_prev.entries.len == 0
+              _ = os.remove_file("h.lock")
+            else
+              _ = os.write_file("h.lock", manifest.format_lockfile(lf_prev))
+            end
           end
         end
       end
     end
 
-    prev_toml = os.read_file("h.toml") ?? ""
     if os.write_file("h.toml", manifest.format_manifest_toml(cfg)) != 0
-      if prev_lock_raw != nil
-        _ = os.write_file("h.lock", prev_lock_raw)
-      end
+      pk_rollback_manifest(prev_toml, prev_lock_raw)
       os.eputs("hlpkg pin: failed updating h.toml")
       return 1
     end
 
     names = Array[String].new()
     dirs = Array[String].new()
-    if !resolve_project_dependencies(".", false, false, names, dirs, err)
-      # Roll back h.toml and h.lock on fetch failure
-      _ = os.write_file("h.toml", prev_toml)
-      if prev_lock_raw != nil
-        _ = os.write_file("h.lock", prev_lock_raw)
-      else
-        _ = os.remove_file("h.lock")
-      end
+    if !resolve_project_dependencies_ex(".", false, false, pin_dev, true, names, dirs, err)
+      pk_rollback_manifest(prev_toml, prev_lock_raw)
       emsg = err.msg ?? "failed resolving dependencies"
       os.eputs("hlpkg pin: #{emsg}")
       return 1
     end
 
+    kind_lbl = ""
+    if pin_dev
+      kind_lbl = "dev "
+    end
     if d.kind == 0
-      puts("Pinned local dependency '#{d.name}' -> #{d.raw_local_path}")
+      puts("Pinned local #{kind_lbl}dependency '#{d.name}' -> #{d.raw_local_path}")
     else
       lf_now = manifest.load_lockfile(".")
       le_now = lf_now.find_by_name(d.name)
@@ -555,7 +680,7 @@ def cmd_pin(args: Array[String]) -> I32
           sha_s = " (sha256: #{le_now.sha256})"
         end
       end
-      puts("Pinned package '#{d.name}' -> #{d.url}#{sha_s}")
+      puts("Pinned #{kind_lbl}package '#{d.name}' -> #{d.url}#{sha_s}")
     end
   end
   0
@@ -564,6 +689,7 @@ end
 def cmd_sync(args: Array[String]) -> I32
   locked = false
   offline = false
+  include_dev = false
   dir = "."
   i: Usize = 0
   while i < args.len
@@ -572,10 +698,12 @@ def cmd_sync(args: Array[String]) -> I32
       locked = true
     elsif a == "--offline"
       offline = true
+    elsif a == "--dev"
+      include_dev = true
     elsif a.len > 0 and a[0] != '-' and dir == "."
       dir = a
     else
-      os.eputs("hlpkg sync: unknown option '#{a}' (expected [--locked] [--offline] [dir])")
+      os.eputs("hlpkg sync: unknown option '#{a}' (expected [--dev] [--locked] [--offline] [dir])")
       return 1
     end
     i += 1
@@ -586,11 +714,16 @@ def cmd_sync(args: Array[String]) -> I32
     os.eputs("hlpkg sync: no h.toml found in '#{dir}'")
     return 1
   end
+  merr = mf.err_msg
+  if merr != nil
+    os.eputs("hlpkg sync: #{merr}")
+    return 1
+  end
 
   err = PkgErrBox.new()
   names = Array[String].new()
   dirs = Array[String].new()
-  if !resolve_project_dependencies(dir, locked, offline, names, dirs, err)
+  if !resolve_project_dependencies_ex(dir, locked, offline, include_dev, !locked, names, dirs, err)
     emsg = err.msg ?? "dependency sync failed"
     os.eputs("hlpkg sync: #{emsg}")
     return 1
@@ -612,6 +745,11 @@ def cmd_drop(args: Array[String]) -> I32
     os.eputs("hlpkg drop: no h.toml found in current directory")
     return 1
   end
+  merr = cfg.err_msg
+  if merr != nil
+    os.eputs("hlpkg drop: #{merr}")
+    return 1
+  end
 
   kept = Array[DepSpec].new()
   removed = false
@@ -624,11 +762,22 @@ def cmd_drop(args: Array[String]) -> I32
     end
     i += 1
   end
+  kept_dev = Array[DepSpec].new()
+  i = 0
+  while i < cfg.dev_deps.len
+    if cfg.dev_deps[i].name == target
+      removed = true
+    else
+      kept_dev.push(cfg.dev_deps[i])
+    end
+    i += 1
+  end
   if !removed
     os.eputs("hlpkg drop: dependency '#{target}' not found in h.toml")
     return 1
   end
   cfg.deps = kept
+  cfg.dev_deps = kept_dev
   if os.write_file("h.toml", manifest.format_manifest_toml(cfg)) != 0
     os.eputs("hlpkg drop: failed writing h.toml")
     return 1
@@ -638,43 +787,1043 @@ def cmd_drop(args: Array[String]) -> I32
   err = PkgErrBox.new()
   names = Array[String].new()
   dirs = Array[String].new()
-  resolved_ok = resolve_project_dependencies(".", false, true, names, dirs, err)
+  resolved_ok = resolve_project_dependencies_ex(".", false, true, true, false, names, dirs, err)
 
   lf = manifest.load_lockfile(".")
-  if lf.found
-    pruned = Array[LockEntry].new()
-    li: Usize = 0
-    while li < lf.entries.len
-      le = lf.entries[li]
-      if resolved_ok
-        still_used = false
-        ni: Usize = 0
-        while ni < names.len
-          if names[ni] == le.name
-            still_used = true
-            break
+    if lf.found
+      pruned = Array[LockEntry].new()
+      li: Usize = 0
+      while li < lf.entries.len
+        le = lf.entries[li]
+        if resolved_ok
+          if pk_str_in_list(names, le.name) or cfg.find_patch(le.name) != nil
+            pruned.push(le)
           end
-          ni += 1
+        else
+          # Offline resolution incomplete: remove only the explicitly dropped target
+          if le.name != target
+            pruned.push(le)
+          end
         end
-        if still_used
-          pruned.push(le)
-        end
-      else
-        # Offline resolution incomplete: remove only the explicitly dropped target
-        if le.name != target
-          pruned.push(le)
-        end
+        li += 1
       end
-      li += 1
+      lf.entries = pruned
+      if lf.entries.len == 0
+        _ = os.remove_file("h.lock")
+      else
+        _ = os.write_file("h.lock", manifest.format_lockfile(lf))
+      end
     end
-    lf.entries = pruned
-    if lf.entries.len == 0
-      _ = os.remove_file("h.lock")
-    else
-      _ = os.write_file("h.lock", manifest.format_lockfile(lf))
-    end
-  end
 
   puts("Dropped dependency '#{target}'")
   0
+end
+
+# ---------- CLI Commands: update, tree, verify, install ----------
+
+def pk_rollback_manifest(prev_toml: String, prev_lock: String?) -> Void
+  _ = os.write_file("h.toml", prev_toml)
+  if prev_lock != nil
+    _ = os.write_file("h.lock", prev_lock)
+  else
+    _ = os.remove_file("h.lock")
+  end
+end
+
+def pk_extract_github_from_dep(d: DepSpec) -> String
+  if d.github.len > 0
+    return d.github
+  end
+  pre = "https://github.com/"
+  if !pkg_archive.pa_starts_with(d.url, pre)
+    return ""
+  end
+  rest = d.url.slice(pre.len, d.url.len).to_string
+  sl1 = pkg_archive.pa_str_index_of(rest, '/')
+  if sl1 <= 0
+    return ""
+  end
+  after_owner = rest.slice(sl1.to_usize + 1, rest.len).to_string
+  sl2 = pkg_archive.pa_str_index_of(after_owner, '/')
+  if sl2 <= 0
+    return ""
+  end
+  rest.slice(0, sl1.to_usize + 1 + sl2.to_usize).to_string
+end
+
+def pk_str_in_list(list: Array[String], needle: String) -> Bool
+  i: Usize = 0
+  while i < list.len
+    if list[i] == needle
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def cmd_update(args: Array[String]) -> I32
+  target_name = ""
+  new_tag = ""
+  new_rev = ""
+  i: Usize = 0
+  while i < args.len
+    a = args[i]
+    if a == "--tag"
+      if i + 1 >= args.len or args[i + 1].len == 0
+        os.eputs("hlpkg update: missing value after --tag")
+        return 1
+      end
+      new_tag = args[i + 1]
+      i += 2
+      next
+    elsif a == "--rev"
+      if i + 1 >= args.len or args[i + 1].len == 0
+        os.eputs("hlpkg update: missing value after --rev")
+        return 1
+      end
+      new_rev = args[i + 1]
+      i += 2
+      next
+    elsif a.len > 0 and a[0] != '-' and target_name.len == 0
+      target_name = a
+      i += 1
+      next
+    end
+    os.eputs("hlpkg update: unexpected argument '#{a}' (expected [name] [--tag <tag> | --rev <sha>])")
+    return 1
+  end
+
+  if new_tag.len > 0 and new_rev.len > 0
+    os.eputs("hlpkg update: '--tag' and '--rev' cannot be combined")
+    return 1
+  end
+  if (new_tag.len > 0 or new_rev.len > 0) and target_name.len == 0
+    os.eputs("hlpkg update: '--tag' and '--rev' require a dependency name")
+    return 1
+  end
+
+  cfg = manifest.load_manifest_data(".")
+  if !cfg.found
+    os.eputs("hlpkg update: no h.toml found in current directory")
+    return 1
+  end
+  merr = cfg.err_msg
+  if merr != nil
+    os.eputs("hlpkg update: #{merr}")
+    return 1
+  end
+
+  if target_name.len > 0 and !manifest.mf_is_safe_pkg_name(target_name)
+    os.eputs("hlpkg update: invalid dependency name '#{target_name}'")
+    return 1
+  end
+
+  prev_toml_opt = os.read_file("h.toml")
+  if prev_toml_opt == nil
+    os.eputs("hlpkg update: failed reading h.toml")
+    return 1
+  end
+  prev_toml = ""
+  if prev_toml_opt != nil
+    prev_toml = prev_toml_opt
+  end
+  prev_lock_raw = os.read_file("h.lock")
+  lf_prev = manifest.load_lockfile(".")
+
+  if target_name.len > 0
+    found_idx: I64 = -1
+    found_in_dev = false
+    di: Usize = 0
+    while di < cfg.deps.len
+      if cfg.deps[di].name == target_name
+        found_idx = di.to_i64
+        break
+      end
+      di += 1
+    end
+    if found_idx < 0
+      di = 0
+      while di < cfg.dev_deps.len
+        if cfg.dev_deps[di].name == target_name
+          found_idx = di.to_i64
+          found_in_dev = true
+          break
+        end
+        di += 1
+      end
+    end
+
+    if found_idx < 0
+      if new_tag.len > 0 or new_rev.len > 0 or lf_prev.find_by_name(target_name) == nil
+        os.eputs("hlpkg update: dependency '#{target_name}' not found in h.toml or h.lock")
+        return 1
+      end
+    end
+
+    if found_idx >= 0
+      dcur = cfg.deps[found_idx.to_usize]
+      if found_in_dev
+        dcur = cfg.dev_deps[found_idx.to_usize]
+      end
+      if dcur.kind == 0
+        os.eputs("hlpkg update: '#{target_name}' is a local path dependency")
+        return 1
+      end
+      if new_tag.len > 0 or new_rev.len > 0
+        gh = pk_extract_github_from_dep(dcur)
+        if gh.len == 0
+          os.eputs("hlpkg update: dependency '#{target_name}' uses url '#{dcur.url}' and cannot apply --tag/--rev")
+          return 1
+        end
+        dcur.github = gh
+        dcur.tag = new_tag
+        dcur.rev = new_rev
+        dcur.url = manifest.github_archive_url(gh, new_tag, new_rev)
+        if found_in_dev
+          cfg.dev_deps[found_idx.to_usize] = dcur
+        else
+          cfg.deps[found_idx.to_usize] = dcur
+        end
+        if os.write_file("h.toml", manifest.format_manifest_toml(cfg)) != 0
+          pk_rollback_manifest(prev_toml, prev_lock_raw)
+          os.eputs("hlpkg update: failed writing h.toml")
+          return 1
+        end
+      end
+    end
+
+    # Force fresh fetch for target_name by dropping its lock entry temporarily
+    if lf_prev.found and lf_prev.find_by_name(target_name) != nil
+      lf_prev.remove_name(target_name)
+      if lf_prev.entries.len == 0
+        _ = os.remove_file("h.lock")
+      else
+        _ = os.write_file("h.lock", manifest.format_lockfile(lf_prev))
+      end
+    end
+  else
+    # Refresh all unpatched remote dependencies
+    if lf_prev.found
+      kept_patched = LockFileData.new()
+      li: Usize = 0
+      while li < lf_prev.entries.len
+        le = lf_prev.entries[li]
+        if cfg.find_patch(le.name) != nil
+          kept_patched.entries.push(le)
+        end
+        li += 1
+      end
+      if kept_patched.entries.len == 0
+        _ = os.remove_file("h.lock")
+      else
+        _ = os.write_file("h.lock", manifest.format_lockfile(kept_patched))
+      end
+    end
+  end
+
+  err = PkgErrBox.new()
+  names = Array[String].new()
+  dirs = Array[String].new()
+  if !resolve_project_dependencies_ex(".", false, false, true, true, names, dirs, err)
+    pk_rollback_manifest(prev_toml, prev_lock_raw)
+    emsg = err.msg ?? "dependency update failed"
+    os.eputs("hlpkg update: #{emsg}")
+    return 1
+  end
+
+  # Prune unreachable entries cleanly (while preserving entries for [patch] overrides)
+  lf_now = manifest.load_lockfile(".")
+  if lf_now.found
+    pruned = LockFileData.new()
+    li: Usize = 0
+    while li < lf_now.entries.len
+      le = lf_now.entries[li]
+      if pk_str_in_list(names, le.name) or cfg.find_patch(le.name) != nil
+        pruned.entries.push(le)
+      end
+      li += 1
+    end
+    if pruned.entries.len == 0
+      _ = os.remove_file("h.lock")
+    elsif pruned.entries.len != lf_now.entries.len
+      _ = os.write_file("h.lock", manifest.format_lockfile(pruned))
+    end
+  end
+
+  if target_name.len > 0
+    lf_done = manifest.load_lockfile(".")
+    le_done = lf_done.find_by_name(target_name)
+    if le_done != nil
+      sha16 = le_done.sha256
+      if sha16.len > 16
+        sha16 = sha16.slice(0, 16).to_string
+      end
+      puts("Updated '#{target_name}' -> #{le_done.url} (sha256: #{sha16}...)")
+      return 0
+    end
+    puts("Updated '#{target_name}'")
+    return 0
+  end
+
+  puts("Updated and locked #{names.len} dependency package(s)")
+  0
+end
+
+def print_dep_tree_rec(
+  root_mf: manifest.ManifestData,
+  lf: manifest.LockFileData,
+  resolved_names: Array[String],
+  resolved_dirs: Array[String],
+  cur_dir: String,
+  prefix: String,
+  is_root: Bool,
+  include_dev: Bool,
+  cache_root: String,
+  expanded: Array[String]
+) -> Void
+  mf = manifest.load_manifest_data(cur_dir)
+  if !mf.found
+    return
+  end
+
+  children = Array[DepSpec].new()
+  child_is_dev = Array[Bool].new()
+  i: Usize = 0
+  while i < mf.deps.len
+    children.push(mf.deps[i])
+    child_is_dev.push(false)
+    i += 1
+  end
+  if is_root and include_dev
+    i = 0
+    while i < mf.dev_deps.len
+      children.push(mf.dev_deps[i])
+      child_is_dev.push(true)
+      i += 1
+    end
+  end
+
+  ci: Usize = 0
+  while ci < children.len
+    d = children[ci]
+    is_dev_node = child_is_dev[ci]
+    is_last = (ci + 1 == children.len)
+    conn = "|-- "
+    next_pre = prefix + "|   "
+    if is_last
+      conn = "`-- "
+      next_pre = prefix + "    "
+    end
+
+    resolved_dir = ""
+    desc = ""
+    patch = root_mf.find_patch(d.name)
+    if patch != nil
+      resolved_dir = patch.local_path
+      desc = "patched: #{patch.raw_local_path}"
+      le_p = lf.find_by_name(d.name)
+      if le_p != nil and le_p.sha256.len > 0
+        sh = le_p.sha256
+        if sh.len > 16
+          sh = sh.slice(0, 16).to_string
+        end
+        desc = desc + ", lock sha256: #{sh}"
+      end
+    elsif d.kind == 0
+      resolved_dir = d.local_path
+      desc = "path: #{d.raw_local_path}"
+    else
+      ri_live: I64 = -1
+      ri: Usize = 0
+      while ri < resolved_names.len
+        if resolved_names[ri] == d.name
+          ri_live = ri.to_i64
+          break
+        end
+        ri += 1
+      end
+      le = lf.find_by_name(d.name)
+      if ri_live >= 0
+        resolved_dir = resolved_dirs[ri_live.to_usize]
+        live_sha = ""
+        ok_raw = os.read_file(manifest.mf_join_dir(resolved_dir, ".hl_ok"))
+        if ok_raw != nil
+          live_sha = manifest.mf_trim(ok_raw)
+        elsif le != nil and le.url == d.url
+          live_sha = le.sha256
+        end
+        if live_sha.len > 0
+          sh = live_sha
+          if sh.len > 16
+            sh = sh.slice(0, 16).to_string
+          end
+          desc = "sha256: #{sh}, #{d.url}"
+        else
+          desc = "#{d.url}"
+        end
+      elsif le != nil and le.url == d.url
+        resolved_dir = manifest.cached_pkg_dir(cache_root, d.name, le.sha256)
+        sh = le.sha256
+        if sh.len > 16
+          sh = sh.slice(0, 16).to_string
+        end
+        desc = "sha256: #{sh}, #{d.url}"
+      else
+        desc = "unlocked, #{d.url}"
+      end
+    end
+
+    child_ver = "0.1.0"
+    if resolved_dir.len > 0
+      cmf = manifest.load_manifest_data(resolved_dir)
+      if cmf.found and cmf.version.len > 0
+        child_ver = cmf.version
+      end
+    end
+
+    dev_tag = ""
+    if is_dev_node
+      dev_tag = " [dev]"
+    end
+
+    dup_tag = ""
+    can_expand = false
+    if resolved_dir.len > 0
+      rcanon = pk_canon_path(resolved_dir)
+      if pk_str_in_list(expanded, rcanon)
+        dup_tag = " (*)"
+      else
+        expanded.push(rcanon)
+        can_expand = true
+      end
+    end
+
+    puts("#{prefix}#{conn}#{d.name} v#{child_ver}#{dev_tag} (#{desc})#{dup_tag}")
+    if can_expand
+      print_dep_tree_rec(root_mf, lf, resolved_names, resolved_dirs, resolved_dir, next_pre, false, false, cache_root, expanded)
+    end
+    ci += 1
+  end
+end
+
+def cmd_tree(args: Array[String]) -> I32
+  include_dev = false
+  offline = false
+  dir = "."
+  i: Usize = 0
+  while i < args.len
+    a = args[i]
+    if a == "--dev"
+      include_dev = true
+    elsif a == "--offline"
+      offline = true
+    elsif a.len > 0 and a[0] != '-' and dir == "."
+      dir = a
+    else
+      os.eputs("hlpkg tree: unknown option '#{a}' (expected [--dev] [--offline] [dir])")
+      return 1
+    end
+    i += 1
+  end
+
+  dclean = "."
+  if dir.len > 0 and dir != "."
+    dclean = manifest.mf_strip_slash(dir)
+  end
+  root_mf = manifest.load_manifest_data(dclean)
+  if !root_mf.found
+    os.eputs("hlpkg tree: no h.toml found in '#{dclean}'")
+    return 1
+  end
+  merr = root_mf.err_msg
+  if merr != nil
+    os.eputs("hlpkg tree: #{merr}")
+    return 1
+  end
+
+  err = PkgErrBox.new()
+  names = Array[String].new()
+  dirs = Array[String].new()
+  if !resolve_project_dependencies_ex(dclean, false, offline, include_dev, false, names, dirs, err)
+    emsg = err.msg ?? "dependency tree resolution failed"
+    os.eputs("hlpkg tree: #{emsg}")
+    return 1
+  end
+
+  rname = root_mf.name
+  if rname.len == 0
+    rname = pk_basename(dclean)
+  end
+  puts("#{rname} v#{root_mf.version} (#{dclean})")
+
+  lf = manifest.load_lockfile(dclean)
+  cache_root = manifest.detect_pkg_cache_dir()
+  expanded = Array[String].new()
+  expanded.push(pk_canon_path(dclean))
+  print_dep_tree_rec(root_mf, lf, names, dirs, dclean, "", true, include_dev, cache_root, expanded)
+  0
+end
+
+def cmd_verify(args: Array[String]) -> I32
+  include_dev = false
+  dir = "."
+  i: Usize = 0
+  while i < args.len
+    a = args[i]
+    if a == "--dev"
+      include_dev = true
+    elsif a.len > 0 and a[0] != '-' and dir == "."
+      dir = a
+    else
+      os.eputs("hlpkg verify: unknown option '#{a}' (expected [--dev] [dir])")
+      return 1
+    end
+    i += 1
+  end
+
+  dclean = "."
+  if dir.len > 0 and dir != "."
+    dclean = manifest.mf_strip_slash(dir)
+  end
+  root_mf = manifest.load_manifest_data(dclean)
+  if !root_mf.found
+    os.eputs("hlpkg verify: no h.toml found in '#{dclean}'")
+    return 1
+  end
+  merr = root_mf.err_msg
+  if merr != nil
+    os.eputs("hlpkg verify: #{merr}")
+    return 1
+  end
+
+  lf = manifest.load_lockfile(dclean)
+  cache_root = manifest.detect_pkg_cache_dir()
+
+  queue = Array[String].new()
+  seen_dirs = Array[String].new()
+  seen_names = Array[String].new()
+  seen_origins = Array[String].new()
+  verified_count: Usize = 0
+  queue.push(dclean)
+
+  qi: Usize = 0
+  while qi < queue.len
+    cur_dir = queue[qi]
+    is_root = (qi == 0)
+    qi += 1
+    cur_canon = pk_canon_path(cur_dir)
+    if pk_str_in_list(seen_dirs, cur_canon)
+      next
+    end
+    seen_dirs.push(cur_canon)
+
+    mf = manifest.load_manifest_data(cur_dir)
+    if !mf.found
+      next
+    end
+    serr = mf.err_msg
+    if serr != nil
+      os.eputs("hlpkg verify: #{serr}")
+      return 1
+    end
+
+    list = Array[DepSpec].new()
+    is_dev_list = Array[Bool].new()
+    j: Usize = 0
+    while j < mf.deps.len
+      list.push(mf.deps[j])
+      is_dev_list.push(false)
+      j += 1
+    end
+    if is_root
+      j = 0
+      while j < mf.dev_deps.len
+        list.push(mf.dev_deps[j])
+        is_dev_list.push(true)
+        j += 1
+      end
+    end
+
+    di: Usize = 0
+    while di < list.len
+      d = list[di]
+      d_is_dev = is_dev_list[di]
+      patch = root_mf.find_patch(d.name)
+      resolved_dir = ""
+      dep_origin = ""
+
+      if d_is_dev and !include_dev
+        if patch != nil or d.kind == 0
+          di += 1
+          next
+        end
+        le_dev = lf.find_by_name(d.name)
+        if le_dev == nil
+          di += 1
+          next
+        end
+      end
+
+      if patch != nil
+        if !os.is_dir(patch.local_path)
+          os.eputs("hlpkg verify: [patch] local path missing for '#{d.name}': '#{patch.local_path}'")
+          return 1
+        end
+        resolved_dir = patch.local_path
+        dep_origin = "patch:" + pk_canon_path(resolved_dir)
+      elsif d.kind == 0
+        if !os.is_dir(d.local_path)
+          os.eputs("hlpkg verify: local path dependency missing for '#{d.name}': '#{d.local_path}'")
+          return 1
+        end
+        resolved_dir = d.local_path
+        dep_origin = "path:" + pk_canon_path(resolved_dir)
+      else
+        dep_origin = "url:" + d.url
+        le = lf.find_by_name(d.name)
+        if le == nil
+          os.eputs("hlpkg verify: h.lock is missing entry for remote dependency '#{d.name}'")
+          return 1
+        end
+        if le != nil
+          if le.url != d.url
+            os.eputs("hlpkg verify: h.lock URL mismatch for '#{d.name}': lockfile has '#{le.url}', h.toml has '#{d.url}'")
+            return 1
+          end
+          if !pk_is_hex64(le.sha256)
+            os.eputs("hlpkg verify: invalid SHA-256 digest in h.lock for '#{d.name}': '#{le.sha256}'")
+            return 1
+          end
+          cdir = manifest.cached_pkg_dir(cache_root, d.name, le.sha256)
+          if !os.is_dir(cdir)
+            os.eputs("hlpkg verify: cached directory missing for '#{d.name}': '#{cdir}'")
+            return 1
+          end
+          if !pk_is_cached_marker_valid(cdir, le.sha256)
+            os.eputs("hlpkg verify: missing or invalid .hl_ok cache marker for '#{d.name}' in '#{cdir}'")
+            return 1
+          end
+          resolved_dir = cdir
+        end
+      end
+
+      prev_idx: I64 = -1
+      sni: Usize = 0
+      while sni < seen_names.len
+        if seen_names[sni] == d.name
+          prev_idx = sni.to_i64
+          break
+        end
+        sni += 1
+      end
+      if prev_idx >= 0
+        if seen_origins[prev_idx.to_usize] != dep_origin
+          os.eputs("hlpkg verify: conflicting dependency sources for '#{d.name}': '#{seen_origins[prev_idx.to_usize]}' vs '#{dep_origin}'")
+          return 1
+        end
+      else
+        seen_names.push(d.name)
+        seen_origins.push(dep_origin)
+        verified_count += 1
+      end
+      if resolved_dir.len > 0
+        queue.push(resolved_dir)
+      end
+      di += 1
+    end
+  end
+
+  # Collect dependency names masked underneath cached [patch] subtrees
+  masked_names = Array[String].new()
+  if root_mf.patches.len > 0
+    mqueue = Array[String].new()
+    mseen = Array[String].new()
+    pi: Usize = 0
+    while pi < root_mf.patches.len
+      pname = root_mf.patches[pi].name
+      le_p = lf.find_by_name(pname)
+      if le_p != nil and pk_is_hex64(le_p.sha256)
+        pdir = manifest.cached_pkg_dir(cache_root, pname, le_p.sha256)
+        if os.is_dir(pdir)
+          mqueue.push(pdir)
+        end
+      end
+      pi += 1
+    end
+    mqi: Usize = 0
+    while mqi < mqueue.len
+      cur_m = mqueue[mqi]
+      mqi += 1
+      cur_m_canon = pk_canon_path(cur_m)
+      if pk_str_in_list(mseen, cur_m_canon)
+        next
+      end
+      mseen.push(cur_m_canon)
+      mmf = manifest.load_manifest_data(cur_m)
+      if mmf.found
+        mdi: Usize = 0
+        while mdi < mmf.deps.len
+          md = mmf.deps[mdi]
+          if !pk_str_in_list(masked_names, md.name)
+            masked_names.push(md.name)
+          end
+          if md.kind == 1
+            mle = lf.find_by_name(md.name)
+            if mle != nil and pk_is_hex64(mle.sha256)
+              mcdir = manifest.cached_pkg_dir(cache_root, md.name, mle.sha256)
+              if os.is_dir(mcdir)
+                mqueue.push(mcdir)
+              end
+            end
+          elsif os.is_dir(md.local_path)
+            mqueue.push(md.local_path)
+          end
+          mdi += 1
+        end
+      end
+    end
+  end
+
+  # Verify every h.lock entry itself is well-formed, referenced, and cache-valid
+  li: Usize = 0
+  while li < lf.entries.len
+    le = lf.entries[li]
+    if !pk_is_hex64(le.sha256)
+      os.eputs("hlpkg verify: invalid SHA-256 digest in h.lock for '#{le.name}': '#{le.sha256}'")
+      return 1
+    end
+    is_patched = (root_mf.find_patch(le.name) != nil) or pk_str_in_list(masked_names, le.name)
+    if !is_patched and !pk_str_in_list(seen_names, le.name)
+      os.eputs("hlpkg verify: orphaned h.lock entry '#{le.name}' is not referenced by h.toml")
+      return 1
+    end
+    cdir = manifest.cached_pkg_dir(cache_root, le.name, le.sha256)
+    if !is_patched or os.is_dir(cdir)
+      if !pk_is_cached_marker_valid(cdir, le.sha256)
+        os.eputs("hlpkg verify: missing or invalid .hl_ok cache marker for h.lock entry '#{le.name}' in '#{cdir}'")
+        return 1
+      end
+    end
+    li += 1
+  end
+
+  puts("Verified #{verified_count} package(s) and #{lf.entries.len} h.lock entry/entries offline")
+  0
+end
+
+def pk_ends_with_ci(s: String, suf: String) -> Bool
+  if s.len < suf.len
+    return false
+  end
+  start = s.len - suf.len
+  i: Usize = 0
+  while i < suf.len
+    ca = s[start + i]
+    cb = suf[i]
+    if ca >= 'A' and ca <= 'Z'
+      ca = ca + 32
+    end
+    if cb >= 'A' and cb <= 'Z'
+      cb = cb + 32
+    end
+    if ca != cb
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def pk_sanitize_bin_name(raw: String) -> String
+  out = Array[U8].new()
+  i: Usize = 0
+  while i < raw.len
+    b = raw[i]
+    if b != '/' and b != '\\' and b != ':' and b != 0
+      out.push(b)
+    end
+    i += 1
+  end
+  res = out.as_slice.to_string
+  if res.len == 0 or res == "." or res == ".." or pkg_archive.pa_contains(res, "..")
+    res = "app"
+  end
+  if os.os_name() == "windows" and !pk_ends_with_ci(res, ".exe")
+    res = res + ".exe"
+  end
+  res
+end
+
+def pk_detect_install_bin_dir(explicit_dir: String) -> String
+  if explicit_dir.len > 0
+    return manifest.mf_strip_slash(explicit_dir)
+  end
+  env_bin = os.getenv("H_BIN_DIR")
+  if env_bin != nil and env_bin.len > 0
+    return manifest.mf_strip_slash(env_bin)
+  end
+  if os.os_name() == "windows"
+    up = os.getenv("USERPROFILE")
+    if up != nil and up.len > 0
+      return "#{manifest.mf_strip_slash(up)}\\bin"
+    end
+    lad = os.getenv("LOCALAPPDATA")
+    if lad != nil and lad.len > 0
+      return "#{manifest.mf_strip_slash(lad)}\\h\\bin"
+    end
+    return "bin"
+  end
+  hm = os.getenv("HOME")
+  if hm != nil and hm.len > 0
+    return "#{manifest.mf_strip_slash(hm)}/.local/bin"
+  end
+  "bin"
+end
+
+def pk_find_hlc_bin() -> String
+  env_hlc = os.getenv("HLC")
+  if env_hlc != nil and env_hlc.len > 0
+    return env_hlc
+  end
+  ep = os.exe_path()
+  if ep.len > 0
+    parent = os.parent_dir_os(ep)
+    cand = "#{parent}/hlc"
+    if os.os_name() == "windows"
+      cand = "#{parent}\\hlc.exe"
+    end
+    if os.file_exists(cand)
+      return cand
+    end
+  end
+  if os.os_name() == "windows"
+    return "hlc.exe"
+  end
+  "hlc"
+end
+
+def cmd_install(args: Array[String]) -> I32
+  spec = ""
+  bin_name_override = ""
+  opt_override = ""
+  bin_dir_override = ""
+  runtime_override = ""
+  locked = false
+  offline = false
+  i: Usize = 0
+  while i < args.len
+    a = args[i]
+    if a == "--name"
+      if i + 1 >= args.len or args[i + 1].len == 0
+        os.eputs("hlpkg install: missing value after --name")
+        return 1
+      end
+      bin_name_override = args[i + 1]
+      i += 2
+      next
+    elsif pkg_archive.pa_starts_with(a, "--name=")
+      val = a.slice(7, a.len).to_string
+      if val.len == 0
+        os.eputs("hlpkg install: empty value after --name=")
+        return 1
+      end
+      bin_name_override = val
+      i += 1
+      next
+    elsif a == "--opt"
+      if i + 1 >= args.len or args[i + 1].len == 0
+        os.eputs("hlpkg install: missing value after --opt")
+        return 1
+      end
+      opt_override = args[i + 1]
+      i += 2
+      next
+    elsif a == "--bin-dir"
+      if i + 1 >= args.len or args[i + 1].len == 0
+        os.eputs("hlpkg install: missing value after --bin-dir")
+        return 1
+      end
+      bin_dir_override = args[i + 1]
+      i += 2
+      next
+    elsif a == "--runtime"
+      if i + 1 >= args.len or args[i + 1].len == 0
+        os.eputs("hlpkg install: missing value after --runtime")
+        return 1
+      end
+      runtime_override = args[i + 1]
+      i += 2
+      next
+    elsif pkg_archive.pa_starts_with(a, "--runtime=")
+      val = a.slice(10, a.len).to_string
+      if val.len == 0
+        os.eputs("hlpkg install: empty value after --runtime=")
+        return 1
+      end
+      runtime_override = val
+      i += 1
+      next
+    elsif a == "--locked"
+      locked = true
+      i += 1
+      next
+    elsif a == "--offline"
+      offline = true
+      i += 1
+      next
+    elsif pkg_archive.pa_starts_with(a, "--opt=")
+      val = a.slice(6, a.len).to_string
+      if val.len == 0
+        os.eputs("hlpkg install: empty value after --opt=")
+        return 1
+      end
+      opt_override = val
+      i += 1
+      next
+    elsif pkg_archive.pa_starts_with(a, "--bin-dir=")
+      val = a.slice(10, a.len).to_string
+      if val.len == 0
+        os.eputs("hlpkg install: empty value after --bin-dir=")
+        return 1
+      end
+      bin_dir_override = val
+      i += 1
+      next
+    elsif spec.len == 0 and (a.len == 0 or a[0] != '-')
+      spec = a
+      i += 1
+      next
+    end
+    os.eputs("hlpkg install: unexpected argument '#{a}'")
+    return 1
+  end
+
+  if spec.len == 0
+    os.eputs("Usage: hlpkg install <owner/repo@tag | https://... | ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]")
+    return 1
+  end
+
+  if opt_override.len > 0 and opt_override != "0" and opt_override != "1" and opt_override != "2" and opt_override != "3"
+    os.eputs("hlpkg install: invalid --opt '#{opt_override}' (expected 0, 1, 2, or 3)")
+    return 1
+  end
+
+  err = PkgErrBox.new()
+  d_opt = parse_add_spec(spec, "", err)
+  if d_opt == nil
+    emsg = err.msg ?? "invalid package spec"
+    os.eputs("hlpkg install: #{emsg}")
+    return 1
+  end
+
+  if d_opt != nil
+    d = d_opt
+    src_dir = ""
+    if d.kind == 0
+      if !os.is_dir(d.local_path)
+        os.eputs("hlpkg install: local package directory not found: '#{d.local_path}'")
+        return 1
+      end
+      src_dir = d.local_path
+    else
+      cache_root = manifest.detect_pkg_cache_dir()
+      got_shas = Array[String].new()
+      cdir = ensure_cached_remote_pkg(cache_root, d.name, d.url, "", offline, got_shas, err)
+      if cdir == nil
+        emsg = err.msg ?? "failed fetching remote package '#{spec}'"
+        os.eputs("hlpkg install: #{emsg}")
+        return 1
+      end
+      if cdir != nil
+        src_dir = cdir
+      end
+    end
+
+    mf = manifest.load_manifest_data(src_dir)
+    merr = mf.err_msg
+    if merr != nil
+      os.eputs("hlpkg install: #{merr}")
+      return 1
+    end
+
+    raw_bin = bin_name_override
+    if raw_bin.len == 0 and mf.found and mf.name.len > 0
+      raw_bin = mf.name
+    end
+    if raw_bin.len == 0
+      raw_bin = d.name
+    end
+    bin_name = pk_sanitize_bin_name(raw_bin)
+
+    opt_lvl = "2"
+    if opt_override.len > 0
+      opt_lvl = opt_override
+    elsif mf.found and mf.opt >= 0
+      if mf.opt == 0
+        opt_lvl = "0"
+      elsif mf.opt == 1
+        opt_lvl = "1"
+      elsif mf.opt == 2
+        opt_lvl = "2"
+      elsif mf.opt == 3
+        opt_lvl = "3"
+      end
+    end
+
+    compile_target = src_dir
+    if mf.found
+      compile_target = src_dir
+    elsif os.file_exists("#{src_dir}/src/main.hln")
+      compile_target = "#{src_dir}/src/main.hln"
+    elsif os.file_exists("#{src_dir}/main.hln")
+      compile_target = "#{src_dir}/main.hln"
+    else
+      os.eputs("hlpkg install: no h.toml, src/main.hln, or main.hln found in '#{src_dir}'")
+      return 1
+    end
+
+    dest_dir = pk_detect_install_bin_dir(bin_dir_override)
+    if !os.mkdir_all(dest_dir)
+      os.eputs("hlpkg install: failed creating bin directory '#{dest_dir}'")
+      return 1
+    end
+
+    dest_path = manifest.mf_join_dir(dest_dir, bin_name)
+    tmp_out = manifest.mf_join_dir(dest_dir, ".hlpkg_tmp_#{os.getpid()}_#{bin_name}")
+    if os.os_name() == "windows"
+      dest_path = "#{dest_dir}\\#{bin_name}"
+      tmp_out = "#{dest_dir}\\.hlpkg_tmp_#{os.getpid()}_#{bin_name}"
+    end
+    _ = os.remove_file(tmp_out)
+
+    hlc_bin = pk_find_hlc_bin()
+    bargs = ["build", compile_target, "-O#{opt_lvl}", "-o", tmp_out]
+    if locked
+      bargs.push("--locked")
+    end
+    if offline
+      bargs.push("--offline")
+    end
+    if runtime_override.len > 0
+      bargs.push("--runtime")
+      bargs.push(runtime_override)
+    end
+    rc = os.run_argv(hlc_bin, bargs)
+    if rc != 0
+      _ = os.remove_file(tmp_out)
+      os.eputs("hlpkg install: hlc build failed for '#{src_dir}' (exit #{rc})")
+      return 1
+    end
+
+    os.chmod_exec(tmp_out)
+    if !os.rename_file(tmp_out, dest_path)
+      _ = os.remove_file(tmp_out)
+      os.eputs("hlpkg install: failed moving binary into '#{dest_path}'")
+      return 1
+    end
+    puts("Installed '#{bin_name}' to #{dest_path} (-O#{opt_lvl})")
+    return 0
+  end
+  1
 end

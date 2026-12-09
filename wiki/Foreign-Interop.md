@@ -100,7 +100,7 @@ Pass object files (`.o`/`.obj`), static archives (`.a`/`.lib`), assembly files (
 
 - **`--emit-c-header <path.h>`:** Emits a C11 header declaring `@[repr(C)]` structs/unions, scalar enums, scalar `const` values, non-NPO `HlOpt_*` optionals, and `extern` function prototypes (including `@[export]` aliases) matching the emitted native object symbols. GC `class` types and payload enums are omitted from the generated header.
 - **`--symbol-prefix <pfx>`:** Prefixes non-`extern`, non-`@[export]` LLVM functions and globals (aside from `main` / `__hl_user_main`) so multiple freestanding `.o`/`.obj` compilation units can link together without helper collisions.
-- **Freestanding Windows PE DLLs:** Combining `--shared --no-gc --freestanding` with a Windows MSVC target passes `/DLL /NODEFAULTLIB` to `link.exe` / `lld-link`, alongside optional `--def <file.def>`, `-e` / `--entry <sym>`, or `/NOENTRY`. Under `--freestanding` on Windows targets (`x86_64`, `i686`, `aarch64`), `hlc` automatically emits a weak hidden `_fltused` symbol (`linkonce_odr hidden global i32 1`, retained via `llvm.compiler.used`) if user code does not define `_fltused`.
+- **Freestanding Windows PE DLLs:** Combining `--shared --no-gc --freestanding` with a Windows MSVC target passes `/DLL /NODEFAULTLIB` to `link.exe` / `lld-link`, alongside optional `--def <file.def>` and `-e` / `--entry <sym>`. Under `--freestanding` on Windows targets (`x86_64`, `i686`, `aarch64`), `hlc` automatically emits a weak hidden `_fltused` symbol (`linkonce_odr hidden global i32 1`, retained via `llvm.compiler.used`) if user code does not define `_fltused`.
 
 ---
 
@@ -164,7 +164,8 @@ Every generated `extern "C"` C++ wrapper clears a `thread_local std::string g_hl
 | `void` | `Void` | — |
 | `bool` | `Bool` | `bool` |
 | `int`, `int32_t` | `I32` | `i32` |
-| `long`, `long long`, `int64_t` | `I64` | `i64` |
+| `long` | `I64` (`I32` with `--abi msvc`) | `i64` / `i32` |
+| `long long`, `int64_t` | `I64` | `i64` |
 | `unsigned int`, `uint32_t` | `U32` | `u32` |
 | `uint64_t`, `size_t` | `U64` | `u64` |
 | `float` | `F32` | `f32` |

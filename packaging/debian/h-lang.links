@@ -1,7 +1,1 @@
-usr/share/man/man1/hlc.1.gz usr/share/man/man1/hlfmt.1.gz
-usr/share/man/man1/hlc.1.gz usr/share/man/man1/hl-lsp.1.gz
-usr/share/man/man1/hlc.1.gz usr/share/man/man1/hlpkg.1.gz
-usr/share/man/man1/hlc.1.gz usr/share/man/man1/hl-bindgen-cpp.1.gz
-usr/share/man/man1/hlc.1.gz usr/share/man/man1/hl-bindgen-v.1.gz
-usr/share/man/man1/hlc.1.gz usr/share/man/man1/hlcheck.1.gz
-usr/share/man/man1/hlc.1.gz usr/share/man/man1/hlrun.1.gz
+# All tools ship dedicated man pages installed under /usr/share/man/man1.

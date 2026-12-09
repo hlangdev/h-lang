@@ -681,18 +681,60 @@ class Parser
     if self.cur().kind != TokenKind.lbracket
       return false
     end
-    k1 = self.peek(1).kind
+    idx: Usize = 1
+    while self.peek(idx).kind == TokenKind.lparen
+      idx += 1
+    end
+    k1 = self.peek(idx).kind
     if k1 == TokenKind.attr_open
-      return true
+      # @[...] Fn type
+    elsif k1 == TokenKind.type_ident
+      if self.peek(idx + 1).kind == TokenKind.dot
+        return false
+      end
+    elsif k1 == TokenKind.ident and self.peek(idx + 1).kind == TokenKind.dot and self.peek(idx + 2).kind == TokenKind.type_ident
+      if self.peek(idx + 3).kind == TokenKind.dot
+        return false
+      end
+    else
+      return false
     end
-    if k1 == TokenKind.lparen and self.peek(2).kind == TokenKind.type_ident
-      return true
-    end
-    if k1 == TokenKind.type_ident
-      return self.peek(2).kind != TokenKind.dot
-    end
-    if k1 == TokenKind.ident and self.peek(2).kind == TokenKind.dot and self.peek(3).kind == TokenKind.type_ident
-      return self.peek(4).kind != TokenKind.dot
+
+    scan: Usize = 1
+    bdepth: I64 = 1
+    in_attr: I64 = 0
+    while scan < 512
+      tk = self.peek(scan).kind
+      if tk == TokenKind.eof
+        return false
+      end
+      if in_attr > 0
+        if tk == TokenKind.attr_open or tk == TokenKind.lbracket
+          in_attr += 1
+        elsif tk == TokenKind.rbracket
+          in_attr -= 1
+        end
+        scan += 1
+        next
+      end
+      if tk == TokenKind.attr_open
+        in_attr = 1
+      elsif tk == TokenKind.lbracket
+        bdepth += 1
+      elsif tk == TokenKind.rbracket
+        bdepth -= 1
+        if bdepth == 0
+          return true
+        end
+        if self.peek(scan + 1).kind == TokenKind.dot
+          return false
+        end
+      elsif tk == TokenKind.lbrace
+        return false
+      elsif tk == TokenKind.type_ident and self.peek(scan + 1).kind == TokenKind.dot
+        return false
+      end
+      scan += 1
     end
     false
   end

@@ -99,35 +99,42 @@ def parse(raw: String) -> Result[Url, String]
     return Result[Url, String].err("unsupported or missing URL scheme in '#{raw}' (expected http:// or https://)")
   end
 
-  # Split authority vs path/query
+  # Split authority vs path/query/fragment (also break on '\\' to avoid parser differentials)
   auth = rest
   tail = ""
-  slash_idx = str.index_of(rest, "/")
-  q_idx = str.index_of(rest, "?")
   split_at: I64 = -1
-  if slash_idx != nil and q_idx != nil
-    if slash_idx < q_idx
-      split_at = slash_idx.to_i64
-    else
-      split_at = q_idx.to_i64
+  si_a: Usize = 0
+  while si_a < rest.len
+    ch_a = rest[si_a]
+    if ch_a == '/' or ch_a == '?' or ch_a == '\\' or ch_a == '#'
+      split_at = si_a.to_i64
+      break
     end
-  elsif slash_idx != nil
-    split_at = slash_idx.to_i64
-  elsif q_idx != nil
-    split_at = q_idx.to_i64
+    si_a += 1
   end
   if split_at >= 0
     auth = rest.slice(0, split_at.to_usize).to_string
     tail = rest.slice(split_at.to_usize, rest.len).to_string
+    if tail.len > 0 and tail[0] == '\\'
+      tail = "/" + tail.slice(1, tail.len).to_string
+    end
   end
 
   if auth.len == 0
     return Result[Url, String].err("empty host in URL '#{raw}'")
   end
-  # Strip optional userinfo (`user[:pass]@`)
-  at_idx = str.index_of(auth, "@")
-  if at_idx != nil
-    auth = auth.slice(at_idx + 1, auth.len).to_string
+  # Strip optional userinfo (`user[:pass]@`) using the last '@' so embedded '@' cannot spoof the host
+  at_idx: I64 = -1
+  ai_u: Usize = auth.len
+  while ai_u > 0
+    ai_u -= 1
+    if auth[ai_u] == '@'
+      at_idx = ai_u.to_i64
+      break
+    end
+  end
+  if at_idx >= 0
+    auth = auth.slice(at_idx.to_usize + 1, auth.len).to_string
     if auth.len == 0
       return Result[Url, String].err("empty host in URL '#{raw}'")
     end
@@ -215,7 +222,8 @@ def resolve_redirect(base: Url, location: String) -> Result[Url, String]
   if loc.len == 0
     return Result[Url, String].err("empty redirect Location header")
   end
-  if str.starts_with(loc, "http://") or str.starts_with(loc, "https://")
+  loc_low = str.to_lower(loc)
+  if str.starts_with(loc_low, "http://") or str.starts_with(loc_low, "https://")
     return parse(loc)
   end
   if str.starts_with(loc, "//")

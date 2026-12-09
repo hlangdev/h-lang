@@ -1,0 +1,34 @@
+.TH HLCHECK 1 "December 2026" "H 0.3.4" "User Commands"
+.SH NAME
+hlcheck \- static formatting, encoding, and line-ending checker
+.SH SYNOPSIS
+.B hlcheck
+[\fIoptions\fR] \fIpath\fR [...]
+.SH DESCRIPTION
+.B hlcheck
+walks files and directories recursively to verify valid UTF-8 encoding, absence of NUL bytes and CRLF line endings, case-insensitive JSON syntax validity on \fI.json\fR files, and optional trailing-whitespace or final-newline rules.
+.SH OPTIONS
+.TP
+.BR \-\-all
+Include hidden directories, \fIzig\-out\fR, and \fIbuild\-self\fR when traversing directories.
+.TP
+.BR \-\-trailing\-ws
+Report lines containing trailing spaces or tabs.
+.TP
+.BR \-\-no\-final\-newline
+Do not require a trailing newline at the end of non-empty text files.
+.TP
+.BR \-\-ext " " \fIexts\fR
+Check only files matching the comma-separated extension list (for example \fI.hln,.json\fR).
+.TP
+.BR \-\-json
+Emit a machine-readable JSON check summary.
+.TP
+.BR \-h ", " \-\-help
+Print usage summary and exit.
+.SH SEE ALSO
+.BR h-lang (7),
+.BR hlfmt (1),
+.BR hlrun (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

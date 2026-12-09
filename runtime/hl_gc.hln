@@ -37,6 +37,8 @@ extern "C" def hl_os_gc_tlab() -> Ptr[HlGcTlabView]? = "hl_os_gc_tlab"
 extern "C" def hl_os_gc_thread_count() -> Usize = "hl_os_gc_thread_count"
 extern "C" def hl_os_gc_alloc_slab(sz: Usize) -> Ptr[Void]? = "hl_os_gc_alloc_slab"
 extern "C" def hl_os_gc_free_slab(p: Ptr[Void]?, sz: Usize) -> Void = "hl_os_gc_free_slab"
+extern "C" def hl_os_gc_add_thread_root(ptr: Ptr[Void]?, size: Usize) -> Void = "hl_os_gc_add_thread_root"
+extern "C" def hl_os_gc_register_tls_roots_fn(cb: @[nogc] Fn() -> Void) -> Void = "hl_os_gc_register_tls_roots_fn"
 extern "C" def hl_os_atomic_load_usize(p: Ptr[Usize]) -> Usize = "hl_os_atomic_load_usize"
 extern "C" def hl_os_atomic_store_usize(p: Ptr[Usize], v: Usize) -> Void = "hl_os_atomic_store_usize"
 
@@ -276,7 +278,7 @@ def hl_gc__ensure_init_locked() -> Void
 end
 
 @[nogc]
-def hl_gc_notify_multithreaded() -> Void
+def hl_gc_notify_multithreaded_locked() -> Void
   hl_os_gc_set_multithreaded()
   if g_hl_gc_mt == 0
     g_hl_gc_mt = 1
@@ -284,6 +286,21 @@ def hl_gc_notify_multithreaded() -> Void
     ss = g_hl_gc_st_slots
     bc = g_hl_gc_st_bump_cur
     be = g_hl_gc_st_bump_end
+    tv = hl_os_gc_tlab()
+    if tv != nil
+      if sc != nil
+        _ = c_memcpy(tv.counts.as_ptr[Void](), sc.as_ptr[Void](), 16 * sizeof[Usize]())
+      end
+      if ss != nil
+        _ = c_memcpy(tv.slots.as_ptr[Void](), ss.as_ptr[Void](), 4096 * sizeof[Ptr[Void]?]())
+      end
+      if bc != nil
+        _ = c_memcpy(tv.bump_cur.as_ptr[Void](), bc.as_ptr[Void](), 16 * sizeof[Usize]())
+      end
+      if be != nil
+        _ = c_memcpy(tv.bump_end.as_ptr[Void](), be.as_ptr[Void](), 16 * sizeof[Usize]())
+      end
+    end
     if sc != nil
       _ = c_memset(sc.as_ptr[Void](), 0, 16 * sizeof[Usize]())
     end
@@ -300,6 +317,15 @@ def hl_gc_notify_multithreaded() -> Void
       g_hl_gc_threshold = 16777216
     end
   end
+end
+
+@[nogc]
+def hl_gc_notify_multithreaded() -> Void
+  hl_os_gc_set_multithreaded()
+  hl_os_gc_lock()
+  hl_gc__ensure_init_locked()
+  hl_gc_notify_multithreaded_locked()
+  hl_os_gc_unlock()
 end
 
 @[nogc]
@@ -1377,9 +1403,17 @@ def hl_gc__collect_locked() -> Void
   g_hl_gc_ranges_len = 0
   g_hl_gc_collections += 1
 
-  next_thr = new_bytes * 2
+  usize_max: Usize = ~(0.to_usize)
+  next_thr = usize_max
+  if new_bytes <= (usize_max >> 1)
+    next_thr = new_bytes * 2
+  end
   if g_hl_gc_mt != 0
-    next_thr = new_bytes * 3
+    if new_bytes <= (usize_max / 3)
+      next_thr = new_bytes * 3
+    else
+      next_thr = usize_max
+    end
   end
   min_thr = hl_gc__min_threshold()
   if next_thr < min_thr
@@ -1537,6 +1571,16 @@ def hl_gc__alloc_small_slow(cls: Usize, atomic: Bool, mask32: U32) -> Ptr[Void]
   hl_os_gc_unlock()
   hl_panic("out of GC memory")
   hl_gc__usize_to_ptr(0)
+end
+
+@[nogc]
+def hl_gc_add_thread_root(ptr: Ptr[Void]?, size: Usize) -> Void
+  hl_os_gc_add_thread_root(ptr, size)
+end
+
+@[nogc]
+def hl_gc_register_tls_roots_fn(cb: @[nogc] Fn() -> Void) -> Void
+  hl_os_gc_register_tls_roots_fn(cb)
 end
 
 @[nogc]

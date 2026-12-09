@@ -1,0 +1,123 @@
+.TH HLC 1 "December 2026" "H 0.3.4" "User Commands"
+.SH NAME
+hlc \- H programming language compiler and project runner
+.SH SYNOPSIS
+.B hlc
+[\fIoptions\fR] \fIfile.hln\fR [\fB\-o\fR \fIoutput\fR]
+.br
+.B hlc build
+[\fIproject_dir\fR] [\fIoptions\fR]
+.br
+.B hlc run
+[\fIproject_dir\fR|\fIfile.hln\fR] [\fIoptions\fR]
+.br
+.B hlc test
+[\fIdir\fR|\fIfile_test.hln\fR] [\fIoptions\fR]
+.SH DESCRIPTION
+.B hlc
+is the ahead-of-time compiler for H (\fI.hln\fR). It compiles source files or \fIh.toml\fR projects to native executables, relocatable object files (\fB\-c\fR), shared libraries (\fB\-\-shared\fR), static archives (\fB\-\-static\-lib\fR), LLVM IR (\fB\-\-emit\-llvm\fR), C11 headers (\fB\-\-emit\-c\-header\fR), or C11 bootstrap source (\fB\-\-emit\-c\fR).
+.PP
+In \fBhlc test\fR, both \fB[dependencies]\fR and \fB[dev\-dependencies]\fR from \fIh.toml\fR are resolved, and transitive \fB[link]\fR / \fB[link.<os>]\fR library metadata is merged into \fBbuild\fR and \fBtest\fR links.
+.SH OPTIONS
+.TP
+.BR \-o " " \fIpath\fR
+Write the compiled binary, object, archive, or emitted IR/C output to \fIpath\fR.
+.TP
+.BR \-O0 ", " \-O1 ", " \-O2 ", " \-O3
+Set optimization level (default \fB\-O0\fR unless set in \fIh.toml\fR).
+.TP
+.BR \-g
+Emit DWARF debug information.
+.TP
+.BR \-c
+Compile to a relocatable object file without linking.
+.TP
+.BR \-\-shared
+Compile to a native shared library (\fI.so\fR or \fI.dll\fR).
+.TP
+.BR \-\-static\-lib
+Archive compiled objects into a static library (\fI.a\fR or \fI.lib\fR).
+.TP
+.BR \-\-no\-gc
+Compile without the H garbage collector (\fIruntime/hl_gc.hln\fR). Forbids GC \fBclass\fR, \fBArray[T]\fR, and heap \fBString\fR allocations.
+.TP
+.BR \-\-freestanding
+Compile without CRT startup or libc runtime archives (implies \fB\-\-no\-gc\fR).
+.TP
+.BR \-\-def " " \fIfile.def\fR
+Pass a module-definition (\fI.def\fR) file when linking Windows DLL targets.
+.TP
+.BR \-\-backend " " \fIllvm|c\fR
+Select codegen backend. The C backend targets the compiler bootstrap subset.
+.TP
+.BR \-\-cfg " " \fIflag\fR
+Enable a custom compile-time \fB@[cfg(\fIflag\fB)]\fR predicate (repeatable).
+.TP
+.BR \-\-locked
+Require an existing \fIh.lock\fR matching \fIh.toml\fR without modifying lock entries.
+.TP
+.BR \-\-offline
+Resolve cached dependencies and local paths without network requests.
+.TP
+.BR \-I " " \fIdir\fR
+Add an extra module import search directory (repeatable).
+.TP
+.BR \-\-target " " \fItriple\fR
+Set the target LLVM triple (for example \fIx86_64\-pc\-windows\-msvc\fR or \fIaarch64\-linux\-gnu\fR).
+.TP
+.BR \-\-cpu " " \fIname\fR
+Select target CPU tuning (for example \fBx86\-64\-v3\fR).
+.TP
+.BR \-\-pic ", " \-\-no\-pic ", " \-\-reloc " " \fImode\fR
+Control relocation model.
+.TP
+.BR \-\-visibility " " \fIdefault|hidden|protected\fR
+Set default ELF symbol visibility.
+.TP
+.BR \-\-symbol\-prefix " " \fIpfx\fR
+Prefix non-exported module symbols with \fIpfx\fR.
+.TP
+.BR \-\-linker " " \fIgnu|msvc\fR ", " \-\-cc " " \fIbin\fR ", " \-\-sysroot " " \fIdir\fR
+Override the linker flavor, host/cross C compiler driver, or sysroot directory.
+.TP
+.BR \-\-emit\-llvm ", " \-\-emit\-c ", " \-\-emit\-c\-header " " \fIpath\fR
+Emit LLVM IR, C11 snapshot code, or a C11 header describing \fB@[export]\fR / \fB@[repr]\fR symbols.
+.TP
+.BR \-\-run
+Run the compiled executable immediately after compilation.
+.TP
+.BR \-\-runtime " " \fIpath\fR
+Link an explicit runtime object or archive instead of auto-detecting \fI$H_HOME\fR.
+.TP
+.BR \-l \fIlib\fR ", " \-L \fIdir\fR ", " \-e " " \fIsym\fR ", " \-\-entry " " \fIsym\fR ", " \-Wl,...
+Forward linker flags or extra object/archive/assembly inputs (\fI.o\fR, \fI.obj\fR, \fI.s\fR, \fI.S\fR, \fI.a\fR, \fI.lib\fR).
+.TP
+.BR \-V ", " \-\-version
+Print version information and exit.
+.TP
+.BR \-h ", " \-\-help
+Print usage summary and exit.
+.SH FILES
+.TP
+.I $H_HOME/std/
+H standard library modules.
+.TP
+.I $H_HOME/libhl_runtime_h.o
+Standalone GC runtime object linked into standard H executables.
+.TP
+.I $H_HOME/libhl_runtime_nogc.a
+Minimal runtime archive for \fB\-\-no\-gc\fR builds.
+.SH ENVIRONMENT
+.TP
+.B H_HOME
+Overrides automatic standard-library and runtime lookup relative to the \fBhlc\fR binary.
+.TP
+.B H_PKG_CACHE
+Package download and extraction cache directory.
+.SH SEE ALSO
+.BR h-lang (7),
+.BR hlpkg (1),
+.BR hlfmt (1),
+.BR hl-lsp (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

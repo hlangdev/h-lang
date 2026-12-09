@@ -65,6 +65,14 @@ def main() -> I32
     process.eputs("hlrun: --json requires --capture")
     return 2
   end
+  if list_mode and check_mode
+    process.eputs("hlrun: --list and --check cannot be combined")
+    return 2
+  end
+  if (list_mode or check_mode) and (capture_mode or json_mode)
+    process.eputs("hlrun: --capture and --json cannot be combined with --list or --check")
+    return 2
+  end
 
   if list_mode
     if positionals.len != 1

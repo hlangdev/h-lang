@@ -9,8 +9,8 @@
   ]);
   const CONSTANTS = new Set(["true", "false", "nil", "self"]);
   const MULTI_OPS = [
-    "..=", "..", "&.", ".*", "??", "->", "<<", ">>",
-    "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "&&", "||"
+    "...", "..=", "..", "&.", ".*", "??", "->", "<<=", ">>=", "<<", ">>",
+    "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "&&", "||"
   ];
   const SINGLE_OPS = new Set(["=", "+", "-", "*", "/", "%", "<", ">", "!", "&", "|", "^", "~", "?"]);
   const VARIANT_PREV = new Set(["", "when", "return", "=", ",", "(", "[", "->"]);
@@ -36,8 +36,18 @@
         continue;
       }
       if (c === "@" && src[i + 1] === "[") {
-        let j = i + 2, d = 1;
-        while (j < n && d > 0) { if (src[j] === "[") d++; else if (src[j] === "]") d--; j++; }
+        let j = i + 2, d = 1, inStr = false;
+        while (j < n && d > 0) {
+          if (inStr) {
+            if (src[j] === "\\") { j += 2; continue; }
+            if (src[j] === '"') inStr = false;
+          } else {
+            if (src[j] === '"') inStr = true;
+            else if (src[j] === "[") d++;
+            else if (src[j] === "]") d--;
+          }
+          j++;
+        }
         const tok = src.slice(i, j);
         out += span("hl-attr", tok);
         prev = tok;
@@ -358,23 +368,23 @@ hlc build && hlc test`
       const ua = (navigator.userAgent || "").toLowerCase();
       const plat = ((navigator.platform || "") + " " + ua).toLowerCase();
       const isArm = plat.indexOf("aarch64") !== -1 || plat.indexOf("arm64") !== -1;
-      const base = "https://github.com/buntatoes/h-lang/releases/download/v0.3.3/";
+      const base = "https://github.com/buntatoes/h-lang/releases/download/v0.3.4/";
       if (ua.indexOf("win") !== -1) {
         dlLabel.textContent = "Download H for Windows";
         dlIcon.innerHTML = OS_ICONS.windows;
-        dlBtn.href = base + "h-0.3.3-windows-x86_64.zip";
+        dlBtn.href = base + "h-0.3.4-windows-x86_64.zip";
       } else if (ua.indexOf("mac") !== -1) {
         dlLabel.textContent = "Download H for macOS";
         dlIcon.innerHTML = OS_ICONS.macos;
-        dlBtn.href = base + "h-0.3.3-macos-arm64.tar.gz";
+        dlBtn.href = base + "h-0.3.4-macos-arm64.tar.gz";
       } else if (ua.indexOf("freebsd") !== -1) {
         dlLabel.textContent = "Download H for FreeBSD";
         dlIcon.innerHTML = OS_ICONS.freebsd;
-        dlBtn.href = base + "h-0.3.3-freebsd-x86_64.tar.gz";
+        dlBtn.href = base + "h-0.3.4-freebsd-x86_64.tar.gz";
       } else if (ua.indexOf("linux") !== -1) {
         dlLabel.textContent = isArm ? "Download H for Linux ARM64" : "Download H for Linux";
         dlIcon.innerHTML = OS_ICONS.linux;
-        dlBtn.href = base + (isArm ? "h-0.3.3-linux-aarch64.tar.gz" : "h-0.3.3-linux-x86_64.tar.gz");
+        dlBtn.href = base + (isArm ? "h-0.3.4-linux-aarch64.tar.gz" : "h-0.3.4-linux-x86_64.tar.gz");
       }
     }
   });

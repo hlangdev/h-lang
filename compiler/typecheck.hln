@@ -1884,6 +1884,16 @@ class TypeChecker
     en
   end
 
+  def check_ivar_fn_disallowed(fd: FnDecl, line: I64) -> Void
+    pi: Usize = 0
+    while pi < fd.params.len
+      if fd.params[pi].is_ivar
+        self.add_err(line, "@#{fd.params[pi].name} parameter is only valid in struct/class methods")
+      end
+      pi += 1
+    end
+  end
+
   def resolve_param_ty(ad: AggDecl, p: Param, line: I64) -> TypeRef
     pt = p.ty
     if pt != nil
@@ -2052,11 +2062,17 @@ class TypeChecker
     ptys = Array[TypeRef].new()
     pi: Usize = 0
     while pi < fd_c.params.len
+      if fd_c.params[pi].is_ivar
+        self.add_err(fd_c.line, "@#{fd_c.params[pi].name} parameter is only valid in struct/class methods")
+      end
       po = fd_c.params[pi].ty
       if po != nil
         rpty = self.resolve_type(po, line)
         fd_c.params[pi].ty = rpty
         ptys.push(rpty)
+      else
+        fd_c.params[pi].ty = @err_ty
+        ptys.push(@err_ty)
       end
       pi += 1
     end
@@ -2437,6 +2453,7 @@ class TypeChecker
           if @no_gc_mode and !is_std_m
             fd.is_nogc = true
           end
+          self.check_ivar_fn_disallowed(fd, fd.line)
           ptys = Array[TypeRef].new()
           pi: Usize = 0
           while pi < fd.params.len
@@ -2445,6 +2462,9 @@ class TypeChecker
               rpty = self.resolve_type(po, fd.line)
               fd.params[pi].ty = rpty
               ptys.push(rpty)
+            else
+              fd.params[pi].ty = @err_ty
+              ptys.push(@err_ty)
             end
             pi += 1
           end
@@ -2726,10 +2746,8 @@ class TypeChecker
     i: Usize = 0
     while i < fd.params.len
       p = fd.params[i]
-      if p.is_ivar
-        if owner_agg == nil
-          self.add_err(fd.line, "@#{p.name} parameter is only valid in struct/class methods")
-        elsif !owner_agg.decl.is_class and !fd.is_mut
+      if p.is_ivar and owner_agg != nil
+        if !owner_agg.decl.is_class and !fd.is_mut
           self.add_err(fd.line, "@#{p.name} parameter requires 'mut def' on value struct '#{owner_agg.decl.name}'")
         else
           fidx_p = self.find_field_idx(owner_agg.decl, p.name)
@@ -3262,15 +3280,13 @@ class TypeChecker
           end
           vt = self.check_expr(ex, ex_loc.ty)
           self.check_assignable(vt, ex_loc.ty, st.line)
-          if ex_loc.narrowed != nil
-            di_d: Usize = 0
-            while di_d < @defer_narrowed_lvs.len
-              if @defer_narrowed_lvs[di_d] == ex_loc
-                self.add_err(st.line, "cannot reassign narrowed variable '#{st.name}' captured in an active 'defer'")
-                break
-              end
-              di_d += 1
+          di_d: Usize = 0
+          while di_d < @defer_narrowed_lvs.len
+            if @defer_narrowed_lvs[di_d] == ex_loc
+              self.add_err(st.line, "cannot reassign narrowed variable '#{st.name}' captured in an active 'defer'")
+              break
             end
+            di_d += 1
           end
           ex_loc.narrowed = nil
           ex_loc.assign_gen += 1
@@ -4144,6 +4160,9 @@ class TypeChecker
     saved_saw_gc = @saw_gc
     saved_loop = @loop_depth
     saved_iy = @in_yield
+    saved_iyd = @in_yield_def
+    saved_in_defer = @in_defer
+    saved_defer_lvs = @defer_narrowed_lvs
     saved_ay = @active_yield
 
     @locals = Array[TcLocal].new()
@@ -4188,6 +4207,9 @@ class TypeChecker
     @saw_gc = saved_saw_gc
     @loop_depth = saved_loop
     @in_yield = saved_iy
+    @in_yield_def = saved_iyd
+    @in_defer = saved_in_defer
+    @defer_narrowed_lvs = saved_defer_lvs
     @active_yield = saved_ay
 
     if cap_vars.len > 0 or body_gc
@@ -4449,7 +4471,7 @@ class TypeChecker
           if ast.type_is_int(lt) and ast.type_is_int(rt)
             lbw_tc = ast.type_bit_width_for(lt, @target_info.ptr_bits)
             rbw_tc = ast.type_bit_width_for(rt, @target_info.ptr_bits)
-            if rbw_tc > lbw_tc
+            if rbw_tc > lbw_tc or (rbw_tc == lbw_tc and ast.type_is_unsigned_int(rt))
               return rt
             end
           end
@@ -4462,7 +4484,7 @@ class TypeChecker
           if e.bop != BinOp.shl and e.bop != BinOp.shr
             lbw_b = ast.type_bit_width_for(lt, @target_info.ptr_bits)
             rbw_b = ast.type_bit_width_for(rt, @target_info.ptr_bits)
-            if rbw_b > lbw_b
+            if rbw_b > lbw_b or (rbw_b == lbw_b and ast.type_is_unsigned_int(rt))
               return rt
             end
           end
@@ -5275,6 +5297,16 @@ class TypeChecker
     tname = e.text
     resolved_rty: TypeRef? = nil
     rty_raw = e.recv_type
+    if rty_raw == nil and e.mod_alias.len == 0
+      si_sub: Usize = 0
+      while si_sub < @subst_names.len and si_sub < @subst_vals.len
+        if @subst_names[si_sub] == tname
+          rty_raw = @subst_vals[si_sub]
+          break
+        end
+        si_sub += 1
+      end
+    end
     if rty_raw != nil
       rty = self.resolve_type(rty_raw, e.line)
       e.recv_type = rty
@@ -5292,6 +5324,12 @@ class TypeChecker
           self.add_err(e.line, "Array.new() takes no arguments")
         end
         self.mark_gc(e.line, "Array[T].new() allocates on the GC heap and is forbidden in @[nogc]")
+        return rty
+      end
+      if rty.kind == TypeKind.va_list_t and e.aux == "zero"
+        if e.args.len != 0
+          self.add_err(e.line, "VaList.zero() takes no arguments")
+        end
         return rty
       end
       if rty.kind == TypeKind.named_t
@@ -6086,21 +6124,7 @@ class TypeChecker
             return fty
           end
           if e.has_parens and fty.kind == TypeKind.fn_t
-            e.aux = "field_fn"
-            if !fty.fn_nogc
-              self.mark_gc(e.line, "@[nogc] function cannot invoke non-@[nogc] Fn callback")
-            end
-            if e.args.len != fty.fn_params.len
-              self.add_err(e.line, "wrong number of arguments to Fn callback")
-            else
-              i: Usize = 0
-              while i < e.args.len
-                at = self.check_expr(e.args[i], fty.fn_params[i])
-                self.check_assignable(at, fty.fn_params[i], e.line)
-                i += 1
-              end
-            end
-            return fty.fn_ret ?? ast.type_simple(TypeKind.void_t)
+            return self.check_fn_val_call(e, fty, "field_fn")
           end
         end
 
@@ -6242,11 +6266,30 @@ class TypeChecker
         end
       end
 
+      base_snaps = self.snapshot_all_narrowings()
+      surv_assigned = Array[Bool].new()
+      bsi: Usize = 0
+      while bsi < base_snaps.len
+        surv_assigned.push(false)
+        bsi += 1
+      end
+
       all_arms_term = true
       any_arm_val = false
 
       ai: Usize = 0
       while ai < e.arms.len
+        si_rst: Usize = 0
+        while si_rst < base_snaps.len
+          base_snaps[si_rst].lv.narrowed = base_snaps[si_rst].prev
+          si_rst += 1
+        end
+        arm_start_gen = Array[I64].new()
+        si_ag: Usize = 0
+        while si_ag < base_snaps.len
+          arm_start_gen.push(base_snaps[si_ag].lv.assign_gen)
+          si_ag += 1
+        end
         arm = e.arms[ai]
         bind_idx: I32 = -1
         bind_names = Array[String].new()
@@ -6392,6 +6435,13 @@ class TypeChecker
 
         if !arm_term
           all_arms_term = false
+          si_ac: Usize = 0
+          while si_ac < base_snaps.len
+            if base_snaps[si_ac].lv.assign_gen != arm_start_gen[si_ac]
+              surv_assigned[si_ac] = true
+            end
+            si_ac += 1
+          end
         end
 
         while @locals.len > saved_l
@@ -6418,6 +6468,17 @@ class TypeChecker
       end
 
       if e.has_else
+        si_er: Usize = 0
+        while si_er < base_snaps.len
+          base_snaps[si_er].lv.narrowed = base_snaps[si_er].prev
+          si_er += 1
+        end
+        else_start_gen = Array[I64].new()
+        si_eg: Usize = 0
+        while si_eg < base_snaps.len
+          else_start_gen.push(base_snaps[si_eg].lv.assign_gen)
+          si_eg += 1
+        end
         el_term = false
         if produce
           if e.else_body.len == 0
@@ -6490,7 +6551,26 @@ class TypeChecker
         end
         if !el_term
           all_arms_term = false
+          si_ec: Usize = 0
+          while si_ec < base_snaps.len
+            if base_snaps[si_ec].lv.assign_gen != else_start_gen[si_ec]
+              surv_assigned[si_ec] = true
+            end
+            si_ec += 1
+          end
         end
+      end
+
+      si_fin: Usize = 0
+      while si_fin < base_snaps.len
+        lv_f = base_snaps[si_fin].lv
+        if surv_assigned[si_fin]
+          lv_f.narrowed = nil
+          lv_f.assign_gen += 1
+        else
+          lv_f.narrowed = base_snaps[si_fin].prev
+        end
+        si_fin += 1
       end
 
       has_any_branch = (e.arms.len > 0 or e.has_else)

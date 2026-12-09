@@ -1,0 +1,23 @@
+.TH HL-LSP 1 "December 2026" "H 0.3.4" "User Commands"
+.SH NAME
+hl-lsp \- Language Server Protocol daemon for H (.hln)
+.SH SYNOPSIS
+.B hl-lsp
+.SH DESCRIPTION
+.B hl-lsp
+implements a JSON-RPC 2.0 Language Server over standard input and output using \fIContent\-Length\fR framing bounded to 64 MiB. It embeds the H lexer, parser, manifest resolver, and \fBTypeChecker\fR directly in pure H with zero \fIlibLLVM\fR dependency.
+.PP
+Document synchronization (\fBdidOpen\fR, \fBdidChange\fR, \fBdidClose\fR) maintains unsaved overlays keyed by canonical path, resolves project roots via \fIh.toml\fR (including \fIsrc/\fR, local \fB[patch]\fR overrides, cached \fIh.lock\fR dependencies, and \fI$H_HOME/std/\fR), and publishes semantic diagnostics. Supported LSP requests include \fBinitialize\fR, \fBtextDocument/documentSymbol\fR, \fBtextDocument/definition\fR, \fBtextDocument/hover\fR, \fBtextDocument/completion\fR (triggered on \fB.\fR), \fBshutdown\fR, and \fBexit\fR.
+.SH ENVIRONMENT
+.TP
+.B H_HOME
+Standard library search root for resolving \fBimport "std/..."\fR inside open buffers.
+.TP
+.B H_PKG_CACHE
+Override cache path for resolving locked project dependencies.
+.SH SEE ALSO
+.BR h-lang (7),
+.BR hlc (1),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

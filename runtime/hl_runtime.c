@@ -56,7 +56,7 @@ size_t hl_cstr_len(const char *s) {
 
 const char *hl_read_file(const char *path, size_t *out_len) {
     if (!path) return NULL;
-    FILE *f = fopen(path, "rb");
+    FILE *f = (FILE *)hl_os_fopen_utf8(path, "rb");
     if (!f) return NULL;
     int64_t hint = hl_os_file_seek_end_tell(f);
     if (hint == -2) {
@@ -101,7 +101,7 @@ const char *hl_read_file(const char *path, size_t *out_len) {
 
 int32_t hl_write_file(const char *path, const char *data, size_t len) {
     if (!path) return -1;
-    FILE *f = fopen(path, "wb");
+    FILE *f = (FILE *)hl_os_fopen_utf8(path, "wb");
     if (!f) return -1;
     if (len > 0 && data) {
         if (fwrite(data, 1, len, f) != len) {
@@ -114,7 +114,7 @@ int32_t hl_write_file(const char *path, const char *data, size_t len) {
 
 int32_t hl_remove_file(const char *path) {
     if (!path) return -1;
-    return remove(path) == 0 ? 0 : -1;
+    return hl_os_remove_utf8(path) == 0 ? 0 : -1;
 }
 
 void hl_eputs(const char *msg) {
@@ -141,6 +141,18 @@ void *hl_gc_alloc_typed(size_t size, uint64_t ptr_mask) {
 }
 
 void hl_gc_notify_multithreaded(void) {
+}
+
+void hl_gc_notify_multithreaded_locked(void) {
+}
+
+void hl_gc_add_thread_root(void *ptr, size_t size) {
+    (void)ptr;
+    (void)size;
+}
+
+void hl_gc_register_tls_roots_fn(void (*cb)(void)) {
+    if (cb) cb();
 }
 
 static size_t hl_checked_mul_size(size_t a, size_t b) {
@@ -371,6 +383,7 @@ const char *hl_str_from_bytes(const char *ptr, size_t len) {
 bool hl_str_eq_len(const char *a_ptr, size_t a_len, const char *b_ptr, size_t b_len) {
     if (a_len != b_len) return false;
     if (a_len == 0 || a_ptr == b_ptr) return true;
+    if (!a_ptr || !b_ptr) return false;
     return memcmp(a_ptr, b_ptr, a_len) == 0;
 }
 

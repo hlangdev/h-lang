@@ -1,0 +1,68 @@
+.TH H-LANG 7 "December 2026" "H 0.3.4" "H Programmer's Manual"
+.SH NAME
+h-lang \- the H programming language, toolchain, and standard library
+.SH DESCRIPTION
+.B H
+(\fI.hln\fR) is an ahead-of-time compiled systems and application programming language. Source programs compile to native executables, relocatable object files, shared libraries, or static archives via LLVM-C (LLVM 19+) or a standalone C11 backend (\fB\-\-backend c\fR, covering the compiler bootstrap subset).
+.PP
+Key language and runtime capabilities include:
+.TP
+.B Type and nil safety
+Static typing with compile-time non-nullable defaults (\fIT?\fR opts in to \fBnil\fR), flow narrowing, \fB??\fR, \fB&.\fR, exhaustive \fBmatch\fR, and \fBResult[T, E]\fR with postfix \fB?\fR error propagation.
+.TP
+.B Memory models
+Collected \fBclass\fR instances and \fBArray[T]\fR managed by a stop-the-world BIBOP/TLAB mark-and-sweep collector written in H (\fIruntime/hl_gc.hln\fR, with thin C OS/TLS/FFI shims) alongside value \fBstruct\fR and \fBunion\fR types, \fBStaticArray[T, N]\fR, scoped bump arenas (\fBwith_arena\fR), manual \fBHeap\fR allocation, per-function \fB@[nogc]\fR checks, collector-free \fB\-\-no\-gc\fR builds, and zero-libc \fB\-\-freestanding\fR builds.
+.TP
+.B Systems and foreign interop
+Direct \fBextern "C"\fR bindings and variadics (\fBVaList\fR), \fB@[export]\fR, cross-ABI \fB@[callconv]\fR, \fB@[packed]\fR, \fB@[align(N)]\fR, inline/module LLVM assembly, atomics, \fBstd/ffi\fR dynamic loading, and C++ / V binding generators (\fBhl-bindgen-cpp\fR, \fBhl-bindgen-v\fR).
+.SH TOOLCHAIN
+.TP
+.BR hlc (1)
+Ahead-of-time compiler, project builder, script runner, and test runner.
+.TP
+.BR hlpkg (1)
+Package manager for \fIh.toml\fR manifests, \fIh.lock\fR SHA-256 locks, and standalone binary installs.
+.TP
+.BR hlfmt (1)
+Canonical H source formatter.
+.TP
+.BR hl-lsp (1)
+Zero-LLVM Language Server Protocol server over JSON-RPC 2.0 stdio.
+.TP
+.BR hl-bindgen-cpp (1)
+C++ header shim and H binding generator.
+.TP
+.BR hl-bindgen-v (1)
+Bidirectional V and H binding generator.
+.TP
+.BR hlcheck (1)
+Static text and workspace consistency checker.
+.TP
+.BR hlrun (1)
+Directory launcher and \fItasks.json\fR runner.
+.SH STANDARD LIBRARY
+Standard modules live under \fI$H_HOME/std/\fR and include \fIstd/math\fR, \fIstd/str\fR, \fIstd/path\fR, \fIstd/fs\fR, \fIstd/io\fR, \fIstd/binary\fR, \fIstd/hex\fR, \fIstd/utf16\fR, \fIstd/rand\fR, \fIstd/hash/*\fR, \fIstd/compress/*\fR, \fIstd/archive/tar\fR, \fIstd/ffi\fR, \fIstd/sync\fR, \fIstd/process\fR, \fIstd/map\fR, \fIstd/result\fR, \fIstd/test\fR, \fIstd/env\fR, \fIstd/time\fR, \fIstd/args\fR, \fIstd/json\fR, \fIstd/net\fR, \fIstd/tls\fR, \fIstd/url\fR, \fIstd/http\fR, \fIstd/thread\fR, and \fIstd/interop/v\fR.
+.SH ECOSYSTEM LIBRARIES
+External H libraries (\fBhllibs\fR) are documented in
+.BR hllibs (3)
+and installed per project via
+.BR hlpkg (1).
+.SH ENVIRONMENT
+.TP
+.B H_HOME
+Root directory containing \fIstd/\fR and runtime object/archive files.
+.TP
+.B H_PKG_CACHE
+Override directory for downloaded and verified \fBhlpkg\fR package archives.
+.SH SEE ALSO
+.BR hlc (1),
+.BR hlpkg (1),
+.BR hlfmt (1),
+.BR hl-lsp (1),
+.BR hl-bindgen-cpp (1),
+.BR hl-bindgen-v (1),
+.BR hlcheck (1),
+.BR hlrun (1),
+.BR hllibs (3)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

@@ -53,8 +53,8 @@ Usage: hlc [build|run|test] [file.hln|dir] [--backend <llvm|c>] [--cfg <flag>] [
 | `--emit-c` | Emit a standalone ISO C11 snapshot of the checked compiler subset (used to regenerate `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`; does not lower inline `asm`, `global_asm`, `naked` functions, cross-ABI `callconv`, or hardware atomics) |
 | `--emit-c-header <path>` | Emit a C11 `.h` header matching emitted native object symbols (omits payload enums and `class`es) |
 | `--runtime <path>` | Explicit path to the runtime object/archive (`libhl_runtime_h.o` / `libhl_runtime_nogc.a` on POSIX, `libhl_runtime_win.{a,lib}` / `libhl_runtime_nogc_win.{a,lib}` on Windows) |
-| `-l<lib>`, `-L<dir>`, `-Wl,...`, `-e`, `--entry`, `/ENTRY:...`, `*.o`, `*.obj`, `*.a`, `*.lib`, `*.s`, `*.S` | Forwarded to the linker or archiver |
-| `-V`, `--version` | Print `hlc 0.3.3` and exit `0` |
+| `-l<lib>`, `-L<dir>`, `-Wl,...`, `-e`, `--entry`, `*.o`, `*.obj`, `*.a`, `*.lib`, `*.s`, `*.S` | Forwarded to the linker or archiver |
+| `-V`, `--version` | Print `hlc 0.3.4` and exit `0` |
 | `-h`, `--help` | Print usage text and exit `0` |
 
 ### Portable Path Resolution (`H_HOME` & `os.exe_path()`)
@@ -118,25 +118,29 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ### Formatting Rules
 
-- **Indentation:** 2 spaces per block level (`def`, `mut def`, `struct`, `class`, `enum`, `interface`, `if`/`elsif`/`else`, `unless`, `while`, `for`, `do ... end`).
+- **Indentation:** 2 spaces per block level (`def`, `mut def`, `@[...] def`, `struct`, `union`, `class`, `enum`, `interface`, `if`/`elsif`/`else`, `unless`, `while`, `for`, `do ... end`); bodyless `def` signatures inside `interface` stay unindented.
 - **`match` alignment:** `when` and `else` arms align with their enclosing `match`, while arm bodies indent one level deeper.
-- **Multi-line continuation:** Lines starting with `.` or `&.` indent one extra level; open parenthesized lists indent inner lines by current parenthesis nesting depth while closing `)` dedents cleanly.
-- **String/comment awareness:** Token scanning ignores keywords inside strings, character literals, and `#` comments, and preserves single-line closures (`fn(x: I64) -> I64 do x * 2 end`).
+- **Multi-line continuation:** Lines starting with `.` or `&.` indent one extra level, trailing `\` continuations indent the next line, and open `( ... )`, `[ ... ]`, or `{ ... }` groups indent inner lines by bracket nesting depth.
+- **String/comment awareness:** Token scanning ignores keywords inside strings, character literals, and `#` comments, preserves single-line closures (`fn(x: I64) -> I64 do x * 2 end`), and rejects unknown `--flags`.
 - **Whitespace hygiene:** Strips trailing whitespace, collapses consecutive blank lines to at most one, and ensures a single trailing newline.
 
 ---
 
 ## 5. Package Manager (`hlpkg`)
 
-`tools/hlpkg.hln` (`hlpkg 0.3.3`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
+`tools/hlpkg.hln` (`hlpkg 0.3.4`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
 
 | Command | Behavior |
 | :--- | :--- |
 | `hlpkg seed [name]` | Creates `h.toml`, `src/main.hln`, and `tests/` |
-| `hlpkg pin <owner/repo@tag \| https://... \| ../path> [--name <alias>]` | Adds a dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
-| `hlpkg sync [--locked] [--offline] [dir]` | Downloads missing archives, verifies SHA-256 hashes, and extracts `.tar.gz`/`.tgz`/`.tar`/`.zip` packages into `$H_PKG_CACHE` |
+| `hlpkg pin [--dev] <owner/repo@tag \| https://... \| ../path> [--name <alias>]` | Adds a runtime or `[dev-dependencies]` dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
+| `hlpkg sync [--dev] [--locked] [--offline] [dir]` | Downloads missing archives, verifies SHA-256 hashes, and extracts `.tar.gz`/`.tgz`/`.tar`/`.zip` packages into `$H_PKG_CACHE` |
+| `hlpkg update [name] [--tag <tag> \| --rev <sha>]` | Refreshes or bumps pinned remote dependencies and rewrites `h.lock` with rollback on failure |
+| `hlpkg tree [--dev] [--offline] [dir]` | Displays direct and transitive dependencies, `[patch]` overrides, and SHA-256 prefixes |
+| `hlpkg verify [--dev] [dir]` | Verifies `h.lock` entries, `.hl_ok` cache markers, and local path dependencies offline |
+| `hlpkg install <owner/repo@tag \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
-| `-V`, `--version` | Prints `hlpkg 0.3.3` |
+| `-V`, `--version` | Prints `hlpkg 0.3.4` |
 
 ---
 
@@ -146,16 +150,16 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ### Current Scope & Supported Requests
 
-Diagnostics run the full multi-module typechecker (`TypeChecker.check_modules`). `LspLoader` discovers `h.toml`, `src/`, and cached `h.lock` dependencies (`manifest.collect_cached_dep_dirs`), filters imports by `@[cfg]` predicates, decodes percent-encoded `file://` URIs (including `file://localhost/` and Windows drive paths), converts UTF-16 LSP character offsets into byte offsets, and returns JSON-RPC errors (`-32601` / `-32602`) for invalid requests. Go-to-definition, hover, outline symbols, and completions are currently single-file AST name lookups (not yet cross-file or expression-type-aware).
+Diagnostics run the full multi-module typechecker (`TypeChecker.check_modules`) across unsaved canonical file overlays (`overlay_docs`) and imported project modules. `LspLoader` discovers `h.toml`, `src/`, local `[patch]` overrides, and cached `h.lock` dependencies (`manifest.collect_cached_dep_dirs`), filters imports by `@[cfg]` predicates, decodes percent-encoded `file://` URIs (including `file://localhost/` and Windows drive paths), converts UTF-16 LSP character offsets into byte offsets, and returns JSON-RPC errors (`-32700`, `-32601`, `-32602`) for invalid payloads or requests. Go-to-definition, hover, outline symbols, and dot/prefix completions operate across the open overlay and loaded imports.
 
 | Method | Behavior |
 | :--- | :--- |
 | `initialize` | Advertises `textDocumentSync: 1` (full sync), `documentSymbolProvider`, `definitionProvider`, `hoverProvider`, `completionProvider` (trigger character `.`), and server info `hl-lsp 0.1.0` |
-| `textDocument/didOpen`, `didChange`, `didClose` | Maintains an in-memory document map (`StrMap`), loads imported modules via `LspLoader` (supporting relative paths, `src/`, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors alongside lexer/parser errors via `textDocument/publishDiagnostics` |
-| `textDocument/documentSymbol` | Returns outline symbols for `interface`, `enum`, `struct`, `class`, `Type.method`, and top-level `def` declarations in the open file |
-| `textDocument/definition` | Jumps to the declaration line of matching top-level functions, structs/classes, methods, enums, and interfaces in the open document (single-file name match) |
-| `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, generic type parameters & bounds, parameter types, return type) and field/method/variant counts for declarations in the open document |
-| `textDocument/completion` | Suggests H keywords, built-in types, and top-level functions, structs, classes, enums, and interfaces parsed from the open document |
+| `textDocument/didOpen`, `didChange`, `didClose` | Maintains a canonical-path unsaved overlay map, loads imported modules via `LspLoader` (supporting relative paths, `src/`, `[patch]` paths, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors alongside lexer/parser errors and import-line cross-file failures via `textDocument/publishDiagnostics` |
+| `textDocument/documentSymbol` | Returns outline symbols for `interface`, `enum`, `struct`, `union`, `class`, `Type.method`, `const`, module globals, `extern` declarations, and top-level `def` declarations in the open file |
+| `textDocument/definition` | Jumps to declarations across the open document and loaded imported modules (including dot-qualified `alias.sym` and `Type.member` targets) |
+| `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, generic type parameters & bounds, parameter/field/global/extern types, return types, variants) across the open document and loaded imports |
+| `textDocument/completion` | Suggests H keywords, built-in types, local/imported declarations, and dot-qualified `alias.` / `Type.` members with prefix filtering |
 | `shutdown`, `exit` | Clean protocol shutdown (`exit` returns `0` after `shutdown`, `1` otherwise) |
 
 ---
@@ -168,7 +172,7 @@ Diagnostics run the full multi-module typechecker (`TypeChecker.check_modules`).
 ./scripts/install.sh [--prefix=<dir>] [--no-build]
 ```
 
-Installs `hlc`, `hlfmt`, `hl-lsp`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, and `hlrun` to `$PREFIX/bin` (default `$HOME/.local/bin`) and installs `libhl_runtime_h.o`, `libhl_runtime_nogc.a` (if present), and `std/` (including `std/interop/`, `std/hash/`, `std/compress/`, and `std/archive/`) to `$PREFIX/share/h/`.
+Installs `hlc`, `hlfmt`, `hl-lsp`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, and `hlrun` to `$PREFIX/bin` (default `$HOME/.local/bin`), installs `libhl_runtime_h.o`, `libhl_runtime_nogc.a` (if present), and `std/` (including `std/interop/`, `std/hash/`, `std/compress/`, and `std/archive/`) to `$PREFIX/share/h/`, and installs manual pages to `$PREFIX/share/man/man{1,3,7}/`.
 
 ### VS Code (`editors/vscode/`)
 

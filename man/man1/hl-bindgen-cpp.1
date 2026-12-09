@@ -1,0 +1,31 @@
+.TH HL-BINDGEN-CPP 1 "December 2026" "H 0.3.4" "User Commands"
+.SH NAME
+hl-bindgen-cpp \- generate C++ shims and H foreign bindings from C++ headers
+.SH SYNOPSIS
+.B hl-bindgen-cpp
+\fIheader.hpp\fR \fB\-\-out\-cpp\fR \fIshim.cpp\fR \fB\-\-out\-hl\fR \fIbindings.hln\fR [\fB\-\-abi\fR \fIitanium|msvc\fR] [\fB\-\-dll\fR] [\fB\-\-inst\fR \fIfn:cpp_type\fR]
+.SH DESCRIPTION
+.B hl-bindgen-cpp
+parses C++ classes, methods, namespaces, enums, templates, and free functions from a header file and generates both an \fIextern "C"\fR C++ wrapper file (\fB\-\-out\-cpp\fR) and corresponding H bindings (\fB\-\-out\-hl\fR).
+.SH OPTIONS
+.TP
+.BR \-\-out\-cpp " " \fIshim.cpp\fR
+Path to write the generated C++ \fIextern "C"\fR wrapper source.
+.TP
+.BR \-\-out\-hl " " \fIbindings.hln\fR
+Path to write the generated H module with \fBextern "C"\fR declarations and handle classes.
+.TP
+.BR \-\-abi " " \fIitanium|msvc\fR
+Select target C++ ABI widths and DLL annotation conventions (default \fBitanium\fR; \fBmsvc\fR maps \fIlong\fR to \fBI32\fR).
+.TP
+.BR \-\-dll
+Annotate generated C++ wrapper functions with \fI__declspec(dllexport)\fR when targeting MSVC DLLs.
+.TP
+.BR \-\-inst " " \fIfn:cpp_type\fR
+Request explicit template function instantiation for \fIfn\fR with C++ type \fIcpp_type\fR (repeatable).
+.SH SEE ALSO
+.BR h-lang (7),
+.BR hlc (1),
+.BR hl-bindgen-v (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

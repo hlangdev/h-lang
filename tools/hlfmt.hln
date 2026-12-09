@@ -5,10 +5,22 @@ import env
 import str
 
 extern "C" def c_eputs(s: Ptr[U8]) -> Void = "hl_eputs"
-extern "C" def c_write(fd: I32, buf: Ptr[U8], count: Usize) -> I64 = "write"
+extern "C" def c_std_handle(which: I32) -> I64 = "hl_file_std_handle"
+extern "C" def c_file_write(fd: I64, buf: Ptr[U8], count: Usize) -> I64 = "hl_file_write"
 
 def write_stdout(s: String) -> Void
-  _ = c_write(1, s.cstr, s.len)
+  fd = c_std_handle(1)
+  if fd < 0
+    return
+  end
+  sent: Usize = 0
+  while sent < s.len
+    wn = c_file_write(fd, s.cstr.offset(sent.to_i64), s.len - sent)
+    if wn <= 0
+      break
+    end
+    sent += wn.to_usize
+  end
 end
 
 def is_ident_char(c: U8) -> Bool
@@ -124,7 +136,7 @@ def scan_code_tokens_ml(line: String, start_in_str: Bool) -> ScanLineRes
       toks.push(line.slice(start, i).to_string)
       next
     end
-    if c == '(' or c == ')' or c == '[' or c == ']' or c == '|' or c == '.'
+    if c == '(' or c == ')' or c == '[' or c == ']' or c == '{' or c == '}' or c == '|' or c == '.'
       toks.push(line.slice(i, i + 1).to_string)
     end
     i += 1
@@ -137,9 +149,9 @@ def count_paren_delta(toks: Array[String]) -> I64
   i: Usize = 0
   while i < toks.len
     t = toks[i]
-    if t == "("
+    if t == "(" or t == "[" or t == "{"
       d += 1
-    elsif t == ")"
+    elsif t == ")" or t == "]" or t == "}"
       d -= 1
     end
     i += 1
@@ -148,7 +160,22 @@ def count_paren_delta(toks: Array[String]) -> I64
 end
 
 def starts_with_close_paren(line: String) -> Bool
-  line.len > 0 and line[0] == ')'
+  line.len > 0 and (line[0] == ')' or line[0] == ']' or line[0] == '}')
+end
+
+def has_trailing_backslash(line: String) -> Bool
+  n = line.len
+  while n > 0 and (line[n - 1] == ' ' or line[n - 1] == '\t' or line[n - 1] == '\r')
+    n -= 1
+  end
+  if n == 0 or line[n - 1] != '\\'
+    return false
+  end
+  bs: Usize = 0
+  while n > bs and line[n - 1 - bs] == '\\'
+    bs += 1
+  end
+  (bs & 1) == 1
 end
 
 def starts_with_chain(line: String) -> Bool
@@ -178,8 +205,10 @@ def format_source(src: String) -> String
   indent: I64 = 0
   paren_depth: I64 = 0
   match_stack = Array[Bool].new()
+  iface_stack = Array[Bool].new()
   prev_blank = true
   in_multiline_str = false
+  prev_bs_cont = false
 
   li: Usize = 0
   while li < lines.len
@@ -195,6 +224,7 @@ def format_source(src: String) -> String
         if paren_depth < 0
           paren_depth = 0
         end
+        prev_bs_cont = has_trailing_backslash(raw_ml)
       end
       li += 1
       next
@@ -206,6 +236,7 @@ def format_source(src: String) -> String
         out.push("")
         prev_blank = true
       end
+      prev_bs_cont = false
       li += 1
       next
     end
@@ -219,9 +250,9 @@ def format_source(src: String) -> String
       raw = trim_left_ws(lines[li])
     end
     fw = first_word(raw)
+    ap_i: Usize = 0
     if fw.len == 0 and str.starts_with(raw, "@[")
       # Same-line attribute prefix (e.g. `@[nogc] def foo()`)
-      ap_i: Usize = 0
       while ap_i < raw.len and raw[ap_i] == '@' and ap_i + 1 < raw.len and raw[ap_i + 1] == '['
         ap_i += 2
         ab_d: I64 = 1
@@ -239,6 +270,17 @@ def format_source(src: String) -> String
       end
       if ap_i < raw.len
         fw = first_word(raw.slice(ap_i, raw.len).to_string)
+      end
+    end
+    while fw == "mut" or fw == "pub"
+      ap_i += fw.len
+      while ap_i < raw.len and (raw[ap_i] == ' ' or raw[ap_i] == '\t')
+        ap_i += 1
+      end
+      if ap_i < raw.len
+        fw = first_word(raw.slice(ap_i, raw.len).to_string)
+      else
+        break
       end
     end
 
@@ -262,6 +304,9 @@ def format_source(src: String) -> String
           _ = match_stack.pop
         end
       end
+      if iface_stack.len > 0
+        _ = iface_stack.pop
+      end
     elsif is_dedent_mid
       if indent > 0
         indent -= 1
@@ -275,6 +320,9 @@ def format_source(src: String) -> String
     end
 
     line_indent = indent + paren_depth
+    if prev_bs_cont
+      line_indent += 1
+    end
     if starts_with_close_paren(raw) and paren_depth > 0
       line_indent -= 1
     end
@@ -293,6 +341,7 @@ def format_source(src: String) -> String
     if paren_depth < 0
       paren_depth = 0
     end
+    prev_bs_cont = (!in_multiline_str and has_trailing_backslash(raw))
 
     # Count `do` and `end` tokens on this line to handle single-line closures (`fn(...) do ... end`)
     do_count: I64 = 0
@@ -307,11 +356,10 @@ def format_source(src: String) -> String
       ti += 1
     end
 
+    in_iface = (iface_stack.len > 0 and iface_stack[iface_stack.len - 1])
     opens_block = false
     opens_match = false
-    if fw == "def" or fw == "struct" or fw == "union" or fw == "class" or fw == "enum" or fw == "interface"
-      opens_block = true
-    elsif fw == "mut" and toks.len >= 2 and toks[1] == "def"
+    if (fw == "def" and !in_iface) or fw == "struct" or fw == "union" or fw == "class" or fw == "enum" or fw == "interface" or fw == "unsafe"
       opens_block = true
     elsif fw == "if" or fw == "elsif" or fw == "else" or fw == "unless" or fw == "while" or fw == "for" or fw == "when"
       opens_block = true
@@ -337,13 +385,12 @@ def format_source(src: String) -> String
 
     if opens_match
       match_stack.push(true)
-      # `when` aligns with `match`, so push a marker and wait for first `when`/`else`
-      # First arm will dedent only if a previous arm already indented.
-      # Track via indent: immediately indent 1 so first `when` dedents cleanly to match column!
+      iface_stack.push(false)
       indent += 1
     elsif opens_block
       if fw != "elsif" and fw != "else" and fw != "when"
         match_stack.push(false)
+        iface_stack.push(fw == "interface")
       end
       indent += 1
     elsif is_dedent_end and end_count > 1
@@ -353,6 +400,9 @@ def format_source(src: String) -> String
         indent -= 1
         if match_stack.len > 0
           _ = match_stack.pop
+        end
+        if iface_stack.len > 0
+          _ = iface_stack.pop
         end
         extra -= 1
       end
@@ -381,18 +431,30 @@ def main() -> I32
 
   write_mode = false
   check_mode = false
+  end_of_flags = false
   files = Array[String].new()
 
   i: Usize = 1
   while i < argv.len
     a = argv[i]
-    if a == "--write" or a == "-w"
+    if end_of_flags
+      files.push(a)
+      i += 1
+      next
+    end
+    if a == "--"
+      end_of_flags = true
+    elsif a == "--write" or a == "-w"
       write_mode = true
     elsif a == "--check" or a == "-c"
       check_mode = true
     elsif a == "-h" or a == "--help"
       puts("Usage: hlfmt [--write|-w] [--check|-c] <file.hln> [...]")
       return 0
+    elsif a.len > 0 and a[0] == '-'
+      msg = "hlfmt: unknown option '#{a}'"
+      c_eputs(msg.cstr)
+      return 1
     else
       files.push(a)
     end

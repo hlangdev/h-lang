@@ -35,12 +35,23 @@ def trim_tar_str(sl: Slice[U8]) -> String
 end
 
 @[nogc]
-def parse_octal_u64(sl: Slice[U8]) -> U64
+def parse_tar_u64_checked(sl: Slice[U8], out_err: Ptr[I32]) -> U64
   # GNU base-256 binary size extension if high bit set on first byte
+  out_err.* = 0
   if sl.len >= 8 and (sl[0] & 0x80) != 0
+    if (sl[0] & 0x40) != 0
+      out_err.* = 1
+      return 0
+    end
+    z64: U64 = 0
+    max_before_shift = (~z64) >> 8
     v: U64 = (sl[0] & 0x7F).to_u64
     i: Usize = 1
     while i < sl.len
+      if v > max_before_shift
+        out_err.* = 2
+        return 0
+      end
       v = (v << 8) | sl[i].to_u64
       i += 1
     end
@@ -62,6 +73,12 @@ def parse_octal_u64(sl: Slice[U8]) -> U64
   val
 end
 
+@[nogc]
+def parse_octal_u64(sl: Slice[U8]) -> U64
+  err_flag: I32 = 0
+  parse_tar_u64_checked(sl, &err_flag)
+end
+
 struct PaxOverrides
   has_path: Bool
   path: String
@@ -69,7 +86,7 @@ struct PaxOverrides
   size: U64
 end
 
-def parse_pax_records(data: Slice[U8]) -> PaxOverrides
+def parse_pax_records(data: Slice[U8]) -> Result[PaxOverrides, String]
   out = PaxOverrides.new(false, "", false, 0)
   pos: Usize = 0
   z: Usize = 0
@@ -94,10 +111,10 @@ def parse_pax_records(data: Slice[U8]) -> PaxOverrides
       break
     end
     rem = data.len - pos
-    rec_end = data.len
-    if rec_len <= rem
-      rec_end = pos + rec_len
+    if rec_len > rem
+      return Result[PaxOverrides, String].err("truncated PAX record in tar entry")
     end
+    rec_end = pos + rec_len
     if rec_end <= sp + 1
       break
     end
@@ -123,7 +140,7 @@ def parse_pax_records(data: Slice[U8]) -> PaxOverrides
     end
     pos = rec_end
   end
-  out
+  Result[PaxOverrides, String].ok(out)
 end
 
 def read_tar(raw: Slice[U8]) -> Result[Array[TarEntry], String]
@@ -146,7 +163,11 @@ def read_tar(raw: Slice[U8]) -> Result[Array[TarEntry], String]
 
     name = trim_tar_str(hdr.slice(0, 100))
     mode = parse_octal_u64(hdr.slice(100, 108)).to_u32
-    sz = parse_octal_u64(hdr.slice(124, 136))
+    sz_err: I32 = 0
+    sz = parse_tar_u64_checked(hdr.slice(124, 136), &sz_err)
+    if sz_err != 0
+      return Result[Array[TarEntry], String].err("invalid base-256 size in tar header '#{name}'")
+    end
     tflag = hdr[156]
     if tflag == 0
       tflag = '0'
@@ -183,7 +204,7 @@ def read_tar(raw: Slice[U8]) -> Result[Array[TarEntry], String]
       next_path_override = trim_tar_str(payload)
       has_next_path = true
     elsif tflag == 'x'
-      pax = parse_pax_records(payload)
+      pax = parse_pax_records(payload)?
       if pax.has_path
         next_path_override = pax.path
         has_next_path = true
@@ -193,7 +214,7 @@ def read_tar(raw: Slice[U8]) -> Result[Array[TarEntry], String]
         has_next_size = true
       end
     elsif tflag == 'g'
-      gpax = parse_pax_records(payload)
+      gpax = parse_pax_records(payload)?
       if gpax.has_path
         pax_global_path = gpax.path
         has_global_path = true
@@ -253,10 +274,37 @@ def sanitize_rel_archive_path(raw_name: String) -> Result[String, String]
     if seg == ".."
       return Result[String, String].err("unsafe '..' path traversal in archive entry '#{raw_name}'")
     end
+    if seg.len >= 2 and seg[1] == ':'
+      return Result[String, String].err("unsafe drive-prefixed segment '#{raw_name}' in archive")
+    end
     clean.push(seg)
     pi += 1
   end
-  Result[String, String].ok(str.join(clean, "/"))
+  joined = str.join(clean, "/")
+  if (joined.len >= 2 and joined[1] == ':') or path.is_abs_path(joined)
+    return Result[String, String].err("unsafe drive-prefixed path '#{raw_name}' in archive")
+  end
+  Result[String, String].ok(joined)
+end
+
+def tar_check_no_symlinks(base_dir: String, rel: String) -> Result[Bool, String]
+  if fs.is_symlink(base_dir)
+    return Result[Bool, String].err("refusing to extract into symlinked destination '#{base_dir}'")
+  end
+  segs = str.split(rel, '/')
+  cur = base_dir
+  i: Usize = 0
+  while i < segs.len
+    seg = segs[i]
+    if seg.len > 0
+      cur = path.join(cur, seg)
+      if fs.is_symlink(cur)
+        return Result[Bool, String].err("refusing to traverse or overwrite pre-existing symlink '#{cur}'")
+      end
+    end
+    i += 1
+  end
+  Result[Bool, String].ok(true)
 end
 
 def detect_single_top_prefix(entries: Array[TarEntry]) -> String
@@ -338,11 +386,19 @@ def extract_tar(raw: Slice[U8], dest_dir: String, strip_top_dir: Bool = true) ->
 
     out_path = path.join(dest_dir, rel)
     if e.type_flag == '5'
+      if (rel.len >= 2 and rel[1] == ':') or path.is_abs_path(rel)
+        return Result[Usize, String].err("unsafe absolute or drive-prefixed path '#{rel}' in archive")
+      end
+      _ = tar_check_no_symlinks(dest_dir, rel)?
       if !fs.mkdir_all(out_path)
         return Result[Usize, String].err("failed creating directory '#{out_path}'")
       end
     elsif e.type_flag == '0' or e.type_flag == '7'
       parent = path.dirname(out_path)
+      if (rel.len >= 2 and rel[1] == ':') or path.is_abs_path(rel)
+        return Result[Usize, String].err("unsafe absolute or drive-prefixed path '#{rel}' in archive")
+      end
+      _ = tar_check_no_symlinks(dest_dir, rel)?
       if parent.len > 0 and parent != "." and !fs.mkdir_all(parent)
         return Result[Usize, String].err("failed creating parent directory '#{parent}'")
       end
@@ -351,7 +407,10 @@ def extract_tar(raw: Slice[U8], dest_dir: String, strip_top_dir: Bool = true) ->
         return Result[Usize, String].err("failed writing extracted file '#{out_path}'")
       end
       if (e.mode & 0x49) != 0
-        _ = fs.chmod(out_path, 493)
+        safe_mode = (e.mode & 493).to_i32
+        if safe_mode != 0
+          _ = fs.chmod(out_path, safe_mode)
+        end
       end
       written_files += 1
     end

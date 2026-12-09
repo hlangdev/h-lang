@@ -236,6 +236,89 @@ def http_strip_crlf_nul(s: String) -> String
   out.as_slice.to_string
 end
 
+def http_strip_trailing_cr(s: String) -> String
+  if s.len > 0 and s[s.len - 1] == '\r'
+    return s.slice(0, s.len - 1).to_string
+  end
+  s
+end
+
+def http_parse_clen(raw_val: String) -> U64?
+  s = str.trim(raw_val)
+  if s.len == 0
+    return nil
+  end
+  z64: U64 = 0
+  max_u64 = ~z64
+  acc: U64 = 0
+  i: Usize = 0
+  while i < s.len
+    b = s[i]
+    if b < '0' or b > '9'
+      return nil
+    end
+    d = (b - '0').to_u64
+    if acc > (max_u64 - d) / 10
+      return nil
+    end
+    acc = acc * 10 + d
+    i += 1
+  end
+  acc
+end
+
+def http_parse_status_code(tok: String) -> I32?
+  if tok.len != 3
+    return nil
+  end
+  val: I32 = 0
+  i: Usize = 0
+  while i < 3
+    b = tok[i]
+    if b < '0' or b > '9'
+      return nil
+    end
+    val = val * 10 + (b - '0').to_i32
+    i += 1
+  end
+  if val < 100 or val > 599
+    return nil
+  end
+  val
+end
+
+def http_te_parse_final_chunked(val: String, already_chunked: Bool) -> Result[Bool, String]
+  if already_chunked
+    return Result[Bool, String].err("non-final Transfer-Encoding after chunked")
+  end
+  parts = str.split(str.to_lower(val), ',')
+  saw_chunked = false
+  saw_any = false
+  i: Usize = 0
+  while i < parts.len
+    tok = str.trim(parts[i])
+    if tok.len == 0
+      return Result[Bool, String].err("empty Transfer-Encoding coding")
+    end
+    saw_any = true
+    if saw_chunked
+      return Result[Bool, String].err("Transfer-Encoding chunked must be final")
+    end
+    if tok == "chunked"
+      saw_chunked = true
+    end
+    i += 1
+  end
+  if !saw_any
+    return Result[Bool, String].err("empty Transfer-Encoding header")
+  end
+  Result[Bool, String].ok(saw_chunked)
+end
+
+def http_is_sensitive_redirect_header(low: String) -> Bool
+  low == "authorization" or low == "proxy-authorization" or low == "cookie" or low == "cookie2" or low == "x-api-key" or low == "x-auth-token" or low == "x-amz-security-token"
+end
+
 def parse_request(raw: String) -> Result[HttpRequest, String]
   sep = find_crlf_crlf(raw)
   if sep < 0
@@ -247,9 +330,9 @@ def parse_request(raw: String) -> Result[HttpRequest, String]
   if lines.len == 0
     return Result[HttpRequest, String].err("empty HTTP request")
   end
-  req_line = str.trim(lines[0])
+  req_line = http_strip_trailing_cr(lines[0])
   parts = str.split(req_line, ' ')
-  if parts.len < 2
+  if parts.len < 2 or parts[0].len == 0 or parts[1].len == 0 or http_has_ctl_or_space(parts[0])
     return Result[HttpRequest, String].err("malformed HTTP request line")
   end
   method = parts[0]
@@ -263,13 +346,18 @@ def parse_request(raw: String) -> Result[HttpRequest, String]
   end
   hdrs = StrMap.new()
   for i in 1..lines.len
-    ln = str.trim(lines[i])
+    ln = http_strip_trailing_cr(lines[i])
     cpos = str.index_of(ln, ":")
-    if cpos != nil and cpos > 0
-      k = str.to_lower(str.trim(ln.slice(0, cpos).to_string))
-      v = str.trim(ln.slice(cpos + 1, ln.len).to_string)
-      hdrs.set(k, v)
+    if cpos == nil or cpos == 0
+      return Result[HttpRequest, String].err("malformed HTTP request header")
     end
+    raw_k = ln.slice(0, cpos).to_string
+    if !http_valid_header_name(raw_k)
+      return Result[HttpRequest, String].err("invalid whitespace or token in HTTP header name")
+    end
+    k = str.to_lower(raw_k)
+    v = str.trim(ln.slice(cpos + 1, ln.len).to_string)
+    hdrs.set(k, v)
   end
   Result[HttpRequest, String].ok(HttpRequest.new(method, path, query, hdrs, body))
 end
@@ -296,38 +384,53 @@ def format_response(resp: HttpResponse) -> String
 end
 
 def parse_response(raw: String) -> Result[HttpResponse, String]
-  sep = find_crlf_crlf(raw)
-  if sep < 0
-    return Result[HttpResponse, String].err("incomplete HTTP response headers")
-  end
-  head = raw.slice(0, sep.to_usize).to_string
-  body = raw.slice(sep.to_usize + 4, raw.len).to_string
-  lines = str.split(head, '\n')
-  if lines.len == 0
-    return Result[HttpResponse, String].err("empty HTTP response")
-  end
-  status_line = str.trim(lines[0])
-  parts = str.split(status_line, ' ')
-  if parts.len < 2
-    return Result[HttpResponse, String].err("malformed HTTP status line")
-  end
-  code = (str.parse_i64(parts[1]) ?? 0).to_i32
-  reason = ""
-  if parts.len >= 3
-    reason = parts[2]
-    j: Usize = 3
-    while j < parts.len
-      reason = reason + " " + parts[j]
-      j += 1
+  cur = raw
+  while true
+    sep = find_crlf_crlf(cur)
+    if sep < 0
+      return Result[HttpResponse, String].err("incomplete HTTP response headers")
     end
-  end
-  ctype = "text/plain"
-  resp = HttpResponse.new(code, reason, ctype, body)
-  for i in 1..lines.len
-    ln = str.trim(lines[i])
-    cpos = str.index_of(ln, ":")
-    if cpos != nil and cpos > 0
-      orig_k = str.trim(ln.slice(0, cpos).to_string)
+    head = cur.slice(0, sep.to_usize).to_string
+    body = cur.slice(sep.to_usize + 4, cur.len).to_string
+    lines = str.split(head, '\n')
+    if lines.len == 0
+      return Result[HttpResponse, String].err("empty HTTP response")
+    end
+    status_line = http_strip_trailing_cr(lines[0])
+    parts = str.split(status_line, ' ')
+    if parts.len < 2 or !str.starts_with(str.to_upper(parts[0]), "HTTP/")
+      return Result[HttpResponse, String].err("malformed HTTP status line")
+    end
+    code_opt = http_parse_status_code(parts[1])
+    if code_opt == nil
+      return Result[HttpResponse, String].err("malformed HTTP status code")
+    end
+    code = code_opt
+    if code >= 100 and code < 200
+      cur = body
+      next
+    end
+    reason = ""
+    if parts.len >= 3
+      reason = parts[2]
+      j: Usize = 3
+      while j < parts.len
+        reason = reason + " " + parts[j]
+        j += 1
+      end
+    end
+    ctype = "text/plain"
+    resp = HttpResponse.new(code, reason, ctype, body)
+    for i in 1..lines.len
+      ln = http_strip_trailing_cr(lines[i])
+      cpos = str.index_of(ln, ":")
+      if cpos == nil or cpos == 0
+        return Result[HttpResponse, String].err("malformed HTTP response header")
+      end
+      orig_k = ln.slice(0, cpos).to_string
+      if !http_valid_header_name(orig_k)
+        return Result[HttpResponse, String].err("invalid whitespace or token in HTTP header name")
+      end
       k = str.to_lower(orig_k)
       v = str.trim(ln.slice(cpos + 1, ln.len).to_string)
       if k == "content-type"
@@ -335,40 +438,97 @@ def parse_response(raw: String) -> Result[HttpResponse, String]
       end
       resp.set_header(orig_k, v)
     end
+    return Result[HttpResponse, String].ok(resp)
   end
-  Result[HttpResponse, String].ok(resp)
+  Result[HttpResponse, String].err("incomplete HTTP response headers")
 end
 
-def read_http_stream(stream: TcpStream) -> Result[String, String]
-  acc = ""
-  last_has_clen = false
-  last_need: Usize = 0
-  last_is_chunked = false
-  last_body_start: Usize = 0
+def read_http_stream(stream: TcpStream, req_method: String = "") -> Result[String, String]
+  acc = Array[U8].new()
+  scratch = Heap.alloc_slice[U8](16384)
+  defer Heap.free_slice(scratch)
+
+  msg_off: Usize = 0
+  scan_from: Usize = 0
+  has_head = false
+  is_response = false
+  status_code: I32 = 0
+  has_clen = false
+  need: Usize = 0
+  is_chunked = false
+  body_start: Usize = 0
+  chunk_pos: Usize = 0
+  head_str = ""
+  max_header_bytes: Usize = 1048576
+
   while true
-    chunk = stream.read_str(4096)?
-    if chunk.len == 0
+    n = stream.read_bytes(scratch)?
+    if n == 0
       break
     end
-    acc = acc + chunk
-    sep = find_crlf_crlf(acc)
-    if sep >= 0
-      head = acc.slice(0, sep.to_usize).to_string
-      body_start = sep.to_usize + 4
-      body_len = acc.len - body_start
+    k_i: Usize = 0
+    while k_i < n
+      acc.push(scratch[k_i])
+      k_i += 1
+    end
+
+    while !has_head
+      search_at = msg_off
+      if scan_from > search_at + 3
+        search_at = scan_from - 3
+      end
+      if search_at >= acc.len
+        scan_from = acc.len
+        break
+      end
+      rel_sep = find_crlf_crlf_bytes(acc.as_slice.slice(search_at, acc.len))
+      if rel_sep < 0
+        if acc.len - msg_off > max_header_bytes
+          return Result[String, String].err("HTTP headers exceed maximum size")
+        end
+        scan_from = acc.len
+        break
+      end
+      sep = search_at + rel_sep.to_usize
+      head = acc.as_slice.slice(msg_off, sep).to_string
       lines = str.split(head, '\n')
-      is_response = lines.len > 0 and str.starts_with(str.to_upper(str.trim(lines[0])), "HTTP/")
-      has_clen = false
-      need: Usize = 0
-      is_chunked = false
-      for i in 1..lines.len
-        ln = str.trim(lines[i])
-        cpos = str.index_of(ln, ":")
-        if cpos != nil and cpos > 0
-          k = str.to_lower(str.trim(ln.slice(0, cpos).to_string))
+      if lines.len == 0
+        return Result[String, String].err("empty HTTP headers")
+      end
+      first_ln = http_strip_trailing_cr(lines[0])
+      is_response = str.starts_with(str.to_upper(first_ln), "HTTP/")
+      if is_response
+        info = inspect_wire_headers(acc.as_slice.slice(msg_off, sep))
+        if info.err_msg.len > 0
+          return Result[String, String].err(info.err_msg)
+        end
+        if info.status_code >= 100 and info.status_code < 200
+          msg_off = sep + 4
+          scan_from = msg_off
+          next
+        end
+        status_code = info.status_code
+        has_clen = info.has_clen
+        need = info.clen
+        is_chunked = info.is_chunked
+      else
+        has_clen = false
+        need = 0
+        is_chunked = false
+        for i in 1..lines.len
+          ln = http_strip_trailing_cr(lines[i])
+          cpos = str.index_of(ln, ":")
+          if cpos == nil or cpos == 0
+            return Result[String, String].err("malformed HTTP request header")
+          end
+          raw_k = ln.slice(0, cpos).to_string
+          if !http_valid_header_name(raw_k)
+            return Result[String, String].err("invalid whitespace or token in HTTP header name")
+          end
+          k = str.to_lower(raw_k)
           v = str.trim(ln.slice(cpos + 1, ln.len).to_string)
           if k == "content-length"
-            pv = str.parse_u64(v)
+            pv = http_parse_clen(v)
             if pv == nil
               return Result[String, String].err("invalid Content-Length header")
             end
@@ -380,48 +540,51 @@ def read_http_stream(stream: TcpStream) -> Result[String, String]
               need = pv.to_usize
             end
           elsif k == "transfer-encoding"
-            if str.contains(str.to_lower(v), "chunked")
-              is_chunked = true
-            end
+            is_chunked = http_te_parse_final_chunked(v, is_chunked)?
           end
         end
-      end
-      if has_clen and is_chunked
-        return Result[String, String].err("HTTP message has both Transfer-Encoding and Content-Length")
-      end
-      last_has_clen = has_clen
-      last_need = need
-      last_is_chunked = is_chunked
-      last_body_start = body_start
-      if is_chunked
-        body_sl = acc.slice(body_start, acc.len)
-        cst = try_decode_chunked(body_sl)
-        if cst < 0
-          return Result[String, String].err("malformed chunked HTTP body")
+        if has_clen and is_chunked
+          return Result[String, String].err("HTTP message has both Transfer-Encoding and Content-Length")
         end
-        if cst == 1
-          decoded = decode_chunked_bytes(body_sl)?
-          return Result[String, String].ok(head + "\r\n\r\n" + decoded.as_slice.to_string)
+      end
+      head_str = head
+      has_head = true
+      body_start = sep + 4
+      chunk_pos = 0
+    end
+
+    if has_head
+      if is_response and (req_method == "HEAD" or status_code == 204 or status_code == 304)
+        return Result[String, String].ok(acc.as_slice.slice(msg_off, body_start).to_string)
+      elsif is_chunked
+        st = try_decode_chunked_ex(acc.as_slice.slice(body_start, acc.len), chunk_pos)
+        chunk_pos = st[1]
+        if st[0] == 2
+          return Result[String, String].err("malformed chunked HTTP body")
+        elsif st[0] == 1
+          decoded = decode_chunked_bytes(acc.as_slice.slice(body_start, body_start + chunk_pos))?
+          return Result[String, String].ok(head_str + "\r\n\r\n" + decoded.as_slice.to_string)
         end
       elsif has_clen
-        if body_len >= need
-          break
+        if acc.len - body_start >= need
+          return Result[String, String].ok(acc.as_slice.slice(msg_off, body_start + need).to_string)
         end
       elsif !is_response
-        break
+        return Result[String, String].ok(acc.as_slice.slice(msg_off, body_start).to_string)
       end
     end
   end
-  if find_crlf_crlf(acc) < 0
+
+  if !has_head
     return Result[String, String].err("incomplete HTTP message headers")
   end
-  if last_is_chunked
+  if is_chunked
     return Result[String, String].err("truncated chunked HTTP body")
   end
-  if last_has_clen and (acc.len - last_body_start) < last_need
-    return Result[String, String].err("truncated HTTP body (expected #{last_need} bytes, got #{acc.len - last_body_start})")
+  if has_clen and (acc.len - body_start) < need
+    return Result[String, String].err("truncated HTTP body (expected #{need} bytes, got #{acc.len - body_start})")
   end
-  Result[String, String].ok(acc)
+  Result[String, String].ok(acc.as_slice.slice(msg_off, acc.len).to_string)
 end
 
 class HttpConn
@@ -589,16 +752,21 @@ def http_request(
   end
   req = "#{method} #{path} HTTP/1.1\r\nHost: #{host}:#{port}\r\nContent-Type: #{content_type}\r\nContent-Length: #{body.len}\r\nConnection: close\r\n"
   if extra_headers != nil
+    seen = StrMap.new()
     ks = extra_headers.all_keys()
     i: Usize = 0
     while i < ks.len
       k = ks[i]
       low = str.to_lower(k)
-      if low != "host" and low != "content-type" and low != "content-length" and low != "connection"
+      if low == "transfer-encoding"
+        return Result[HttpResponse, String].err("custom Transfer-Encoding header is not permitted with Content-Length framing")
+      end
+      if low != "host" and low != "content-type" and low != "content-length" and low != "connection" and !seen.has(low)
         v = extra_headers.get(k) ?? ""
         if !http_valid_header_name(k) or http_has_crlf_or_nul(v)
           return Result[HttpResponse, String].err("invalid HTTP request header")
         end
+        seen.set(low, "1")
         req = req + "#{k}: #{v}\r\n"
       end
       i += 1
@@ -611,7 +779,7 @@ def http_request(
   if body.len > 0
     _ = conn.write_str(body)?
   end
-  raw = read_http_stream(conn)?
+  raw = read_http_stream(conn, method)?
   parse_response(raw)
 end
 
@@ -661,7 +829,16 @@ def parse_hex_chunk_size(line: Slice[U8]) -> Result[Usize, String]
   max_before_shift = (~z) >> 4
   while i < line.len
     b = line[i]
-    if b == ';' or b == ' ' or b == '\t'
+    if b == ';'
+      break
+    end
+    if b == ' ' or b == '\t'
+      while i < line.len and (line[i] == ' ' or line[i] == '\t')
+        i += 1
+      end
+      if i < line.len and line[i] != ';'
+        return Result[Usize, String].err("trailing characters in chunked transfer-encoding size")
+      end
       break
     end
     nib = hex_nibble(b)
@@ -681,39 +858,67 @@ def parse_hex_chunk_size(line: Slice[U8]) -> Result[Usize, String]
   Result[Usize, String].ok(val)
 end
 
-def try_decode_chunked(buf: Slice[U8]) -> I32
-  # Returns: 1 if complete terminal 0-chunk seen, 0 if incomplete (need more bytes), -1 if malformed
-  pos: Usize = 0
+def try_decode_chunked_ex(buf: Slice[U8], start_pos: Usize) -> StaticArray[Usize, 2]
+  # Returns [status (0=incomplete, 1=complete, 2=malformed), next_pos]
+  out = StaticArray[Usize, 2].zero()
+  pos = start_pos
   while true
     le = find_crlf_at(buf, pos)
     if le < 0
-      return 0
+      out[0] = 0
+      out[1] = pos
+      return out
     end
     sz_res = parse_hex_chunk_size(buf.slice(pos, le.to_usize))
     match sz_res
     when .err(_)
-      return -1
+      out[0] = 2
+      out[1] = pos
+      return out
     when .ok(csz)
-      pos = le.to_usize + 2
+      after_hdr = le.to_usize + 2
       if csz == 0
         # Expect trailing CRLF (or trailers ending in CRLFCRLF)
-        if buf.len - pos >= 2 and buf[pos] == '\r' and buf[pos + 1] == '\n'
-          return 1
+        if buf.len - after_hdr >= 2 and buf[after_hdr] == '\r' and buf[after_hdr + 1] == '\n'
+          out[0] = 1
+          out[1] = after_hdr + 2
+          return out
         end
-        tr_end = find_crlf_crlf_bytes(buf.slice(pos, buf.len))
+        tr_end = find_crlf_crlf_bytes(buf.slice(after_hdr, buf.len))
         if tr_end >= 0
-          return 1
+          out[0] = 1
+          out[1] = after_hdr + tr_end.to_usize + 4
+          return out
         end
-        return 0
+        out[0] = 0
+        out[1] = pos
+        return out
       end
-      if csz > buf.len - pos or buf.len - pos - csz < 2
-        return 0
+      if csz > buf.len - after_hdr or buf.len - after_hdr - csz < 2
+        out[0] = 0
+        out[1] = pos
+        return out
       end
-      if buf[pos + csz] != '\r' or buf[pos + csz + 1] != '\n'
-        return -1
+      if buf[after_hdr + csz] != '\r' or buf[after_hdr + csz + 1] != '\n'
+        out[0] = 2
+        out[1] = pos
+        return out
       end
-      pos = pos + csz + 2
+      pos = after_hdr + csz + 2
     end
+  end
+  out[0] = 0
+  out[1] = pos
+  out
+end
+
+def try_decode_chunked(buf: Slice[U8]) -> I32
+  # Returns: 1 if complete terminal 0-chunk seen, 0 if incomplete (need more bytes), -1 if malformed
+  st = try_decode_chunked_ex(buf, 0)
+  if st[0] == 1
+    return 1
+  elsif st[0] == 2
+    return -1
   end
   0
 end
@@ -729,7 +934,13 @@ def decode_chunked_bytes(buf: Slice[U8]) -> Result[Array[U8], String]
     csz = parse_hex_chunk_size(buf.slice(pos, le.to_usize))?
     pos = le.to_usize + 2
     if csz == 0
-      return Result[Array[U8], String].ok(out)
+      if buf.len - pos >= 2 and buf[pos] == '\r' and buf[pos + 1] == '\n'
+        return Result[Array[U8], String].ok(out)
+      end
+      if find_crlf_crlf_bytes(buf.slice(pos, buf.len)) >= 0
+        return Result[Array[U8], String].ok(out)
+      end
+      return Result[Array[U8], String].err("truncated terminal HTTP chunk")
     end
     if csz > buf.len - pos or buf.len - pos - csz < 2
       return Result[Array[U8], String].err("truncated chunk payload in HTTP response")
@@ -759,35 +970,58 @@ def inspect_wire_headers(head_sl: Slice[U8]) -> WireHeadInfo
   head_s = head_sl.to_string
   lines = str.split(head_s, '\n')
   status_code: I32 = 0
-  if lines.len > 0
-    sp = str.split(str.trim(lines[0]), ' ')
-    if sp.len >= 2
-      status_code = (str.parse_i64(sp[1]) ?? 0).to_i32
-    end
+  err_msg = ""
+  if lines.len == 0
+    return WireHeadInfo.new(false, 0, false, 0, "empty HTTP response headers")
   end
+  sl_line = http_strip_trailing_cr(lines[0])
+  sp = str.split(sl_line, ' ')
+  if sp.len < 2 or !str.starts_with(str.to_upper(sp[0]), "HTTP/")
+    return WireHeadInfo.new(false, 0, false, 0, "malformed HTTP status line")
+  end
+  sc_opt = http_parse_status_code(sp[1])
+  if sc_opt == nil
+    return WireHeadInfo.new(false, 0, false, 0, "malformed HTTP status code")
+  end
+  status_code = sc_opt
   has_clen = false
   clen: Usize = 0
   is_chunked = false
-  err_msg = ""
   i: Usize = 1
   while i < lines.len
-    ln = str.trim(lines[i])
+    ln = http_strip_trailing_cr(lines[i])
     cpos = str.index_of(ln, ":")
-    if cpos != nil and cpos > 0
-      k = str.to_lower(str.trim(ln.slice(0, cpos).to_string))
-      v = str.to_lower(str.trim(ln.slice(cpos + 1, ln.len).to_string))
-      if k == "content-length"
-        pv = str.parse_u64(v)
-        if pv == nil
-          err_msg = "invalid Content-Length header"
-        elsif has_clen and clen != pv.to_usize
-          err_msg = "conflicting duplicate Content-Length headers"
-        else
-          has_clen = true
-          clen = pv.to_usize
-        end
-      elsif k == "transfer-encoding" and str.contains(v, "chunked")
-        is_chunked = true
+    if cpos == nil or cpos == 0
+      err_msg = "malformed HTTP response header"
+      break
+    end
+    raw_k = ln.slice(0, cpos).to_string
+    if !http_valid_header_name(raw_k)
+      err_msg = "invalid whitespace or token in HTTP header name"
+      break
+    end
+    k = str.to_lower(raw_k)
+    v = str.trim(ln.slice(cpos + 1, ln.len).to_string)
+    if k == "content-length"
+      pv = http_parse_clen(v)
+      if pv == nil
+        err_msg = "invalid Content-Length header"
+        break
+      elsif has_clen and clen != pv.to_usize
+        err_msg = "conflicting duplicate Content-Length headers"
+        break
+      else
+        has_clen = true
+        clen = pv.to_usize
+      end
+    elsif k == "transfer-encoding"
+      te_r = http_te_parse_final_chunked(v, is_chunked)
+      match te_r
+      when .ok(chk)
+        is_chunked = chk
+      when .err(te_e)
+        err_msg = te_e
+        break
       end
     end
     i += 1
@@ -798,13 +1032,39 @@ def inspect_wire_headers(head_sl: Slice[U8]) -> WireHeadInfo
   WireHeadInfo.new(has_clen, clen, is_chunked, status_code, err_msg)
 end
 
+def wire_skip_1xx(raw_bytes: Slice[U8]) -> Result[Usize, String]
+  off: Usize = 0
+  while true
+    if off >= raw_bytes.len
+      return Result[Usize, String].ok(off)
+    end
+    sep = find_crlf_crlf_bytes(raw_bytes.slice(off, raw_bytes.len))
+    if sep < 0
+      return Result[Usize, String].ok(off)
+    end
+    head_sl = raw_bytes.slice(off, off + sep.to_usize)
+    info = inspect_wire_headers(head_sl)
+    if info.err_msg.len > 0
+      return Result[Usize, String].err(info.err_msg)
+    end
+    if info.status_code >= 100 and info.status_code < 200
+      off = off + sep.to_usize + 4
+      next
+    end
+    return Result[Usize, String].ok(off)
+  end
+  Result[Usize, String].ok(off)
+end
+
 def finalize_wire_response(raw_bytes: Slice[U8], method: String) -> Result[HttpResponse, String]
-  sep = find_crlf_crlf_bytes(raw_bytes)
+  start_off = wire_skip_1xx(raw_bytes)?
+  eff_bytes = raw_bytes.slice(start_off, raw_bytes.len)
+  sep = find_crlf_crlf_bytes(eff_bytes)
   if sep < 0
     return Result[HttpResponse, String].err("incomplete HTTP response headers")
   end
-  head_sl = raw_bytes.slice(0, sep.to_usize)
-  body_sl = raw_bytes.slice(sep.to_usize + 4, raw_bytes.len)
+  head_sl = eff_bytes.slice(0, sep.to_usize)
+  body_sl = eff_bytes.slice(sep.to_usize + 4, eff_bytes.len)
   info = inspect_wire_headers(head_sl)
   if info.err_msg.len > 0
     return Result[HttpResponse, String].err(info.err_msg)
@@ -847,12 +1107,14 @@ def finalize_wire_response(raw_bytes: Slice[U8], method: String) -> Result[HttpR
 end
 
 def wire_buffer_complete(acc: Slice[U8], method: String) -> Result[Bool, String]
-  sep = find_crlf_crlf_bytes(acc)
+  start_off = wire_skip_1xx(acc)?
+  eff = acc.slice(start_off, acc.len)
+  sep = find_crlf_crlf_bytes(eff)
   if sep < 0
     return Result[Bool, String].ok(false)
   end
-  head_sl = acc.slice(0, sep.to_usize)
-  body_sl = acc.slice(sep.to_usize + 4, acc.len)
+  head_sl = eff.slice(0, sep.to_usize)
+  body_sl = eff.slice(sep.to_usize + 4, eff.len)
   info = inspect_wire_headers(head_sl)
   if info.err_msg.len > 0
     return Result[Bool, String].err(info.err_msg)
@@ -873,6 +1135,78 @@ def wire_buffer_complete(acc: Slice[U8], method: String) -> Result[Bool, String]
   Result[Bool, String].ok(false)
 end
 
+class WireRecvState
+  msg_off: Usize
+  has_head: Bool
+  body_off: Usize
+  has_clen: Bool
+  clen: Usize
+  is_chunked: Bool
+  chunk_pos: Usize
+  scan_from: Usize
+
+  def initialize()
+    @msg_off = 0
+    @has_head = false
+    @body_off = 0
+    @has_clen = false
+    @clen = 0
+    @is_chunked = false
+    @chunk_pos = 0
+    @scan_from = 0
+  end
+
+  def feed(acc: Slice[U8], method: String) -> Result[Bool, String]
+    while !@has_head
+      search_at = @msg_off
+      if @scan_from > search_at + 3
+        search_at = @scan_from - 3
+      end
+      if search_at >= acc.len
+        @scan_from = acc.len
+        return Result[Bool, String].ok(false)
+      end
+      rel_sep = find_crlf_crlf_bytes(acc.slice(search_at, acc.len))
+      if rel_sep < 0
+        @scan_from = acc.len
+        return Result[Bool, String].ok(false)
+      end
+      sep = search_at + rel_sep.to_usize
+      head_sl = acc.slice(@msg_off, sep)
+      info = inspect_wire_headers(head_sl)
+      if info.err_msg.len > 0
+        return Result[Bool, String].err(info.err_msg)
+      end
+      if info.status_code >= 100 and info.status_code < 200
+        @msg_off = sep + 4
+        @scan_from = @msg_off
+        next
+      end
+      @has_head = true
+      @body_off = sep + 4
+      @has_clen = info.has_clen
+      @clen = info.clen
+      @is_chunked = info.is_chunked
+      @chunk_pos = 0
+      if method == "HEAD" or info.status_code == 204 or info.status_code == 304
+        return Result[Bool, String].ok(true)
+      end
+    end
+    if @is_chunked
+      st = try_decode_chunked_ex(acc.slice(@body_off, acc.len), @chunk_pos)
+      @chunk_pos = st[1]
+      if st[0] == 2
+        return Result[Bool, String].err("malformed chunked HTTP response body")
+      end
+      return Result[Bool, String].ok(st[0] == 1)
+    end
+    if @has_clen
+      return Result[Bool, String].ok(acc.len - @body_off >= @clen)
+    end
+    Result[Bool, String].ok(false)
+  end
+end
+
 def exchange_tcp_http(
   u: Url,
   method: String,
@@ -891,6 +1225,7 @@ def exchange_tcp_http(
   end
 
   acc = Array[U8].new()
+  ws = WireRecvState.new()
   scratch = Heap.alloc_slice[U8](16384)
   defer Heap.free_slice(scratch)
   while true
@@ -903,7 +1238,7 @@ def exchange_tcp_http(
       acc.push(scratch[i])
       i += 1
     end
-    done = wire_buffer_complete(acc.as_slice, method)?
+    done = ws.feed(acc.as_slice, method)?
     if done
       break
     end
@@ -934,6 +1269,7 @@ def exchange_tls_http(
   end
 
   acc = Array[U8].new()
+  ws = WireRecvState.new()
   scratch = Heap.alloc_slice[U8](16384)
   defer Heap.free_slice(scratch)
   while true
@@ -946,7 +1282,7 @@ def exchange_tls_http(
       acc.push(scratch[i])
       i += 1
     end
-    done = wire_buffer_complete(acc.as_slice, method)?
+    done = ws.feed(acc.as_slice, method)?
     if done
       break
     end
@@ -992,6 +1328,7 @@ def request_url(
   keep_auth = true
 
   while true
+    has_payload = cur_body.len > 0 or cur_method == "POST" or cur_method == "PUT" or cur_method == "PATCH"
     head = "#{cur_method} #{cur_url.request_target()} HTTP/1.1\r\n"
     head = head + "Host: #{cur_url.host_header()}\r\n"
     head = head + "User-Agent: h-http/0.3\r\n"
@@ -1001,14 +1338,17 @@ def request_url(
       eks = extra_headers.all_keys()
       ei_ct: Usize = 0
       while ei_ct < eks.len
-        if str.to_lower(eks[ei_ct]) == "content-type"
+        low_ct = str.to_lower(eks[ei_ct])
+        if low_ct == "transfer-encoding"
+          return Result[HttpResponse, String].err("custom Transfer-Encoding header is not permitted with Content-Length framing")
+        end
+        if low_ct == "content-type" and has_payload
           has_extra_ctype = true
-          break
         end
         ei_ct += 1
       end
     end
-    if cur_body.len > 0 or cur_method == "POST" or cur_method == "PUT" or cur_method == "PATCH"
+    if has_payload
       if !has_extra_ctype
         head = head + "Content-Type: #{content_type}\r\n"
       end
@@ -1017,13 +1357,18 @@ def request_url(
     head = head + "Connection: close\r\n"
 
     if extra_headers != nil
+      seen = StrMap.new()
       ks = extra_headers.all_keys()
       i: Usize = 0
       while i < ks.len
         k = ks[i]
         low = str.to_lower(k)
-        if low != "host" and low != "content-length" and low != "connection"
-          if low == "authorization" and !keep_auth
+        if low != "host" and low != "content-length" and low != "connection" and low != "transfer-encoding" and !seen.has(low)
+          if http_is_sensitive_redirect_header(low) and !keep_auth
+            i += 1
+            next
+          end
+          if !has_payload and (low == "content-type" or low == "content-encoding")
             i += 1
             next
           end
@@ -1031,6 +1376,7 @@ def request_url(
           if !http_valid_header_name(k) or http_has_crlf_or_nul(v)
             return Result[HttpResponse, String].err("invalid HTTP request header")
           end
+          seen.set(low, "1")
           head = head + "#{k}: #{v}\r\n"
         end
         i += 1
@@ -1047,6 +1393,9 @@ def request_url(
           return Result[HttpResponse, String].err("exceeded maximum HTTP redirects (#{max_redirects}) for '#{raw_url}'")
         end
         next_url = url.resolve_redirect(cur_url, loc)?
+        if cur_url.scheme == "https" and next_url.scheme != "https"
+          return Result[HttpResponse, String].err("refusing HTTPS to HTTP downgrade redirect")
+        end
         if next_url.host != cur_url.host or next_url.scheme != cur_url.scheme or next_url.port != cur_url.port
           keep_auth = false
         end

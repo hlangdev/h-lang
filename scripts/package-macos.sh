@@ -4,7 +4,7 @@
 # do not need Homebrew LLVM installed at runtime.
 set -eu
 
-VERSION="${1:-0.3.3}"
+VERSION="${1:-0.3.4}"
 OUT_DIR="${2:-dist}"
 LLVM_STATIC="${LLVM_STATIC:-1}"
 HOST_ARCH="$(uname -m)"

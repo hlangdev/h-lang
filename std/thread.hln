@@ -1,14 +1,14 @@
 extern "C" def hl_thread_spawn(start_fn: @[nogc] Fn(Ptr[Void]?) -> Ptr[Void]?, arg: Ptr[Void]?, out_handle: Ptr[U64]) -> I32 = "hl_thread_spawn"
 extern "C" def hl_thread_join(handle: U64) -> I32 = "hl_thread_join"
 extern "C" def hl_mutex_new() -> Ptr[Void] = "hl_mutex_new"
-extern "C" def hl_mutex_lock(mtx: Ptr[Void]) -> Void = "hl_mutex_lock"
-extern "C" def hl_mutex_unlock(mtx: Ptr[Void]) -> Void = "hl_mutex_unlock"
-extern "C" def hl_mutex_destroy(mtx: Ptr[Void]) -> Void = "hl_mutex_destroy"
+extern "C" def hl_mutex_lock(mtx: Ptr[Void]?) -> Void = "hl_mutex_lock"
+extern "C" def hl_mutex_unlock(mtx: Ptr[Void]?) -> Void = "hl_mutex_unlock"
+extern "C" def hl_mutex_destroy(mtx: Ptr[Void]?) -> Void = "hl_mutex_destroy"
 extern "C" def hl_cond_new() -> Ptr[Void] = "hl_cond_new"
-extern "C" def hl_cond_wait(cv: Ptr[Void], mtx: Ptr[Void]) -> Void = "hl_cond_wait"
-extern "C" def hl_cond_signal(cv: Ptr[Void]) -> Void = "hl_cond_signal"
-extern "C" def hl_cond_broadcast(cv: Ptr[Void]) -> Void = "hl_cond_broadcast"
-extern "C" def hl_cond_destroy(cv: Ptr[Void]) -> Void = "hl_cond_destroy"
+extern "C" def hl_cond_wait(cv: Ptr[Void]?, mtx: Ptr[Void]?) -> Void = "hl_cond_wait"
+extern "C" def hl_cond_signal(cv: Ptr[Void]?) -> Void = "hl_cond_signal"
+extern "C" def hl_cond_broadcast(cv: Ptr[Void]?) -> Void = "hl_cond_broadcast"
+extern "C" def hl_cond_destroy(cv: Ptr[Void]?) -> Void = "hl_cond_destroy"
 extern "C" def hl_gc_alloc_raw(sz: Usize) -> Ptr[Void] = "hl_gc_alloc"
 
 @[repr(C)]
@@ -35,22 +35,24 @@ end
 class Thread
   handle: U64
   slot_keepalive: Ptr[Void]?
-  joined: Bool
+  join_claimed: I32
 
   def initialize(@handle: U64, @slot_keepalive: Ptr[Void]?)
-    @joined = false
+    @join_claimed = 0
   end
 
   def join() -> Bool
-    if @joined
-      return @handle != 0
+    prev = (&self.join_claimed).atomic_xchg(1, 4)
+    if prev != 0
+      return false
     end
-    @joined = true
-    if @handle == 0
+    h = @handle
+    @handle = 0
+    if h == 0
       @slot_keepalive = nil
       return false
     end
-    rc = hl_thread_join(@handle)
+    rc = hl_thread_join(h)
     @slot_keepalive = nil
     rc == 0
   end
@@ -75,7 +77,7 @@ def spawn(task: Fn() -> Void) -> Thread
 end
 
 class Mutex
-  raw: Ptr[Void]
+  raw: Ptr[Void]?
 
   def initialize()
     @raw = hl_mutex_new()
@@ -93,12 +95,16 @@ class Mutex
 
   @[nogc]
   def destroy() -> Void
-    hl_mutex_destroy(@raw)
+    r = @raw
+    if r != nil
+      @raw = nil
+      hl_mutex_destroy(r)
+    end
   end
 end
 
 class CondVar
-  raw: Ptr[Void]
+  raw: Ptr[Void]?
 
   def initialize()
     @raw = hl_cond_new()
@@ -121,7 +127,11 @@ class CondVar
 
   @[nogc]
   def destroy() -> Void
-    hl_cond_destroy(@raw)
+    r = @raw
+    if r != nil
+      @raw = nil
+      hl_cond_destroy(r)
+    end
   end
 end
 
@@ -162,6 +172,15 @@ class Channel[T]
       @head += 1
       if @head >= @items.len
         @items = Array[T].new()
+        @head = 0
+      elsif @head >= 64 and @head * 2 >= @items.len
+        compacted = Array[T].new()
+        ci = @head
+        while ci < @items.len
+          compacted.push(@items[ci])
+          ci += 1
+        end
+        @items = compacted
         @head = 0
       end
       @mtx.unlock()

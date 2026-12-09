@@ -122,6 +122,8 @@ class StrIntMap
       end
       if st == 1 and @keys[idx] == key
         @states[idx] = 2
+        @keys[idx] = ""
+        @vals[idx] = 0
         @count -= 1
         return true
       end
@@ -261,6 +263,8 @@ class StrMap
       end
       if st == 1 and @keys[idx] == key
         @states[idx] = 2
+        @keys[idx] = ""
+        @vals[idx] = ""
         @count -= 1
         return true
       end
@@ -472,6 +476,7 @@ class StrKeyMap[V]
         return false
       elsif st == 1 and @keys[idx] == key
         @states[idx] = 2
+        @keys[idx] = ""
         @vals[idx] = nil
         @count -= 1
         return true

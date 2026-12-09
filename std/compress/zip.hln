@@ -34,6 +34,18 @@ class ZipEntry
   end
 end
 
+def zip_read_at_exact(f: File, out: Slice[U8], off: I64) -> Result[Usize, String]
+  total: Usize = 0
+  while total < out.len
+    n = f.read_at(out.slice(total, out.len), off + total.to_i64)?
+    if n == 0
+      break
+    end
+    total += n
+  end
+  Result[Usize, String].ok(total)
+end
+
 class ZipEntryReader
   file: File
   method: U16
@@ -102,6 +114,9 @@ class ZipEntryReader
       if n == 0
         return Result[Usize, String].err("unexpected EOF in stored zip entry")
       end
+      if n.to_u64 > @want_size - @read_total
+        return Result[Usize, String].err("stored zip entry exceeded declared uncompressed size")
+      end
       @store_off += n.to_i64
       @store_rem -= n.to_u64
       @crc.update(out.slice(0, n))
@@ -117,6 +132,9 @@ class ZipEntryReader
     if n == 0
       _ = self.verify_eof()?
       return Result[Usize, String].ok(0)
+    end
+    if n.to_u64 > @want_size - @read_total
+      return Result[Usize, String].err("zip entry exceeded declared uncompressed size")
     end
     @crc.update(out.slice(0, n))
     @read_total += n.to_u64
@@ -155,17 +173,29 @@ class ZipArchive
       return Result[ZipEntryReader, String].err("unsupported zip compression method #{entry.method}")
     end
 
+    if entry.method == 0 and entry.comp_size != entry.uncomp_size
+      return Result[ZipEntryReader, String].err("stored zip entry compressed size mismatches uncompressed size")
+    end
+
     if entry.local_offset > 0x7FFFFFFFFFFFFFFF
       return Result[ZipEntryReader, String].err("zip local file header offset overflow")
     end
     lhdr = StaticArray[U8, 30].zero()
-    n = @file.read_at(lhdr.as_slice, entry.local_offset.to_i64)?
+    n = zip_read_at_exact(@file, lhdr.as_slice, entry.local_offset.to_i64)?
     if n < 30
       return Result[ZipEntryReader, String].err("truncated zip local file header")
     end
     sig = binary.get_u32_le(lhdr.as_slice, 0)
     if sig != zip_sig_local
       return Result[ZipEntryReader, String].err("invalid zip local file header signature")
+    end
+    lflags = binary.get_u16_le(lhdr.as_slice, 6)
+    if (lflags & 1) != 0
+      return Result[ZipEntryReader, String].err("encrypted zip entries are not supported")
+    end
+    lmethod = binary.get_u16_le(lhdr.as_slice, 8)
+    if lmethod != entry.method
+      return Result[ZipEntryReader, String].err("zip local header compression method mismatch")
     end
     name_len = binary.get_u16_le(lhdr.as_slice, 26).to_u64
     extra_len = binary.get_u16_le(lhdr.as_slice, 28).to_u64
@@ -292,7 +322,7 @@ def open_file(path: String) -> Result[ZipArchive, String]
   tail = Heap.alloc_slice[U8](scan_len.to_usize)
   defer Heap.free_slice(tail)
 
-  got_res = file.read_at(tail, scan_off)
+  got_res = zip_read_at_exact(file, tail, scan_off)
   match got_res
   when .ok(got)
     if got < 22
@@ -330,27 +360,44 @@ def open_file(path: String) -> Result[ZipArchive, String]
 
   # Check for ZIP64 End of Central Directory locator 20 bytes before EOCD.
   eocd_file_off = scan_off + eocd_idx
+  saw_zip64 = false
   if eocd_file_off >= 20
     loc = StaticArray[U8, 20].zero()
-    ln_res = file.read_at(loc.as_slice, eocd_file_off - 20)
+    ln_res = zip_read_at_exact(file, loc.as_slice, eocd_file_off - 20)
     match ln_res
     when .ok(ln)
       if ln == 20 and binary.get_u32_le(loc.as_slice, 0) == zip_sig_z64_loc
-        z64_off = binary.get_u64_le(loc.as_slice, 8).to_i64
+        z64_off_u = binary.get_u64_le(loc.as_slice, 8)
+        if z64_off_u > 0x7FFFFFFFFFFFFFFF
+          file.close()
+          return Result[ZipArchive, String].err("zip64 end-of-central-directory offset overflow")
+        end
+        z64_off = z64_off_u.to_i64
         z64 = StaticArray[U8, 56].zero()
-        z64_res = file.read_at(z64.as_slice, z64_off)
+        z64_res = zip_read_at_exact(file, z64.as_slice, z64_off)
         match z64_res
         when .ok(zn)
-          if zn == 56 and binary.get_u32_le(z64.as_slice, 0) == zip_sig_z64_eocd
-            cd_entries = binary.get_u64_le(z64.as_slice, 32)
-            cd_size = binary.get_u64_le(z64.as_slice, 40)
-            cd_off = binary.get_u64_le(z64.as_slice, 48)
+          if zn != 56 or binary.get_u32_le(z64.as_slice, 0) != zip_sig_z64_eocd
+            file.close()
+            return Result[ZipArchive, String].err("invalid zip64 end-of-central-directory record")
           end
-        when .err(_)
+          saw_zip64 = true
+          cd_entries = binary.get_u64_le(z64.as_slice, 32)
+          cd_size = binary.get_u64_le(z64.as_slice, 40)
+          cd_off = binary.get_u64_le(z64.as_slice, 48)
+        when .err(ze)
+          file.close()
+          return Result[ZipArchive, String].err(ze)
         end
       end
-    when .err(_)
+    when .err(le)
+      file.close()
+      return Result[ZipArchive, String].err(le)
     end
+  end
+  if !saw_zip64 and (cd_entries == 0xFFFF or cd_size == 0xFFFFFFFF or cd_off == 0xFFFFFFFF)
+    file.close()
+    return Result[ZipArchive, String].err("zip requires ZIP64 end-of-central-directory record")
   end
 
   if file_size < 0 or cd_off > file_size.to_u64 or cd_size > file_size.to_u64 - cd_off
@@ -360,7 +407,7 @@ def open_file(path: String) -> Result[ZipArchive, String]
 
   cd_buf = Heap.alloc_slice[U8](cd_size.to_usize)
   defer Heap.free_slice(cd_buf)
-  cd_read = file.read_at(cd_buf, cd_off.to_i64)
+  cd_read = zip_read_at_exact(file, cd_buf, cd_off.to_i64)
   match cd_read
   when .ok(cn)
     if cn < cd_size.to_usize
@@ -379,6 +426,11 @@ def open_file(path: String) -> Result[ZipArchive, String]
     if binary.get_u32_le(cd_buf, pos) != zip_sig_cd
       file.close()
       return Result[ZipArchive, String].err("invalid zip central directory header")
+    end
+    cflags = binary.get_u16_le(cd_buf, pos + 8)
+    if (cflags & 1) != 0
+      file.close()
+      return Result[ZipArchive, String].err("encrypted zip entries are not supported")
     end
     method = binary.get_u16_le(cd_buf, pos + 10)
     crc = binary.get_u32_le(cd_buf, pos + 16)

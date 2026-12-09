@@ -49,7 +49,7 @@ When a generic declaration is instantiated with concrete type arguments, the com
   - Example: `Array[U8]` inside a generic argument mangles as `Arr_U8`; `Ptr[U8]` as `Ptr_U8`; `I64?` as `Opt_I64`.
 - Generic `struct` and `enum` instantiations preserve their exact inline value layout (unboxed structs and `{ i32, [W x i64] }` tagged unions).
 - Non-entry module generic types and functions include their module prefix (`mod__Name__Args`) to avoid link-time symbol collisions.
-- Instantiated generic function and method bodies are appended to the compiler's `pending_mono_fns` queue and drained iteratively until all transitive generic instantiations are emitted.
+- Concrete generic function and method monomorphizations are queued in `TypeChecker`'s `@pending_monos` queue and drained iteratively until all transitive generic instantiations are resolved before backend emission.
 
 ---
 
@@ -82,7 +82,7 @@ nums = [1, 2, 3, 4]
 squares = nums.map_vec(fn(v: I64) -> I64 do v * v end)
 ```
 
-### Structural Unification Rules (`unify_type_arg`)
+### Structural Unification Rules (`unify`)
 
 When type arguments are omitted on a generic function call, the compiler evaluates the call arguments and recursively unifies each parameter pattern against the actual argument type across:
 
@@ -147,7 +147,7 @@ text = render(pt)   # "(3,4)" — statically verified and monomorphized, zero vt
 
 ### How Satisfaction Is Verified
 
-For each required method `m` in interface `I`, `check_type_satisfies_interface` verifies:
+For each required method `m` in interface `I`, `check_iface` (and `check_iface_in_mod` for cross-module implementations) verifies:
 
 1. **Method lookup:** Searches first for a member method `Type__m` on `T`, and if none exists, falls back to a visible free UFCS function `m(self: T, ...)` whose first parameter equals `T`.
 2. **`@[nogc]` contract:** If the interface marks `m` as `@[nogc]`, the implementation must also be `@[nogc]`.

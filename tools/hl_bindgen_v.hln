@@ -365,6 +365,10 @@ def strip_v_line_comment(line: String) -> String
   i: Usize = 0
   while i < line.len
     ch = line[i]
+    if (in_sq or in_dq) and ch == 92 and i + 1 < line.len
+      i += 2
+      next
+    end
     if ch == 39 and !in_dq
       in_sq = !in_sq
     elsif ch == 34 and !in_sq
@@ -428,8 +432,10 @@ def map_v_enum_repr_to_h(repr_v: String) -> String
     return "I64"
   elsif r == "usize" or r == "uint"
     return "Usize"
-  elsif r == "isize" or r == "int"
+  elsif r == "isize"
     return "Isize"
+  elsif r == "int"
+    return "I64"
   end
   "I32"
 end
@@ -484,7 +490,9 @@ def map_v_type_to_h(vt_raw: String) -> String
     return "I32"
   elsif vt == "i64"
     return "I64"
-  elsif vt == "int" or vt == "isize"
+  elsif vt == "int"
+    return "I32"
+  elsif vt == "isize"
     return "Isize"
   elsif vt == "u8" or vt == "byte"
     return "U8"
@@ -524,8 +532,14 @@ def map_v_type_to_h(vt_raw: String) -> String
       end
     end
     return "VArray"
-  elsif str.starts_with(vt, "fn(") or str.starts_with(vt, "fn (")
+  elsif vt == "fn(" or str.starts_with(vt, "fn(") or str.starts_with(vt, "fn (")
     return map_v_fn_type_to_h(vt)
+  elsif str.starts_with(vt, "?")
+    inner_opt = map_v_type_to_h(s_slice(vt, 1, vt.len))
+    if str.ends_with(inner_opt, "?")
+      return inner_opt
+    end
+    return "#{inner_opt}?"
   elsif str.starts_with(vt, "&")
     inner = map_v_type_to_h(s_slice(vt, 1, vt.len))
     return "Ptr[#{inner}]"
@@ -603,7 +617,7 @@ def strip_v_field_attrs_and_default(line: String) -> String
 end
 
 def strip_v_comments_and_quotes(src: String) -> String
-  # Replace /* ... */ block comments (nested in V) with spaces while preserving newlines
+  # Replace /* ... */ block comments (nested in V) and // comments (while preserving quotes and newlines)
   out = Array[U8].new()
   in_sq = false
   in_dq = false
@@ -642,6 +656,11 @@ def strip_v_comments_and_quotes(src: String) -> String
       in_dq = !in_dq
       out.push(ch)
       i += 1
+      next
+    elsif !in_sq and !in_dq and ch == 47 and i + 1 < src.len and src[i + 1] == 47
+      while i < src.len and src[i] != 10
+        i += 1
+      end
       next
     elsif !in_sq and !in_dq and ch == 47 and i + 1 < src.len and src[i + 1] == 42
       block_depth = 1
@@ -782,7 +801,28 @@ def parse_v_source(src: String, info: VModuleInfo) -> Void
         sd = VStructDecl.new(sname)
         cur_struct_idx = info.structs.len
         info.structs.push(sd)
-        if !str.contains(line, "}")
+        lb_opt = find_top_level_char(line, 123)
+        rb_opt = find_top_level_char(line, 125)
+        if lb_opt != nil and rb_opt != nil and rb_opt > lb_opt
+          inline_b = str.trim(s_slice(line, lb_opt + 1, rb_opt))
+          f_items = str.split(inline_b, 59)
+          fi_in: Usize = 0
+          while fi_in < f_items.len
+            fln = str.trim(f_items[fi_in])
+            if fln.len > 0 and fln != "pub:" and fln != "mut:" and fln != "pub mut:" and fln != "__global:"
+              fl_c = strip_v_field_attrs_and_default(fln)
+              fws = find_top_level_ws(fl_c)
+              if fws != nil and fws > 0
+                fnm = str.trim(s_slice(fl_c, 0, fws))
+                fty = str.trim(s_slice(fl_c, fws + 1, fl_c.len))
+                if fnm.len > 0 and fty.len > 0
+                  sd.fields.push(VField.new(fnm, fty))
+                end
+              end
+            end
+            fi_in += 1
+          end
+        elsif !str.contains(line, "}")
           in_struct = true
         end
       end
@@ -812,7 +852,29 @@ def parse_v_source(src: String, info: VModuleInfo) -> Void
         ed = VEnumDecl.new(ename, repr_h)
         cur_enum_idx = info.enums.len
         info.enums.push(ed)
-        if !str.contains(line, "}")
+        lb_opt = find_top_level_char(line, 123)
+        rb_opt = find_top_level_char(line, 125)
+        if lb_opt != nil and rb_opt != nil and rb_opt > lb_opt
+          inline_e = str.trim(s_slice(line, lb_opt + 1, rb_opt))
+          e_items = str.split(inline_e, 59)
+          ei_in: Usize = 0
+          while ei_in < e_items.len
+            ev = str.trim(e_items[ei_in])
+            if ev.len > 0
+              eq_e = find_top_level_char(ev, 61)
+              if eq_e != nil
+                vnm = str.trim(s_slice(ev, 0, eq_e))
+                vvl = str.trim(s_slice(ev, eq_e + 1, ev.len))
+                if vnm.len > 0
+                  ed.variants.push(VEnumVariant.new(vnm, true, vvl))
+                end
+              else
+                ed.variants.push(VEnumVariant.new(ev, false, ""))
+              end
+            end
+            ei_in += 1
+          end
+        elsif !str.contains(line, "}")
           in_enum = true
         end
       end
@@ -828,10 +890,40 @@ def parse_v_source(src: String, info: VModuleInfo) -> Void
       if is_pub_fn
         prefix_len = 7
       end
-      rest = str.trim(s_slice(line, prefix_len, line.len))
+      full_sig_line = line
+      while li < lines.len
+        tst_lp = str.index_of(full_sig_line, "(")
+        has_closed = false
+        if tst_lp != nil
+          if find_matching_delim(full_sig_line, tst_lp, 40, 41) != nil
+            has_closed = true
+          end
+        end
+        if has_closed and str.contains(full_sig_line, "{")
+          break
+        end
+        if has_closed
+          # Peek if next non-empty line is return type / opening brace only if brace missing
+          nxt_raw = str.trim(strip_v_line_comment(lines[li]))
+          if nxt_raw.len > 0 and !str.starts_with(nxt_raw, "pub ") and !str.starts_with(nxt_raw, "fn ")
+            full_sig_line = full_sig_line + " " + nxt_raw
+            li += 1
+            if str.contains(nxt_raw, "{")
+              break
+            end
+          else
+            break
+          end
+        else
+          nxt_raw = str.trim(strip_v_line_comment(lines[li]))
+          full_sig_line = full_sig_line + " " + nxt_raw
+          li += 1
+        end
+      end
+      rest = str.trim(s_slice(full_sig_line, prefix_len, full_sig_line.len))
 
       # Update brace depth for the function body
-      brace_depth += count_v_brace_delta(line)
+      brace_depth += count_v_brace_delta(full_sig_line)
       if brace_depth < 0
         brace_depth = 0
       end
@@ -1238,8 +1330,12 @@ def emit_h_bindings(
           ci += 1
         end
         c_call_args.push("_hl_val")
+        opt_ret = ret_h
+        if !str.ends_with(opt_ret, "?")
+          opt_ret = "#{ret_h}?"
+        end
         out.push("extern \"C\" def c_#{sym}(#{str.join(c_parts, ", ")}) -> Bool = \"#{sym}\"\n")
-        out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> #{ret_h}?\n")
+        out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> #{opt_ret}\n")
         out.push("  with_arena(sizeof[#{ret_h}]() + 64) do |_hl_arena|\n")
         out.push("    _hl_val = _hl_arena.alloc[#{ret_h}]()\n")
         out.push("    if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
@@ -1397,17 +1493,32 @@ end
 
 def strip_h_comment(line: String) -> String
   in_dq = false
+  in_sq = false
   i: Usize = 0
   while i < line.len
     ch = line[i]
-    if ch == 34
+    if (in_dq or in_sq) and ch == 92 and i + 1 < line.len
+      i += 2
+      next
+    end
+    if ch == 34 and !in_sq
       in_dq = !in_dq
-    elsif ch == 35 and !in_dq
+    elsif ch == 39 and !in_dq
+      in_sq = !in_sq
+    elsif ch == 35 and !in_dq and !in_sq
       return s_slice(line, 0, i)
     end
     i += 1
   end
   line
+end
+
+def strip_h_default_val(seg: String) -> String
+  eq_opt = find_top_level_char(seg, 61)
+  if eq_opt != nil
+    return str.trim(s_slice(seg, 0, eq_opt))
+  end
+  str.trim(seg)
 end
 
 def has_h_struct(info: HModuleInfo, name: String) -> Bool
@@ -1454,6 +1565,8 @@ def map_h_repr_to_v(r_raw: String) -> String
     return "usize"
   elsif r == "Isize"
     return "isize"
+  elsif r == "C" or r.len == 0
+    return "i32"
   end
   "u8"
 end
@@ -1465,6 +1578,8 @@ def map_h_type_to_v(ht_raw: String, info: HModuleInfo, for_c_decl: Bool) -> Stri
   end
   if ht.len == 0 or ht == "Void"
     return ""
+  elsif ht == "String"
+    return "string"
   elsif ht == "I8"
     return "i8"
   elsif ht == "I16"
@@ -1567,7 +1682,7 @@ def parse_h_params(pstr: String) -> Array[HParam]
   parts = split_top_level_commas(pstr)
   i: Usize = 0
   while i < parts.len
-    seg = str.trim(parts[i])
+    seg = strip_h_default_val(parts[i])
     col_opt = find_top_level_char(seg, 58)
     if col_opt != nil
       pname = str.trim(s_slice(seg, 0, col_opt))
@@ -1579,6 +1694,38 @@ def parse_h_params(pstr: String) -> Array[HParam]
     i += 1
   end
   out
+end
+
+def h_line_opens_block(line: String) -> Bool
+  str.starts_with(line, "if ") or str.starts_with(line, "unless ") or str.starts_with(line, "while ") or str.starts_with(line, "for ") or str.starts_with(line, "match ") or str.contains(line, " match ") or str.ends_with(line, " match") or str.starts_with(line, "def ") or str.starts_with(line, "mut def ") or str.starts_with(line, "struct ") or str.starts_with(line, "class ") or str.starts_with(line, "enum ") or str.starts_with(line, "union ") or str.starts_with(line, "interface ") or str.starts_with(line, "unsafe") or str.contains(line, " do |") or str.ends_with(line, " do")
+end
+
+def h_is_float_const_val(s: String) -> Bool
+  if s.len == 0
+    return false
+  end
+  i: Usize = 0
+  if s[0] == '-' or s[0] == '+'
+    i = 1
+  end
+  has_dig = false
+  has_dot = false
+  while i < s.len
+    b = s[i]
+    if b >= '0' and b <= '9'
+      has_dig = true
+    elsif b == '.'
+      has_dot = true
+    elsif (b == 'e' or b == 'E') and has_dig
+      if i + 1 < s.len and (s[i + 1] == '+' or s[i + 1] == '-')
+        i += 1
+      end
+    else
+      return false
+    end
+    i += 1
+  end
+  has_dig and has_dot
 end
 
 def extract_h_export_attr(line: String) -> String?
@@ -1678,22 +1825,30 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
     if in_block_depth > 0
       if line == "end"
         in_block_depth -= 1
-      elsif str.starts_with(line, "if ") or str.starts_with(line, "unless ") or str.starts_with(line, "while ") or str.starts_with(line, "for ") or str.starts_with(line, "match ") or str.starts_with(line, "def ") or str.starts_with(line, "mut def ") or str.starts_with(line, "struct ") or str.starts_with(line, "class ") or str.starts_with(line, "enum ") or str.starts_with(line, "union ") or str.starts_with(line, "interface ") or str.contains(line, " do |") or str.ends_with(line, " do")
+      elsif h_line_opens_block(line)
         in_block_depth += 1
       end
       next
     end
 
-    if str.starts_with(line, "@[")
-      repr_opt = extract_h_repr_attr(line)
+    while str.starts_with(line, "@[")
+      rb_attr = find_matching_delim(line, 1, 91, 93)
+      if rb_attr == nil
+        break
+      end
+      attr_tok = str.trim(s_slice(line, 0, rb_attr + 1))
+      repr_opt = extract_h_repr_attr(attr_tok)
       if repr_opt != nil
         pending_repr = repr_opt
       end
-      exp_opt = extract_h_export_attr(line)
+      exp_opt = extract_h_export_attr(attr_tok)
       if exp_opt != nil
         pending_export = true
         pending_export_sym = exp_opt
       end
+      line = str.trim(s_slice(line, rb_attr + 1, line.len))
+    end
+    if line.len == 0
       next
     end
 
@@ -1748,8 +1903,25 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
         cname = str.trim(s_slice(rest, 0, col_opt))
         ctype = str.trim(s_slice(rest, col_opt + 1, eq_opt))
         cval = str.trim(s_slice(rest, eq_opt + 1, rest.len))
-        if cname.len > 0 and cval.len > 0 and !str.contains(cval, "(") and !str.contains(cval, ".")
+        dot_ok = !str.contains(cval, ".") or h_is_float_const_val(cval) or (cval.len >= 2 and cval[0] == '"')
+        if cname.len > 0 and cval.len > 0 and !str.contains(cval, "(") and dot_ok
           info.consts.push(HConstDecl.new(cname, ctype, cval))
+        end
+      elsif col_opt == nil and eq_opt != nil and eq_opt > 0
+        cname = str.trim(s_slice(rest, 0, eq_opt))
+        cval = str.trim(s_slice(rest, eq_opt + 1, rest.len))
+        inf_ty = ""
+        if cval == "true" or cval == "false"
+          inf_ty = "Bool"
+        elsif cval.len >= 2 and cval[0] == '"'
+          inf_ty = "String"
+        elsif h_is_float_const_val(cval)
+          inf_ty = "F64"
+        elsif !str.contains(cval, ".") and !str.contains(cval, "(")
+          inf_ty = "I64"
+        end
+        if cname.len > 0 and inf_ty.len > 0
+          info.consts.push(HConstDecl.new(cname, inf_ty, cval))
         end
       end
       pending_repr = ""
@@ -1950,7 +2122,7 @@ def path_basename(p: String) -> String
   i: Usize = p.len
   while i > 0
     i -= 1
-    if p[i] == 47
+    if p[i] == 47 or p[i] == 92
       return s_slice(p, i + 1, p.len)
     end
   end

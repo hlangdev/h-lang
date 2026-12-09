@@ -713,6 +713,23 @@ if "$BUILD_DIR/bin/hlrun" --json "$BUILD_DIR/bin" hlcheck >/dev/null 2>&1; then
   echo "FAIL: hlrun accepted --json without --capture" >&2
   exit 1
 fi
+if "$BUILD_DIR/bin/hlrun" --list --check "$BUILD_DIR/bin" >/dev/null 2>&1; then
+  echo "FAIL: hlrun accepted conflicting --list and --check flags" >&2
+  exit 1
+fi
+python3 - "$TMP_DIR/nul_tail.hln" "$TMP_DIR/BAD.JSON" << 'PY'
+import pathlib, sys
+p_nul, p_json = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+p_nul.write_bytes(b"def ok() -> Void\nend\n" + b"#" * 9000 + b"\n\x00\n")
+p_json.write_text("{bad json}\n")
+PY
+nul_json="$("$BUILD_DIR/bin/hlcheck" --json "$TMP_DIR/nul_tail.hln")"
+echo "$nul_json" | grep -Fq '"binary_skipped":1'
+echo "$nul_json" | grep -Fq '"files_checked":0'
+if "$BUILD_DIR/bin/hlcheck" "$TMP_DIR/BAD.JSON" >/dev/null 2>&1; then
+  echo "FAIL: hlcheck missed invalid JSON in uppercase .JSON file" >&2
+  exit 1
+fi
 
 # Non-I32 main() return types (U8 and Bool) must compile and exit cleanly
 cat << 'EOF' > "$TMP_DIR/main_u8.hln"
@@ -751,6 +768,27 @@ end # not a real end
 end
 EOF
 "$BUILD_DIR/bin/hlfmt" --check "$TMP_DIR/fmt_test.hln"
+cat << 'EOF' > "$TMP_DIR/fmt_iface_test.hln"
+interface Reader
+  def read_u8() -> U8
+  @[nogc]
+  def len() -> Usize
+end
+
+@[nogc]
+mut def bump_counter(x: I64) -> I64
+  xs = [
+    1,
+    2
+  ]
+  x + xs[0]
+end
+EOF
+"$BUILD_DIR/bin/hlfmt" --check "$TMP_DIR/fmt_iface_test.hln"
+if "$BUILD_DIR/bin/hlfmt" --unknown-flag "$TMP_DIR/fmt_iface_test.hln" >/dev/null 2>&1; then
+  echo "FAIL: hlfmt accepted unknown flag" >&2
+  exit 1
+fi
 
 echo "=== 7. Multi-module visibility & ambiguity checks ==="
 cat << 'EOF' > "$TMP_DIR/mod_leaf.hln"
@@ -899,6 +937,29 @@ grep -Fq 'def c_WinCalc_new(init: I32) -> Ptr[Void]' "$TMP_DIR/msvc_bind.hln"
 grep -Fq 'def c_WinCalc_scale(self_ptr: Ptr[Void], factor: U32, bias: I64) -> I32' "$TMP_DIR/msvc_bind.hln"
 grep -Fq 'def c_WinCalc_total(self_ptr: Ptr[Void]) -> U64' "$TMP_DIR/msvc_bind.hln"
 grep -Fq 'def win_id_i32(x: I32) -> I32 = "win_id_i32"' "$TMP_DIR/msvc_bind.hln"
+cat << 'EOF' > "$TMP_DIR/cpp_edge.hpp"
+enum EdgeFlags {
+  FLAG_BASE = 1 << 2,
+  FLAG_NEXT = FLAG_BASE | 1
+};
+class Box {
+  friend class Helper;
+public:
+  Box(int def);
+  int const* data() const;
+  int end(int class_val) const;
+};
+EOF
+"$BUILD_DIR/bin/hl-bindgen-cpp" "$TMP_DIR/cpp_edge.hpp" \
+  --out-cpp "$TMP_DIR/cpp_edge_shim.cpp" \
+  --out-hl "$TMP_DIR/cpp_edge_bind.hln"
+grep -Fq 'flag_base' "$TMP_DIR/cpp_edge_bind.hln"
+grep -Fq 'flag_next' "$TMP_DIR/cpp_edge_bind.hln"
+grep -Fq 'return 4' "$TMP_DIR/cpp_edge_bind.hln"
+grep -Fq 'return 5' "$TMP_DIR/cpp_edge_bind.hln"
+grep -Fq 'def c_Box_new(def_val: I32)' "$TMP_DIR/cpp_edge_bind.hln"
+grep -Fq 'def data() -> Ptr[Void]?' "$TMP_DIR/cpp_edge_bind.hln"
+grep -Fq 'def end_val(class_val: I32) -> I32' "$TMP_DIR/cpp_edge_bind.hln"
 echo "  MSVC hl-bindgen-cpp (--abi msvc --dll) check passed"
 
 # V interop: std/interop/v ABI + hl-bindgen-v (direct, --emit-v-shim, --from-h) + live bidirectional V <-> H tests when `v` is installed
@@ -927,6 +988,23 @@ grep -Fq 'pub const h_magic = u32(42)' "$TMP_DIR/check_hlib_bind.v"
 grep -Fq 'pub enum HOp as u8' "$TMP_DIR/check_hlib_bind.v"
 grep -Fq 'vals [4]i64' "$TMP_DIR/check_hlib_bind.v"
 grep -Fq 'pub fn h_sum_vec4(v &Vec4Sum) i64' "$TMP_DIR/check_hlib_bind.v"
+cat << 'EOF' > "$TMP_DIR/v_edge.v"
+module v_edge
+// /* comment with block opener must stay line comment
+pub fn v_add_i32(a int, b int) int { return a + b }
+pub fn v_opt_ptr() ?voidptr { return none }
+EOF
+"$BUILD_DIR/bin/hl-bindgen-v" "$TMP_DIR/v_edge.v" \
+  --emit-v-shim "$TMP_DIR/v_edge_shim.v" \
+  --out-hl "$TMP_DIR/v_edge_bind.hln"
+grep -Fq 'def v_add_i32(a: I32, b: I32) -> I32' "$TMP_DIR/v_edge_bind.hln"
+grep -Fq 'def v_opt_ptr() -> Ptr[Void]?' "$TMP_DIR/v_edge_bind.hln"
+if grep -Fq '??' "$TMP_DIR/v_edge_bind.hln"; then
+  echo "FAIL: hl-bindgen-v emitted double optional '??'" >&2
+  exit 1
+fi
+"$HLC" -c "$TMP_DIR/cpp_edge_bind.hln" -o "$TMP_DIR/cpp_edge_bind.o"
+"$HLC" -c "$TMP_DIR/v_edge_bind.hln" -o "$TMP_DIR/v_edge_bind.o"
 
 cat << 'EOF' > "$TMP_DIR/v_abi_unit.hln"
 import "std/interop/v" as v
@@ -1055,8 +1133,8 @@ fi
 
 echo "=== 9. Systems ABI, --no-gc libraries, inline/external asm, and negative typecheck gates ==="
 ver_out="$("$HLC" --version)"
-if [ "$ver_out" != "hlc 0.3.3" ]; then
-  echo "FAIL: expected 'hlc 0.3.3' from --version, got '$ver_out'" >&2
+if [ "$ver_out" != "hlc 0.3.4" ]; then
+  echo "FAIL: expected 'hlc 0.3.4' from --version, got '$ver_out'" >&2
   exit 1
 fi
 
@@ -1326,8 +1404,8 @@ echo "  --no-gc static-lib (.a), shared (.so), .rodata COM vtable, win64 ABI, na
 echo "=== 10. Verified TLS 1.3 client & SHA-256 package manager (hlpkg seed/pin/sync/drop + hl-lsp) ==="
 HLPKG="$BUILD_DIR/bin/hlpkg"
 pkg_ver="$("$HLPKG" --version)"
-if [ "$pkg_ver" != "hlpkg 0.3.3" ]; then
-  echo "FAIL: expected 'hlpkg 0.3.3', got '$pkg_ver'" >&2
+if [ "$pkg_ver" != "hlpkg 0.3.4" ]; then
+  echo "FAIL: expected 'hlpkg 0.3.4' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
 if command -v openssl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
@@ -1336,11 +1414,87 @@ if command -v openssl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; the
     -days 1 -subj "/CN=localhost" \
     -addext "subjectAltName=DNS:localhost" >/dev/null 2>&1
 
-  mkdir -p "$TMP_DIR/https_root" "$TMP_DIR/ws/local_math" "$TMP_DIR/ws/demo_app" "$TMP_DIR/pkg_cache"
+  mkdir -p "$TMP_DIR/https_root" "$TMP_DIR/ws/local_math" "$TMP_DIR/ws/native_lib" "$TMP_DIR/ws/native_dep/src" "$TMP_DIR/ws/dev_mock/src" "$TMP_DIR/ws/patched_pkg_a/src" "$TMP_DIR/ws/cli_local/src" "$TMP_DIR/ws/demo_app" "$TMP_DIR/pkg_cache" "$TMP_DIR/inst_local" "$TMP_DIR/inst_remote"
 
+  cat << 'EOF' > "$TMP_DIR/ws/native_lib/nat.c"
+#include <stdint.h>
+int64_t hl_test_native_mul(int64_t a, int64_t b) { return a * b + 5; }
+EOF
+  CC_BIN="${CC:-cc}"
+  "$CC_BIN" -c -O2 "$TMP_DIR/ws/native_lib/nat.c" -o "$TMP_DIR/ws/native_lib/nat.o"
+  ar rcs "$TMP_DIR/ws/native_lib/libvodkanat.a" "$TMP_DIR/ws/native_lib/nat.o"
+
+  cat << 'EOF' > "$TMP_DIR/ws/native_dep/h.toml"
+[package]
+name = "native_dep"
+version = "0.1.0"
+
+[link]
+libs = ["m"]
+
+[link.linux]
+libs = ["vodkanat"]
+lib_dirs = ["../native_lib"]
+
+[link.windows]
+libs = ["nonexistent_win_only_xyz"]
+EOF
+  cat << 'EOF' > "$TMP_DIR/ws/native_dep/src/lib.hln"
+extern "C" def hl_test_native_mul(a: I64, b: I64) -> I64 = "hl_test_native_mul"
+
+def native_calc(x: I64) -> I64
+  hl_test_native_mul(x, 2)
+end
+EOF
+
+  cat << 'EOF' > "$TMP_DIR/ws/local_math/h.toml"
+[package]
+name = "local_math"
+version = "0.1.0"
+
+[dependencies]
+native_dep = "../native_dep"
+EOF
   cat << 'EOF' > "$TMP_DIR/ws/local_math/lib.hln"
+import native_dep
+
 def add_bias(v: I64) -> I64
-  v + 100
+  v + 100 + native_dep.native_calc(0)
+end
+EOF
+
+  cat << 'EOF' > "$TMP_DIR/ws/dev_mock/h.toml"
+[package]
+name = "dev_mock"
+version = "0.1.0"
+EOF
+  cat << 'EOF' > "$TMP_DIR/ws/dev_mock/src/lib.hln"
+def dev_bias() -> I64
+  77
+end
+EOF
+
+  cat << 'EOF' > "$TMP_DIR/ws/patched_pkg_a/h.toml"
+[package]
+name = "pkg_a"
+version = "0.9.9"
+EOF
+  cat << 'EOF' > "$TMP_DIR/ws/patched_pkg_a/src/lib.hln"
+def compute_remote(x: I64) -> I64
+  x * 10 + 1000
+end
+EOF
+
+  cat << 'EOF' > "$TMP_DIR/ws/cli_local/h.toml"
+[package]
+name = "cli_local"
+version = "0.1.0"
+entry = "src/main.hln"
+EOF
+  cat << 'EOF' > "$TMP_DIR/ws/cli_local/src/main.hln"
+def main() -> I32
+  puts("cli_local_ok")
+  0
 end
 EOF
 
@@ -1371,6 +1525,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             return
+        if self.path == "/live_pkg.tar.gz":
+            if (root / "fail_live").exists():
+                self.send_response(500)
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                return
+            fname = "live_v2.tar.gz" if (root / "bump_live").exists() else "live_v1.tar.gz"
+            data = (root / fname).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         target = root / self.path.lstrip("/")
         if target.is_file():
             data = target.read_bytes()
@@ -1389,6 +1559,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 port = httpd.server_address[1]
 
+def make_targz(top_dir, entries):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        for rel, payload in entries:
+            ti = tarfile.TarInfo(f"{top_dir}/{rel}")
+            ti.size = len(payload)
+            ti.mode = 0o644
+            tf.addfile(ti, io.BytesIO(payload))
+    return buf.getvalue()
+
 # Build pkg_b-0.1.0.zip and pkg_a-0.1.0.tar.gz (both using src/lib.hln + same-named InternalCfg struct to verify module/mono symbol isolation)
 zb = io.BytesIO()
 with zipfile.ZipFile(zb, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -1399,34 +1579,40 @@ with zipfile.ZipFile(zb, "w", compression=zipfile.ZIP_DEFLATED) as zf:
     )
 (root / "pkg_b-0.1.0.zip").write_bytes(zb.getvalue())
 
-tb = io.BytesIO()
-with tarfile.open(fileobj=tb, mode="w:gz") as tf:
-    toml_a = (
-        '[package]\nname = "pkg_a"\nversion = "0.1.0"\n\n'
-        '[dependencies]\n'
-        f'pkg_b = {{ url = "https://localhost:{port}/pkg_b-0.1.0.zip" }}\n'
-    ).encode()
-    lib_a = (
-        b"import result\nimport pkg_b\n\n"
-        b"struct InternalCfg\n  bias: I64\n  tag: String\nend\n\n"
-        b"def make_cfg() -> Result[InternalCfg, String]\n"
-        b"  Result[InternalCfg, String].ok(InternalCfg.new(1, \"ok\"))\n"
-        b"end\n\n"
-        b"def compute_remote(x: I64) -> I64\n"
-        b"  match make_cfg()\n"
-        b"  when .ok(c)\n"
-        b"    x * pkg_b.scale_factor() + c.bias\n"
-        b"  when .err(_)\n"
-        b"    0\n"
-        b"  end\n"
-        b"end\n"
-    )
-    for arcname, payload in [("pkg_a-0.1.0/h.toml", toml_a), ("pkg_a-0.1.0/src/lib.hln", lib_a)]:
-        ti = tarfile.TarInfo(arcname)
-        ti.size = len(payload)
-        ti.mode = 0o644
-        tf.addfile(ti, io.BytesIO(payload))
-(root / "pkg_a-0.1.0.tar.gz").write_bytes(tb.getvalue())
+toml_a = (
+    '[package]\nname = "pkg_a"\nversion = "0.1.0"\n\n'
+    '[dependencies]\n'
+    f'pkg_b = {{ url = "https://localhost:{port}/pkg_b-0.1.0.zip" }}\n'
+).encode()
+lib_a = (
+    b"import result\nimport pkg_b\n\n"
+    b"struct InternalCfg\n  bias: I64\n  tag: String\nend\n\n"
+    b"def make_cfg() -> Result[InternalCfg, String]\n"
+    b"  Result[InternalCfg, String].ok(InternalCfg.new(1, \"ok\"))\n"
+    b"end\n\n"
+    b"def compute_remote(x: I64) -> I64\n"
+    b"  match make_cfg()\n"
+    b"  when .ok(c)\n"
+    b"    x * pkg_b.scale_factor() + c.bias\n"
+    b"  when .err(_)\n"
+    b"    0\n"
+    b"  end\n"
+    b"end\n"
+)
+(root / "pkg_a-0.1.0.tar.gz").write_bytes(make_targz("pkg_a-0.1.0", [("h.toml", toml_a), ("src/lib.hln", lib_a)]))
+
+(root / "live_v1.tar.gz").write_bytes(make_targz("live_pkg-0.1.0", [
+    ("h.toml", b'[package]\nname = "live_pkg"\nversion = "0.1.0"\n'),
+    ("src/lib.hln", b"def live_ver() -> I64\n  1\nend\n"),
+]))
+(root / "live_v2.tar.gz").write_bytes(make_targz("live_pkg-0.2.0", [
+    ("h.toml", b'[package]\nname = "live_pkg"\nversion = "0.2.0"\n'),
+    ("src/lib.hln", b"def live_ver() -> I64\n  2\nend\n"),
+]))
+(root / "cli_remote-0.1.0.tar.gz").write_bytes(make_targz("cli_remote-0.1.0", [
+    ("h.toml", b'[package]\nname = "cli_remote"\nversion = "0.1.0"\nentry = "src/main.hln"\n'),
+    ("src/main.hln", b'def main() -> I32\n  puts("cli_remote_ok")\n  0\nend\n'),
+]))
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(certfile=cert_path, keyfile=key_path)
@@ -1535,6 +1721,59 @@ EOF
     exit 1
   fi
 
+  # 3b. hlpkg update + rollback on failure, and hlpkg install (local & remote)
+  mkdir -p "$TMP_DIR/ws/live_proj"
+  (cd "$TMP_DIR/ws/live_proj" && "$HLPKG" seed live_proj >/dev/null)
+  (cd "$TMP_DIR/ws/live_proj" && H_PKG_CACHE="$TMP_DIR/pkg_cache" SSL_CERT_FILE="$TMP_DIR/tls.crt" "$HLPKG" pin "https://localhost:$HTTPS_PORT/live_pkg.tar.gz" >/dev/null)
+  sha_v1="$(grep -F 'sha256 =' "$TMP_DIR/ws/live_proj/h.lock")"
+  touch "$TMP_DIR/https_root/bump_live"
+  (cd "$TMP_DIR/ws/live_proj" && H_PKG_CACHE="$TMP_DIR/pkg_cache" SSL_CERT_FILE="$TMP_DIR/tls.crt" "$HLPKG" update live_pkg >/dev/null)
+  sha_v2="$(grep -F 'sha256 =' "$TMP_DIR/ws/live_proj/h.lock")"
+  if [ "$sha_v1" = "$sha_v2" ]; then
+    echo "FAIL: hlpkg update did not refresh h.lock sha256" >&2
+    exit 1
+  fi
+  touch "$TMP_DIR/https_root/fail_live"
+  cp "$TMP_DIR/ws/live_proj/h.toml" "$TMP_DIR/ws/live_proj/h.toml.bak"
+  cp "$TMP_DIR/ws/live_proj/h.lock" "$TMP_DIR/ws/live_proj/h.lock.bak"
+  if (cd "$TMP_DIR/ws/live_proj" && H_PKG_CACHE="$TMP_DIR/pkg_cache" SSL_CERT_FILE="$TMP_DIR/tls.crt" "$HLPKG" update live_pkg >/dev/null 2>&1); then
+    echo "FAIL: hlpkg update unexpectedly succeeded when server returned 500" >&2
+    exit 1
+  fi
+  cmp "$TMP_DIR/ws/live_proj/h.toml.bak" "$TMP_DIR/ws/live_proj/h.toml"
+  cmp "$TMP_DIR/ws/live_proj/h.lock.bak" "$TMP_DIR/ws/live_proj/h.lock"
+  rm -f "$TMP_DIR/https_root/fail_live"
+  # Tag-bump failure rollback check (github URL unreachable in offline sandbox TLS)
+  cat << 'EOF' >> "$TMP_DIR/ws/live_proj/h.toml"
+gh_dep = { github = "acme/gh_dep", tag = "v0.1.0" }
+EOF
+  cp "$TMP_DIR/ws/live_proj/h.toml" "$TMP_DIR/ws/live_proj/h.toml.tagbak"
+  cp "$TMP_DIR/ws/live_proj/h.lock" "$TMP_DIR/ws/live_proj/h.lock.tagbak"
+  if (cd "$TMP_DIR/ws/live_proj" && H_PKG_CACHE="$TMP_DIR/pkg_cache" SSL_CERT_FILE="$TMP_DIR/tls.crt" "$HLPKG" update gh_dep --tag v9.9.9 >/dev/null 2>&1); then
+    echo "FAIL: unreachable --tag update unexpectedly succeeded" >&2
+    exit 1
+  fi
+  cmp "$TMP_DIR/ws/live_proj/h.toml.tagbak" "$TMP_DIR/ws/live_proj/h.toml"
+  cmp "$TMP_DIR/ws/live_proj/h.lock.tagbak" "$TMP_DIR/ws/live_proj/h.lock"
+
+  # hlpkg install from local path & remote archive into --bin-dir / H_BIN_DIR
+  "$HLPKG" install "$TMP_DIR/ws/cli_local" --opt 3 --bin-dir "$TMP_DIR/inst_local" >/dev/null
+  cli_local_out="$("$TMP_DIR/inst_local/cli_local")"
+  if [ "$cli_local_out" != "cli_local_ok" ]; then
+    echo "FAIL: installed local binary got '$cli_local_out'" >&2
+    exit 1
+  fi
+  (
+    cd "$TMP_DIR/ws/demo_app" && \
+    H_BIN_DIR="$TMP_DIR/inst_remote" H_PKG_CACHE="$TMP_DIR/pkg_cache" SSL_CERT_FILE="$TMP_DIR/tls.crt" \
+    "$HLPKG" install "https://localhost:$HTTPS_PORT/cli_remote-0.1.0.tar.gz" --name remote-cli --opt 2 >/dev/null
+  )
+  cli_rem_out="$("$TMP_DIR/inst_remote/remote-cli")"
+  if [ "$cli_rem_out" != "cli_remote_ok" ]; then
+    echo "FAIL: installed remote binary got '$cli_rem_out'" >&2
+    exit 1
+  fi
+
   # 4. Tampered h.lock SHA-256 rejection gate
   cp -r "$TMP_DIR/ws/demo_app" "$TMP_DIR/ws/tampered_app"
   sed -i 's/sha256 = "[0-9a-f]/sha256 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" #/' "$TMP_DIR/ws/tampered_app/h.lock"
@@ -1563,6 +1802,12 @@ PY
   wait "$HTTPS_PID" 2>/dev/null || true
   HTTPS_PID=""
 
+  cat << 'EOF' >> "$TMP_DIR/ws/demo_app/h.toml"
+
+[dev-dependencies]
+dev_mock = "../dev_mock"
+EOF
+
   cat << 'EOF' > "$TMP_DIR/ws/demo_app/src/helper.hln"
 def base_input() -> I64
   6
@@ -1585,20 +1830,65 @@ EOF
 import test
 import local_math
 import pkg_a
+import dev_mock
 import helper
 
 def test_pkg_graph() -> Void
   got = local_math.add_bias(pkg_a.compute_remote(helper.base_input()))
-  test.assert_eq_i64(got, 143, "local + transitive remote pkg")
+  test.assert_eq_i64(got, 148, "local + transitive remote + transitive C lib pkg")
+  test.assert_eq_i64(dev_mock.dev_bias(), 77, "dev-dependency resolved in hlc test")
 end
 EOF
 
   (cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLC" test --locked --offline --runtime "$RT" >/dev/null)
   pkg_run_out="$(cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLC" run --locked --offline --runtime "$RT")"
-  if [ "$pkg_run_out" != "demo_pkg_out=143" ]; then
+  if [ "$pkg_run_out" != "demo_pkg_out=148" ]; then
     echo "FAIL: offline locked package run got '$pkg_run_out'" >&2
     exit 1
   fi
+
+  # 4b. hlpkg tree & hlpkg verify offline checks (including .hl_ok tamper rejection & [patch])
+  tree_nodev="$(cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLPKG" tree --offline)"
+  echo "$tree_nodev" | grep -Fq "pkg_a v0.1.0 (sha256:"
+  echo "$tree_nodev" | grep -Fq "pkg_b v0.1.0 (sha256:"
+  echo "$tree_nodev" | grep -Fq "native_dep v0.1.0"
+  if echo "$tree_nodev" | grep -Fq "dev_mock"; then
+    echo "FAIL: hlpkg tree without --dev unexpectedly printed dev_mock" >&2
+    exit 1
+  fi
+  tree_dev="$(cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLPKG" tree --dev --offline)"
+  echo "$tree_dev" | grep -Fq "dev_mock v0.1.0 [dev]"
+
+  (cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLPKG" verify >/dev/null)
+  ok_file="$(find "$TMP_DIR/pkg_cache" -path '*/pkg_a-*/.hl_ok' | head -n 1)"
+  orig_ok="$(cat "$ok_file")"
+  echo "0000000000000000000000000000000000000000000000000000000000000000" > "$ok_file"
+  if (cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLPKG" verify >/dev/null 2>&1); then
+    echo "FAIL: hlpkg verify unexpectedly accepted corrupted .hl_ok marker" >&2
+    exit 1
+  fi
+  printf '%s\n' "$orig_ok" > "$ok_file"
+  (cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLPKG" verify >/dev/null)
+
+  # [patch] overrides pkg_a locally without modifying h.lock
+  cp "$TMP_DIR/ws/demo_app/h.toml" "$TMP_DIR/ws/demo_app/h.toml.prepatch"
+  cp "$TMP_DIR/ws/demo_app/h.lock" "$TMP_DIR/ws/demo_app/h.lock.prepatch"
+  cat << 'EOF' >> "$TMP_DIR/ws/demo_app/h.toml"
+
+[patch]
+pkg_a = "../patched_pkg_a"
+EOF
+  patch_tree="$(cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLPKG" tree --offline)"
+  echo "$patch_tree" | grep -Fq "patched: ../patched_pkg_a"
+  (cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLPKG" verify >/dev/null)
+  patched_run_out="$(cd "$TMP_DIR/ws/demo_app" && H_PKG_CACHE="$TMP_DIR/pkg_cache" "$HLC" run --locked --offline --runtime "$RT")"
+  if [ "$patched_run_out" != "demo_pkg_out=1165" ]; then
+    echo "FAIL: [patch] override expected 1165, got '$patched_run_out'" >&2
+    exit 1
+  fi
+  cmp "$TMP_DIR/ws/demo_app/h.lock.prepatch" "$TMP_DIR/ws/demo_app/h.lock"
+  mv "$TMP_DIR/ws/demo_app/h.toml.prepatch" "$TMP_DIR/ws/demo_app/h.toml"
+  rm -f "$TMP_DIR/ws/demo_app/h.lock.prepatch"
 
   # 5. hl-lsp cached h.lock + local dependency diagnostic check (zero network)
   python3 - "$BUILD_DIR/bin/hl-lsp" "$TMP_DIR/ws/demo_app/src/main.hln" "$TMP_DIR/pkg_cache" << 'PY'
@@ -1617,6 +1907,8 @@ payload = b"".join([
     rpc_msg({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
     rpc_msg({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "h", "version": 1, "text": good_src}}}),
     rpc_msg({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": bad_src}]}}),
+    rpc_msg({"jsonrpc": "2.0", "id": 10, "method": "textDocument/hover", "params": {"textDocument": {"uri": uri}, "position": {"line": 2, "character": 14}}}),
+    rpc_msg({"jsonrpc": "2.0", "id": 11, "method": "textDocument/completion", "params": {"textDocument": {"uri": uri}, "position": {"line": 2, "character": 12}}}),
     rpc_msg({"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": None}),
     rpc_msg({"jsonrpc": "2.0", "method": "exit", "params": None}),
 ])
@@ -1626,6 +1918,8 @@ proc = subprocess.run([lsp_bin], input=payload, stdout=subprocess.PIPE, stderr=s
 out = proc.stdout.decode(errors="replace")
 assert '"diagnostics":[]' in out, f"Expected clean diagnostics for valid pkg import, got:\n{out}"
 assert "type mismatch" in out, f"Expected type mismatch diagnostic on pkg_a call, got:\n{out}"
+assert '"id":10' in out and "compute_remote" in out, f"Expected cross-file hover on pkg_a.compute_remote, got:\n{out}"
+assert '"id":11' in out and "compute_remote" in out, f"Expected dot completion on pkg_a., got:\n{out}"
 PY
 
   # 6. hlpkg drop prunes both pkg_a and transitive pkg_b, removing h.lock when only local paths remain

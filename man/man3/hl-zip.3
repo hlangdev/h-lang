@@ -1,0 +1,42 @@
+.TH HL-ZIP 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hl-zip, hlz \- lossless parallel HLZ1 compression library and CLI in H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIbuntatoes/hl\-zip@v0.1.0\fR \fB\-\-name\fR \fIhl_zip\fR
+.PP
+.B import "hl_zip"
+.br
+.B hlz
+[\fI\-1..9|\-\-ultra\fR] [\fB\-T\fR \fIthreads\fR] [\fB\-d\fR|\fB\-t\fR|\fB\-l\fR|\fB\-\-bench\fR] \fIfile\fR
+.SH DESCRIPTION
+.B hl-zip
+provides a lossless parallel block compression library (\fIhl_zip\fR) and standalone CLI binary (\fBhlz\fR) written in H (MIT license). It combines reversible pre-filters (x86 BCJ, \fIdelta1\fR, \fIdelta4\fR), multi-level LZ77 parsing, 4-way interleaved 11-bit tANS entropy coding, and per-block CRC-32 checksums in the \fBHLZ1\fR format.
+.SH MODULES
+.TP
+.B hl_zip
+Top-level helpers: \fBdefault_config\fR, \fBcompress_bytes\fR, \fBdecompress_bytes\fR, and \fBparse_header\fR (\fIsrc/lib.hln\fR).
+.TP
+.B hl_zip/codec
+\fBHLZ1\fR frame codec and parallel block worker pool.
+.TP
+.B hl_zip/lz\fR, \fBhl_zip/tans\fR, \fBhl_zip/filter
+\fB@[nogc]\fR LZ77 parsers, 4-way interleaved tANS coder, and reversible BCJ/delta pre-filters.
+.SH INSTALL
+Pin as a dependency inside an H project:
+.PP
+.RS
+hlpkg pin buntatoes/hl\-zip@v0.1.0 \-\-name hl_zip
+.RE
+.PP
+Install the standalone \fBhlz\fR executable:
+.PP
+.RS
+hlpkg install buntatoes/hl\-zip@v0.1.0 \-\-name hlz
+.RE
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hl-zbench (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

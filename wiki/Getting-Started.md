@@ -86,7 +86,7 @@ Ensure `$PREFIX/bin` is on your `PATH`.
 At startup `hlc` resolves `H_HOME` in order:
 
 1. `$H_HOME` environment variable (if it contains `std/math.hln`, `libhl_runtime_h.o`, `libhl_runtime_win.lib`, or `libhl_runtime_win.a`)
-2. Relative to the running binary's executable path (`os.exe_path()`, backed by `/proc/self/exe` on Linux, `_NSGetExecutablePath` on macOS, `sysctl` on FreeBSD, and `GetModuleFileNameA` on Windows):
+2. Relative to the running binary's executable path (`os.exe_path()`, backed by `/proc/self/exe` on Linux, `_NSGetExecutablePath` on macOS, `sysctl` on FreeBSD, and `GetModuleFileNameW` on Windows):
    - `<exe_dir>/../share/h` (installed layout)
    - `<exe_dir>/../..` (a `build/bin/hlc` checkout layout)
    - `<exe_dir>`
@@ -179,6 +179,10 @@ When `hlc build`, `hlc run`, or `hlc test` is invoked without a file argument (o
 | `freestanding` | Boolean (`true` / `false`) | Enables `--freestanding` mode when `true` (implies `nogc`, omits CRT startup and runtime archive) |
 | `libs` | String | Space-separated libraries or linker flags (bare names like `sqlite3` become `-lsqlite3`; flags starting with `-` such as `-L/opt/lib` are passed verbatim) |
 | `[dependencies]` | Section | Maps package names to local directory paths (`mylib = "../mylib"` or `{ path = "../mylib" }`), GitHub archives (`{ github = "owner/repo", tag = "v0.1.0" }` or `rev = "<40-hex>"`), or direct archive URLs (`{ url = "https://.../pkg.tar.gz" }`) |
+| `[dev-dependencies]` | Section | Test-only dependencies with the same syntax, resolved during `hlc test` (`hlpkg pin --dev`, `hlpkg sync --dev`) |
+| `[patch]` | Section | Maps package names to local directory paths (`mylib = "../mylib-dev"`), overriding remote sources without altering `h.lock` |
+| `[link]` / `[link.<os>]` | Section | Native linker inputs (`libs = ["sqlite3"]`, `flags = ["-Wl,-rpath,..."]`) merged transitively into `hlc build` and `hlc test` (`linux`, `windows`, `macos`, `freebsd`) |
+| `[build]` | Section | Optional table holding `entry`, `opt`, `debug`, `nogc`, `freestanding`, or `libs` |
 
 For a dependency `mylib`, `import mylib` checks `lib.hln`, `src/lib.hln`, `mylib.hln`, `src/mylib.hln`, `main.hln`, and `src/main.hln` inside the dependency directory; submodule imports such as `import "mylib/util" as util` resolve `util.hln` or `src/util.hln`.
 
@@ -205,11 +209,23 @@ Manage projects and dependencies with `hlpkg`:
 # Scaffold h.toml, src/main.hln, and tests/ in my_app/
 hlpkg seed my_app
 
-# Pin a GitHub tag, archive URL, or local directory into h.toml / h.lock
+# Pin a GitHub tag, archive URL, or local directory into h.toml / h.lock (--dev for test-only)
 hlpkg pin owner/repo@v0.1.0
 
 # Download and verify dependencies from h.toml / h.lock
 hlpkg sync --locked
+
+# Update pinned remote dependencies and rewrite h.lock
+hlpkg update
+
+# Inspect dependency graph, [patch] overrides, and SHA-256 prefixes offline
+hlpkg tree --offline
+
+# Verify h.lock checksums, cache markers, and local paths offline
+hlpkg verify
+
+# Build and install a standalone binary CLI into ~/.local/bin (or H_BIN_DIR)
+hlpkg install owner/repo@v0.1.0
 
 # Remove a dependency from h.toml and h.lock
 hlpkg drop repo
@@ -233,7 +249,7 @@ hlc build -g -O0 -o myapp_dbg
 
 ## Editor Setup
 
-Editor configurations live under `editors/` for **VS Code** (`editors/vscode/`) and **Neovim** (`editors/neovim/h.lua`), integrating `.hln` syntax highlighting, `hlfmt`, and `hl-lsp` (multi-module semantic diagnostics plus single-file hover/definition/symbols/completions). See [Tooling and LSP](Tooling-and-LSP.md#7-standalone-installation--editor-integrations) for installation steps.
+Editor configurations live under `editors/` for **VS Code** (`editors/vscode/`) and **Neovim** (`editors/neovim/h.lua`), integrating `.hln` syntax highlighting, `hlfmt`, and `hl-lsp` (multi-module semantic diagnostics plus cross-file hover/definition, outline symbols, and dot/prefix completions). See [Tooling and LSP](Tooling-and-LSP.md#7-standalone-installation--editor-integrations) for installation steps.
 
 ---
 

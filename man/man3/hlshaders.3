@@ -1,0 +1,41 @@
+.TH HLSHADERS 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hlshaders \- SPIR-V shaders, PBR materials, ocean geometry, and Verlet cloth library for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIbuntatoes/hlshaders@v0.1.0\fR
+.PP
+.B import "hlshaders/spv_pack"
+.SH DESCRIPTION
+.B hlshaders
+provides \fIspirv\-val\fR\-verified SPIR-V 1.0 shader packs, PBR material presets, 3D Gerstner wave grid generators, and \fB@[nogc]\fR Verlet cloth physics written in H (Boost Software License 1.0).
+.SH MODULES
+.TP
+.B hlshaders
+Package root importing all submodules (\fIsrc/lib.hln\fR).
+.TP
+.B hlshaders/spv_pack
+Validated SPIR-V 1.0 shaders (Cook-Torrance GGX PBR + IBL, raymarched SDF fluids, 4-octave Gerstner ocean waves).
+.TP
+.B hlshaders/materials
+Physically based material presets (Chrome, Gold, Titanium, Obsidian, Terracotta) and fluid presets.
+.TP
+.B hlshaders/ocean
+3D ocean mesh grid generator for GPU Gerstner wave displacement.
+.TP
+.B hlshaders/cloth
+\fB@[nogc]\fR 3D Verlet spring-mass cloth simulator with wind, gravity, and smooth normals.
+.SH INSTALL
+In a project initialized with \fBhlpkg seed\fR:
+.PP
+.RS
+hlpkg pin buntatoes/hlshaders@v0.1.0
+.br
+hlpkg sync \-\-locked
+.RE
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlgraphics (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

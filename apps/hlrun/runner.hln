@@ -1,6 +1,7 @@
 # Directory executable discovery, tasks.json validation, and shell-free process launching.
 
 import fs
+import env
 import path
 import str
 import json
@@ -84,13 +85,52 @@ def resolve_task_cmd(dir_path: String, cmd: String) -> String
     return cmd
   end
   if has_slash(cmd)
-    if str.starts_with(cmd, "./")
+    if str.starts_with(cmd, "./") or str.starts_with(cmd, ".\\")
       trimmed = cmd.slice(2, cmd.len).to_string
       return resolve_exec_path(dir_path, trimmed)
     end
     return resolve_exec_path(dir_path, cmd)
   end
   cmd
+end
+
+def is_win_exec_candidate(p: String) -> Bool
+  if fs.is_executable(p)
+    return true
+  end
+  if env.os_name() == "windows"
+    return fs.is_executable(p + ".exe") or fs.is_executable(p + ".cmd") or fs.is_executable(p + ".bat") or fs.is_executable(p + ".com")
+  end
+  false
+end
+
+def is_cmd_in_path(prog: String) -> Bool
+  if prog.len == 0
+    return false
+  end
+  p_env = env.get("PATH")
+  if p_env == nil
+    return false
+  end
+  if p_env != nil
+    sep: U8 = ':'
+    if env.os_name() == "windows"
+      sep = ';'
+    end
+    parts = str.split(p_env, sep)
+    i: Usize = 0
+    while i < parts.len
+      d = parts[i]
+      if d.len > 0
+        cand = path.join(d, prog)
+        if is_win_exec_candidate(cand)
+          return true
+        end
+      end
+      i += 1
+    end
+  end
+  false
 end
 
 def load_tasks_json(dir_path: String) -> Result[Array[RunTarget], String]
@@ -278,9 +318,11 @@ def check_directory(dir_path: String) -> Result[DirCheckSummary, String]
     while ti < tasks.len
       t = tasks[ti]
       if has_slash(t.prog)
-        if !fs.is_executable(t.prog)
+        if !is_win_exec_candidate(t.prog)
           sum.errors.push("task '#{t.name}' target is missing or not executable: #{t.prog}")
         end
+      elsif !is_cmd_in_path(t.prog)
+        sum.errors.push("task '#{t.name}' command not found in PATH: #{t.prog}")
       end
       ti += 1
     end

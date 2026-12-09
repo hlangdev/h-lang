@@ -1,0 +1,42 @@
+.TH HLWIN 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hlwin \- Linux Wayland and X11/XWayland windowing library for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIbuntatoes/hlwin@v0.1.0\fR
+.PP
+.B import "hlwin/window"
+.SH DESCRIPTION
+.B hlwin
+provides a lightweight Linux windowing and input library written in H (MIT license). It implements an \fB@[nogc]\fR native Wayland client speaking the binary Wayland protocol directly over AF_UNIX (\fIwl_shm\fR double buffering, \fIxdg\-shell\fR, cursor shapes, fractional scaling, and DRM syncobj detection) together with a dynamically loaded X11 / XWayland backend (\fIlibX11.so.6\fR).
+.SH MODULES
+.TP
+.B hlwin
+Package root re-exporting all submodules (\fIsrc/lib.hln\fR).
+.TP
+.B hlwin/events
+Shared input events, cursor shapes, backend enum, and framebuffer handles.
+.TP
+.B hlwin/wayland
+Pure-H AF_UNIX Wayland wire client with double-buffered SHM surfaces and frame pacing.
+.TP
+.B hlwin/x11
+Dynamic \fIlibX11.so.6\fR X11 / XWayland window backend.
+.TP
+.B hlwin/window
+Unified \fBWindow\fR interface selecting Wayland or XWayland at runtime.
+.SH INSTALL
+In a project initialized with \fBhlpkg seed\fR:
+.PP
+.RS
+hlpkg pin buntatoes/hlwin@v0.1.0
+.br
+hlpkg sync \-\-locked
+.RE
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlgraphics (3),
+.BR hlgui (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev
