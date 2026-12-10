@@ -1,5 +1,5 @@
 Description: Link against system multiarch libLLVM without injecting versioned rpath
-Author: Buntos <dev@h-lang.dev>
+Author: Buntatoes <dev@h-lang.dev>
 Origin: packaging
 --- a/scripts/bootstrap.sh
 +++ b/scripts/bootstrap.sh

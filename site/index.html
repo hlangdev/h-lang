@@ -207,7 +207,7 @@
             </div>
             <div class="feature-content">
               <h3>Compile-time <code>nil</code> safety</h3>
-              <p>Values cannot be <code>nil</code> unless their type ends in <code>?</code>. Flow narrowing, <code>??</code>, safe navigation (<code>&amp;.</code>), exhaustive <code>match</code>, and <code>?</code> on <code>Result[T, E]</code> catch missing values before running.</p>
+              <p>Values cannot be <code>nil</code> unless their type ends in <code>?</code>. Flow narrowing, <code>??</code>, safe navigation (<code>&amp;.</code>), exhaustive <code>match</code>, and <code>?</code> on <code>Result[T, E]</code> with automatic error conversion catch missing values before running.</p>
             </div>
           </div>
           <div class="feature-row">
@@ -216,7 +216,7 @@
             </div>
             <div class="feature-content">
               <h3>Optional garbage collection</h3>
-              <p>Garbage-collected by default, with hard <code>@[nogc]</code> checks and compile-time arena lifetime checking on <code>with_arena</code> blocks. Scoped arenas, manual heap allocation, <code>--no-gc</code>, and zero-libc <code>--freestanding</code> builds are built in.</p>
+              <p>Garbage-collected by default, with hard <code>@[nogc]</code> checks, stack-allocated non-escaping closures, and compile-time arena lifetime checking on <code>with_arena</code> blocks. Scoped arenas, manual heap allocation, <code>--no-gc</code>, and zero-libc <code>--freestanding</code> builds are built in.</p>
             </div>
           </div>
         </div>
@@ -224,7 +224,7 @@
         <div class="philosophy-col">
           <h2>Scale up or drop down: <span class="gradient-text">High-level ergonomics, systems-level control.</span></h2>
           <p>H was built originally for my own projects to move smoothly between high-level applications and low-level systems code without switching languages.</p>
-          <p>Write everyday code with clean syntax, compile-time <code>nil</code> checks, and a built-in garbage collector. Drop down to <code>@[nogc]</code>, C ABI structs, manual memory, or inline assembly whenever a hot path or hardware boundary needs direct control.</p>
+          <p>Write everyday code with clean syntax, compile-time <code>nil</code> checks, and a built-in garbage collector. Drop down to <code>@[nogc]</code>, C/C++ bitfields, <code>Simd[T, N]</code> vectors, manual memory, or inline assembly whenever a hot path or hardware boundary needs direct control.</p>
           <p>As a real-world example, <a href="https://github.com/buntatoes/cinderboot">Cinderboot</a> (a cross-platform bootable USB utility for Linux and Windows) implements its GPT, FAT32, ISO9660, UDF, and WIM core in H.</p>
           <p class="subject-note">All features are subject to change depending on the needs and wants of myself and others.</p>
         </div>

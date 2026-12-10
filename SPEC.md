@@ -13,8 +13,8 @@
 - **Self-Hosted Compiler (`compiler/*.hln`) & Standalone Runtime (`runtime/hl_gc.hln`, `runtime/hl_runtime.hln`, C OS shims):**
   - **Single Typechecker (`compiler/typecheck.hln`):** Pure-H static typechecker and semantic verifier with zero `libLLVM` dependency, shared verbatim by both `hlc` and `hl-lsp`.
   - **Code Generation Backends:**
-    - **LLVM-C Backend (`compiler/codegen.hln`, default when built with LLVM):** Lowers checked ASTs through LLVM-C (`LLVM 19+`, developed with LLVM 23; can still reject a program after typechecking), runs LLVM's `default<O1|O2|O3>` pipeline via `LLVMRunPasses`, emits basic DWARF debug info (`-g`), and links native ELF/COFF binaries and libraries directly without invoking a shell.
-    - **C Emitter & Backend (`compiler/c_emit.hln`, `--emit-c`, `--emit-c-header`, `--backend c`):** Covers the compiler bootstrap subset and rejects unsupported language features with an explicit diagnostic. `--emit-c-header` emits C11 headers for freestanding/native objects (payload enums and classes are omitted).
+    - **LLVM-C Backend (`compiler/codegen.hln`, default when built with LLVM):** Lowers checked ASTs through LLVM-C (`LLVM 19+`, developed with LLVM 23; can still reject a program after typechecking), including first-class `Simd[T, N]` `<N x T>` vectors, C/C++ bitfield packing, runtime `Interface` vtables, and stack closures; runs LLVM's `default<O1|O2|O3>` pipeline via `LLVMRunPasses`, emits basic DWARF debug info (`-g`), and links native ELF/COFF binaries and libraries directly without invoking a shell.
+    - **C Emitter & Backend (`compiler/c_emit.hln`, `--emit-c`, `--emit-c-header`, `--backend c`):** Covers the compiler bootstrap subset and rejects unsupported language features (including `Simd[T, N]`, inline assembly, and runtime `Interface` dispatch) with an explicit diagnostic. `--emit-c-header` emits C11 headers for freestanding/native objects (`priv` declarations, payload enums, and classes are omitted; C bitfields `: width` / `: 0` are preserved).
   - **Runtime Boundary:** Normal builds link H's conservative stop-the-world segregated-slab collector (`runtime/hl_gc.hln`), `runtime/hl_runtime.hln` (which calls libc `malloc`/`calloc`), and thin POSIX/Win32 C OS shims; `--no-gc` omits the collector across binaries, `.so`/`.dll`, and `.a`/`.lib`, and `--freestanding` omits libc/CRT startup.
 - **Foreign Interop (C, C++, V):**
   - **C ABI (`extern "C"`):** Direct interop with C and C-ABI libraries, with target-aware C ABI struct passing and returning (`SysV64`, `Win64`, `AAPCS64`, `AAPCS32`, `x86`, `thiscall`).
@@ -31,12 +31,13 @@
   - Keeping `const max_items = 64` lowercase ensures only type names ever begin with `[A-Z]`.
 
 ### 2.2 Attributes (`@[...]`) vs. Instance Fields (`@field`)
-- **Attributes / Annotations** use `@[...]` brackets before declarations: `@[nogc]`, `@[repr(C)]`, `@[repr(U8..Isize)]`, `@[packed]`, `@[align(N)]`, `@[export]` / `@[export("sym")]`, `@[callconv("...")]`, `@[cfg(...)]`, `@[section("...")]`, `@[used]`, `@[visibility("hidden" | "default" | "protected")]`, and `@[thread_local]`.
+- **Attributes (`@[...]`)** use brackets before declarations: `@[nogc]`, `@[repr(C)]`, `@[repr(U8..Isize)]`, `@[packed]`, `@[align(N)]`, `@[export]` / `@[export("sym")]`, `@[callconv("...")]`, `@[cfg(...)]`, `@[section("...")]`, `@[used]`, `@[visibility("hidden" | "default" | "protected")]`, and `@[thread_local]`.
+- **Visibility (`priv`):** Contextual `priv` modifier before top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `const`, globals, `extern`) and aggregate fields/methods restricts access to the declaring module (and omits top-level `priv` items from `--emit-c-header`). `priv` remains valid as a local variable or parameter identifier.
 - **Instance Fields** inside `struct` or `class` methods use `@` followed immediately by a lowercase identifier: `@x`, `@y`, `@score`.
 
 ### 2.3 Generics (`[...]`) vs. Indexing & Array Literals
 Because only types begin with `[A-Z]` and all value identifiers/constants begin with `[a-z_]`, `[...]` is resolved with single-token lookahead:
-- **Type Contexts** (after `:`, `->`, or an uppercase `TypeIdent` such as `Ptr[U8]`, `Slice[Vec2]`, `StaticArray[I32, 4]`): `[...]` is always a generic type-argument list (allowing compile-time integer sizes inside `StaticArray[T, N]`).
+- **Type Contexts** (after `:`, `->`, or an uppercase `TypeIdent` such as `Ptr[U8]`, `Slice[Vec2]`, `StaticArray[I32, 4]`, `Simd[F32, 4]`): `[...]` is always a generic type-argument list (`StaticArray[T, expr]` and `Simd[T, expr]` evaluate compile-time integer constant expressions for their count).
 - **Postfix Expression Contexts (`expr[...]`):**
   - If the token immediately after `[` is an uppercase `TypeIdent` (e.g., `scratch.alloc[Packet]()`), `[...]` parses as generic type arguments and **must** be followed by `(...)`.
   - Otherwise (e.g., `arr[0]`, `arr[i]`, `arr[max_items]`), `[...]` parses as an element/slice index expression.
@@ -67,8 +68,9 @@ Because only types begin with `[A-Z]` and all value identifiers/constants begin 
 | Floating Point | `F32`, `F64` | Unannotated float literals default to `F64` (or adapt to expected float type) |
 | Boolean & Void | `Bool`, `Void` | `true`, `false` |
 | Text & Collections | `String`, `Array[T]`, `StaticArray[T, N]` | `Array[T]` is GC-backed; `StaticArray[T, N]` is inline/unboxed; `utf16("...")` produces a compile-time UTF-16LE `Slice[U16]` |
-| Aggregates & Enums | `struct`, `union`, `class`, `enum` | `union` is C-ABI (no bitfields); `@[repr(U8..Isize)]` enums have integer backing, explicit discriminants, `from_raw`, and integer casts |
-| Pointers & Views | `Ptr[T]`, `Slice[T]`, `Arena`, `Fn(...) -> R` | `Ptr[T]` is non-nullable (`Ptr[T]?` for nullable C pointers); `@[nogc] Fn(...)` is a C-ABI function pointer |
+| SIMD Vectors | `Simd[T, N]` | First-class `<N x T>` vector (`Bool`, integer primitives, `F32`, `F64`; power-of-two `1 <= N <= 64`; LLVM backend only, valid in `@[nogc]` and `--freestanding`) |
+| Aggregates & Enums | `struct`, `union`, `class`, `enum` | `struct` & `union` support C/C++ `: width` and `: 0` bitfields; `@[repr(U8..Isize)]` enums have integer backing, explicit discriminants, `from_raw`, and integer casts |
+| Pointers, Views & Interfaces | `Ptr[T]`, `Slice[T]`, `Arena`, `Fn(...) -> R`, `Interface` | `Ptr[T]` is non-nullable (`Ptr[T]?` for nullable C pointers); `@[nogc] Fn(...)` is a C-ABI function pointer; bare `Interface` is a `{ data_ptr, vtable_ptr }` fat pointer (non-NPO `Interface?`) |
 | Nullable | `T?` | Non-nullable by default; `nil` is only assignable to `T?` |
 
 ### 3.2 Mutability & Parameter Passing
@@ -98,7 +100,8 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
 2. **Class Allocation:** Instantiating any `class` (`MyClass.new(...)`).
 3. **GC String Allocation:** String interpolation (`"#{...}"`) or `String` concatenation (`+`).
 4. **GC Collection Literals:** Heap array literals (`[1, 2, 3]`; use `StaticArray[T, N]` or `arena.alloc_slice[T](n)` instead).
-5. **Escaping Closures:** First-class `fn(...) do ... end` closures that capture outer variables on the GC heap (inlined `do |x| ... end` blocks and stateless `&fn_name` pointers are allowed).
+5. **Escaping Closures & Allocating Callbacks:** Returning a capturing `fn(...) do ... end` closure, storing it in globals/GC storage, escaping a loop/outer block, or passing a GC-allocating body to a closure argument (stack-allocated non-escaping `fn(...)` closures with `@[nogc]` bodies are allowed in `@[nogc]` and `--no-gc` builds, tracked by `compiler/region.hln`, while stateless closures remain raw C function pointers).
+6. **Value-Type Interface Boxing:** Converting an unboxed `struct`, `union`, or `enum` value directly to a bare `Interface` allocates a GC box for `data_ptr` and is rejected in `@[nogc]` (coercing a `class` instance or `&val` pointer `Ptr[T]` uses zero heap allocation and is allowed in `@[nogc]`).
 
 ### 3.6 Dot-Chaining (UFCS), Auto-Deref & Function References
 - **Resolution Precedence (`recv.name`):**
@@ -113,13 +116,15 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
 
 ### 3.7 User-Defined Generics, Interfaces & Error Propagation (`?`)
 - **Monomorphized Generics:** `struct`, `class`, `enum`, and `def` declarations accept uppercase type parameters in brackets (`struct Pair[A, B]`, `class Box[T]`, `enum Result[T, E]`, `def map[T, U](...)`). Each concrete instantiation specializes at compile time into native LLVM code with zero boxing overhead. Generic function calls support both explicit type arguments (`identity[I64](42)`) and automatic type argument inference (`identity(42)`, `nums.map_vec(f)`).
-- **Interfaces & Conformance Bounds:** `interface Name ... end` declares required method signatures (including optional `mut def` and `@[nogc]` qualifiers).
-  - Types may declare explicit conformance via `<` (`struct Point < Display`), which is statically verified at declaration time.
-  - Generic type parameters accept interface bounds (`def render[T: Display](x: T) -> String`), verified statically at every instantiation site.
+- **Interfaces, Static Bounds & Runtime Dispatch:** `interface Name ... end` declares required method signatures (including optional `mut def` and `@[nogc]` qualifiers).
+  - Types may declare explicit conformance via `<` (`struct Point < Display`), which is statically verified at declaration time; UFCS free functions in scope (including on `enum` types) also satisfy interface methods structurally.
+  - Generic type parameters accept interface bounds (`def render[T: Display](x: T) -> String`), monomorphized statically at every instantiation site with no vtable overhead.
+  - Bare `Interface` values (parameters, locals, `Array[Interface]`, fields, and `Interface?` non-NPO optionals) dispatch dynamically through a `{ data_ptr, vtable_ptr }` fat pointer. Coercing a `class` or `&val` (`Ptr[Struct|Union|Enum]`) performs zero heap allocation and works inside `@[nogc]`; coercing a value `struct`/`union`/`enum` allocates a GC box (rejected in `@[nogc]`). Calling `mut def` methods requires a mutable interface binding.
 - **`Result[T, E]` & Postfix `?` Propagation:**
-  - `std/result` defines `enum Result[T, E]` with variants `ok(T)` and `err(E)`.
-  - Applying postfix `?` to a `Result[T, E]` value inside a function returning `Result[U, E]` unwraps `.ok(v)` to `v: T` or runs pending `defer` / `with_arena` cleanups and returns `.err(e)`.
-  - Applying postfix `?` to a nullable `T?` inside a function returning `U?` unwraps non-nil values or runs pending cleanups and returns `nil`.
+  - `std/result` defines `enum Result[T, E]` (`ok(T)`, `err(E)`), `@[nogc]` helpers (`is_ok`, `is_err`, `unwrap_or`, `ok`, `err_val`, `ok_or`, `expect`), and closure combinators (`unwrap_or_else`, `ok_or_else`, `map`, `map_err`, `and_then`, `or_else`).
+  - Applying postfix `?` to `Result[T, LowErr]` inside a function returning `Result[U, HighErr]` runs pending `defer`/`with_arena` cleanups on `.err(e)` and converts compatible errors automatically via `e.into()`, a visible single-argument `from(e)` function, `e.to_string()` (when `HighErr` is `String`), an unambiguous single-payload enum variant wrap on `HighErr`, or `Interface` coercion (`ErrInfo`).
+  - Applying `?` to `Result[T, E]?` inside a function returning `U?` propagates `nil` or unwraps `ok(v)` to `v` and converts `.err(_)` to `nil`.
+  - Applying postfix `?` to a nullable `T?` inside a function returning `U?` unwraps non-`nil` values or returns `nil`; applying `?` to `T?` inside a function returning `Result[U, String]` returns `Result[U, String].err("unexpected nil")` on `nil`.
 
 ### 3.8 Loops, Operator Overloading & Default Parameters
 - **`for ... in` Loops & Ranges:**
@@ -137,8 +142,11 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
 - **Developer Tools (`tools/` & `editors/`):** Pure-H source formatter (`hlfmt`), zero-`libLLVM` JSON-RPC 2.0 Language Server (`hl-lsp`, sharing `compiler/typecheck.hln` with canonical unsaved overlays for multi-file diagnostics, cross-file go-to-definition/hover/dot-completion, and outline symbols), `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, plus VS Code and Neovim editor configs under `editors/`.
 
 ### 3.10 Systems Layout, Conditional Compilation, Assembly & Backends
-- **Layout & Low-Level Intrinsics:**
-  - `union`, `@[packed]` (byte-packed fields, alignment 1; no C bitfields), `@[align(N)]`, `StructOrUnion.zero()`, `sizeof[T]()`, `alignof[T]()`, `offsetof[T, field]()`, `static_assert(cond, "msg")`, `bitcast[T](val)`, `&expr`, `field_parent_ptr[Parent](field_ptr, field)`, `ptr.volatile_load()`, `ptr.volatile_store(val)`, atomic primitives (`AtomicI32`, `AtomicU32`, `AtomicI64`, `AtomicU64`, `AtomicUsize`, `AtomicBool`, `SpinLock`, `Atomic.fence`, `Atomic.pause` in `std/sync`), and `@[thread_local]` globals.
+- **Layout, Bitfields, Constant Expressions & SIMD:**
+  - `union`, `@[packed]` (byte-packed fields, alignment 1), `@[align(N)]`, `StructOrUnion.zero()`, `sizeof[T]()`, `alignof[T]()`, `offsetof[T](field)` (or `offsetof[T, field]()`), `static_assert(cond, "msg")`, `bitcast[T](val)`, `&expr`, `field_parent_ptr[Parent](field_ptr, field)`, `ptr.volatile_load()`, `ptr.volatile_store(val)`, atomic primitives (`AtomicI32`, `AtomicU32`, `AtomicI64`, `AtomicU64`, `AtomicUsize`, `AtomicBool`, `SpinLock`, `Atomic.fence`, `Atomic.pause` in `std/sync`), and `@[thread_local]` globals.
+  - **C/C++ Bitfields:** `struct` and `union` declarations accept `: width` bitfields typed as `Bool`, signed/unsigned integers, or `@[repr(...)]` enums, plus unnamed padding (`_: T : w` or `: T : w`) and `: T : 0` storage-unit alignment reset in structs, honoring `@[packed]`, SysV GCC/Clang, and MSVC target layout rules. Bitfields are disallowed in `class` types, `&s.bf`, `offsetof`, and `field_parent_ptr`. `hl-bindgen-cpp` maps POD C++ structs with bitfields into `@[repr(C)]` H structs.
+  - **Constant Expressions:** `StaticArray[T, expr]`, `Simd[T, expr]`, bitfield widths `: expr`, `@[align(expr)]`, `const`, enum discriminants, atomic orderings, and `static_assert(cond, "msg")` evaluate compile-time constant expressions (`sizeof`, `alignof`, `offsetof`, `bitcast`, `Target.*`, `.to_*` casts, arithmetic/bitwise/shift/comparison/logical operators, `match`, and imported `const` bindings; arbitrary runtime/extern calls remain rejected).
+  - **Built-in `Simd[T, N]` Vectors:** LLVM-backed `<N x T>` value vectors (`Bool`, integers `I8..I64`/`Isize`/`U8..U64`/`Usize`, `F32`, `F64`; power-of-two `1 <= N <= 64`; `@[nogc]` and `--freestanding` safe; rejected in `--backend c`). Provides `.zero()`, `.splat()`, `.new(...)`, `.load()`/`.load_aligned()` (numeric/scalar elements), `.store()`/`.store_aligned()`, `.to_array()`, lane indexing `v[i]`/`v[i] = x`, `.len`, unary `-`/`~`/`!`, elementwise `+ - * / % & | ^ << >>` and comparisons (`Simd[Bool, N]`), `.reduce_{add,mul,min,max,and,or,xor}()`, `.any()`, `.all()`, `.bitmask()`, `.min()`, `.max()`, `.abs()`, `.sqrt()`, `.fma()`, `.select()`, 1- and 2-vector `.shuffle(idx...)`, `.cast[U]()`, and equal-bit-width `bitcast`.
   - `utf16("...")` emits a compile-time NUL-terminated UTF-16LE `Slice[U16]` in `.rodata`.
   - `@[repr(U8 | I8 | U16 | I16 | U32 | I32 | U64 | I64 | Usize | Isize)]` enums support explicit integer discriminants, `Enum.from_raw(raw)`, and explicit integer casts (`.to_u32`, `.to_i16`, etc.).
 - **Symbols, Calling Conventions & Linking:**

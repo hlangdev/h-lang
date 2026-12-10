@@ -6,7 +6,7 @@ hl-bindgen-cpp \- generate C++ shims and H foreign bindings from C++ headers
 \fIheader.hpp\fR \fB\-\-out\-cpp\fR \fIshim.cpp\fR \fB\-\-out\-hl\fR \fIbindings.hln\fR [\fB\-\-abi\fR \fIitanium|msvc\fR] [\fB\-\-dll\fR] [\fB\-\-inst\fR \fIfn:cpp_type\fR]
 .SH DESCRIPTION
 .B hl-bindgen-cpp
-parses C++ classes, methods, namespaces, enums, templates, and free functions from a header file and generates both an \fIextern "C"\fR C++ wrapper file (\fB\-\-out\-cpp\fR) and corresponding H bindings (\fB\-\-out\-hl\fR).
+parses C++ classes, POD structs (including \fB: width\fR and \fB: 0\fR bitfields), methods, namespaces, enums, templates, and free functions from a header file and generates both an \fIextern "C"\fR C++ wrapper file (\fB\-\-out\-cpp\fR) and corresponding H bindings (\fB\-\-out\-hl\fR).
 .SH OPTIONS
 .TP
 .BR \-\-out\-cpp " " \fIshim.cpp\fR

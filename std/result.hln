@@ -1,8 +1,11 @@
+priv extern "C" def hl_panic(msg: Ptr[U8]?) -> Void = "hl_panic"
+
 enum Result[T, E]
   ok(T)
   err(E)
 end
 
+@[nogc]
 def is_ok[T, E](r: Result[T, E]) -> Bool
   match r
   when .ok(_)
@@ -12,6 +15,7 @@ def is_ok[T, E](r: Result[T, E]) -> Bool
   end
 end
 
+@[nogc]
 def is_err[T, E](r: Result[T, E]) -> Bool
   match r
   when .ok(_)
@@ -21,11 +25,102 @@ def is_err[T, E](r: Result[T, E]) -> Bool
   end
 end
 
+@[nogc]
 def unwrap_or[T, E](r: Result[T, E], fallback: T) -> T
   match r
   when .ok(v)
     v
   when .err(_)
     fallback
+  end
+end
+
+@[nogc]
+def ok[T, E](r: Result[T, E]) -> T?
+  match r
+  when .ok(v)
+    v
+  when .err(_)
+    nil
+  end
+end
+
+@[nogc]
+def err_val[T, E](r: Result[T, E]) -> E?
+  match r
+  when .ok(_)
+    nil
+  when .err(e)
+    e
+  end
+end
+
+@[nogc]
+def ok_or[T, E](opt: T?, err: E) -> Result[T, E]
+  if opt != nil
+    return Result[T, E].ok(opt)
+  end
+  Result[T, E].err(err)
+end
+
+@[nogc]
+def expect[T, E](r: Result[T, E], msg: String) -> T
+  match r
+  when .ok(v)
+    return v
+  when .err(_)
+    hl_panic(msg.cstr)
+  end
+end
+
+def unwrap_or_else[T, E](r: Result[T, E], f: Fn(E) -> T) -> T
+  match r
+  when .ok(v)
+    v
+  when .err(e)
+    f(e)
+  end
+end
+
+def ok_or_else[T, E](opt: T?, f: Fn() -> E) -> Result[T, E]
+  if opt != nil
+    return Result[T, E].ok(opt)
+  end
+  Result[T, E].err(f())
+end
+
+def map[T, E, U](r: Result[T, E], f: Fn(T) -> U) -> Result[U, E]
+  match r
+  when .ok(v)
+    Result[U, E].ok(f(v))
+  when .err(e)
+    Result[U, E].err(e)
+  end
+end
+
+def map_err[T, E, F](r: Result[T, E], f: Fn(E) -> F) -> Result[T, F]
+  match r
+  when .ok(v)
+    Result[T, F].ok(v)
+  when .err(e)
+    Result[T, F].err(f(e))
+  end
+end
+
+def and_then[T, E, U](r: Result[T, E], f: Fn(T) -> Result[U, E]) -> Result[U, E]
+  match r
+  when .ok(v)
+    f(v)
+  when .err(e)
+    Result[U, E].err(e)
+  end
+end
+
+def or_else[T, E, F](r: Result[T, E], f: Fn(E) -> Result[T, F]) -> Result[T, F]
+  match r
+  when .ok(v)
+    Result[T, F].ok(v)
+  when .err(e)
+    f(e)
   end
 end

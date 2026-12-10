@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Memory Model — H Wiki</title>
-  <meta name="description" content="Mark-and-sweep GC with BIBOP slabs and TLABs, explicit @[nogc], --no-gc, --freestanding, Heap, and lexical with_arena lifetime checking.">
+  <meta name="description" content="Mark-and-sweep GC with BIBOP slabs and TLABs, explicit @[nogc], stack closures, --no-gc, --freestanding, and lexical with_arena lifetime checking.">
   <meta name="theme-color" content="#c91843">
   <link rel="canonical" href="https://h-lang.dev/wiki/memory-model/">
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
@@ -22,7 +22,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://h-lang.dev/wiki/memory-model/">
   <meta property="og:title" content="Memory Model — H Wiki">
-  <meta property="og:description" content="Mark-and-sweep GC with BIBOP slabs and TLABs, explicit @[nogc], --no-gc, --freestanding, Heap, and lexical with_arena lifetime checking.">
+  <meta property="og:description" content="Mark-and-sweep GC with BIBOP slabs and TLABs, explicit @[nogc], stack closures, --no-gc, --freestanding, and lexical with_arena lifetime checking.">
   <meta property="og:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -31,7 +31,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:url" content="https://h-lang.dev/wiki/memory-model/">
   <meta name="twitter:title" content="Memory Model — H Wiki">
-  <meta name="twitter:description" content="Mark-and-sweep GC with BIBOP slabs and TLABs, explicit @[nogc], --no-gc, --freestanding, Heap, and lexical with_arena lifetime checking.">
+  <meta name="twitter:description" content="Mark-and-sweep GC with BIBOP slabs and TLABs, explicit @[nogc], stack closures, --no-gc, --freestanding, and lexical with_arena lifetime checking.">
   <meta name="twitter:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta name="twitter:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
   <script>
@@ -220,6 +220,12 @@
 <td style="text-align:left">Inline unboxed fixed-size array</td>
 </tr>
 <tr>
+<td style="text-align:left"><code>Simd[T, N]</code></td>
+<td style="text-align:left"><code>&lt;N x T&gt;</code></td>
+<td style="text-align:left">Vector ABI size</td>
+<td style="text-align:left">First-class SIMD vector (<code>Bool</code>, ints, <code>F32</code>, <code>F64</code>; power-of-two <code>1 &lt;= N &lt;= 64</code>; LLVM only)</td>
+</tr>
+<tr>
 <td style="text-align:left"><code>Ptr[T]</code></td>
 <td style="text-align:left"><code>ptr</code></td>
 <td style="text-align:left">8 bytes</td>
@@ -235,13 +241,19 @@
 <td style="text-align:left"><code>struct S</code></td>
 <td style="text-align:left"><code>%S = type { ... }</code></td>
 <td style="text-align:left">Sum of aligned fields</td>
-<td style="text-align:left">Unboxed inline value (<code>@[repr(C)]</code> preserves C field order; <code>@[packed]</code> sets 1-byte alignment; <code>@[align(N)]</code> pads size to a multiple of <code>N</code>)</td>
+<td style="text-align:left">Unboxed inline value (supports <code>: width</code> / <code>: 0</code> bitfields, <code>@[repr(C)]</code>, <code>@[packed]</code>, <code>@[align(N)]</code>)</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>union U</code></td>
 <td style="text-align:left"><code>%U = type { [M x iN] }</code></td>
 <td style="text-align:left">Largest field aligned to max field align</td>
-<td style="text-align:left">Unboxed C-ABI untagged overlay (all fields at byte offset <code>0</code>; no C bitfields)</td>
+<td style="text-align:left">Unboxed C-ABI untagged overlay (all fields start at offset <code>0</code>; supports <code>: width</code> bitfields)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Interface</code></td>
+<td style="text-align:left"><code>{ ptr, ptr }</code></td>
+<td style="text-align:left">16 bytes</td>
+<td style="text-align:left">Runtime dispatch fat pointer <code>{ data_ptr, vtable_ptr }</code> (<code>class</code> or <code>&amp;val</code> zero-alloc; value <code>struct</code>/<code>union</code>/<code>enum</code> GC-boxed outside <code>@[nogc]</code>)</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>class C</code></td>
@@ -283,13 +295,13 @@
 <td style="text-align:left"><code>T?</code> (NPO eligible)</td>
 <td style="text-align:left"><code>ptr</code></td>
 <td style="text-align:left">8 bytes</td>
-<td style="text-align:left">Null-Pointer Optimization (<code>null</code> represents <code>nil</code>)</td>
+<td style="text-align:left">Null-Pointer Optimization (<code>null</code> represents <code>nil</code>; <code>Ptr</code>, <code>class</code>, <code>Array</code>, <code>Arena</code>)</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>T?</code> (non-NPO)</td>
 <td style="text-align:left"><code>{ i1, T }</code></td>
 <td style="text-align:left"><code>align(T) + sizeof(T)</code></td>
-<td style="text-align:left">Explicit presence flag + inner payload</td>
+<td style="text-align:left">Explicit presence flag + inner payload (scalars, structs, <code>Fn</code>, <code>Interface</code>)</td>
 </tr>
 </tbody></table></div>
 <hr>
@@ -480,13 +492,14 @@ end</code></pre></figure>
 <li><strong>Class instantiation:</strong> Calling <code>ClassName.new(...)</code> (which invokes <code>hl_gc_alloc</code>).</li>
 <li><strong>GC string operations:</strong> String interpolation (<code>"#{...}"</code>), <code>String</code> concatenation (<code>+</code>), <code>String.from_cstr(...)</code>, <code>String.from_bytes(...)</code>, and <code>Slice[U8].to_string</code>. (Plain string literals in <code>.rodata</code>, <code>Embed.bytes</code>/<code>Embed.str</code>, <code>s.len</code>, <code>s.cstr</code>, <code>s.slice(a, b)</code>, and <code>s[i]</code> are all <code>@[nogc]</code>.)</li>
 <li><strong>GC collection allocations:</strong> Heap <code>Array</code> literals (<code>[1, 2, 3]</code> without a <code>StaticArray[T, N]</code> type annotation), <code>Array[T].new()</code>, and <code>arr.push(...)</code>. (Use <code>StaticArray[T, N]</code>, <code>arena.alloc_slice[T](n)</code>, or <code>Heap.alloc_slice[T](n)</code> instead; reading <code>arr.len</code>, <code>arr.cap</code>, <code>arr[i]</code>, and <code>arr.pop()</code> does not allocate.)</li>
-<li><strong>Capturing closures:</strong> Any <code>fn(...) do ... end</code> closure that captures outer local variables (since its environment struct is allocated via <code>hl_gc_alloc</code>). Stateless closures with <code>@[nogc]</code> bodies, <code>&amp;nogc_fn</code> function pointers, and inlined <code>do |x| ... end</code> blocks (<code>each</code>, <code>times</code>, <code>yield</code>) are all permitted in <code>@[nogc]</code>.</li>
+<li><strong>Escaping closures &amp; value interface boxing:</strong> Outside <code>@[nogc]</code>, capturing closures allocate their environment via <code>hl_gc_alloc</code> and converting a value <code>struct</code>/<code>union</code>/<code>enum</code> directly to an <code>Interface</code> allocates a GC box. Inside <code>@[nogc]</code>, <code>--no-gc</code>, and <code>--freestanding</code>, non-escaping capturing closures stack-allocate their environment (<code>alloca</code>) under <code>compiler/region.hln</code> lifetime checks (cannot return, enter globals/heap objects, or outlive loops/outer blocks), and interfaces require a <code>class</code> (outside <code>--no-gc</code>) or pointer <code>&amp;val</code> (<code>Ptr[Struct|Union|Enum]</code>) for zero allocation. Stateless closures with <code>@[nogc]</code> bodies, <code>&amp;nogc_fn</code> pointers, and inlined <code>do |x| ... end</code> blocks are always <code>@[nogc]</code>.</li>
 </ol>
 <h3 id="closure-abi--auto-boxing">Closure ABI &amp; Auto-Boxing<a class="wiki-h-anchor" href="#closure-abi--auto-boxing" aria-label="Section link: Closure ABI &amp; Auto-Boxing">#</a></h3>
 <ul>
 <li>A <code>@[nogc] Fn(A) -&gt; R</code> is an 8-byte raw function pointer with signature <code>(A) -&gt; R</code>, directly ABI-compatible with C function pointers.</li>
-<li>A general <code>Fn(A) -&gt; R</code> is a 16-byte struct <code>{ fn_ptr: Ptr[Void], env_ptr: Ptr[Void]? }</code> whose <code>fn_ptr</code> accepts <code>(env_ptr: Ptr[Void]?, A) -&gt; R</code>.</li>
+<li>A general <code>Fn(A) -&gt; R</code> is a 16-byte struct <code>{ fn_ptr: Ptr[Void], env_ptr: Ptr[Void]? }</code> whose <code>fn_ptr</code> accepts <code>(env_ptr: Ptr[Void]?, A) -&gt; R</code> (where <code>env_ptr</code> points to either a GC-allocated capture struct outside <code>@[nogc]</code>, a stack <code>alloca</code> in non-escaping <code>@[nogc]</code> closures, or <code>null</code> for wrapped stateless functions).</li>
 <li>When a raw <code>@[nogc] Fn(A) -&gt; R</code> is passed where a general <code>Fn(A) -&gt; R</code> is expected, <code>coerce_val</code> automatically synthesizes a lightweight wrapper thunk (<code>__hl_raw_thunk_N</code>) that discards the <code>env_ptr</code> argument and forwards to the raw function pointer, returning <code>{ thunk_ptr, null }</code>.</li>
+<li>Passing a closure into a <code>@[nogc] Fn</code> parameter rejects any captured GC-allocating body at the call site.</li>
 </ul>
 <hr>
 <p>Next: <a href="/wiki/generics-and-interfaces/">Generics and Interfaces</a></p>

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Language Guide — H Wiki</title>
-  <meta name="description" content="Complete guide to H types, nil-safety flow typing, structs, unions, enums, Option, Result, defer, bitwise intrinsics, and control flow.">
+  <meta name="description" content="Complete guide to H types, Simd[T, N], bitfields, nil-safety flow typing, structs, unions, priv visibility, closures, enums, and control flow.">
   <meta name="theme-color" content="#c91843">
   <link rel="canonical" href="https://h-lang.dev/wiki/language-guide/">
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
@@ -22,7 +22,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://h-lang.dev/wiki/language-guide/">
   <meta property="og:title" content="Language Guide — H Wiki">
-  <meta property="og:description" content="Complete guide to H types, nil-safety flow typing, structs, unions, enums, Option, Result, defer, bitwise intrinsics, and control flow.">
+  <meta property="og:description" content="Complete guide to H types, Simd[T, N], bitfields, nil-safety flow typing, structs, unions, priv visibility, closures, enums, and control flow.">
   <meta property="og:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -31,7 +31,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:url" content="https://h-lang.dev/wiki/language-guide/">
   <meta name="twitter:title" content="Language Guide — H Wiki">
-  <meta name="twitter:description" content="Complete guide to H types, nil-safety flow typing, structs, unions, enums, Option, Result, defer, bitwise intrinsics, and control flow.">
+  <meta name="twitter:description" content="Complete guide to H types, Simd[T, N], bitfields, nil-safety flow typing, structs, unions, priv visibility, closures, enums, and control flow.">
   <meta name="twitter:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta name="twitter:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
   <script>
@@ -243,6 +243,11 @@
 <td style="text-align:left"><code>Array[T]</code> is GC-backed; <code>Slice[T]</code> is <code>{ ptr, len }</code>; <code>StaticArray[T, N]</code> is inline unboxed</td>
 </tr>
 <tr>
+<td style="text-align:left">SIMD vectors</td>
+<td style="text-align:left"><code>Simd[T, N]</code></td>
+<td style="text-align:left">Built-in <code>&lt;N x T&gt;</code> vector (<code>Bool</code>, integers, <code>F32</code>, <code>F64</code>; power-of-two <code>1 &lt;= N &lt;= 64</code>; LLVM backend, <code>@[nogc]</code>/<code>--freestanding</code> safe)</td>
+</tr>
+<tr>
 <td style="text-align:left">Pointers &amp; Allocators</td>
 <td style="text-align:left"><code>Ptr[T]</code>, <code>Arena</code></td>
 <td style="text-align:left">Non-nullable by default (<code>Ptr[T]?</code> for nullable pointers)</td>
@@ -275,6 +280,19 @@
 <li><strong>Integers (<code>I8..I64</code>, <code>U8..U64</code>, <code>Isize</code>, <code>Usize</code>):</strong> <code>.clz()</code>, <code>.ctz()</code>, <code>.popcount()</code>, <code>.bswap()</code>, <code>.bit_reverse()</code>, <code>.rotl(n)</code>, <code>.rotr(n)</code> (where <code>n</code> is an integer shift amount). <code>0.clz()</code> and <code>0.ctz()</code> return the receiver's bit width, and <code>.bswap()</code> on <code>I8</code>/<code>U8</code> returns the input unchanged.</li>
 <li><strong>Floats (<code>F32</code>, <code>F64</code>):</strong> <code>.sqrt()</code>, <code>.fabs()</code>, <code>.abs()</code>, <code>.floor()</code>, <code>.ceil()</code>, <code>.trunc()</code>, <code>.round()</code>, <code>.copysign(s)</code>, <code>.min(b)</code>, <code>.max(b)</code>.</li>
 <li><strong>Freestanding lowering:</strong> In LLVM builds, <code>.floor()</code>, <code>.ceil()</code>, <code>.trunc()</code>, and <code>.round()</code> emit LLVM hardware intrinsics on <code>aarch64</code> and SSE4.1+ <code>x86_64</code> CPUs (<code>--cpu</code> matching <code>v2</code>/<code>v3</code>/<code>v4</code>/<code>sse4</code>/<code>avx</code>/modern microarchitectures), and lower inline via IEEE-754 bit manipulation with zero <code>libm</code> calls on baseline <code>x86_64</code>, <code>i686</code>, and <code>arm</code>. <code>.min()</code> and <code>.max()</code> lower inline via <code>fcmp</code> and <code>select</code> on 32-bit <code>x86</code>. Under <code>--backend c</code>, integer bit methods emit <code>static inline</code> helpers and non-freestanding float methods emit <code>&lt;math.h&gt;</code> calls (float intrinsics are not emitted under <code>--backend c --freestanding</code>).</li>
+</ul>
+<h3 id="built-in-simd-t-n-vectors">Built-in <code>Simd[T, N]</code> Vectors<a class="wiki-h-anchor" href="#built-in-simd-t-n-vectors" aria-label="Section link: Built-in Simd[T, N] Vectors">#</a></h3>
+<p><code>Simd[T, N]</code> is a first-class fixed-width vector value type lowered to LLVM <code>&lt;N x T&gt;</code> (<code>Bool</code>, <code>I8..I64</code>, <code>Isize</code>, <code>U8..U64</code>, <code>Usize</code>, <code>F32</code>, <code>F64</code>, with a compile-time power-of-two lane count <code>1 &lt;= N &lt;= 64</code>). It is allocation-free (<code>@[nogc]</code> and <code>--freestanding</code> safe) on the LLVM backend and rejected with a clear diagnostic by <code>--backend c</code>:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[nogc]
+def dot4(a_ptr: Ptr[F32], b_ptr: Ptr[F32]) -&gt; F32
+  a = Simd[F32, 4].load(a_ptr)
+  b = Simd[F32, 4].load(b_ptr)
+  (a * b).reduce_add()
+end</code></pre></figure>
+<ul>
+<li><strong>Constructors &amp; loads/stores:</strong> <code>.zero()</code>, <code>.splat(x)</code>, <code>.new(v0, ...)</code>, <code>.load(ptr)</code>, <code>.load_aligned(ptr)</code> (numeric/scalar elements; <code>Simd[Bool, N]</code> does not load/store directly), <code>.store(ptr)</code>, <code>.store_aligned(ptr)</code>, and <code>.to_array() -&gt; StaticArray[T, N]</code>.</li>
+<li><strong>Elementwise ops &amp; lane access:</strong> Indexing (<code>v[i]</code>, <code>v[i] = x</code>), <code>.len</code>, unary <code>-</code>/<code>~</code>/<code>!</code>, binary <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>, and comparisons (<code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>) returning <code>Simd[Bool, N]</code>.</li>
+<li><strong>Reductions, math &amp; shuffles:</strong> <code>.reduce_add()</code>, <code>.reduce_mul()</code>, <code>.reduce_min()</code>, <code>.reduce_max()</code>, <code>.reduce_and()</code>, <code>.reduce_or()</code>, <code>.reduce_xor()</code>, <code>.any()</code>, <code>.all()</code>, <code>.bitmask()</code>, <code>.min(other)</code>, <code>.max(other)</code>, <code>.abs()</code>, <code>.sqrt()</code>, <code>.fma(b, c)</code>, <code>.select(t, f)</code> on <code>Simd[Bool, N]</code>, 1- or 2-vector <code>.shuffle(idx...)</code> with compile-time constant lane indices, <code>.cast[U]()</code>, and equal-bit-width <code>bitcast</code>.</li>
 </ul>
 <hr>
 <h2 id="3-bindings-globals--operators">3. Bindings, Globals &amp; Operators<a class="wiki-h-anchor" href="#3-bindings-globals--operators" aria-label="Section link: 3. Bindings, Globals &amp; Operators">#</a></h2>
@@ -635,7 +653,7 @@ def make_adder(offset: I64) -&gt; Fn(I64) -&gt; I64
     x + offset
   end
 end</code></pre></figure>
-<p>Stateless closures whose body performs no GC operations automatically have type <code>@[nogc] Fn(...) -&gt; R</code> and require zero heap allocation. Capturing closures allocate their environment with the H collector and are rejected inside <code>@[nogc]</code> functions (and <code>@[nogc] fn(...)</code> closures reject any variable capture).</p>
+<p>Stateless closures whose body performs no GC operations automatically have type <code>@[nogc] Fn(...) -&gt; R</code> and require zero heap allocation. Outside <code>@[nogc]</code> functions, capturing closures allocate their environment with the H collector. Inside <code>@[nogc]</code> functions and <code>--no-gc</code> builds (including <code>--freestanding</code>), capturing <code>fn(...) -&gt; R do ... end</code> closures stack-allocate their capture environment (<code>alloca</code>) when non-escaping (checked by <code>compiler/region.hln</code> so they cannot return, enter globals/heap objects, or outlive loops/outer scopes), while passing a closure or <code>&amp;fn</code> into a <code>@[nogc] Fn</code> parameter enforces allocation-free bodies at the call site. <code>@[nogc] fn(...)</code> explicitly forbids any variable capture so it keeps the 8-byte C function pointer ABI.</p>
 <hr>
 <h2 id="8-payload-enums-repr-enums--exhaustive-match">8. Payload <code>enum</code>s, <code>@[repr(...)]</code> Enums &amp; Exhaustive <code>match</code><a class="wiki-h-anchor" href="#8-payload-enums-repr-enums--exhaustive-match" aria-label="Section link: 8. Payload enums, @[repr(...)] Enums &amp; Exhaustive match">#</a></h2>
 <p>Enums support both C-ABI integer-backed discriminants and algebraic sum types with per-variant typed payloads:</p>
@@ -723,6 +741,8 @@ import win_helpers</code></pre></figure>
 <p>Cyclic imports are detected during module loading and rejected at compile time.</p>
 <h3 id="visibility--symbol-mangling">Visibility &amp; Symbol Mangling<a class="wiki-h-anchor" href="#visibility--symbol-mangling" aria-label="Section link: Visibility &amp; Symbol Mangling">#</a></h3>
 <ul>
+<li>Top-level declarations (<code>def</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>const</code>, globals, and <code>extern</code>) and aggregate fields or methods are public to importers by default.</li>
+<li>Adding the contextual <code>priv</code> modifier (<code>priv def helper()</code>, <code>priv struct State</code>, <code>priv secret_key: U64</code>) restricts access to the declaring module (covering module imports, field/method access, <code>struct</code> literals/<code>.zero()</code>/<code>.new()</code>, <code>enum</code> <code>match</code> arms, <code>offsetof</code>, <code>field_parent_ptr</code>, and cross-module interface conformance). Top-level <code>priv</code> items are also omitted from <code>--emit-c-header</code> C11 headers, while <code>priv</code> remains valid as a local variable or parameter identifier.</li>
 <li>Types (<code>struct</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>union</code>) and functions from directly imported modules are visible unqualified unless ambiguous.</li>
 <li>To avoid name collisions across imported modules, types, constructors, enum variants, and <code>match</code> patterns can be explicitly qualified by module alias: <code>mod.TypeName</code>, <code>mod.GenType[T]</code>, <code>mod.TypeName.zero()</code>, <code>mod.TypeName.new(...)</code>, <code>mod.TypeName { field: val, ... }</code>, <code>mod.GenType[T] { ... }</code>, <code>mod.EnumName.variant</code>, and <code>when mod.EnumName.variant</code>. (<code>@[nogc]</code> / <code>@[callconv(...)]</code> type attributes apply only to <code>Fn(...) -&gt; R</code>, not <code>mod.Type</code>.)</li>
 <li>Qualified calls use <code>alias.fn_name(...)</code>, qualified globals/constants use <code>alias.global_name</code>, and qualified function references use <code>&amp;alias.fn_name</code>.</li>
@@ -730,12 +750,13 @@ import win_helpers</code></pre></figure>
 </ul>
 <hr>
 <h2 id="11-low-level-layout-conditional-compilation-assembly--atomics">11. Low-Level Layout, Conditional Compilation, Assembly, &amp; Atomics<a class="wiki-h-anchor" href="#11-low-level-layout-conditional-compilation-assembly--atomics" aria-label="Section link: 11. Low-Level Layout, Conditional Compilation, Assembly, &amp; Atomics">#</a></h2>
-<h3 id="c-abi-union-packed-alignn-symbol-attributes--layout-queries">C-ABI <code>union</code>, <code>@[packed]</code>, <code>@[align(N)]</code>, Symbol Attributes &amp; Layout Queries<a class="wiki-h-anchor" href="#c-abi-union-packed-alignn-symbol-attributes--layout-queries" aria-label="Section link: C-ABI union, @[packed], @[align(N)], Symbol Attributes &amp; Layout Queries">#</a></h3>
+<h3 id="c-abi-union-bitfields-packed-alignn--constant-expressions">C-ABI <code>union</code>, Bitfields, <code>@[packed]</code>, <code>@[align(N)]</code> &amp; Constant Expressions<a class="wiki-h-anchor" href="#c-abi-union-bitfields-packed-alignn--constant-expressions" aria-label="Section link: C-ABI union, Bitfields, @[packed], @[align(N)] &amp; Constant Expressions">#</a></h3>
 <ul>
-<li><strong><code>union Name ... end</code>:</strong> Unboxed C-ABI untagged union where every field starts at byte offset <code>0</code>, sized to the largest field rounded up to maximum field alignment (<code>TypeName.zero()</code> zero-initializes any <code>struct</code> or <code>union</code>). Sub-byte C bitfields are not implemented.</li>
-<li><strong><code>@[packed]</code> &amp; <code>@[align(N)]</code>:</strong> <code>@[packed]</code> on a <code>struct</code> emits packed 1-byte-aligned layout with zero inter-field padding; <code>@[align(N)]</code> (power-of-two <code>N</code>) sets minimum alignment on structs or globals and pads struct size to a multiple of <code>N</code>.</li>
+<li><strong><code>union Name ... end</code>:</strong> Unboxed C-ABI untagged union where every field starts at byte offset <code>0</code>, sized to the largest field rounded up to maximum field alignment (<code>TypeName.zero()</code> zero-initializes any <code>struct</code> or <code>union</code>).</li>
+<li><strong>C/C++ Bitfields (<code>: width</code> &amp; <code>: 0</code>):</strong> Value <code>struct</code> and <code>union</code> declarations support bitfield members (<code>flags: U32 : 4</code>, <code>signed_off: I32 : 7</code>, <code>active: Bool : 1</code>, <code>@[repr(...)]</code> enums), unnamed padding (<code>_: T : w</code> or <code>: T : w</code>), and zero-width alignment resets (<code>: T : 0</code> in structs, advancing to the next storage unit of <code>T</code>). Packing follows target SysV GCC/Clang or MSVC rules (and honors <code>@[packed]</code>). Bitfields are rejected in <code>class</code> types, <code>&amp;s.bf</code>, <code>offsetof</code>, and <code>field_parent_ptr</code>.</li>
+<li><strong><code>@[packed]</code> &amp; <code>@[align(N)]</code>:</strong> <code>@[packed]</code> on a <code>struct</code> emits packed 1-byte-aligned layout with zero inter-field padding; <code>@[align(N)]</code> (compile-time power-of-two <code>N</code> between <code>1</code> and <code>65536</code>) sets minimum alignment on structs or globals and pads struct size to a multiple of <code>N</code>.</li>
 <li><strong>Section, retention, &amp; visibility attributes:</strong> <code>@[section(".name")]</code> places functions or globals in an explicit object section, <code>@[used]</code> retains declarations via <code>llvm.compiler.used</code>, and <code>@[visibility("default" | "hidden" | "protected")]</code> overrides symbol visibility per declaration.</li>
-<li><strong>Compile-time layout &amp; assertions:</strong> <code>sizeof[T]() -&gt; Usize</code>, <code>alignof[T]() -&gt; Usize</code>, <code>offsetof[T, field]() -&gt; Usize</code> (or <code>offsetof[T]("field")</code>), <code>static_assert(cond, "msg")</code>, <code>bitcast[Dst](val)</code> (compile-time equal-size check), and <code>field_parent_ptr[Parent](field_ptr, field) -&gt; Ptr[Parent]</code>.</li>
+<li><strong>Compile-time constant expressions &amp; layout queries:</strong> <code>StaticArray[T, expr]</code>, <code>Simd[T, expr]</code>, bitfield <code>: expr</code>, <code>@[align(expr)]</code>, <code>const</code>, enum discriminants, atomic memory orderings, and <code>static_assert(cond, "msg")</code> evaluate compile-time constant expressions spanning <code>sizeof[T]()</code>, <code>alignof[T]()</code>, <code>offsetof[T](field)</code> (or <code>offsetof[T, field]()</code>), <code>bitcast[Dst](val)</code>, <code>Target.*</code>, <code>.to_*</code> numeric casts, cross-module <code>const</code> bindings, enums, <code>match</code>, and arithmetic/bitwise/shift/comparison/logical operators (arbitrary runtime/extern calls remain rejected). <code>field_parent_ptr[Parent](field_ptr, field) -&gt; Ptr[Parent]</code> recovers an enclosing struct pointer from a non-bitfield field pointer.</li>
 </ul>
 <h3 id="conditional-compilation-cfg--target">Conditional Compilation (<code>@[cfg(...)]</code> &amp; <code>Target.*</code>)<a class="wiki-h-anchor" href="#conditional-compilation-cfg--target" aria-label="Section link: Conditional Compilation (@[cfg(...)] &amp; Target.*)">#</a></h3>
 <ul>
@@ -775,6 +796,7 @@ import win_helpers</code></pre></figure>
 <a class="hllib-toc-item" href="#literals">Literals</a>
 <a class="hllib-toc-sec" href="#2-built-in-types--numeric-conversions">2. Built-in Types &amp; Numeric Conversions</a>
 <a class="hllib-toc-item" href="#primitive-bit--float-math-intrinsics">Primitive Bit &amp; Float Math Intrinsics</a>
+<a class="hllib-toc-item" href="#built-in-simd-t-n-vectors">Built-in Simd[T, N] Vectors</a>
 <a class="hllib-toc-sec" href="#3-bindings-globals--operators">3. Bindings, Globals &amp; Operators</a>
 <a class="hllib-toc-item" href="#local-variables--constants">Local Variables &amp; Constants</a>
 <a class="hllib-toc-item" href="#module-level-globals">Module-Level Globals</a>
@@ -802,7 +824,7 @@ import win_helpers</code></pre></figure>
 <a class="hllib-toc-item" href="#resolution-order">Resolution Order</a>
 <a class="hllib-toc-item" href="#visibility--symbol-mangling">Visibility &amp; Symbol Mangling</a>
 <a class="hllib-toc-sec" href="#11-low-level-layout-conditional-compilation-assembly--atomics">11. Low-Level Layout, Conditional Compilation, Assembly, &amp; Atomics</a>
-<a class="hllib-toc-item" href="#c-abi-union-packed-alignn-symbol-attributes--layout-queries">C-ABI union, @[packed], @[align(N)], Symbol Attributes &amp; Layout Queries</a>
+<a class="hllib-toc-item" href="#c-abi-union-bitfields-packed-alignn--constant-expressions">C-ABI union, Bitfields, @[packed], @[align(N)] &amp; Constant Expressions</a>
 <a class="hllib-toc-item" href="#conditional-compilation-cfg--target">Conditional Compilation (@[cfg(...)] &amp; Target.*)</a>
 <a class="hllib-toc-item" href="#llvm-inline--module-assembly-asm-asm_intel-asm_pure-global_asm-naked">LLVM Inline &amp; Module Assembly (asm, asm_intel, asm_pure, global_asm, naked)</a>
 <a class="hllib-toc-item" href="#volatile-atomics--thread_local">Volatile, Atomics, &amp; @[thread_local]</a>

@@ -888,6 +888,13 @@ def format_type_lsp(t: TypeRef?) -> String
     "Slice[#{format_type_lsp(t.inner)}]"
   when .static_array_t
     "StaticArray[#{format_type_lsp(t.inner)}, #{t.arr_len}]"
+  when .simd_t
+    "Simd[#{format_type_lsp(t.inner)}, #{t.arr_len}]"
+  when .iface_t
+    if t.mod_alias.len > 0
+      return "#{t.mod_alias}.#{t.name}"
+    end
+    t.name
   when .opt_t
     "#{format_type_lsp(t.inner)}?"
   when .fn_t
@@ -1558,13 +1565,13 @@ def handle_completion(uri: String, text: String, line0: I64, col0: I64, overlay:
     return json.j_arr(items)
   end
 
-  kws = ["def", "mut", "pub", "struct", "class", "union", "enum", "interface", "const", "if", "elsif", "else", "unless", "while", "for", "in", "break", "next", "match", "when", "return", "defer", "with_arena", "import", "extern", "do", "and", "or", "not", "true", "false", "nil", "unsafe", "as", "is", "self", "end"]
+  kws = ["def", "mut", "priv", "struct", "class", "union", "enum", "interface", "const", "if", "elsif", "else", "unless", "while", "for", "in", "break", "next", "match", "when", "return", "defer", "with_arena", "import", "extern", "do", "and", "or", "not", "true", "false", "nil", "unsafe", "as", "is", "self", "end"]
   i: Usize = 0
   while i < kws.len
     add_comp_unique(items, seen, kws[i], 14, pref)
     i += 1
   end
-  btys = ["I8", "I16", "I32", "I64", "Isize", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Void", "String", "Array", "Slice", "StaticArray", "Ptr", "Arena", "VaList", "Fn", "Result"]
+  btys = ["I8", "I16", "I32", "I64", "Isize", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Void", "String", "Array", "Slice", "StaticArray", "Simd", "Ptr", "Arena", "VaList", "Fn", "Result"]
   i = 0
   while i < btys.len
     add_comp_unique(items, seen, btys[i], 25, pref)

@@ -664,6 +664,12 @@ class CEmitter
       end
       self.set_err(0, "--emit-c does not support named type '#{ty.name}'")
       "int64_t"
+    when .iface_t
+      self.set_err(0, "--emit-c does not support runtime 'Interface' values; use LLVM backend")
+      "int64_t"
+    when .simd_t
+      self.set_err(0, "--emit-c does not support 'Simd[T, N]'; use LLVM backend")
+      "int64_t"
     else
       self.set_err(0, "--emit-c does not support type kind #{ast.type_mangle(ty)}")
       "int64_t"
@@ -3022,11 +3028,15 @@ class CEmitter
             _ = self.emit_fn_call(init_fn, obj, e.args, e.line)
           else
             fi: Usize = 0
-            while fi < ae.decl.fields.len and fi < e.args.len
+            ai_ce: Usize = 0
+            while fi < ae.decl.fields.len and ai_ce < e.args.len
               fld = ae.decl.fields[fi]
-              av = self.emit_expr_expected(e.args[fi], fld.ty)
-              ac = self.coerce_cval(av, fld.ty, e.line)
-              self.emit_line("#{obj}->f_#{fld.name} = #{ac.expr};")
+              if fld.name.len > 0 and fld.name != "_"
+                av = self.emit_expr_expected(e.args[ai_ce], fld.ty)
+                ac = self.coerce_cval(av, fld.ty, e.line)
+                self.emit_line("#{obj}->f_#{fld.name} = #{ac.expr};")
+                ai_ce += 1
+              end
               fi += 1
             end
           end
@@ -3039,11 +3049,15 @@ class CEmitter
             _ = self.emit_fn_call(init_fn, "&#{st_v}", e.args, e.line)
           else
             fi: Usize = 0
-            while fi < ae.decl.fields.len and fi < e.args.len
+            ai_ce2: Usize = 0
+            while fi < ae.decl.fields.len and ai_ce2 < e.args.len
               fld = ae.decl.fields[fi]
-              av = self.emit_expr_expected(e.args[fi], fld.ty)
-              ac = self.coerce_cval(av, fld.ty, e.line)
-              self.emit_line("#{st_v}.f_#{fld.name} = #{ac.expr};")
+              if fld.name.len > 0 and fld.name != "_"
+                av = self.emit_expr_expected(e.args[ai_ce2], fld.ty)
+                ac = self.coerce_cval(av, fld.ty, e.line)
+                self.emit_line("#{st_v}.f_#{fld.name} = #{ac.expr};")
+                ai_ce2 += 1
+              end
               fi += 1
             end
           end
@@ -4543,7 +4557,7 @@ class CEmitter
     ei: Usize = 0
     while ei < tc.enums.len
       te = tc.enums[ei]
-      if !te.has_payload
+      if !te.has_payload and !te.decl.is_priv
         m = @mods[te.owner_mod.to_usize]
         csym = "E_#{m.name}__#{te.decl.name}"
         cen = CEnum.new(te.owner_mod, csym, te.decl)
@@ -4565,7 +4579,7 @@ class CEmitter
     gi_c: Usize = 0
     while gi_c < tc.globals.len
       tg = tc.globals[gi_c]
-      if tg.is_const and tg.init_expr != nil
+      if tg.is_const and !tg.is_priv and tg.init_expr != nil
         m = @mods[tg.owner_mod.to_usize]
         gsym = "G_#{m.name}__#{tg.name}"
         @globals.push(CGlobal.new(tg.owner_mod, tg.name, gsym, tg.ty, tg.init_expr))
@@ -4576,7 +4590,7 @@ class CEmitter
     fi: Usize = 0
     while fi < tc.fns.len
       tf = tc.fns[fi]
-      if (@no_gc_mode and !tf.is_nogc and !tf.is_extern) or tf.uses_yield
+      if tf.is_priv or (@no_gc_mode and !tf.is_nogc and !tf.is_extern) or tf.uses_yield
         fi += 1
         next
       end
@@ -4643,11 +4657,13 @@ class CEmitter
     ai = 0
     while ai < @aggs.len
       a = @aggs[ai]
-      kw_a = "struct"
-      if !a.decl.is_class and a.decl.is_union
-        kw_a = "union"
+      if !a.decl.is_priv
+        kw_a = "struct"
+        if !a.decl.is_class and a.decl.is_union
+          kw_a = "union"
+        end
+        body_h.push("typedef #{kw_a} #{a.c_sym} #{a.c_sym};\n")
       end
-      body_h.push("typedef #{kw_a} #{a.c_sym} #{a.c_sym};\n")
       ai += 1
     end
     if @aggs.len > 0
@@ -4727,7 +4743,7 @@ class CEmitter
 
     ai = 0
     while ai < @aggs.len
-      if !@aggs[ai].decl.is_class
+      if !@aggs[ai].decl.is_class and !@aggs[ai].decl.is_priv
         self.emit_value_agg_topo(ai, em_agg_h, em_opt_h, body_h, true)
       end
       ai += 1
@@ -4873,7 +4889,15 @@ class CEmitter
       fi2: Usize = 0
       while fi2 < a.decl.fields.len
         fld = a.decl.fields[fi2]
-        if for_header
+        if fld.is_bitfield
+          if fld.name.len == 0 or fld.name == "_"
+            out.push("  #{self.c_type(fld.ty)} : #{fld.bit_width};\n")
+          elsif for_header
+            out.push("  #{self.c_hdr_decl(fld.ty, fld.name)} : #{fld.bit_width};\n")
+          else
+            out.push("  #{self.c_type(fld.ty)} f_#{fld.name} : #{fld.bit_width};\n")
+          end
+        elsif for_header
           out.push("  #{self.c_hdr_decl(fld.ty, fld.name)};\n")
         else
           out.push("  #{self.c_type(fld.ty)} f_#{fld.name};\n")

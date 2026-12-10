@@ -1,6 +1,6 @@
 # Generics and Interfaces
 
-**H** supports compile-time monomorphized generics on `struct`, `class`, `enum`, and `def` declarations, static `interface` contracts with explicit conformance (`<`), constrained type parameters (`[T: Bound]`), and ergonomic error propagation via `Result[T, E]` and the postfix `?` operator.
+**H** supports compile-time monomorphized generics on `struct`, `class`, `enum`, and `def` declarations, `[T: Bound]` static bounds, dynamic runtime `Interface` dispatch (`{ data_ptr, vtable_ptr }`), explicit conformance (`<`), structural UFCS conformance, and ergonomic error conversion/propagation via `Result[T, E]`, `T?`, and postfix `?`.
 
 ---
 
@@ -154,23 +154,36 @@ For each required method `m` in interface `I`, `check_iface` (and `check_iface_i
 3. **`mut def` contract:** If the interface marks `m` as `mut def`, the implementation must also be `mut def` (or a `class` method, which is always mutable).
 4. **Signature equality:** Parameter count, every parameter type, and the return type must match exactly.
 
-Because interface bounds are checked at monomorphization time, calls through bounded type parameters compile to direct static function calls with zero dynamic dispatch or vtable overhead.
+Because interface bounds on generic parameters (`[T: Bound]`) are checked at monomorphization time, calls through bounded type parameters compile to direct static function calls with zero dynamic dispatch or vtable overhead.
+
+### Runtime `Interface` Dispatch
+
+Bare `Interface` values (locals, parameters, struct/class fields, `Array[Interface]`, and non-NPO `Interface?`) use dynamic dispatch through a 16-byte fat pointer `{ data_ptr, vtable_ptr }`:
+
+```ruby
+interface Describable
+  def describe() -> String
+end
+
+# Any class, struct, Ptr[Struct/Union/Enum], or UFCS-conforming enum works dynamically
+items = Array[Describable].new()
+items.push(Point.new(3, 4))
+```
+
+- **Allocation rules:** Coercing a `class` instance or a pointer (`&val` / `Ptr[Struct|Union|Enum]`) stores the pointer directly in `data_ptr` with zero heap allocation and is allowed inside `@[nogc]`. Coercing a value `struct`, `union`, or `enum` allocates a GC box for `data_ptr` and is rejected inside `@[nogc]` unless you pass `&val`.
+- **Structural UFCS & visibility:** Conformance checks member methods first and then visible UFCS free functions (including on `enum` types). `priv` methods on external types cannot satisfy another module's interface. Calling a `mut def` method on an `Interface` requires a mutable binding (copy immutable parameters to a local variable first).
 
 ---
 
 ## 4. `Result[T, E]` & Postfix `?` Error Propagation
 
-`std/result` defines the standard generic result enum and helper functions:
+`std/result` defines the standard generic result enum and helper functions (`is_ok`, `is_err`, `unwrap_or`, `ok`, `err_val`, `ok_or`, and `expect` are `@[nogc]`, alongside closure combinators `unwrap_or_else`, `ok_or_else`, `map`, `map_err`, `and_then`, and `or_else`):
 
 ```ruby
 enum Result[T, E]
   ok(T)
   err(E)
 end
-
-def is_ok[T, E](r: Result[T, E]) -> Bool
-def is_err[T, E](r: Result[T, E]) -> Bool
-def unwrap_or[T, E](r: Result[T, E], fallback: T) -> T
 ```
 
 ### Propagating `Result[T, E]` with `?`
@@ -200,21 +213,24 @@ end
 
 The compiler verifies that the enclosing function returns a matching enum with an `err(E)` variant whose error type `E` matches the operand's error type. Any user-defined enum with single-payload `ok(T)` and `err(E)` variants works with `?` under the same rule.
 
-### Propagating Optionals (`T?`) with `?`
+### Error Conversion & Optional Interop with `?`
 
-Postfix `?` also works on nullable `T?` values inside any function returning an optional `U?`:
+When the operand's error type `LowErr` differs from the enclosing function's return error type `HighErr`, `?` converts automatically in priority order:
 
-```ruby
-def add_opts(a: I64?, b: I64?) -> I64?
-  x = a?
-  y = b?
-  x + y
-end
-```
+1. `e.into()` returning `HighErr` (`@[nogc]` checked).
+2. A visible single-argument function `from(e: LowErr) -> HighErr` (ambiguous imports rejected; `@[nogc]` checked).
+3. `e.to_string()` when `HighErr` is `String`.
+4. Unambiguous single-payload variant wrapping on an `enum` `HighErr` (ambiguous multiple variants of `LowErr` rejected).
+5. `Interface` coercion when `HighErr` is an `Interface` satisfied by `LowErr`.
 
-- If the value is non-`nil`, `expr?` unwraps it to `T`.
-- If the value is `nil`, all pending `defer` and `with_arena` cleanups run in LIFO order and the enclosing function immediately returns `nil`.
-- Using `?` on `T?` inside a function that does not return an optional `U?`, or inside a `defer` block (which also forbids `break`, `next`, and `return`), is a compile-time error.
+### Propagating Optionals (`T?`) and `Result[T, E]?` with `?`
+
+Postfix `?` also works with nullable types:
+
+- `T?` inside a function returning `U?`: unwraps non-`nil` values or runs cleanups and returns `nil`.
+- `T?` inside a function returning `Result[U, String]`: unwraps non-`nil` values or returns `Result[U, String].err("unexpected nil")`.
+- `Result[T, E]?` inside a function returning `U?`: propagates `nil` or `.err(_)` as `nil`, or unwraps `.ok(v)` to `v`.
+- Using `?` inside a `defer` block (which also forbids `break`, `next`, and `return`) is a compile-time error.
 
 ---
 

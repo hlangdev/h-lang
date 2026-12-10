@@ -3297,4 +3297,528 @@ grep -Fq "bitcast size mismatch" "$TMP_DIR/c_bitcast.err"
 
 echo "  NO_LLVM=1 cold-start C-backend bootstrap & --backend c execution passed"
 
+echo "=== 16. Pre-freeze 0.4.0 negative diagnostics, C/C++ bitfield ABI & --emit-c-header priv checks ==="
+check_reject_multi() {
+  needle="$1"
+  entry="$2"
+  if "$HLC" "$entry" --runtime "$RT" -o "$TMP_DIR/neg_multi_bin" 2>"$TMP_DIR/neg_multi.err"; then
+    echo "FAIL: expected multi-module rejection ($needle) for $entry" >&2
+    exit 1
+  fi
+  if ! grep -Fq -- "$needle" "$TMP_DIR/neg_multi.err"; then
+    echo "FAIL: missing needle '$needle' in multi-module stderr:" >&2
+    cat "$TMP_DIR/neg_multi.err" >&2
+    exit 1
+  fi
+}
+
+cat << 'EOF' > "$TMP_DIR/priv_mod_neg.hln"
+priv const priv_num: I64 = 77
+
+priv struct SecretRec
+  x: I64
+end
+
+priv enum SecretTag
+  only
+end
+
+priv interface SecretIface
+  def ping() -> I64
+end
+
+struct HalfOpen
+  pub_x: I64
+  priv secret_y: I64
+
+  priv def secret_step() -> I64
+    @secret_y + 1
+  end
+end
+
+def mk_half(x: I64) -> HalfOpen
+  HalfOpen.new(x, x + 1)
+end
+
+priv def secret_fn() -> I64
+  99
+end
+EOF
+
+cat << 'EOF' > "$TMP_DIR/priv_main_1.hln"
+import "priv_mod_neg" as pm
+def main() -> I32
+  _ = pm.secret_fn()
+  0
+end
+EOF
+check_reject_multi "cannot call private function" "$TMP_DIR/priv_main_1.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_2.hln"
+import "priv_mod_neg" as pm
+def main() -> I32
+  _ = pm.priv_num
+  0
+end
+EOF
+check_reject_multi "cannot access private global" "$TMP_DIR/priv_main_2.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_3.hln"
+import "priv_mod_neg" as pm
+def bad_ty(s: pm.SecretRec) -> I64
+  s.x
+end
+def main() -> I32
+  0
+end
+EOF
+check_reject_multi "cannot access private type" "$TMP_DIR/priv_main_3.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_4.hln"
+import "priv_mod_neg" as pm
+def bad_en(t: pm.SecretTag) -> I64
+  0
+end
+def main() -> I32
+  0
+end
+EOF
+check_reject_multi "cannot access private enum" "$TMP_DIR/priv_main_4.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_5.hln"
+import "priv_mod_neg" as pm
+def bad_if(x: pm.SecretIface) -> I64
+  x.ping()
+end
+def main() -> I32
+  0
+end
+EOF
+check_reject_multi "cannot access private interface" "$TMP_DIR/priv_main_5.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_6.hln"
+import "priv_mod_neg" as pm
+def main() -> I32
+  h = pm.HalfOpen.zero()
+  _ = h
+  0
+end
+EOF
+check_reject_multi "private fields" "$TMP_DIR/priv_main_6.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_7.hln"
+import "priv_mod_neg" as pm
+interface Stepper
+  def secret_step() -> I64
+end
+def run_step(s: Stepper) -> I64
+  s.secret_step()
+end
+def main() -> I32
+  h = pm.mk_half(5)
+  _ = run_step(&h)
+  0
+end
+EOF
+check_reject_multi "is private and cannot satisfy interface" "$TMP_DIR/priv_main_7.hln"
+
+check_reject "allocates a GC box and is forbidden in @[nogc]; pass '&val' for zero-alloc" "interface CounterView
+  def get() -> I64
+end
+struct ValCounter < CounterView
+  n: I64
+  @[nogc]
+  def get() -> I64
+    @n
+  end
+end
+@[nogc]
+def bad_box() -> I64
+  vc = ValCounter.new(5)
+  iv: CounterView = vc
+  iv.get()
+end
+def main() -> I32
+  _ = bad_box()
+  0
+end"
+
+check_reject "cannot return stack-allocated capturing closure from function" "@[nogc]
+def escape_ret() -> Fn(I64) -> I64
+  bias: I64 = 10
+  fn(x: I64) -> I64 do
+    x + bias
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "stack-allocated capturing closure cannot escape" "g_cb: Fn(I64) -> I64? = nil
+@[nogc]
+def escape_global() -> Void
+  k: I64 = 3
+  g_cb = fn(x: I64) -> I64 do
+    x + k
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "stack-allocated capturing closure created inside loop cannot outlive" "@[nogc]
+def escape_loop() -> I64
+  saved: Fn(I64) -> I64 = fn(x: I64) -> I64 do
+    x
+  end
+  i: I64 = 0
+  while i < 2
+    saved = fn(x: I64) -> I64 do
+      x + i
+    end
+    i += 1
+  end
+  saved(1)
+end
+def main() -> I32
+  _ = escape_loop()
+  0
+end"
+
+check_reject "cannot pass closure with GC allocations" "def gc_helper(x: I64) -> I64
+  s = \"v=#{x}\"
+  s.len.to_i64
+end
+@[nogc]
+def call_cb(f: Fn(I64) -> I64) -> I64
+  f(1)
+end
+@[nogc]
+def caller() -> I64
+  call_cb(&gc_helper)
+end
+def main() -> I32
+  0
+end"
+
+check_reject "has multiple variants wrapping" "enum DupWrap
+  first(I64)
+  second(I64)
+end
+enum InnerRes[T, E]
+  ok(T)
+  err(E)
+end
+def get_i64() -> InnerRes[I64, I64]
+  InnerRes[I64, I64].err(1)
+end
+def bad_wrap() -> InnerRes[I64, DupWrap]
+  v = get_i64()?
+  InnerRes[I64, DupWrap].ok(v)
+end
+def main() -> I32
+  0
+end"
+
+check_reject "Simd[T, N] element type" "def main() -> I32
+  _ = Simd[String, 4].zero()
+  0
+end"
+
+check_reject "power of two between 1 and 64" "def main() -> I32
+  _ = Simd[F32, 3].zero()
+  0
+end"
+
+check_reject "out of bounds" "def main() -> I32
+  v = Simd[I32, 4].splat(1)
+  _ = v.shuffle(9, 0, 0, 0)
+  0
+end"
+
+check_reject "use integer or float SIMD elements" "def main() -> I32
+  bs: StaticArray[Bool, 4] = [true, false, true, false]
+  _ = Simd[Bool, 4].load(&bs[0])
+  0
+end"
+
+check_reject "exceeds" "struct BadBfWide
+  a: U8 : 9
+end
+def main() -> I32
+  0
+end"
+
+check_reject "bitfield width cannot be negative" "struct BadBfNeg
+  a: U32 : -1
+end
+def main() -> I32
+  0
+end"
+
+check_reject "zero-width bitfield ': 0' cannot have a field name" "struct BadBfZeroNamed
+  a: U32 : 0
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cannot take '&' address of bitfield" "struct BfAddr
+  a: U32 : 5
+end
+def main() -> I32
+  s = BfAddr.zero()
+  _ = &s.a
+  0
+end"
+
+check_reject "cannot compute offsetof bitfield" "struct BfOff
+  a: U32 : 5
+end
+def main() -> I32
+  _ = offsetof[BfOff](a)
+  0
+end"
+
+check_reject "cannot use field_parent_ptr on bitfield" "struct BfParent
+  a: U32 : 5
+end
+def main() -> I32
+  s = BfParent.zero()
+  _ = field_parent_ptr[BfParent](&s, a)
+  0
+end"
+
+check_reject "not 'class'" "class BadBfClass
+  a: U32 : 3
+end
+def main() -> I32
+  0
+end"
+
+check_reject "compile-time constant" "def runtime_only() -> I64
+  7
+end
+def main() -> I32
+  a: StaticArray[I64, runtime_only()] = [1]
+  _ = a
+  0
+end"
+
+check_reject "compile-time constant" "def runtime_only() -> I64
+  7
+end
+static_assert(runtime_only() == 7, \"not const\")
+def main() -> I32
+  0
+end"
+
+# C bitfield ABI parity & --emit-c-header priv omission
+cat << 'EOF' > "$TMP_DIR/bf_abi_h.hln"
+priv const secret_mask: U32 = 0xAA
+
+priv enum HiddenEnum
+  hx = 1
+end
+
+priv struct HiddenState
+  secret: U64
+end
+
+priv def hidden_fn(s: HiddenState) -> U64
+  s.secret
+end
+
+@[repr(U8)]
+enum BfKind
+  zero_k = 0
+  one_k = 1
+  six_k = 6
+end
+
+struct SysVBitPack
+  flag: Bool : 1
+  kind: BfKind : 3
+  signed_v: I32 : 7
+  hi: U16 : 5
+  : U32 : 0
+  tail: U8
+end
+
+union UnionBits
+  raw: U32
+  nib: U32 : 4
+end
+
+@[packed]
+struct PackedBit16
+  a: U16 : 5
+  b: U16 : 6
+  c: U16 : 5
+end
+
+@[export]
+def h_sizeof_pack() -> U64
+  sizeof[SysVBitPack]().to_u64
+end
+
+@[export]
+def h_alignof_pack() -> U64
+  alignof[SysVBitPack]().to_u64
+end
+
+@[export]
+def h_sizeof_ubits() -> U64
+  sizeof[UnionBits]().to_u64
+end
+
+@[export]
+def h_sizeof_packed16() -> U64
+  sizeof[PackedBit16]().to_u64
+end
+
+@[export]
+def h_bf_roundtrip(p: Ptr[SysVBitPack], u: Ptr[UnionBits]) -> I32
+  if !p.flag or p.kind != BfKind.six_k or p.signed_v != -19 or p.hi != 21 or p.tail != 0x5A
+    return -10
+  end
+  if u.nib != 0xD
+    return -20
+  end
+  p.flag = false
+  p.kind = BfKind.one_k
+  p.signed_v = 27
+  p.hi = 9
+  p.tail = 0x33
+  u.nib = 0x6
+  42
+end
+EOF
+
+"$HLC" -c --no-gc --freestanding --emit-c-header "$TMP_DIR/bf_abi_h.h" "$TMP_DIR/bf_abi_h.hln" -o "$TMP_DIR/bf_abi_h.o"
+grep -Fq ': 1;' "$TMP_DIR/bf_abi_h.h"
+grep -Fq ': 3;' "$TMP_DIR/bf_abi_h.h"
+grep -Fq ': 7;' "$TMP_DIR/bf_abi_h.h"
+grep -Fq ': 0;' "$TMP_DIR/bf_abi_h.h"
+if grep -Fq "HiddenState" "$TMP_DIR/bf_abi_h.h" || grep -Fq "HiddenEnum" "$TMP_DIR/bf_abi_h.h" || grep -Fq "hidden_fn" "$TMP_DIR/bf_abi_h.h" || grep -Fq "secret_mask" "$TMP_DIR/bf_abi_h.h"; then
+  echo "FAIL: --emit-c-header leaked priv declaration into public C header" >&2
+  cat "$TMP_DIR/bf_abi_h.h" >&2
+  exit 1
+fi
+
+cat << 'EOF' > "$TMP_DIR/bf_abi_c.c"
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "bf_abi_h.h"
+
+int main(void) {
+  if (sizeof(SysVBitPack) != h_sizeof_pack()) return 1;
+  if (_Alignof(SysVBitPack) != h_alignof_pack()) return 2;
+  if (sizeof(UnionBits) != h_sizeof_ubits()) return 3;
+  if (sizeof(PackedBit16) != h_sizeof_packed16()) return 4;
+
+  SysVBitPack s = {0};
+  s.flag = true;
+  s.kind = E_main__BfKind_six_k;
+  s.signed_v = -19;
+  s.hi = 21;
+  s.tail = 0x5A;
+
+  UnionBits u = {0};
+  u.raw = 0x1234ABCDu;
+
+  int32_t rc = h_bf_roundtrip(&s, &u);
+  if (rc != 42) return 5;
+  if (s.flag != false || s.kind != E_main__BfKind_one_k || s.signed_v != 27 || s.hi != 9 || s.tail != 0x33) return 6;
+  if (u.nib != 0x6 || u.raw != 0x1234ABC6u) return 7;
+  printf("c_bf_abi_ok size=%zu align=%zu\n", sizeof(SysVBitPack), _Alignof(SysVBitPack));
+  return 0;
+}
+EOF
+
+gcc -std=c11 -Wall -Wextra -Werror -I"$TMP_DIR" "$TMP_DIR/bf_abi_c.c" "$TMP_DIR/bf_abi_h.o" -o "$TMP_DIR/bf_abi_gcc"
+bf_gcc_out="$("$TMP_DIR/bf_abi_gcc")"
+echo "$bf_gcc_out" | grep -Fq "c_bf_abi_ok"
+if command -v clang >/dev/null 2>&1; then
+  clang -std=c11 -Wall -Wextra -Werror -I"$TMP_DIR" "$TMP_DIR/bf_abi_c.c" "$TMP_DIR/bf_abi_h.o" -o "$TMP_DIR/bf_abi_clang"
+  bf_clang_out="$("$TMP_DIR/bf_abi_clang")"
+  if [ "$bf_clang_out" != "$bf_gcc_out" ]; then
+    echo "FAIL: clang vs gcc bitfield ABI mismatch: '$bf_clang_out' != '$bf_gcc_out'" >&2
+    exit 1
+  fi
+fi
+
+# hl-bindgen-cpp POD bitfield struct live C++ compile/link/execute test
+cat << 'EOF' > "$TMP_DIR/cpp_bf.hpp"
+#pragma once
+#include <cstdint>
+
+struct RegFlags {
+  uint32_t active : 1;
+  uint32_t mode : 3;
+  int32_t delta : 5;
+  uint32_t : 0;
+  uint8_t tail;
+};
+
+RegFlags cpp_make_reg(uint32_t active, uint32_t mode, int32_t delta, uint8_t tail);
+int32_t cpp_read_reg(const RegFlags* r);
+EOF
+
+cat << 'EOF' > "$TMP_DIR/cpp_bf_impl.cpp"
+#include "cpp_bf.hpp"
+
+RegFlags cpp_make_reg(uint32_t active, uint32_t mode, int32_t delta, uint8_t tail) {
+  RegFlags r{};
+  r.active = active;
+  r.mode = mode;
+  r.delta = delta;
+  r.tail = tail;
+  return r;
+}
+
+int32_t cpp_read_reg(const RegFlags* r) {
+  return (int32_t)(r->active ? 1000 : 0) + (int32_t)r->mode * 100 + r->delta + (int32_t)r->tail;
+}
+EOF
+
+"$BUILD_DIR/bin/hl-bindgen-cpp" "$TMP_DIR/cpp_bf.hpp" \
+  --out-cpp "$TMP_DIR/cpp_bf_shim.cpp" \
+  --out-hl "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq '@[repr(C)]' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq 'active: U32 : 1' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq 'mode: U32 : 3' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq 'delta: I32 : 5' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq '_: U32 : 0' "$TMP_DIR/cpp_bf_bind.hln"
+g++ -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_impl.cpp" -o "$TMP_DIR/cpp_bf_impl.o"
+g++ -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_shim.cpp" -o "$TMP_DIR/cpp_bf_shim.o"
+
+cat << 'EOF' > "$TMP_DIR/cpp_bf_main.hln"
+import "cpp_bf_bind" as cb
+
+def main() -> I32
+  r = cb.cpp_make_reg(1, 5, -9, 12)
+  if r.active != 1 or r.mode != 5 or r.delta != -9 or r.tail != 12
+    puts("cpp_bf_mismatch")
+    return 1
+  end
+  r.delta = 11
+  sum = cb.cpp_read_reg(&r)
+  if sum != 1523
+    puts("cpp_bf_sum_bad")
+    return 2
+  end
+  puts("cpp_bf_ok")
+  0
+end
+EOF
+
+cpp_bf_out="$("$HLC" run --runtime "$RT" "$TMP_DIR/cpp_bf_main.hln" "$TMP_DIR/cpp_bf_shim.o" "$TMP_DIR/cpp_bf_impl.o" -lstdc++)"
+if [ "$cpp_bf_out" != "cpp_bf_ok" ]; then
+  echo "FAIL: hl-bindgen-cpp bitfield live test got '$cpp_bf_out'" >&2
+  exit 1
+fi
+echo "  Pre-freeze 0.4.0 negative diagnostics, C/C++ bitfield ABI & --emit-c-header priv checks passed"
+
 echo "All verification suites passed (zero libgc)."

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Generics and Interfaces — H Wiki</title>
-  <meta name="description" content="Bracketed generic parameters, interface constraints, monomorphization, method dispatch, and vtable-free polymorphism in H.">
+  <meta name="description" content="Bracketed generic parameters, [T: Bound] constraints, monomorphization, runtime Interface dispatch, and ? error conversions in H.">
   <meta name="theme-color" content="#c91843">
   <link rel="canonical" href="https://h-lang.dev/wiki/generics-and-interfaces/">
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
@@ -22,7 +22,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://h-lang.dev/wiki/generics-and-interfaces/">
   <meta property="og:title" content="Generics and Interfaces — H Wiki">
-  <meta property="og:description" content="Bracketed generic parameters, interface constraints, monomorphization, method dispatch, and vtable-free polymorphism in H.">
+  <meta property="og:description" content="Bracketed generic parameters, [T: Bound] constraints, monomorphization, runtime Interface dispatch, and ? error conversions in H.">
   <meta property="og:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -31,7 +31,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:url" content="https://h-lang.dev/wiki/generics-and-interfaces/">
   <meta name="twitter:title" content="Generics and Interfaces — H Wiki">
-  <meta name="twitter:description" content="Bracketed generic parameters, interface constraints, monomorphization, method dispatch, and vtable-free polymorphism in H.">
+  <meta name="twitter:description" content="Bracketed generic parameters, [T: Bound] constraints, monomorphization, runtime Interface dispatch, and ? error conversions in H.">
   <meta name="twitter:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta name="twitter:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
   <script>
@@ -263,18 +263,26 @@ text = render(pt)   # "(3,4)" — statically verified and monomorphized, zero vt
 <li><strong><code>mut def</code> contract:</strong> If the interface marks <code>m</code> as <code>mut def</code>, the implementation must also be <code>mut def</code> (or a <code>class</code> method, which is always mutable).</li>
 <li><strong>Signature equality:</strong> Parameter count, every parameter type, and the return type must match exactly.</li>
 </ol>
-<p>Because interface bounds are checked at monomorphization time, calls through bounded type parameters compile to direct static function calls with zero dynamic dispatch or vtable overhead.</p>
+<p>Because interface bounds on generic parameters (<code>[T: Bound]</code>) are checked at monomorphization time, calls through bounded type parameters compile to direct static function calls with zero dynamic dispatch or vtable overhead.</p>
+<h3 id="runtime-interface-dispatch">Runtime <code>Interface</code> Dispatch<a class="wiki-h-anchor" href="#runtime-interface-dispatch" aria-label="Section link: Runtime Interface Dispatch">#</a></h3>
+<p>Bare <code>Interface</code> values (locals, parameters, struct/class fields, <code>Array[Interface]</code>, and non-NPO <code>Interface?</code>) use dynamic dispatch through a 16-byte fat pointer <code>{ data_ptr, vtable_ptr }</code>:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>interface Describable
+  def describe() -&gt; String
+end
+
+items = Array[Describable].new()
+items.push(Point.new(3, 4))</code></pre></figure>
+<ul>
+<li><strong>Allocation rules:</strong> Coercing a <code>class</code> instance or a pointer (<code>&amp;val</code> / <code>Ptr[Struct|Union|Enum]</code>) stores the pointer directly in <code>data_ptr</code> with zero heap allocation and is allowed inside <code>@[nogc]</code>. Coercing a value <code>struct</code>, <code>union</code>, or <code>enum</code> allocates a GC box for <code>data_ptr</code> and is rejected inside <code>@[nogc]</code> unless you pass <code>&amp;val</code>.</li>
+<li><strong>Structural UFCS &amp; visibility:</strong> Conformance checks member methods first and then visible UFCS free functions (including on <code>enum</code> types). <code>priv</code> methods on external types cannot satisfy another module's interface. Calling a <code>mut def</code> method on an <code>Interface</code> requires a mutable binding (copy immutable parameters to a local variable first).</li>
+</ul>
 <hr>
 <h2 id="4-resultt-e--postfix--error-propagation">4. <code>Result[T, E]</code> &amp; Postfix <code>?</code> Error Propagation<a class="wiki-h-anchor" href="#4-resultt-e--postfix--error-propagation" aria-label="Section link: 4. Result[T, E] &amp; Postfix ? Error Propagation">#</a></h2>
-<p><code>std/result</code> defines the standard generic result enum and helper functions:</p>
+<p><code>std/result</code> defines the standard generic result enum and helper functions (<code>is_ok</code>, <code>is_err</code>, <code>unwrap_or</code>, <code>ok</code>, <code>err_val</code>, <code>ok_or</code>, and <code>expect</code> are <code>@[nogc]</code>, alongside closure combinators <code>unwrap_or_else</code>, <code>ok_or_else</code>, <code>map</code>, <code>map_err</code>, <code>and_then</code>, and <code>or_else</code>):</p>
 <figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>enum Result[T, E]
   ok(T)
   err(E)
-end
-
-def is_ok[T, E](r: Result[T, E]) -&gt; Bool
-def is_err[T, E](r: Result[T, E]) -&gt; Bool
-def unwrap_or[T, E](r: Result[T, E], fallback: T) -&gt; T</code></pre></figure>
+end</code></pre></figure>
 <h3 id="propagating-resultt-e-with">Propagating <code>Result[T, E]</code> with <code>?</code><a class="wiki-h-anchor" href="#propagating-resultt-e-with" aria-label="Section link: Propagating Result[T, E] with ?">#</a></h3>
 <p>Applying postfix <code>?</code> to a <code>Result[T, E]</code> expression inside a function returning <code>Result[U, E]</code>:</p>
 <ol>
@@ -297,17 +305,22 @@ def div_pipeline(x: I64, y: I64, z: I64) -&gt; Result[I64, String]
   Result[I64, String].ok(b * 2)
 end</code></pre></figure>
 <p>The compiler verifies that the enclosing function returns a matching enum with an <code>err(E)</code> variant whose error type <code>E</code> matches the operand's error type. Any user-defined enum with single-payload <code>ok(T)</code> and <code>err(E)</code> variants works with <code>?</code> under the same rule.</p>
-<h3 id="propagating-optionals-t-with">Propagating Optionals (<code>T?</code>) with <code>?</code><a class="wiki-h-anchor" href="#propagating-optionals-t-with" aria-label="Section link: Propagating Optionals (T?) with ?">#</a></h3>
-<p>Postfix <code>?</code> also works on nullable <code>T?</code> values inside any function returning an optional <code>U?</code>:</p>
-<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>def add_opts(a: I64?, b: I64?) -&gt; I64?
-  x = a?
-  y = b?
-  x + y
-end</code></pre></figure>
+<h3 id="error-conversion--optional-interop-with">Error Conversion &amp; Optional Interop with <code>?</code><a class="wiki-h-anchor" href="#error-conversion--optional-interop-with" aria-label="Section link: Error Conversion &amp; Optional Interop with ?">#</a></h3>
+<p>When the operand's error type <code>LowErr</code> differs from the enclosing function's return error type <code>HighErr</code>, <code>?</code> converts automatically in priority order:</p>
+<ol>
+<li><code>e.into()</code> returning <code>HighErr</code> (<code>@[nogc]</code> checked).</li>
+<li>A visible single-argument function <code>from(e: LowErr) -&gt; HighErr</code> (ambiguous imports rejected; <code>@[nogc]</code> checked).</li>
+<li><code>e.to_string()</code> when <code>HighErr</code> is <code>String</code>.</li>
+<li>Unambiguous single-payload variant wrapping on an <code>enum</code> <code>HighErr</code> (ambiguous multiple variants of <code>LowErr</code> rejected).</li>
+<li><code>Interface</code> coercion when <code>HighErr</code> is an <code>Interface</code> satisfied by <code>LowErr</code>.</li>
+</ol>
+<h3 id="propagating-optionals-t-and-resultt-e-with">Propagating Optionals (<code>T?</code>) and <code>Result[T, E]?</code> with <code>?</code><a class="wiki-h-anchor" href="#propagating-optionals-t-and-resultt-e-with" aria-label="Section link: Propagating Optionals (T?) and Result[T, E]? with ?">#</a></h3>
+<p>Postfix <code>?</code> also works with nullable types:</p>
 <ul>
-<li>If the value is non-<code>nil</code>, <code>expr?</code> unwraps it to <code>T</code>.</li>
-<li>If the value is <code>nil</code>, all pending <code>defer</code> and <code>with_arena</code> cleanups run in LIFO order and the enclosing function immediately returns <code>nil</code>.</li>
-<li>Using <code>?</code> on <code>T?</code> inside a function that does not return an optional <code>U?</code>, or inside a <code>defer</code> block (which also forbids <code>break</code>, <code>next</code>, and <code>return</code>), is a compile-time error.</li>
+<li><code>T?</code> inside a function returning <code>U?</code>: unwraps non-<code>nil</code> values or runs cleanups and returns <code>nil</code>.</li>
+<li><code>T?</code> inside a function returning <code>Result[U, String]</code>: unwraps non-<code>nil</code> values or returns <code>Result[U, String].err("unexpected nil")</code>.</li>
+<li><code>Result[T, E]?</code> inside a function returning <code>U?</code>: propagates <code>nil</code> or <code>.err(_)</code> as <code>nil</code>, or unwraps <code>.ok(v)</code> to <code>v</code>.</li>
+<li>Using <code>?</code> inside a <code>defer</code> block (which also forbids <code>break</code>, <code>next</code>, and <code>return</code>) is a compile-time error.</li>
 </ul>
 <hr>
 <p>Next: <a href="/wiki/standard-library/">Standard Library</a></p>
@@ -331,9 +344,11 @@ end</code></pre></figure>
 <a class="hllib-toc-item" href="#explicit-conformance--interface">Explicit Conformance (&lt; Interface)</a>
 <a class="hllib-toc-item" href="#constrained-type-parameters-t-bound">Constrained Type Parameters ([T: Bound])</a>
 <a class="hllib-toc-item" href="#how-satisfaction-is-verified">How Satisfaction Is Verified</a>
+<a class="hllib-toc-item" href="#runtime-interface-dispatch">Runtime Interface Dispatch</a>
 <a class="hllib-toc-sec" href="#4-resultt-e--postfix--error-propagation">4. Result[T, E] &amp; Postfix ? Error Propagation</a>
 <a class="hllib-toc-item" href="#propagating-resultt-e-with">Propagating Result[T, E] with ?</a>
-<a class="hllib-toc-item" href="#propagating-optionals-t-with">Propagating Optionals (T?) with ?</a>
+<a class="hllib-toc-item" href="#error-conversion--optional-interop-with">Error Conversion &amp; Optional Interop with ?</a>
+<a class="hllib-toc-item" href="#propagating-optionals-t-and-resultt-e-with">Propagating Optionals (T?) and Result[T, E]? with ?</a>
 </div>
     </aside>
   </div>

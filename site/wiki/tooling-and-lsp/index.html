@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tooling and LSP — H Wiki</title>
-  <meta name="description" content="Using hlc CLI flags, hlpkg dependency management with hllibs, hlfmt, hldoc, hlcheck, and the hl-lsp language server.">
+  <meta name="description" content="Using hlc CLI flags, hlpkg dependency management with hllibs, hlfmt, hl-bindgen-cpp, hl-bindgen-v, hlcheck, and the hl-lsp language server.">
   <meta name="theme-color" content="#c91843">
   <link rel="canonical" href="https://h-lang.dev/wiki/tooling-and-lsp/">
   <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
@@ -22,7 +22,7 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://h-lang.dev/wiki/tooling-and-lsp/">
   <meta property="og:title" content="Tooling and LSP — H Wiki">
-  <meta property="og:description" content="Using hlc CLI flags, hlpkg dependency management with hllibs, hlfmt, hldoc, hlcheck, and the hl-lsp language server.">
+  <meta property="og:description" content="Using hlc CLI flags, hlpkg dependency management with hllibs, hlfmt, hl-bindgen-cpp, hl-bindgen-v, hlcheck, and the hl-lsp language server.">
   <meta property="og:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
@@ -31,7 +31,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:url" content="https://h-lang.dev/wiki/tooling-and-lsp/">
   <meta name="twitter:title" content="Tooling and LSP — H Wiki">
-  <meta name="twitter:description" content="Using hlc CLI flags, hlpkg dependency management with hllibs, hlfmt, hldoc, hlcheck, and the hl-lsp language server.">
+  <meta name="twitter:description" content="Using hlc CLI flags, hlpkg dependency management with hllibs, hlfmt, hl-bindgen-cpp, hl-bindgen-v, hlcheck, and the hl-lsp language server.">
   <meta name="twitter:image" content="https://h-lang.dev/og-preview.png?v=2">
   <meta name="twitter:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
   <script>
@@ -266,11 +266,11 @@
 </tr>
 <tr>
 <td style="text-align:left"><code>--emit-c</code></td>
-<td style="text-align:left">Emit a standalone ISO C11 snapshot of the checked compiler subset (used to regenerate <code>bootstrap/hlc_seed.c</code> and <code>bootstrap/hlc_seed_nollvm.c</code>; does not lower inline <code>asm</code>, <code>global_asm</code>, <code>naked</code> functions, cross-ABI <code>callconv</code>, or hardware atomics)</td>
+<td style="text-align:left">Emit a standalone ISO C11 snapshot of the checked compiler subset (used to regenerate <code>bootstrap/hlc_seed.c</code> and <code>bootstrap/hlc_seed_nollvm.c</code>; rejects <code>Simd[T, N]</code>, inline <code>asm</code>, <code>global_asm</code>, <code>naked</code> functions, cross-ABI <code>callconv</code>, hardware atomics, and runtime <code>Interface</code> dispatch)</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>--emit-c-header &lt;path&gt;</code></td>
-<td style="text-align:left">Emit a C11 <code>.h</code> header matching emitted native object symbols (omits payload enums and <code>class</code>es)</td>
+<td style="text-align:left">Emit a C11 <code>.h</code> header matching emitted native object symbols (emits C <code>: width</code> / <code>: 0</code> bitfields; omits <code>priv</code> top-level items, payload enums, and <code>class</code>es)</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>--runtime &lt;path&gt;</code></td>
@@ -330,7 +330,7 @@ hlfmt --write src/main.hln src/util.hln
 hlfmt --check compiler/*.hln std/*.hln</code></pre></figure>
 <h3 id="formatting-rules">Formatting Rules<a class="wiki-h-anchor" href="#formatting-rules" aria-label="Section link: Formatting Rules">#</a></h3>
 <ul>
-<li><strong>Indentation:</strong> 2 spaces per block level (<code>def</code>, <code>mut def</code>, <code>@[...] def</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>if</code>/<code>elsif</code>/<code>else</code>, <code>unless</code>, <code>while</code>, <code>for</code>, <code>do ... end</code>); bodyless <code>def</code> signatures inside <code>interface</code> stay unindented.</li>
+<li><strong>Indentation:</strong> 2 spaces per block level (<code>def</code>, <code>priv def</code>, <code>mut def</code>, <code>@[...] def</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>if</code>/<code>elsif</code>/<code>else</code>, <code>unless</code>, <code>while</code>, <code>for</code>, <code>do ... end</code>); bodyless <code>def</code> signatures inside <code>interface</code> stay unindented.</li>
 <li><strong><code>match</code> alignment:</strong> <code>when</code> and <code>else</code> arms align with their enclosing <code>match</code>, while arm bodies indent one level deeper.</li>
 <li><strong>Multi-line continuation:</strong> Lines starting with <code>.</code> or <code>&amp;.</code> indent one extra level, trailing <code>\</code> continuations indent the next line, and open <code>( ... )</code>, <code>[ ... ]</code>, or <code>{ ... }</code> groups indent inner lines by bracket nesting depth.</li>
 <li><strong>String/comment awareness:</strong> Token scanning ignores keywords inside strings, character literals, and <code>#</code> comments, preserves single-line closures (<code>fn(x: I64) -&gt; I64 do x * 2 end</code>), and rejects unknown <code>--flags</code>.</li>
@@ -441,7 +441,7 @@ hlfmt --check compiler/*.hln std/*.hln</code></pre></figure>
 <hr>
 <h2 id="8-binding-generators--standalone-apps">8. Binding Generators &amp; Standalone Apps<a class="wiki-h-anchor" href="#8-binding-generators--standalone-apps" aria-label="Section link: 8. Binding Generators &amp; Standalone Apps">#</a></h2>
 <h3 id="c-binding-generator-hl-bindgen-cpp">C++ Binding Generator (<code>hl-bindgen-cpp</code>)<a class="wiki-h-anchor" href="#c-binding-generator-hl-bindgen-cpp" aria-label="Section link: C++ Binding Generator (hl-bindgen-cpp)">#</a></h3>
-<p><code>tools/hl_bindgen_cpp.hln</code> (<code>hl-bindgen-cpp</code>) generates <code>extern "C"</code> C++17 shims and H wrapper bindings:</p>
+<p><code>tools/hl_bindgen_cpp.hln</code> (<code>hl-bindgen-cpp</code>) generates <code>extern "C"</code> C++17 shims and H wrapper bindings (mapping POD C++ structs with <code>: width</code> and <code>: 0</code> bitfields to <code>@[repr(C)]</code> H structs):</p>
 <figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">Bash</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre"><code>hl-bindgen-cpp &lt;header.hpp&gt; \
   --out-cpp &lt;shim.cpp&gt; \
   --out-hl &lt;bindings.hln&gt; \

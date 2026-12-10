@@ -55,7 +55,7 @@ const g_calc_vtbl: ICalcVtbl = ICalcVtbl.new(&plugin_calc)
 | `Bool` | `bool` (`_Bool`) | 1-bit LLVM `i1` with `zeroext` in C ABI parameters and returns |
 | `Ptr[T]` / `Ptr[T]?` | `T*` (non-null / nullable) | Target-sized pointer (8 bytes on 64-bit, NPO for `Ptr[T]?`) |
 | `Ptr[Void]` / `Ptr[Void]?` | `void*` | Opaque handle |
-| `@[repr(C)] struct S` | `struct S` | Preserves field declaration order and natural C alignment |
+| `@[repr(C)] struct S` | `struct S` | Preserves field declaration order, natural C alignment, and `: width` / `: 0` C bitfields |
 | `@[nogc] Fn(A) -> R` | `R (*)(A)` | Raw C function pointer; `Fn` params in `extern "C"` default to raw function pointers |
 | `@[nogc] Fn(A, ...) -> R` | `R (*)(A, ...)` | Variadic raw C function pointer (requires `@[nogc]` and at least one fixed parameter) |
 | `VaList` | `va_list` | Opaque C variadic cursor (`char*` on Windows, `[1 x __va_list_tag]` on `x86_64` SysV64, 32-byte `struct.__va_list` on Linux `aarch64`) |
@@ -98,7 +98,7 @@ Pass object files (`.o`/`.obj`), static archives (`.a`/`.lib`), assembly files (
 
 ### Native Object Headers, Symbol Prefixing, & Freestanding DLLs
 
-- **`--emit-c-header <path.h>`:** Emits a C11 header declaring `@[repr(C)]` structs/unions, scalar enums, scalar `const` values, non-NPO `HlOpt_*` optionals, and `extern` function prototypes (including `@[export]` aliases) matching the emitted native object symbols. GC `class` types and payload enums are omitted from the generated header.
+- **`--emit-c-header <path.h>`:** Emits a C11 header declaring public `@[repr(C)]` structs/unions (including `: width` and `: 0` bitfields), scalar enums, scalar `const` values, non-NPO `HlOpt_*` optionals, and `extern` function prototypes (including `@[export]` aliases) matching the emitted native object symbols. `priv` declarations, GC `class` types, and payload enums are omitted from the generated header.
 - **`--symbol-prefix <pfx>`:** Prefixes non-`extern`, non-`@[export]` LLVM functions and globals (aside from `main` / `__hl_user_main`) so multiple freestanding `.o`/`.obj` compilation units can link together without helper collisions.
 - **Freestanding Windows PE DLLs:** Combining `--shared --no-gc --freestanding` with a Windows MSVC target passes `/DLL /NODEFAULTLIB` to `link.exe` / `lld-link`, alongside optional `--def <file.def>` and `-e` / `--entry <sym>`. Under `--freestanding` on Windows targets (`x86_64`, `i686`, `aarch64`), `hlc` automatically emits a weak hidden `_fltused` symbol (`linkonce_odr hidden global i32 1`, retained via `llvm.compiler.used`) if user code does not define `_fltused`.
 
@@ -108,7 +108,7 @@ Pass object files (`.o`/`.obj`), static archives (`.a`/`.lib`), assembly files (
 
 C++ classes, templates, and exceptions cannot be called directly across a plain C ABI without handling name mangling, `this` pointers, and stack unwinding. The H tool `tools/hl_bindgen_cpp.hln` (`hl-bindgen-cpp`) reads a C++ header and writes the wrapper. It is not a full C++ compiler. The header it is tested against, `examples/cpp_real_header/ledger.hpp`, uses a namespace, a class, an overload, an `enum class`, `std::string`, and an exception. Inheritance and arbitrary standard-library types are outside that test. For a supported header, it generates:
 
-1. A C++17 `extern "C"` shim (`.cpp`) wrapping namespaces, `struct`/`class` constructors, destructors, `static` and instance methods, overloaded methods/functions, `enum`/`enum class`, `std::string`/`std::string_view`, and explicitly annotated single-parameter template functions inside `try`/`catch` guards (supporting `--abi itanium|msvc` and `--dll` export macros).
+1. A C++17 `extern "C"` shim (`.cpp`) wrapping namespaces, POD `struct` types (including `: width` and `: 0` bitfields emitted as `@[repr(C)]` H structs), `class` constructors, destructors, `static` and instance methods, overloaded methods/functions, `enum`/`enum class`, `std::string`/`std::string_view`, and explicitly annotated single-parameter template functions inside `try`/`catch` guards (supporting `--abi itanium|msvc` and `--dll` export macros; global unnamespaced free functions use `hlcpp_` shim names to avoid linkage conflicts with the C++ header).
 2. An H binding module (`.hln`) with `extern "C"` declarations, enum definitions + raw mappers, error inspection helpers, and wrapper `class`es.
 
 ### Header Directives & CLI Usage

@@ -217,7 +217,7 @@ import thread</code></pre></figure>
 </tr>
 <tr>
 <td style="text-align:left"><code>std/result</code></td>
-<td style="text-align:left">Generic <code>Result[T, E]</code> enum and combinators (<code>is_ok</code>, <code>is_err</code>, <code>unwrap_or</code>)</td>
+<td style="text-align:left">Generic <code>Result[T, E]</code> enum, <code>@[nogc]</code> helpers (<code>is_ok</code>, <code>is_err</code>, <code>unwrap_or</code>, <code>ok</code>, <code>err_val</code>, <code>ok_or</code>, <code>expect</code>), and closure combinators (<code>map</code>, <code>map_err</code>, <code>and_then</code>, <code>or_else</code>)</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>std/test</code></td>
@@ -524,12 +524,26 @@ import thread</code></pre></figure>
   ok(T)
   err(E)
 end</code></pre></figure>
+<h3 id="nogc-core-helpers"><code>@[nogc]</code> Core Helpers<a class="wiki-h-anchor" href="#nogc-core-helpers" aria-label="Section link: @[nogc] Core Helpers">#</a></h3>
 <ul>
 <li><code>is_ok[T, E](r: Result[T, E]) -&gt; Bool</code></li>
 <li><code>is_err[T, E](r: Result[T, E]) -&gt; Bool</code></li>
 <li><code>unwrap_or[T, E](r: Result[T, E], fallback: T) -&gt; T</code></li>
+<li><code>ok[T, E](r: Result[T, E]) -&gt; T?</code></li>
+<li><code>err_val[T, E](r: Result[T, E]) -&gt; E?</code></li>
+<li><code>ok_or[T, E](opt: T?, err: E) -&gt; Result[T, E]</code></li>
+<li><code>expect[T, E](r: Result[T, E], msg: String) -&gt; T</code> — panics with <code>msg</code> if <code>.err(_)</code></li>
 </ul>
-<p>Integrates directly with the postfix <code>?</code> error propagation operator. See <a href="/wiki/generics-and-interfaces/">Generics and Interfaces</a>.</p>
+<h3 id="combinators">Combinators<a class="wiki-h-anchor" href="#combinators" aria-label="Section link: Combinators">#</a></h3>
+<ul>
+<li><code>unwrap_or_else[T, E](r: Result[T, E], f: Fn(E) -&gt; T) -&gt; T</code></li>
+<li><code>ok_or_else[T, E](opt: T?, f: Fn() -&gt; E) -&gt; Result[T, E]</code></li>
+<li><code>map[T, E, U](r: Result[T, E], f: Fn(T) -&gt; U) -&gt; Result[U, E]</code></li>
+<li><code>map_err[T, E, F](r: Result[T, E], f: Fn(E) -&gt; F) -&gt; Result[T, F]</code></li>
+<li><code>and_then[T, E, U](r: Result[T, E], f: Fn(T) -&gt; Result[U, E]) -&gt; Result[U, E]</code></li>
+<li><code>or_else[T, E, F](r: Result[T, E], f: Fn(E) -&gt; Result[T, F]) -&gt; Result[T, F]</code></li>
+</ul>
+<p>Integrates directly with postfix <code>?</code> propagation and automatic error conversion (<code>into</code>, <code>from</code>, <code>to_string</code>, enum wrap, <code>Interface</code>, <code>Result[T, E]?</code>, and <code>T?</code>). See <a href="/wiki/generics-and-interfaces/">Generics and Interfaces</a>.</p>
 <hr>
 <h2 id="stdtest"><code>std/test</code><a class="wiki-h-anchor" href="#stdtest" aria-label="Section link: std/test">#</a></h2>
 <p>Used by <code>hlc test</code> harnesses and user test files (<code>*_test.hln</code>). Tracks global check and failure counters:</p>
@@ -895,6 +909,8 @@ end</code></pre></figure>
 <a class="hllib-toc-item" href="#open-addressing-hash-tables">Open-Addressing Hash Tables</a>
 <a class="hllib-toc-item" href="#generic-equality-based-collections">Generic Equality-Based Collections</a>
 <a class="hllib-toc-sec" href="#stdresult">std/result</a>
+<a class="hllib-toc-item" href="#nogc-core-helpers">@[nogc] Core Helpers</a>
+<a class="hllib-toc-item" href="#combinators">Combinators</a>
 <a class="hllib-toc-sec" href="#stdtest">std/test</a>
 <a class="hllib-toc-sec" href="#stdenv">std/env</a>
 <a class="hllib-toc-sec" href="#stdtime">std/time</a>

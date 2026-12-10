@@ -1,3 +1,10 @@
+h-lang (0.4.0~RC1-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.4.0~RC1: lexical with_arena lifetime tracking, BIBOP/TLAB GC and
+    stdlib/compiler updates with bug fixes.
+
+ -- @MAINTAINER@  Thu, 10 Dec 2026 02:45:00 -0600
+
 h-lang (0.3.4-1~ppa1~noble1) noble; urgency=medium
 
   * Release H 0.3.4 with hlpkg commands, UNIX man pages, and compiler,

@@ -21,18 +21,20 @@ The following table documents the LLVM IR representation emitted by `hlc` on 64-
 | `Slice[T]` | `{ ptr, i64 }` | 16 bytes | Non-owning view `{ ptr, len }` |
 | `Array[T]` | `ptr` | 8 bytes | Pointer to 24-byte GC-allocated `HlArray { data: ptr, len: i64, cap: i64 }` (`hl_array_new_atomic` backs scalar-only element arrays; pointers/`len`/`cap` shrink on 32-bit targets) |
 | `StaticArray[T, N]` | `[N x T]` | `N * sizeof(T)` | Inline unboxed fixed-size array |
+| `Simd[T, N]` | `<N x T>` | Vector ABI size | First-class SIMD vector (`Bool`, ints, `F32`, `F64`; power-of-two `1 <= N <= 64`; LLVM only) |
 | `Ptr[T]` | `ptr` | 8 bytes | Non-nullable raw pointer |
 | `Arena` | `ptr` | 8 bytes | Pointer to `HlArena` bump allocator header |
-| `struct S` | `%S = type { ... }` | Sum of aligned fields | Unboxed inline value (`@[repr(C)]` preserves C field order; `@[packed]` sets 1-byte alignment; `@[align(N)]` pads size to a multiple of `N`) |
-| `union U` | `%U = type { [M x iN] }` | Largest field aligned to max field align | Unboxed C-ABI untagged overlay (all fields at byte offset `0`; no C bitfields) |
+| `struct S` | `%S = type { ... }` | Sum of aligned fields | Unboxed inline value (supports `: width` / `: 0` bitfields, `@[repr(C)]`, `@[packed]`, `@[align(N)]`) |
+| `union U` | `%U = type { [M x iN] }` | Largest field aligned to max field align | Unboxed C-ABI untagged overlay (all fields start at offset `0`; supports `: width` bitfields) |
+| `Interface` | `{ ptr, ptr }` | 16 bytes | Runtime dispatch fat pointer `{ data_ptr, vtable_ptr }` (`class` or `&val` zero-alloc; value `struct`/`union`/`enum` GC-boxed outside `@[nogc]`) |
 | `class C` | `ptr` | 8 bytes | Pointer to a `%C = type { ... }` object from `hl_gc_alloc_atomic` (scalar fields), `hl_gc_alloc_typed` (<= 64-word bitmask), or `hl_gc_alloc` (rejected under `--no-gc`) |
 | Simple `enum` | `i32` (default) | 4 bytes (or `@[repr(...)]` width) | 0-based variant tag (or explicit integer values under `@[repr(U8..Usize|I8..Isize)]`) |
 | Payload `enum` | `{ i32, ... }` | Tag + aligned payload | `i32` tag plus payload storage sized and aligned to the largest payload variant |
 | `@[nogc] Fn(...) -> R` | `ptr` | 8 bytes | Direct C-ABI function pointer (optionally variadic with `...`) |
 | `VaList` | Target ABI (`ptr`, `[1 x __va_list_tag]`, or `struct.__va_list`) | 8 / 24 / 32 bytes | `ptr` (8B/4B) on Windows/macOS/32-bit; 24B `[1 x { i32, i32, ptr, ptr }]` with param pointer decay on `x86_64` SysV64; 32B `{ ptr, ptr, ptr, i32, i32 }` on Linux `aarch64` |
 | `Fn(...) -> R` | `{ ptr, ptr }` | 16 bytes | Fat closure `{ fn_ptr, env_ptr }`; `fn_ptr` takes hidden `env_ptr` as arg 0 |
-| `T?` (NPO eligible) | `ptr` | 8 bytes | Null-Pointer Optimization (`null` represents `nil`) |
-| `T?` (non-NPO) | `{ i1, T }` | `align(T) + sizeof(T)` | Explicit presence flag + inner payload |
+| `T?` (NPO eligible) | `ptr` | 8 bytes | Null-Pointer Optimization (`null` represents `nil`; `Ptr`, `class`, `Array`, `Arena`) |
+| `T?` (non-NPO) | `{ i1, T }` | `align(T) + sizeof(T)` | Explicit presence flag + inner payload (scalars, structs, `Fn`, `Interface`) |
 
 ---
 
@@ -243,13 +245,14 @@ Functions and methods annotated with `@[nogc]` are statically checked so that fu
 2. **Class instantiation:** Calling `ClassName.new(...)` (which invokes `hl_gc_alloc`).
 3. **GC string operations:** String interpolation (`"#{...}"`), `String` concatenation (`+`), `String.from_cstr(...)`, `String.from_bytes(...)`, and `Slice[U8].to_string`. (Plain string literals in `.rodata`, `Embed.bytes`/`Embed.str`, `s.len`, `s.cstr`, `s.slice(a, b)`, and `s[i]` are all `@[nogc]`.)
 4. **GC collection allocations:** Heap `Array` literals (`[1, 2, 3]` without a `StaticArray[T, N]` type annotation), `Array[T].new()`, and `arr.push(...)`. (Use `StaticArray[T, N]`, `arena.alloc_slice[T](n)`, or `Heap.alloc_slice[T](n)` instead; reading `arr.len`, `arr.cap`, `arr[i]`, and `arr.pop()` does not allocate.)
-5. **Capturing closures:** Any `fn(...) do ... end` closure that captures outer local variables (since its environment struct is allocated via `hl_gc_alloc`). Stateless closures with `@[nogc]` bodies, `&nogc_fn` function pointers, and inlined `do |x| ... end` blocks (`each`, `times`, `yield`) are all permitted in `@[nogc]`.
+5. **Escaping closures & value interface boxing:** Outside `@[nogc]`, capturing closures allocate their environment via `hl_gc_alloc` and converting a value `struct`/`union`/`enum` directly to an `Interface` allocates a GC box. Inside `@[nogc]`, `--no-gc`, and `--freestanding`, non-escaping capturing closures stack-allocate their environment (`alloca`) under `compiler/region.hln` lifetime checks (cannot return, enter globals/heap objects, or outlive loops/outer blocks), and interfaces require a `class` (outside `--no-gc`) or pointer `&val` (`Ptr[Struct|Union|Enum]`) for zero allocation. Stateless closures with `@[nogc]` bodies, `&nogc_fn` pointers, and inlined `do |x| ... end` blocks are always `@[nogc]`.
 
 ### Closure ABI & Auto-Boxing
 
 - A `@[nogc] Fn(A) -> R` is an 8-byte raw function pointer with signature `(A) -> R`, directly ABI-compatible with C function pointers.
-- A general `Fn(A) -> R` is a 16-byte struct `{ fn_ptr: Ptr[Void], env_ptr: Ptr[Void]? }` whose `fn_ptr` accepts `(env_ptr: Ptr[Void]?, A) -> R`.
+- A general `Fn(A) -> R` is a 16-byte struct `{ fn_ptr: Ptr[Void], env_ptr: Ptr[Void]? }` whose `fn_ptr` accepts `(env_ptr: Ptr[Void]?, A) -> R` (where `env_ptr` points to either a GC-allocated capture struct outside `@[nogc]`, a stack `alloca` in non-escaping `@[nogc]` closures, or `null` for wrapped stateless functions).
 - When a raw `@[nogc] Fn(A) -> R` is passed where a general `Fn(A) -> R` is expected, `coerce_val` automatically synthesizes a lightweight wrapper thunk (`__hl_raw_thunk_N`) that discards the `env_ptr` argument and forwards to the raw function pointer, returning `{ thunk_ptr, null }`.
+- Passing a closure into a `@[nogc]` `Fn` parameter rejects any captured GC-allocating body at the call site.
 
 ---
 

@@ -21,9 +21,11 @@ enum TypeKind
   array_t
   slice_t
   static_array_t
+  simd_t
   fn_t
   opt_t
   named_t
+  iface_t
 end
 
 class TypeRef
@@ -31,6 +33,7 @@ class TypeRef
   name: String
   inner: TypeRef?
   arr_len: U64
+  arr_len_expr: Expr?
   fn_params: Array[TypeRef]
   fn_ret: TypeRef?
   fn_nogc: Bool
@@ -49,6 +52,7 @@ class TypeRef
     @fn_ret: TypeRef?,
     @fn_nogc: Bool
   )
+    @arr_len_expr = nil
     @fn_callconv = ""
     @fn_variadic = false
     @mod_alias = ""
@@ -106,6 +110,34 @@ def type_static_array(inner: TypeRef, n: U64) -> TypeRef
   TypeRef.new(TypeKind.static_array_t, "", inner, n, Array[TypeRef].new(), nil, false)
 end
 
+def type_static_array_expr(inner: TypeRef, n_expr: Expr) -> TypeRef
+  t = TypeRef.new(TypeKind.static_array_t, "", inner, 0, Array[TypeRef].new(), nil, false)
+  t.arr_len_expr = n_expr
+  t
+end
+
+def type_simd(inner: TypeRef, n: U64) -> TypeRef
+  TypeRef.new(TypeKind.simd_t, "", inner, n, Array[TypeRef].new(), nil, false)
+end
+
+def type_simd_expr(inner: TypeRef, n_expr: Expr) -> TypeRef
+  t = TypeRef.new(TypeKind.simd_t, "", inner, 0, Array[TypeRef].new(), nil, false)
+  t.arr_len_expr = n_expr
+  t
+end
+
+def type_iface_mod(name: String, mod_id: I32) -> TypeRef
+  t = TypeRef.new(TypeKind.iface_t, name, nil, 0, Array[TypeRef].new(), nil, false)
+  t.resolved_mod = mod_id
+  t
+end
+
+def type_iface_qual(mod_alias: String, name: String) -> TypeRef
+  t = TypeRef.new(TypeKind.iface_t, name, nil, 0, Array[TypeRef].new(), nil, false)
+  t.mod_alias = mod_alias
+  t
+end
+
 def norm_callconv(cc: String) -> String
   if cc == "c" or cc == "C"
     return ""
@@ -138,7 +170,7 @@ def type_eql(a: TypeRef, b: TypeRef) -> Bool
   if a.kind != b.kind
     return false
   end
-  if a.kind == TypeKind.named_t
+  if a.kind == TypeKind.named_t or a.kind == TypeKind.iface_t
     if a.name != b.name or a.type_args.len != b.type_args.len
       return false
     end
@@ -157,7 +189,10 @@ def type_eql(a: TypeRef, b: TypeRef) -> Bool
     end
     return true
   end
-  if a.kind == TypeKind.static_array_t
+  if a.kind == TypeKind.static_array_t or a.kind == TypeKind.simd_t
+    if a.arr_len_expr != nil or b.arr_len_expr != nil
+      return false
+    end
     if a.arr_len != b.arr_len
       return false
     end
@@ -331,6 +366,12 @@ def type_mangle(t: TypeRef) -> String
       return "SArr_#{type_mangle(inn)}_#{t.arr_len}"
     end
     "SArr"
+  when .simd_t
+    inn = t.inner
+    if inn != nil
+      return "Simd_#{type_mangle(inn)}_#{t.arr_len}"
+    end
+    "Simd"
   when .opt_t
     inn = t.inner
     if inn != nil
@@ -358,7 +399,7 @@ def type_mangle(t: TypeRef) -> String
       s = "#{s}_R_#{type_mangle(r)}"
     end
     s
-  when .named_t
+  when .named_t, .iface_t
     base = t.name
     if t.mod_alias.len > 0 and t.resolved_mod < 0
       base = "#{t.mod_alias}_#{t.name}"
@@ -402,6 +443,12 @@ def type_mangle_unique(t: TypeRef) -> String
       return "SArr_#{type_mangle_unique(inn)}_#{t.arr_len}"
     end
     "SArr"
+  when .simd_t
+    inn = t.inner
+    if inn != nil
+      return "Simd_#{type_mangle_unique(inn)}_#{t.arr_len}"
+    end
+    "Simd"
   when .opt_t
     inn = t.inner
     if inn != nil
@@ -429,7 +476,7 @@ def type_mangle_unique(t: TypeRef) -> String
       s = "#{s}_R_#{type_mangle_unique(r)}"
     end
     s
-  when .named_t
+  when .named_t, .iface_t
     base = t.name
     if t.resolved_mod >= 0
       base = "m#{t.resolved_mod}_#{t.name}"
@@ -508,7 +555,22 @@ def type_subst(t: TypeRef, names: Array[String], vals: Array[TypeRef]) -> TypeRe
   if t.kind == TypeKind.static_array_t
     inn = t.inner
     if inn != nil
+      ne_sa = t.arr_len_expr
+      if ne_sa != nil
+        return type_static_array_expr(type_subst(inn, names, vals), ne_sa)
+      end
       return type_static_array(type_subst(inn, names, vals), t.arr_len)
+    end
+    return t
+  end
+  if t.kind == TypeKind.simd_t
+    inn = t.inner
+    if inn != nil
+      ne_sm = t.arr_len_expr
+      if ne_sm != nil
+        return type_simd_expr(type_subst(inn, names, vals), ne_sm)
+      end
+      return type_simd(type_subst(inn, names, vals), t.arr_len)
     end
     return t
   end
@@ -806,10 +868,12 @@ class InterfaceDecl
   name: String
   methods: Array[InterfaceMethodSig]
   cfg: CfgExpr?
+  is_priv: Bool
   line: I64
 
   def initialize(@name: String, @methods: Array[InterfaceMethodSig], @line: I64)
     @cfg = nil
+    @is_priv = false
   end
 end
 
@@ -838,8 +902,16 @@ end
 class FieldDecl
   name: String
   ty: TypeRef
+  is_priv: Bool
+  is_bitfield: Bool
+  bit_width: U32
+  bit_width_expr: Expr?
 
   def initialize(@name: String, @ty: TypeRef)
+    @is_priv = false
+    @is_bitfield = false
+    @bit_width = 0
+    @bit_width_expr = nil
   end
 end
 
@@ -851,10 +923,12 @@ class ExternDecl
   is_variadic: Bool
   callconv: String
   cfg: CfgExpr?
+  is_priv: Bool
 
   def initialize(@name: String, @link_name: String, @params: Array[Param], @ret: TypeRef, @is_variadic: Bool)
     @callconv = ""
     @cfg = nil
+    @is_priv = false
   end
 end
 
@@ -863,10 +937,12 @@ class EnumVariantDecl
   payload: Array[TypeRef]
   has_val: Bool
   disc_val: I64
+  disc_expr: Expr?
 
   def initialize(@name: String, @payload: Array[TypeRef])
     @has_val = false
     @disc_val = 0
+    @disc_expr = nil
   end
 end
 
@@ -876,12 +952,14 @@ class EnumDecl
   type_params: Array[TypeParam]
   repr_type: String
   cfg: CfgExpr?
+  is_priv: Bool
   line: I64
 
   def initialize(@name: String, @variants: Array[EnumVariantDecl])
     @type_params = Array[TypeParam].new()
     @repr_type = ""
     @cfg = nil
+    @is_priv = false
     @line = 0
   end
 end
@@ -893,6 +971,7 @@ class FnDecl
   body: Array[Stmt]
   is_nogc: Bool
   is_mut: Bool
+  is_priv: Bool
   is_variadic: Bool
   is_export: Bool
   export_name: String
@@ -906,6 +985,7 @@ class FnDecl
   line: I64
 
   def initialize(@name: String, @params: Array[Param], @ret: TypeRef, @body: Array[Stmt], @is_nogc: Bool, @is_mut: Bool)
+    @is_priv = false
     @is_variadic = false
     @is_export = false
     @export_name = ""
@@ -927,20 +1007,24 @@ class AggDecl
   is_packed: Bool
   is_union: Bool
   align_bytes: U32
+  align_expr: Expr?
   fields: Array[FieldDecl]
   methods: Array[FnDecl]
   type_params: Array[TypeParam]
   interfaces: Array[String]
   cfg: CfgExpr?
+  is_priv: Bool
   line: I64
 
   def initialize(@name: String, @is_class: Bool, @repr_c: Bool, @fields: Array[FieldDecl], @methods: Array[FnDecl])
     @is_packed = false
     @is_union = false
     @align_bytes = 0
+    @align_expr = nil
     @type_params = Array[TypeParam].new()
     @interfaces = Array[String].new()
     @cfg = nil
+    @is_priv = false
     @line = 0
   end
 end
@@ -1111,9 +1195,15 @@ class Expr
   cl_body: Array[Stmt]
   cl_nogc: Bool
   cl_inferred_nogc: Bool
+  cl_body_nogc: Bool
+  cl_stack_env: Bool
   inferred_ty: TypeRef?
   resolved_sym: String
   resolved_fn_id: I32
+  try_conv_kind: String
+  try_conv_fn: String
+  try_conv_fn_id: I32
+  try_err_ty: TypeRef?
   mod_alias: String
   field_names: Array[String]
   line: I64
@@ -1146,9 +1236,15 @@ class Expr
   )
     @type_args = Array[TypeRef].new()
     @cl_inferred_nogc = false
+    @cl_body_nogc = false
+    @cl_stack_env = false
     @inferred_ty = nil
     @resolved_sym = ""
     @resolved_fn_id = -1
+    @try_conv_kind = ""
+    @try_conv_fn = ""
+    @try_conv_fn_id = -1
+    @try_err_ty = nil
     @mod_alias = ""
     @field_names = Array[String].new()
   end
@@ -1318,12 +1414,14 @@ class GlobalDecl
   ty: TypeRef
   has_ty: Bool
   is_const: Bool
+  is_priv: Bool
   is_export: Bool
   export_name: String
   export_aliases: Array[String]
   is_extern: Bool
   is_thread_local: Bool
   align_bytes: U32
+  align_expr: Expr?
   visibility: String
   section: String
   is_used: Bool
@@ -1333,12 +1431,14 @@ class GlobalDecl
 
   def initialize(@name: String, @ty: TypeRef, @is_const: Bool)
     @has_ty = true
+    @is_priv = false
     @is_export = false
     @export_name = ""
     @export_aliases = Array[String].new()
     @is_extern = false
     @is_thread_local = false
     @align_bytes = 0
+    @align_expr = nil
     @visibility = ""
     @section = ""
     @is_used = false
@@ -1515,6 +1615,8 @@ end
 
 def clone_fn_decl(fd: FnDecl) -> FnDecl
   nf = FnDecl.new(fd.name, clone_params(fd.params), fd.ret, clone_stmts(fd.body), fd.is_nogc, fd.is_mut)
+  nf.is_priv = fd.is_priv
+  nf.is_variadic = fd.is_variadic
   nf.is_export = fd.is_export
   nf.export_name = fd.export_name
   nf.export_aliases = fd.export_aliases

@@ -35,7 +35,7 @@ For foreign interop (`std/interop/v`, `hl-bindgen-cpp`, and `hl-bindgen-v`), see
 | `std/rand` | OS CSPRNG (`getrandom` on Linux, `arc4random_buf` on macOS/FreeBSD, `BCryptGenRandom` on Windows): `fill_bytes`, `bytes`, `u64`, `hex_token` |
 | `std/process` | CLI args, shell-free `spawn_argv`/`run_argv`/`capture`, piped streaming `spawn_piped`, `exe_path`, `look_path`, `print`/`flush_stdout`, `exit`, and interrupt signal watching |
 | `std/map` | FNV-1a string hash maps (`StrIntMap`, `StrMap`, `StrKeyMap[V]` with `all_keys`), small linear-scan generic `Map[K, V]` / `Set[T]`, and `fnv1a` |
-| `std/result` | Generic `Result[T, E]` enum and combinators (`is_ok`, `is_err`, `unwrap_or`) |
+| `std/result` | Generic `Result[T, E]` enum, `@[nogc]` helpers (`is_ok`, `is_err`, `unwrap_or`, `ok`, `err_val`, `ok_or`, `expect`), and closure combinators (`map`, `map_err`, `and_then`, `or_else`) |
 | `std/test` | Native unit-test assertion library integrated with `hlc test` |
 | `std/env` | Environment variables (`get`, `get_or`, `set`, `unset`), `cwd`, `args`, `os_name`, `arch_name`, and `home_dir` |
 | `std/time` | `@[nogc]` wall-clock and monotonic timers, `sleep_ms`, `Stopwatch`, and UTC calendar `DateTime` |
@@ -301,11 +301,26 @@ enum Result[T, E]
 end
 ```
 
+### `@[nogc]` Core Helpers
+
 - `is_ok[T, E](r: Result[T, E]) -> Bool`
 - `is_err[T, E](r: Result[T, E]) -> Bool`
 - `unwrap_or[T, E](r: Result[T, E], fallback: T) -> T`
+- `ok[T, E](r: Result[T, E]) -> T?`
+- `err_val[T, E](r: Result[T, E]) -> E?`
+- `ok_or[T, E](opt: T?, err: E) -> Result[T, E]`
+- `expect[T, E](r: Result[T, E], msg: String) -> T` — panics with `msg` if `.err(_)`
 
-Integrates directly with the postfix `?` error propagation operator. See [Generics and Interfaces](Generics-and-Interfaces.md).
+### Combinators
+
+- `unwrap_or_else[T, E](r: Result[T, E], f: Fn(E) -> T) -> T`
+- `ok_or_else[T, E](opt: T?, f: Fn() -> E) -> Result[T, E]`
+- `map[T, E, U](r: Result[T, E], f: Fn(T) -> U) -> Result[U, E]`
+- `map_err[T, E, F](r: Result[T, E], f: Fn(E) -> F) -> Result[T, F]`
+- `and_then[T, E, U](r: Result[T, E], f: Fn(T) -> Result[U, E]) -> Result[U, E]`
+- `or_else[T, E, F](r: Result[T, E], f: Fn(E) -> Result[T, F]) -> Result[T, F]`
+
+Integrates directly with postfix `?` propagation and automatic error conversion (`into`, `from`, `to_string`, enum wrap, `Interface`, `Result[T, E]?`, and `T?`). See [Generics and Interfaces](Generics-and-Interfaces.md).
 
 ---
 

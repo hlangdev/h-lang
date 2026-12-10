@@ -25,15 +25,35 @@ class CppMethod
   end
 end
 
+class CppField
+  cpp_ty: String
+  h_name: String
+  is_bitfield: Bool
+  bit_width: I64
+
+  def initialize(@cpp_ty: String, @h_name: String, @is_bitfield: Bool, @bit_width: I64)
+  end
+end
+
 class CppClass
   ns: String
   name: String
   cpp_qual: String
   c_prefix: String
   h_name: String
+  is_struct: Bool
+  has_non_public: Bool
+  is_pod: Bool
+  has_bad_field: Bool
+  fields: Array[CppField]
   methods: Array[CppMethod]
 
   def initialize(@ns: String, @name: String, @cpp_qual: String, @c_prefix: String, @h_name: String)
+    @is_struct = false
+    @has_non_public = false
+    @is_pod = false
+    @has_bad_field = false
+    @fields = Array[CppField].new()
     @methods = Array[CppMethod].new()
   end
 end
@@ -622,6 +642,143 @@ def class_uses_raw_init(cls: CppClass, classes: Array[CppClass], free_fns: Array
   class_needs_val_factory(cls, classes, free_fns)
 end
 
+def cpp_is_type_kw(tok: String) -> Bool
+  tok == "int" or tok == "char" or tok == "short" or tok == "long" or tok == "signed" or tok == "unsigned" or tok == "bool" or tok == "_Bool" or tok == "__int8" or tok == "__int16" or tok == "__int32" or tok == "__int64" or tok == "int8_t" or tok == "uint8_t" or tok == "int16_t" or tok == "uint16_t" or tok == "int32_t" or tok == "uint32_t" or tok == "int64_t" or tok == "uint64_t" or tok == "size_t" or tok == "ssize_t" or tok == "ptrdiff_t"
+end
+
+def cpp_parse_uint_dec(s: String) -> I64
+  t = str.trim(s)
+  if t.len == 0
+    return -1
+  end
+  acc: I64 = 0
+  i: Usize = 0
+  while i < t.len
+    b = t[i]
+    if b < '0' or b > '9'
+      return -1
+    end
+    acc = acc * 10 + (b - '0').to_i64
+    i += 1
+  end
+  acc
+end
+
+def cpp_find_single_colon(s: String) -> I64
+  i: Usize = 0
+  while i < s.len
+    if s[i] == ':'
+      prev_c = (i > 0 and s[i - 1] == ':')
+      next_c = (i + 1 < s.len and s[i + 1] == ':')
+      if !prev_c and !next_c
+        return i.to_i64
+      end
+      if next_c
+        i += 2
+        next
+      end
+    end
+    i += 1
+  end
+  -1
+end
+
+def cpp_parse_field_stmt(raw_stmt: String, fields: Array[CppField]) -> Bool
+  s = collapse_spaces(strip_declspecs(raw_stmt))
+  if s.len == 0
+    return true
+  end
+  if has_keyword_token(s, "static") or has_keyword_token(s, "constexpr") or has_keyword_token(s, "friend") or str.starts_with(s, "using ") or str.starts_with(s, "typedef ")
+    return false
+  end
+  eq_i = find_char(s, '=')
+  if eq_i >= 0
+    s = str.trim(s.slice(0, eq_i.to_usize).to_string)
+  end
+  cpos = cpp_find_single_colon(s)
+  if cpos >= 0
+    lhs_f = str.trim(s.slice(0, cpos.to_usize).to_string)
+    rhs_w = str.trim(s.slice((cpos + 1).to_usize, s.len).to_string)
+    w_val = cpp_parse_uint_dec(rhs_w)
+    if lhs_f.len == 0 or w_val < 0
+      return false
+    end
+    sp = rfind_type_split(lhs_f)
+    if sp < 0
+      fields.push(CppField.new(lhs_f, "_", true, w_val))
+      return true
+    end
+    prefix = str.trim(lhs_f.slice(0, (sp + 1).to_usize).to_string)
+    dtok = str.trim(lhs_f.slice((sp + 1).to_usize, lhs_f.len).to_string)
+    if prefix.len == 0 or cpp_is_type_kw(dtok) or find_char(dtok, ':') >= 0
+      fields.push(CppField.new(lhs_f, "_", true, w_val))
+      return true
+    end
+    fields.push(CppField.new(prefix, sanitize_h_ident(dtok), true, w_val))
+    return true
+  end
+  if find_char(s, '[') >= 0 or find_char(s, '<') >= 0 or find_char(s, ',') >= 0
+    return false
+  end
+  sp2 = rfind_type_split(s)
+  if sp2 < 0
+    return false
+  end
+  prefix2 = str.trim(s.slice(0, (sp2 + 1).to_usize).to_string)
+  dtok2 = str.trim(s.slice((sp2 + 1).to_usize, s.len).to_string)
+  if prefix2.len == 0 or dtok2.len == 0 or cpp_is_type_kw(dtok2)
+    return false
+  end
+  fields.push(CppField.new(prefix2, sanitize_h_ident(dtok2), false, 0))
+  true
+end
+
+def cpp_field_type_to_h(raw_ty: String, enums: Array[CppEnum], cur_ns: String, is_msvc: Bool, is_bf: Bool) -> String
+  if is_cpp_string_type(raw_ty)
+    return ""
+  end
+  en = find_enum(enums, raw_ty, cur_ns)
+  if en != nil
+    if is_bf
+      return cpp_prim_to_h(en.underlying_cpp, is_msvc)
+    end
+    return en.h_name
+  end
+  t = strip_value_cv(raw_ty)
+  if t == "void"
+    return ""
+  end
+  prim = cpp_prim_to_h(raw_ty, is_msvc)
+  if prim != "Ptr[Void]"
+    return prim
+  end
+  if is_cpp_ptr_type(raw_ty) and !is_bf
+    return "Ptr[Void]?"
+  end
+  ""
+end
+
+def finalize_pod_structs(classes: Array[CppClass], enums: Array[CppEnum], is_msvc: Bool) -> Void
+  ci: Usize = 0
+  while ci < classes.len
+    cls = classes[ci]
+    if cls.is_struct and !cls.has_non_public and !cls.has_bad_field and cls.methods.len == 0 and cls.fields.len > 0
+      all_ok = true
+      fi: Usize = 0
+      while fi < cls.fields.len
+        hf = cpp_field_type_to_h(cls.fields[fi].cpp_ty, enums, cls.ns, is_msvc, cls.fields[fi].is_bitfield)
+        if hf.len == 0
+          all_ok = false
+          break
+        end
+        fi += 1
+      end
+      cls.is_pod = all_ok
+    end
+    ci += 1
+  end
+end
+
 def cpp_type_to_h_ex(
   raw: String,
   is_msvc: Bool,
@@ -640,10 +797,20 @@ def cpp_type_to_h_ex(
   end
   vc = find_class_by_raw(classes, raw, cur_ns, false)
   if vc != nil
+    if vc.is_pod
+      return vc.h_name
+    end
     if !is_ret or class_uses_raw_init(vc, classes, free_fns)
       return vc.h_name
     end
     return "Ptr[Void]?"
+  end
+  pc = find_class_by_raw(classes, raw, cur_ns, true)
+  if pc != nil and pc.is_pod
+    if is_ret
+      return "Ptr[#{pc.h_name}]?"
+    end
+    return "Ptr[#{pc.h_name}]"
   end
   prim = cpp_prim_to_h(raw, is_msvc)
   if is_ret and (prim == "Ptr[Void]" or prim == "Ptr[U8]")
@@ -1659,6 +1826,9 @@ def assign_overloads(classes: Array[CppClass], enums: Array[CppEnum], free_fns: 
   while fi < free_fns.len
     f = free_fns[fi]
     key = c_prefixed(f.ns, f.name)
+    if f.ns.len == 0
+      key = "hlcpp_" + f.name
+    end
     idx2: I64 = -1
     si2: Usize = 0
     while si2 < f_seen.len
@@ -1763,6 +1933,9 @@ def parse_header(
             next
           elsif cur_s == "private" or cur_s == "protected"
             cf.in_public = false
+            if cf.cls_idx >= 0
+              classes[cf.cls_idx.to_usize].has_non_public = true
+            end
             stmt_bytes = Array[U8].new()
             i += 1
             next
@@ -1857,6 +2030,7 @@ def parse_header(
         if cname.len > 0
           cls_idx = classes.len.to_i64
           cls = CppClass.new(cur_ns, cname, qual_name(cur_ns, cname), c_prefixed(cur_ns, cname), to_pascal_ident(cname))
+          cls.is_struct = is_struct
           classes.push(cls)
           scopes.push(ScopeFrame.new(ScopeKind.cls_s, cname, cls_idx, is_struct))
         else
@@ -1911,12 +2085,18 @@ def parse_header(
 
       cf = top_class_frame(scopes)
       if cf != nil
+        cls = classes[cf.cls_idx.to_usize]
         if cf.in_public and !is_skipped_member_stmt(stmt) and find_char(stmt, '(') >= 0
-          cls = classes[cf.cls_idx.to_usize]
           msig = parse_sig(stmt, cls.name)
           if msig != nil
             cls.methods.push(msig)
           end
+        elsif cf.in_public and cls.is_struct and find_char(stmt, '(') < 0
+          if !cpp_parse_field_stmt(stmt, cls.fields)
+            cls.has_bad_field = true
+          end
+        elsif !cf.in_public
+          cls.has_non_public = true
         end
         i += 1
         next
@@ -1998,13 +2178,23 @@ def build_c_params_and_call(
       else
         vc = find_class_by_raw(classes, p.cpp_ty, cur_ns, false)
         if vc != nil
-          sig = sig + "void* #{p.name}"
-          call = call + "*static_cast<#{vc.cpp_qual}*>(#{p.name})"
+          if vc.is_pod
+            sig = sig + "#{vc.cpp_qual} #{p.name}"
+            call = call + p.name
+          else
+            sig = sig + "void* #{p.name}"
+            call = call + "*static_cast<#{vc.cpp_qual}*>(#{p.name})"
+          end
         else
           pc = find_class_by_raw(classes, p.cpp_ty, cur_ns, true)
           if pc != nil
-            sig = sig + "void* #{p.name}"
-            call = call + "static_cast<#{pc.cpp_qual}*>(#{p.name})"
+            if pc.is_pod
+              sig = sig + "#{pc.cpp_qual}* #{p.name}"
+              call = call + p.name
+            else
+              sig = sig + "void* #{p.name}"
+              call = call + "static_cast<#{pc.cpp_qual}*>(#{p.name})"
+            end
           else
             sig = sig + "#{p.cpp_ty} #{p.name}"
             call = call + p.name
@@ -2029,8 +2219,18 @@ def cpp_type_to_c_abi_cpp_ex(raw: String, classes: Array[CppClass], enums: Array
   if en != nil
     return en.underlying_cpp
   end
-  vc = find_class_by_raw(classes, raw, cur_ns, true)
+  vc = find_class_by_raw(classes, raw, cur_ns, false)
   if vc != nil
+    if vc.is_pod
+      return vc.cpp_qual
+    end
+    return "void*"
+  end
+  pc = find_class_by_raw(classes, raw, cur_ns, true)
+  if pc != nil
+    if pc.is_pod
+      return "#{pc.cpp_qual}*"
+    end
     return "void*"
   end
   raw
@@ -2097,18 +2297,29 @@ def emit_cpp_fn_body(
   else
     vc = find_class_by_raw(classes, ret_ty, cur_ns, false)
     if vc != nil
-      out = out + "    return static_cast<void*>(new #{vc.cpp_qual}(#{call_expr}));\n"
+      if vc.is_pod
+        out = out + "    return #{call_expr};\n"
+      else
+        out = out + "    return static_cast<void*>(new #{vc.cpp_qual}(#{call_expr}));\n"
+      end
     else
       pc = find_class_by_raw(classes, ret_ty, cur_ns, true)
       if pc != nil
-        out = out + "    return static_cast<void*>(const_cast<#{pc.cpp_qual}*>(#{call_expr}));\n"
+        if pc.is_pod
+          out = out + "    return const_cast<#{pc.cpp_qual}*>(#{call_expr});\n"
+        else
+          out = out + "    return static_cast<void*>(const_cast<#{pc.cpp_qual}*>(#{call_expr}));\n"
+        end
       else
         out = out + "    return #{call_expr};\n"
       end
     end
   end
   z = cpp_zero_ret(ret_ty, enums, cur_ns)
-  if find_class_by_raw(classes, ret_ty, cur_ns, true) != nil
+  vc_z = find_class_by_raw(classes, ret_ty, cur_ns, false)
+  if vc_z != nil and vc_z.is_pod
+    z = "#{vc_z.cpp_qual}{}"
+  elsif find_class_by_raw(classes, ret_ty, cur_ns, true) != nil
     z = "nullptr"
   end
   out = out + "  } catch (const std::exception& e) {\n"
@@ -2154,6 +2365,10 @@ def generate_cpp_shim(
   ci: Usize = 0
   while ci < classes.len
     cls = classes[ci]
+    if cls.is_pod
+      ci += 1
+      next
+    end
     out = out + "HL_CPP_API void #{cls.c_prefix}_delete(void* self) {\n"
     out = out + "  delete static_cast<#{cls.cpp_qual}*>(self);\n"
     out = out + "}\n\n"
@@ -2281,10 +2496,18 @@ def build_h_extern_params(
     pn = sanitize_h_ident(p.name)
     if is_cpp_string_type(p.cpp_ty)
       sig = sig + "#{pn}_ptr: Ptr[U8], #{pn}_len: Usize"
-    elsif find_class_by_raw(classes, p.cpp_ty, cur_ns, true) != nil
-      sig = sig + "#{pn}: Ptr[Void]"
     else
-      sig = sig + "#{pn}: #{cpp_type_to_c_abi_h(p.cpp_ty, is_msvc, enums, cur_ns)}"
+      vc_ep = find_class_by_raw(classes, p.cpp_ty, cur_ns, false)
+      pc_ep = find_class_by_raw(classes, p.cpp_ty, cur_ns, true)
+      if vc_ep != nil and vc_ep.is_pod
+        sig = sig + "#{pn}: #{vc_ep.h_name}"
+      elsif pc_ep != nil and pc_ep.is_pod
+        sig = sig + "#{pn}: Ptr[#{pc_ep.h_name}]"
+      elsif pc_ep != nil
+        sig = sig + "#{pn}: Ptr[Void]"
+      else
+        sig = sig + "#{pn}: #{cpp_type_to_c_abi_h(p.cpp_ty, is_msvc, enums, cur_ns)}"
+      end
     end
     pi += 1
   end
@@ -2337,14 +2560,17 @@ def build_h_call_args(
     end
     if is_cpp_string_type(p.cpp_ty)
       args = args + "#{pn}.cstr, #{pn}.len"
-    elsif find_class_by_raw(classes, p.cpp_ty, cur_ns, false) != nil
-      args = args + "#{pn}.raw"
     else
-      en = find_enum(enums, p.cpp_ty, cur_ns)
-      if en != nil
-        args = args + "to_raw_#{to_snake_ident(en.h_name)}(#{pn})"
+      vc_a = find_class_by_raw(classes, p.cpp_ty, cur_ns, false)
+      if vc_a != nil and !vc_a.is_pod
+        args = args + "#{pn}.raw"
       else
-        args = args + pn
+        en = find_enum(enums, p.cpp_ty, cur_ns)
+        if en != nil
+          args = args + "to_raw_#{to_snake_ident(en.h_name)}(#{pn})"
+        else
+          args = args + pn
+        end
       end
     end
     pi += 1
@@ -2389,10 +2615,42 @@ def emit_h_call_body(
     return "#{indent}from_raw_#{to_snake_ident(en.h_name)}(#{c_fn_name}(#{call_args}))\n"
   end
   vc = find_class_by_raw(classes, ret_ty, cur_ns, false)
-  if vc != nil and class_uses_raw_init(vc, classes, free_fns)
+  if vc != nil and !vc.is_pod and class_uses_raw_init(vc, classes, free_fns)
     return "#{indent}#{vc.h_name}.new(#{c_fn_name}(#{call_args}))\n"
   end
   "#{indent}#{c_fn_name}(#{call_args})\n"
+end
+
+def cpp_ext_ret_to_h(
+  classes: Array[CppClass],
+  enums: Array[CppEnum],
+  ret_ty: String,
+  cur_ns: String,
+  is_msvc: Bool,
+  ret_is_str: Bool
+) -> String
+  if ret_is_str
+    return "Ptr[U8]?"
+  end
+  ext_ret = cpp_type_to_c_abi_h(ret_ty, is_msvc, enums, cur_ns)
+  vc = find_class_by_raw(classes, ret_ty, cur_ns, false)
+  if vc != nil
+    if vc.is_pod
+      return vc.h_name
+    end
+    return "Ptr[Void]"
+  end
+  pc = find_class_by_raw(classes, ret_ty, cur_ns, true)
+  if pc != nil
+    if pc.is_pod
+      return "Ptr[#{pc.h_name}]?"
+    end
+    return "Ptr[Void]?"
+  end
+  if ext_ret == "Ptr[Void]" or ext_ret == "Ptr[U8]"
+    return "#{ext_ret}?"
+  end
+  ext_ret
 end
 
 def generate_hl_bindings(
@@ -2484,6 +2742,23 @@ def generate_hl_bindings(
   ci: Usize = 0
   while ci < classes.len
     cls = classes[ci]
+    if cls.is_pod
+      out = out + "@[repr(C)]\nstruct #{cls.h_name}\n"
+      pfi: Usize = 0
+      while pfi < cls.fields.len
+        pf = cls.fields[pfi]
+        h_fty = cpp_field_type_to_h(pf.cpp_ty, enums, cls.ns, is_msvc, pf.is_bitfield)
+        if pf.is_bitfield
+          out = out + "  #{pf.h_name}: #{h_fty} : #{pf.bit_width}\n"
+        else
+          out = out + "  #{pf.h_name}: #{h_fty}\n"
+        end
+        pfi += 1
+      end
+      out = out + "end\n\n"
+      ci += 1
+      next
+    end
     ctor_count = class_ctor_count(cls)
     use_raw_init = class_uses_raw_init(cls, classes, all_ret_fns)
 
@@ -2496,15 +2771,7 @@ def generate_hl_bindings(
       if m.is_ctor
         out = out + "extern \"C\" def c_#{cls.c_prefix}_#{m.c_name}(#{ext_p}) -> Ptr[Void] = \"#{cls.c_prefix}_#{m.c_name}\"\n"
       else
-        ext_ret = cpp_type_to_c_abi_h(m.ret_ty, is_msvc, enums, cls.ns)
-        if find_class_by_raw(classes, m.ret_ty, cls.ns, false) != nil
-          ext_ret = "Ptr[Void]"
-        elsif find_class_by_raw(classes, m.ret_ty, cls.ns, true) != nil or ext_ret == "Ptr[Void]" or ext_ret == "Ptr[U8]"
-          ext_ret = "#{ext_ret}?"
-        end
-        if ret_is_str
-          ext_ret = "Ptr[U8]?"
-        end
+        ext_ret = cpp_ext_ret_to_h(classes, enums, m.ret_ty, cls.ns, is_msvc, ret_is_str)
         out = out + "extern \"C\" def c_#{cls.c_prefix}_#{m.c_name}(#{ext_p}) -> #{ext_ret} = \"#{cls.c_prefix}_#{m.c_name}\"\n"
       end
       mi += 1
@@ -2585,15 +2852,7 @@ def generate_hl_bindings(
     f = free_fns[fi]
     ret_is_str = is_cpp_string_type(f.ret_ty)
     ext_p = build_h_extern_params(f.params, classes, enums, f.ns, is_msvc, ret_is_str, false)
-    ext_ret = cpp_type_to_c_abi_h(f.ret_ty, is_msvc, enums, f.ns)
-    if find_class_by_raw(classes, f.ret_ty, f.ns, false) != nil
-      ext_ret = "Ptr[Void]"
-    elsif find_class_by_raw(classes, f.ret_ty, f.ns, true) != nil or ext_ret == "Ptr[Void]" or ext_ret == "Ptr[U8]"
-      ext_ret = "#{ext_ret}?"
-    end
-    if ret_is_str
-      ext_ret = "Ptr[U8]?"
-    end
+    ext_ret = cpp_ext_ret_to_h(classes, enums, f.ret_ty, f.ns, is_msvc, ret_is_str)
     out = out + "extern \"C\" def c_#{f.c_name}(#{ext_p}) -> #{ext_ret} = \"#{f.c_name}\"\n"
     w_p = build_h_wrapper_params(f.params, classes, enums, all_ret_fns, f.ns, is_msvc)
     w_ret = cpp_type_to_h_ex(f.ret_ty, is_msvc, classes, enums, all_ret_fns, f.ns, true)
@@ -2627,15 +2886,7 @@ def generate_hl_bindings(
           end
           ret_is_str = is_cpp_string_type(rty)
           ext_p = build_h_extern_params(inst_params, classes, enums, tf.ns, is_msvc, ret_is_str, false)
-          ext_ret = cpp_type_to_c_abi_h(rty, is_msvc, enums, tf.ns)
-          if find_class_by_raw(classes, rty, tf.ns, false) != nil
-            ext_ret = "Ptr[Void]"
-          elsif find_class_by_raw(classes, rty, tf.ns, true) != nil or ext_ret == "Ptr[Void]" or ext_ret == "Ptr[U8]"
-            ext_ret = "#{ext_ret}?"
-          end
-          if ret_is_str
-            ext_ret = "Ptr[U8]?"
-          end
+          ext_ret = cpp_ext_ret_to_h(classes, enums, rty, tf.ns, is_msvc, ret_is_str)
           w_p = build_h_wrapper_params(inst_params, classes, enums, all_ret_fns, tf.ns, is_msvc)
           w_ret = cpp_type_to_h_ex(rty, is_msvc, classes, enums, all_ret_fns, tf.ns, true)
           h_sym = sanitize_h_ident("#{to_snake_ident(tf.name)}_#{suf}")
@@ -2736,6 +2987,7 @@ def main() -> I32
     free_fns = Array[CppFreeFn].new()
     templates = Array[CppTemplateFn].new()
     parse_header(src, classes, enums, free_fns, templates, insts)
+    finalize_pod_structs(classes, enums, is_msvc)
 
     cpp_code = generate_cpp_shim(header_path, classes, enums, free_fns, templates, insts, is_msvc, dll_export)
     hl_code = generate_hl_bindings(classes, enums, free_fns, templates, insts, is_msvc)

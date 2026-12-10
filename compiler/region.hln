@@ -8,6 +8,8 @@ class RegVal
   local_name: String
   param_mask: U64
   is_arena: Bool
+  is_fn_stack: Bool
+  fn_loop_depth: I64
   slot_depth: I64
   slot_param_mask: U64
   slot_locals: Array[I64]
@@ -21,6 +23,8 @@ class RegVal
     @local_name = ""
     @param_mask = 0
     @is_arena = false
+    @is_fn_stack = false
+    @fn_loop_depth = 0
     @slot_depth = 0
     @slot_param_mask = 0
     @slot_locals = Array[I64].new()
@@ -35,9 +39,11 @@ class RegLocal
   name: String
   ty: TypeRef
   decl_depth: I64
+  loop_depth: I64
   val: RegVal
 
   def initialize(@name: String, @ty: TypeRef, @decl_depth: I64, @val: RegVal)
+    @loop_depth = 0
   end
 end
 
@@ -118,6 +124,8 @@ def reg_clone(v: RegVal) -> RegVal
   r.local_name = v.local_name
   r.param_mask = v.param_mask
   r.is_arena = v.is_arena
+  r.is_fn_stack = v.is_fn_stack
+  r.fn_loop_depth = v.fn_loop_depth
   r.slot_depth = v.slot_depth
   r.slot_param_mask = v.slot_param_mask
   i: Usize = 0
@@ -177,6 +185,12 @@ def reg_join(a: RegVal, b: RegVal) -> RegVal
   end
   r.param_mask = a.param_mask | b.param_mask
   r.is_arena = a.is_arena or b.is_arena
+  r.is_fn_stack = a.is_fn_stack or b.is_fn_stack
+  if a.fn_loop_depth >= b.fn_loop_depth
+    r.fn_loop_depth = a.fn_loop_depth
+  else
+    r.fn_loop_depth = b.fn_loop_depth
+  end
   if a.slot_depth < 0
     r.slot_depth = b.slot_depth
   elsif b.slot_depth < 0
@@ -210,6 +224,8 @@ def reg_keep_ref_only(v: RegVal) -> RegVal
   r.local_name = v.local_name
   r.param_mask = v.param_mask
   r.is_arena = v.is_arena
+  r.is_fn_stack = v.is_fn_stack
+  r.fn_loop_depth = v.fn_loop_depth
   r.slot_depth = v.slot_depth
   r.slot_param_mask = v.param_mask | v.slot_param_mask
   i: Usize = 0
@@ -225,7 +241,7 @@ def reg_keep_ref_only(v: RegVal) -> RegVal
 end
 
 def reg_has_origin(v: RegVal) -> Bool
-  v.local_depth > 0 or v.param_mask != 0 or v.is_arena
+  v.local_depth > 0 or v.param_mask != 0 or v.is_arena or v.is_fn_stack
 end
 
 def reg_has_fn_info(v: RegVal) -> Bool
@@ -237,7 +253,7 @@ def reg_has_ref_info(v: RegVal) -> Bool
 end
 
 def reg_eql(a: RegVal, b: RegVal) -> Bool
-  if a.local_depth != b.local_depth or a.param_mask != b.param_mask or a.is_arena != b.is_arena
+  if a.local_depth != b.local_depth or a.param_mask != b.param_mask or a.is_arena != b.is_arena or a.is_fn_stack != b.is_fn_stack or a.fn_loop_depth != b.fn_loop_depth
     return false
   end
   if a.slot_depth != b.slot_depth or a.slot_param_mask != b.slot_param_mask or a.slot_dirty_ref != b.slot_dirty_ref

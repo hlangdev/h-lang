@@ -22,9 +22,11 @@ class TcLocal
   is_const: Bool
   narrowed: TypeRef?
   assign_gen: I64
+  fn_is_nogc: Bool
 
   def initialize(@name: String, @ty: TypeRef, @is_const: Bool, @narrowed: TypeRef?)
     @assign_gen = 0
+    @fn_is_nogc = false
   end
 end
 
@@ -76,6 +78,19 @@ class TcAgg
   end
 end
 
+class TcAggLayout
+  total_bytes: U64
+  abi_align_bytes: U64
+  max_align_bytes: U64
+  field_byte_offs: Array[U64]
+  field_abs_bits: Array[U64]
+
+  def initialize(@total_bytes: U64, @abi_align_bytes: U64, @max_align_bytes: U64)
+    @field_byte_offs = Array[U64].new()
+    @field_abs_bits = Array[U64].new()
+  end
+end
+
 class TcGlobal
   owner_mod: I32
   name: String
@@ -90,6 +105,7 @@ class TcGlobal
   visibility: String
   section: String
   is_used: Bool
+  is_priv: Bool
   init_expr: Expr?
 
   def initialize(@owner_mod: I32, @name: String, @ty: TypeRef, @is_const: Bool, @init_expr: Expr?)
@@ -102,6 +118,7 @@ class TcGlobal
     @visibility = ""
     @section = ""
     @is_used = false
+    @is_priv = false
   end
 end
 
@@ -219,6 +236,7 @@ class TcFn
   visibility: String
   section: String
   is_used: Bool
+  is_priv: Bool
   uses_yield: Bool
   ast_decl: FnDecl?
   owner_agg: TcAgg?
@@ -252,6 +270,7 @@ class TcFn
     @visibility = ""
     @section = ""
     @is_used = false
+    @is_priv = false
     @fn_id = -1
     @subst_names = Array[String].new()
     @subst_vals = Array[TypeRef].new()
@@ -734,6 +753,8 @@ class TypeChecker
   target_info: TargetInfo
   diags: Array[TcDiag]
   err_ty: TypeRef
+  const_eval_stack: Array[String]
+  size_eval_stack: Array[String]
   reg_arena_stack: Array[region.RegArenaFrame]
   reg_locals: Array[region.RegLocal]
   reg_closures: Array[region.RegClosureSummary]
@@ -795,6 +816,8 @@ class TypeChecker
     @target_info = ast.parse_target_triple("", os.os_name(), os.arch_name())
     @diags = Array[TcDiag].new()
     @err_ty = ast.type_named("__hl_err_t")
+    @const_eval_stack = Array[String].new()
+    @size_eval_stack = Array[String].new()
     @reg_arena_stack = Array[region.RegArenaFrame].new()
     @reg_locals = Array[region.RegLocal].new()
     @reg_closures = Array[region.RegClosureSummary].new()
@@ -1145,6 +1168,53 @@ class TypeChecker
     end
   end
 
+  def expr_is_stat_nogc_fn(ex: Expr) -> Bool
+    is_std_c = @cur_mod_id >= 0 and @cur_mod_id.to_usize < @mods.len and self.mod_is_std(@mods[@cur_mod_id.to_usize])
+    if @no_gc_mode and !is_std_c
+      return true
+    end
+    et = ex.inferred_ty
+    if et != nil and et.kind == TypeKind.fn_t and et.fn_nogc
+      return true
+    end
+    if ex.kind == ExprKind.closure
+      return ex.cl_body_nogc
+    elsif ex.kind == ExprKind.fn_ref or (ex.kind == ExprKind.unary and ex.uop == UnaryOp.addr_of and ex.aux == "fn")
+      if ex.resolved_fn_id >= 0 and ex.resolved_fn_id.to_usize < @fns.len
+        return @fns[ex.resolved_fn_id.to_usize].is_nogc
+      end
+      return false
+    elsif ex.kind == ExprKind.ident
+      lv = self.find_local(ex.text)
+      if lv != nil
+        return lv.fn_is_nogc
+      end
+    end
+    false
+  end
+
+  def check_nogc_fn_arg(arg_ex: Expr, pty: TypeRef, target_is_nogc: Bool, line: I64) -> Void
+    if target_is_nogc and pty.kind == TypeKind.fn_t and !pty.fn_nogc
+      if !self.expr_is_stat_nogc_fn(arg_ex)
+        self.add_err(line, "@[nogc] function requires a GC-free callback argument (cannot pass closure with GC allocations)")
+      end
+    end
+  end
+
+  def tc_eval_align_expr(aex: Expr?, cur_val: U32, err_line: I64) -> U32
+    if aex == nil
+      return cur_val
+    end
+    av = self.try_eval_const_int(aex)
+    if av != nil
+      if av >= 1 and av <= 65536 and (av & (av - 1)) == 0
+        return av.to_u32
+      end
+    end
+    self.add_err(err_line, "@[align(N)] requires a power-of-two compile-time constant between 1 and 65536")
+    cur_val
+  end
+
   def find_import_alias(alias: String) -> I32
     if @cur_mod_id < 0 or @cur_mod_id.to_usize >= @mods.len
       return -1
@@ -1193,6 +1263,794 @@ class TypeChecker
     ast.type_is_int(ty)
   end
 
+  def tc_opt_uses_npo(inner: TypeRef) -> Bool
+    if inner.kind == TypeKind.ptr_t or inner.kind == TypeKind.array_t
+      return true
+    end
+    if inner.kind == TypeKind.fn_t and inner.fn_nogc
+      return true
+    end
+    if inner.kind == TypeKind.named_t
+      ae = self.find_agg_by_type(inner)
+      if ae != nil
+        return ae.decl.is_class
+      end
+    end
+    false
+  end
+
+  def tc_is_valid_simd_elem(ty: TypeRef) -> Bool
+    ty.kind == TypeKind.bool_t or ast.type_is_int(ty) or ty.kind == TypeKind.f32_t or ty.kind == TypeKind.f64_t
+  end
+
+  def tc_bitfield_base_bits(ty: TypeRef) -> I64
+    if ty.kind == TypeKind.bool_t
+      return 8
+    end
+    if ast.type_is_int(ty)
+      return ast.type_bit_width_for(ty, @target_info.ptr_bits).to_i64
+    end
+    if ty.kind == TypeKind.named_t
+      en = self.find_enum_by_type(ty)
+      if en != nil and !en.has_payload
+        rty = self.tc_enum_repr_tr(en.repr_type)
+        return ast.type_bit_width_for(rty, @target_info.ptr_bits).to_i64
+      end
+    end
+    -1
+  end
+
+  def tc_agg_has_bitfields(ad: AggDecl) -> Bool
+    i: Usize = 0
+    while i < ad.fields.len
+      if ad.fields[i].is_bitfield
+        return true
+      end
+      i += 1
+    end
+    false
+  end
+
+  def tc_agg_named_field_count(ad: AggDecl) -> Usize
+    cnt: Usize = 0
+    i: Usize = 0
+    while i < ad.fields.len
+      f = ad.fields[i]
+      if f.name.len > 0 and f.name != "_"
+        cnt += 1
+      end
+      i += 1
+    end
+    cnt
+  end
+
+  def validate_agg_bitfields(ae: TcAgg, err_line: I64) -> Void
+    ad = ae.decl
+    fi: Usize = 0
+    while fi < ad.fields.len
+      f = ad.fields[fi]
+      if f.is_bitfield
+        if ad.is_class
+          self.add_err(err_line, "bitfields are only allowed in 'struct' or 'union', not 'class'")
+        end
+        bw: I64 = f.bit_width.to_i64
+        bex = f.bit_width_expr
+        if bex != nil
+          ev_w = self.try_eval_const_int(bex)
+          if ev_w != nil
+            bw = ev_w
+          else
+            self.add_err(bex.line, "bitfield width must be a compile-time constant integer")
+            bw = 1
+          end
+        end
+        base_bits = self.tc_bitfield_base_bits(f.ty)
+        if base_bits < 0
+          self.add_err(err_line, "bitfield '#{f.name}' type must be Bool, an integer primitive, or a payloadless enum")
+        elsif bw < 0
+          self.add_err(err_line, "bitfield width cannot be negative")
+          bw = 1
+        elsif bw == 0
+          if f.name.len > 0 and f.name != "_"
+            self.add_err(err_line, "zero-width bitfield ': 0' cannot have a field name (use '_: T : 0' or ': T : 0')")
+          end
+          if ad.is_union
+            self.add_err(err_line, "zero-width bitfield ': 0' is not allowed inside a union")
+          end
+        elsif bw > base_bits
+          self.add_err(err_line, "bitfield width #{bw} exceeds '#{ast.type_mangle(f.ty)}' capacity of #{base_bits} bits")
+          bw = base_bits
+        end
+        if bw >= 0
+          f.bit_width = bw.to_u32
+        end
+      end
+      fi += 1
+    end
+  end
+
+  def tc_type_custom_align(ty: TypeRef) -> U32
+    if ty.kind == TypeKind.named_t
+      ae = self.find_agg_by_type(ty)
+      if ae != nil and !ae.decl.is_class
+        return ae.decl.align_bytes
+      end
+    elsif ty.kind == TypeKind.static_array_t
+      inn = ty.inner
+      if inn != nil
+        return self.tc_type_custom_align(inn)
+      end
+    elsif ty.kind == TypeKind.opt_t
+      inn_o = ty.inner
+      if inn_o != nil and !self.tc_opt_uses_npo(inn_o)
+        return self.tc_type_custom_align(inn_o)
+      end
+    end
+    0
+  end
+
+  def tc_enum_repr_tr(repr_s: String) -> TypeRef
+    if repr_s == "U8"
+      return ast.type_simple(TypeKind.u8_t)
+    elsif repr_s == "I8"
+      return ast.type_simple(TypeKind.i8_t)
+    elsif repr_s == "U16"
+      return ast.type_simple(TypeKind.u16_t)
+    elsif repr_s == "I16"
+      return ast.type_simple(TypeKind.i16_t)
+    elsif repr_s == "U32"
+      return ast.type_simple(TypeKind.u32_t)
+    elsif repr_s == "U64"
+      return ast.type_simple(TypeKind.u64_t)
+    elsif repr_s == "I64"
+      return ast.type_simple(TypeKind.i64_t)
+    elsif repr_s == "Usize"
+      return ast.type_simple(TypeKind.usize_t)
+    elsif repr_s == "Isize"
+      return ast.type_simple(TypeKind.isize_t)
+    end
+    ast.type_simple(TypeKind.i32_t)
+  end
+
+  def tc_i64_abi_align() -> U64
+    if @target_info.arch == "x86" and @target_info.os != "windows"
+      return 4
+    end
+    8
+  end
+
+  def tc_type_abi_align_bytes(ty: TypeRef) -> U64
+    pb = (@target_info.ptr_bits / 8).to_u64
+    if pb == 0
+      pb = 8
+    end
+    match ty.kind
+    when .void_t, .bool_t, .i8_t, .u8_t
+      1
+    when .i16_t, .u16_t
+      2
+    when .i32_t, .u32_t, .f32_t
+      4
+    when .i64_t, .u64_t, .f64_t
+      self.tc_i64_abi_align()
+    when .isize_t, .usize_t, .ptr_t, .array_t, .arena_t, .string_t, .slice_t, .fn_t, .iface_t
+      pb
+    when .va_list_t
+      if @target_info.os != "windows" and @target_info.os != "macos" and (@target_info.arch == "x86_64" or @target_info.arch == "aarch64")
+        return 8
+      end
+      pb
+    when .static_array_t
+      inn = ty.inner
+      if inn != nil
+        return self.tc_type_abi_align_bytes(inn)
+      end
+      1
+    when .simd_t
+      inn = ty.inner
+      if inn != nil
+        n_s = ty.arr_len
+        if n_s == 0
+          n_s = 1
+        end
+        if inn.kind == TypeKind.bool_t
+          sz_b = (n_s + 7) / 8
+          al_b: U64 = 1
+          while al_b < sz_b and al_b < 16
+            al_b *= 2
+          end
+          return al_b
+        end
+        eb_s = self.tc_type_size_bytes(inn)
+        tot_s = n_s * eb_s
+        if tot_s > 64
+          return 64
+        end
+        if tot_s < 1
+          return 1
+        end
+        return tot_s
+      end
+      1
+    when .opt_t
+      inn = ty.inner
+      if inn != nil
+        if self.tc_opt_uses_npo(inn)
+          return pb
+        end
+        ia = self.tc_type_abi_align_bytes(inn)
+        if ia > 1
+          return ia
+        end
+      end
+      1
+    when .named_t
+      en = self.find_enum_by_type(ty)
+      if en != nil
+        if en.has_payload
+          i64a = self.tc_i64_abi_align()
+          if i64a > 4
+            return i64a
+          end
+          return 4
+        end
+        return self.tc_type_abi_align_bytes(self.tc_enum_repr_tr(en.repr_type))
+      end
+      ae = self.find_agg_by_type(ty)
+      if ae != nil
+        if ae.decl.is_class
+          return pb
+        end
+        lay_a = self.tc_compute_agg_layout(ae)
+        return lay_a.abi_align_bytes
+      end
+      1
+    end
+  end
+
+  def tc_compute_agg_layout(ae: TcAgg) -> TcAggLayout
+    if ae.decl.is_class
+      return TcAggLayout.new(8, 8, 8)
+    end
+    if tc_list_has(@size_eval_stack, ae.sym_name)
+      return TcAggLayout.new(0, 1, 1)
+    end
+    @size_eval_stack.push(ae.sym_name)
+    out = TcAggLayout.new(0, 1, 1)
+    if ae.decl.is_union
+      max_sz: U64 = 0
+      max_al: U64 = 1
+      fi: Usize = 0
+      while fi < ae.decl.fields.len
+        f = ae.decl.fields[fi]
+        out.field_byte_offs.push(0)
+        out.field_abs_bits.push(0)
+        if !(f.is_bitfield and f.bit_width == 0)
+          fsz = self.tc_type_size_bytes(f.ty)
+          fal = self.tc_type_align_bytes(f.ty)
+          if fsz > max_sz
+            max_sz = fsz
+          end
+          if fal > max_al
+            max_al = fal
+          end
+        end
+        fi += 1
+      end
+      out.abi_align_bytes = max_al
+      if ae.decl.align_bytes.to_u64 > max_al
+        max_al = ae.decl.align_bytes.to_u64
+      end
+      out.max_align_bytes = max_al
+      if ae.decl.fields.len == 0
+        out.total_bytes = 0
+      else
+        sz_u = ((max_sz + max_al - 1) / max_al) * max_al
+        if sz_u == 0
+          sz_u = max_al
+        end
+        out.total_bytes = sz_u
+      end
+    elsif ae.decl.fields.len == 0
+      out.total_bytes = 1
+      out.abi_align_bytes = 1
+      out.max_align_bytes = 1
+      if ae.decl.align_bytes.to_u64 > 1
+        out.max_align_bytes = ae.decl.align_bytes.to_u64
+      end
+    elsif ae.decl.is_packed
+      cur_bit_p: U64 = 0
+      fi: Usize = 0
+      while fi < ae.decl.fields.len
+        f = ae.decl.fields[fi]
+        if f.is_bitfield
+          bw_p = f.bit_width.to_u64
+          if bw_p == 0
+            rem_p = cur_bit_p % 8
+            if rem_p != 0
+              cur_bit_p += 8 - rem_p
+            end
+            out.field_byte_offs.push(cur_bit_p / 8)
+            out.field_abs_bits.push(cur_bit_p)
+          else
+            out.field_abs_bits.push(cur_bit_p)
+            out.field_byte_offs.push(cur_bit_p / 8)
+            cur_bit_p += bw_p
+          end
+        else
+          rem_pb = cur_bit_p % 8
+          if rem_pb != 0
+            cur_bit_p += 8 - rem_pb
+          end
+          cur_off_p = cur_bit_p / 8
+          out.field_byte_offs.push(cur_off_p)
+          out.field_abs_bits.push(cur_bit_p)
+          cur_bit_p += self.tc_type_size_bytes(f.ty) * 8
+        end
+        fi += 1
+      end
+      out.abi_align_bytes = 1
+      max_al_p: U64 = 1
+      if ae.decl.align_bytes.to_u64 > max_al_p
+        max_al_p = ae.decl.align_bytes.to_u64
+      end
+      out.max_align_bytes = max_al_p
+      out.total_bytes = (cur_bit_p + 7) / 8
+    else
+      cur_bit: U64 = 0
+      abi_al_s: U64 = 1
+      max_al_s: U64 = ae.decl.align_bytes.to_u64
+      if max_al_s < 1
+        max_al_s = 1
+      end
+      msvc_unit_off: U64 = 0
+      msvc_unit_sz: U64 = 0
+      msvc_unit_bits: U64 = 0
+      fi: Usize = 0
+      while fi < ae.decl.fields.len
+        f = ae.decl.fields[fi]
+        fty_s = f.ty
+        nat_al_s = self.tc_type_abi_align_bytes(fty_s)
+        if nat_al_s == 0
+          nat_al_s = 1
+        end
+        f_sz_s = self.tc_type_size_bytes(fty_s)
+        f_req_al = nat_al_s
+        f_cal = self.tc_type_custom_align(fty_s).to_u64
+        if f_cal > f_req_al
+          f_req_al = f_cal
+        end
+        if f.is_bitfield
+          bw = f.bit_width.to_u64
+          usz = f_sz_s
+          if usz < 1
+            usz = 1
+          end
+          if @target_info.os == "windows"
+            if bw == 0
+              if msvc_unit_sz > 0
+                cur_bit = (msvc_unit_off + msvc_unit_sz) * 8
+                msvc_unit_sz = 0
+                msvc_unit_bits = 0
+              end
+              out.field_byte_offs.push(cur_bit / 8)
+              out.field_abs_bits.push(cur_bit)
+            else
+              if msvc_unit_sz != usz or (msvc_unit_bits + bw) > (usz * 8)
+                cur_off_m: U64 = 0
+                if msvc_unit_sz > 0
+                  cur_off_m = msvc_unit_off + msvc_unit_sz
+                else
+                  cur_off_m = (cur_bit + 7) / 8
+                end
+                if (cur_off_m % nat_al_s) != 0
+                  cur_off_m += nat_al_s - (cur_off_m % nat_al_s)
+                end
+                if f_req_al > nat_al_s and (cur_off_m % f_req_al) != 0
+                  cur_off_m += f_req_al - (cur_off_m % f_req_al)
+                end
+                msvc_unit_off = cur_off_m
+                msvc_unit_sz = usz
+                msvc_unit_bits = 0
+                if nat_al_s > abi_al_s
+                  abi_al_s = nat_al_s
+                end
+                if f_req_al > max_al_s
+                  max_al_s = f_req_al
+                end
+              end
+              abs_b_m = (msvc_unit_off * 8) + msvc_unit_bits
+              out.field_abs_bits.push(abs_b_m)
+              out.field_byte_offs.push(abs_b_m / 8)
+              msvc_unit_bits += bw
+              cur_bit = (msvc_unit_off + msvc_unit_sz) * 8
+            end
+          else
+            ubits = usz * 8
+            ual_bits = nat_al_s * 8
+            if bw == 0
+              if ual_bits > 0 and (cur_bit % ual_bits) != 0
+                cur_bit += ual_bits - (cur_bit % ual_bits)
+              end
+              out.field_byte_offs.push(cur_bit / 8)
+              out.field_abs_bits.push(cur_bit)
+            else
+              unit_start = (cur_bit / ual_bits) * ual_bits
+              if (cur_bit - unit_start) + bw > ubits
+                cur_bit = unit_start + ual_bits
+              end
+              is_named_bf = (f.name.len > 0 and f.name != "_")
+              if is_named_bf
+                if nat_al_s > abi_al_s
+                  abi_al_s = nat_al_s
+                end
+                if f_req_al > max_al_s
+                  max_al_s = f_req_al
+                end
+              end
+              out.field_abs_bits.push(cur_bit)
+              out.field_byte_offs.push(cur_bit / 8)
+              cur_bit += bw
+            end
+          end
+        else
+          cur_off: U64 = 0
+          if @target_info.os == "windows" and msvc_unit_sz > 0
+            cur_off = msvc_unit_off + msvc_unit_sz
+            msvc_unit_sz = 0
+            msvc_unit_bits = 0
+          else
+            cur_off = (cur_bit + 7) / 8
+          end
+          if nat_al_s > abi_al_s
+            abi_al_s = nat_al_s
+          end
+          if f_req_al > max_al_s
+            max_al_s = f_req_al
+          end
+          if (cur_off % nat_al_s) != 0
+            cur_off += nat_al_s - (cur_off % nat_al_s)
+          end
+          if f_req_al > nat_al_s and (cur_off % f_req_al) != 0
+            cur_off += f_req_al - (cur_off % f_req_al)
+          end
+          out.field_byte_offs.push(cur_off)
+          out.field_abs_bits.push(cur_off * 8)
+          cur_off += f_sz_s
+          cur_bit = cur_off * 8
+        end
+        fi += 1
+      end
+      final_off: U64 = 0
+      if @target_info.os == "windows" and msvc_unit_sz > 0
+        final_off = msvc_unit_off + msvc_unit_sz
+      else
+        final_off = (cur_bit + 7) / 8
+      end
+      if max_al_s > 0 and final_off > 0 and (final_off % max_al_s) != 0
+        final_off += max_al_s - (final_off % max_al_s)
+      end
+      out.abi_align_bytes = abi_al_s
+      out.max_align_bytes = max_al_s
+      out.total_bytes = final_off
+    end
+    _ = @size_eval_stack.pop
+    out
+  end
+
+  def tc_type_align_bytes(ty: TypeRef) -> U64
+    if ty.kind == TypeKind.void_t
+      return 1
+    end
+    al = self.tc_type_abi_align_bytes(ty)
+    cal = self.tc_type_custom_align(ty).to_u64
+    if cal > al
+      al = cal
+    end
+    if al == 0
+      al = 1
+    end
+    al
+  end
+
+  def tc_payload_enum_words(en: TcEnum) -> U64
+    key = "enum:#{en.owner_mod}:#{en.decl.name}"
+    if tc_list_has(@size_eval_stack, key)
+      return 1
+    end
+    @size_eval_stack.push(key)
+    max_b: U64 = 8
+    vi: Usize = 0
+    while vi < en.decl.variants.len
+      v = en.decl.variants[vi]
+      vb: U64 = 0
+      vmax_al: U64 = 8
+      pi: Usize = 0
+      while pi < v.payload.len
+        pty_e = v.payload[pi]
+        pb_e = self.tc_type_size_bytes(pty_e)
+        pa_e = self.tc_type_align_bytes(pty_e)
+        if pa_e < 1
+          pa_e = 1
+        end
+        if pa_e > vmax_al
+          vmax_al = pa_e
+        end
+        if pa_e > 1
+          rem_p = vb % pa_e
+          if rem_p != 0
+            vb += pa_e - rem_p
+          end
+        end
+        vb += pb_e
+        pi += 1
+      end
+      if vmax_al > 1 and vb > 0
+        rem_t = vb % vmax_al
+        if rem_t != 0
+          vb += vmax_al - rem_t
+        end
+      end
+      if vb > max_b
+        max_b = vb
+      end
+      vi += 1
+    end
+    _ = @size_eval_stack.pop
+    words = (max_b + 7) / 8
+    if words < 1
+      words = 1
+    end
+    words
+  end
+
+  def tc_type_size_bytes(ty: TypeRef) -> U64
+    pb = (@target_info.ptr_bits / 8).to_u64
+    if pb == 0
+      pb = 8
+    end
+    match ty.kind
+    when .void_t
+      0
+    when .bool_t, .i8_t, .u8_t
+      1
+    when .i16_t, .u16_t
+      2
+    when .i32_t, .u32_t, .f32_t
+      4
+    when .i64_t, .u64_t, .f64_t
+      8
+    when .usize_t, .isize_t, .arena_t, .ptr_t, .array_t
+      pb
+    when .string_t, .slice_t, .iface_t
+      pb * 2
+    when .va_list_t
+      if @target_info.os != "windows" and @target_info.os != "macos"
+        if @target_info.arch == "x86_64"
+          return 24
+        elsif @target_info.arch == "aarch64"
+          return 32
+        end
+      end
+      pb
+    when .fn_t
+      if ty.fn_nogc
+        return pb
+      end
+      pb * 2
+    when .static_array_t
+      inn = ty.inner
+      if inn != nil
+        isz = self.tc_type_size_bytes(inn)
+        ial = self.tc_type_abi_align_bytes(inn)
+        if ial > 1 and isz > 0
+          rem_sa = isz % ial
+          if rem_sa != 0
+            isz += ial - rem_sa
+          end
+        end
+        return ty.arr_len * isz
+      end
+      0
+    when .simd_t
+      inn = ty.inner
+      if inn != nil
+        if inn.kind == TypeKind.bool_t
+          return (ty.arr_len + 7) / 8
+        end
+        return ty.arr_len * self.tc_type_size_bytes(inn)
+      end
+      0
+    when .opt_t
+      inn = ty.inner
+      if inn != nil
+        if self.tc_opt_uses_npo(inn)
+          return pb
+        end
+        nat_al = self.tc_type_abi_align_bytes(inn)
+        cal = self.tc_type_custom_align(inn).to_u64
+        req_al = nat_al
+        if cal > req_al
+          req_al = cal
+        end
+        if req_al < 1
+          req_al = 1
+        end
+        cur_o: U64 = 1
+        if cal > nat_al and cal > 1
+          cur_o += cal - 1
+        end
+        if nat_al > 1 and (cur_o % nat_al) != 0
+          cur_o += nat_al - (cur_o % nat_al)
+        end
+        cur_o += self.tc_type_size_bytes(inn)
+        if req_al > 1 and (cur_o % req_al) != 0
+          cur_o += req_al - (cur_o % req_al)
+        end
+        return cur_o
+      end
+      pb
+    when .named_t
+      en = self.find_enum_by_type(ty)
+      if en != nil
+        if en.has_payload
+          words = self.tc_payload_enum_words(en)
+          i64a = self.tc_i64_abi_align()
+          off_p: U64 = 4
+          if i64a > 1 and (off_p % i64a) != 0
+            off_p += i64a - (off_p % i64a)
+          end
+          return off_p + words * 8
+        end
+        return self.tc_type_size_bytes(self.tc_enum_repr_tr(en.repr_type))
+      end
+      ae = self.find_agg_by_type(ty)
+      if ae != nil
+        if ae.decl.is_class
+          return pb
+        end
+        lay_s = self.tc_compute_agg_layout(ae)
+        return lay_s.total_bytes
+      end
+      0
+    end
+  end
+
+  def tc_agg_field_offset_bytes(ae: TcAgg, fidx: Usize) -> U64
+    if ae.decl.is_union or ae.decl.is_class
+      return 0
+    end
+    lay_o = self.tc_compute_agg_layout(ae)
+    if fidx < lay_o.field_byte_offs.len
+      return lay_o.field_byte_offs[fidx]
+    end
+    lay_o.total_bytes
+  end
+
+  def tc_mask_const_i64(val: I64, kind: TypeKind) -> I64
+    u = val.to_u64
+    if kind == TypeKind.u8_t or kind == TypeKind.bool_t
+      return (u & 0xFF).to_i64
+    elsif kind == TypeKind.u16_t
+      return (u & 0xFFFF).to_i64
+    elsif kind == TypeKind.u32_t or (kind == TypeKind.usize_t and @target_info.ptr_bits == 32)
+      return (u & 0xFFFFFFFF).to_i64
+    elsif kind == TypeKind.i8_t
+      b8: U8 = (u & 0xFF).to_u8
+      return bitcast[I8](b8).to_i64
+    elsif kind == TypeKind.i16_t
+      b16: U16 = (u & 0xFFFF).to_u16
+      return bitcast[I16](b16).to_i64
+    elsif kind == TypeKind.i32_t or (kind == TypeKind.isize_t and @target_info.ptr_bits == 32)
+      b32: U32 = (u & 0xFFFFFFFF).to_u32
+      return bitcast[I32](b32).to_i64
+    end
+    val
+  end
+
+  def tc_eval_const_str_d(e: Expr, depth: I32) -> String?
+    if depth > 64
+      return nil
+    end
+    if e.kind == ExprKind.str_lit
+      return e.text
+    end
+    if e.kind == ExprKind.type_call and e.text == "Target" and e.args.len == 0
+      if e.aux == "arch"
+        return @target_info.arch
+      elsif e.aux == "os"
+        return @target_info.os
+      elsif e.aux == "abi"
+        return @target_info.abi
+      end
+    end
+    if e.kind == ExprKind.ident
+      if self.find_local(e.text) != nil
+        return nil
+      end
+      gv = self.find_global(e.text)
+      if gv != nil and gv.is_const and !gv.is_extern
+        ie = gv.init_expr
+        if ie != nil
+          ck = "#{@cur_mod_id}:#{gv.name}"
+          if !tc_list_has(@const_eval_stack, ck)
+            @const_eval_stack.push(ck)
+            sv = self.tc_eval_const_str_d(ie, depth + 1)
+            _ = @const_eval_stack.pop
+            return sv
+          end
+        end
+      end
+    elsif e.kind == ExprKind.chain and !e.safe_nav and !e.has_parens and e.args.len == 0
+      rex = e.lhs
+      if rex != nil and rex.kind == ExprKind.ident and self.find_local(rex.text) == nil
+        tmod = self.find_import_alias(rex.text)
+        if tmod >= 0
+          mgv = self.find_global_in_mod(tmod, e.text)
+          if mgv != nil and mgv.is_const and !mgv.is_extern and (!mgv.is_priv or mgv.owner_mod == @cur_mod_id)
+            ie = mgv.init_expr
+            if ie != nil
+              ck = "#{tmod}:#{mgv.name}"
+              if !tc_list_has(@const_eval_stack, ck)
+                @const_eval_stack.push(ck)
+                saved_m = @cur_mod_id
+                @cur_mod_id = tmod
+                sv = self.tc_eval_const_str_d(ie, depth + 1)
+                @cur_mod_id = saved_m
+                _ = @const_eval_stack.pop
+                return sv
+              end
+            end
+          end
+        end
+      end
+    end
+    nil
+  end
+
+  def tc_eval_enum_const_val(en: TcEnum, vname: String) -> I64?
+    if en.has_payload
+      return nil
+    end
+    tg = self.find_enum_tag(en.decl, vname)
+    if tg < 0
+      return nil
+    end
+    if tg.to_usize < en.disc_vals.len
+      return en.disc_vals[tg.to_usize]
+    end
+    # Fallback during Pass 1b before disc_vals is populated
+    next_dv: I64 = 0
+    vi: Usize = 0
+    while vi <= tg.to_usize and vi < en.decl.variants.len
+      vd = en.decl.variants[vi]
+      dv = next_dv
+      if vd.has_val
+        de = vd.disc_expr
+        if de != nil
+          saved_m = @cur_mod_id
+          @cur_mod_id = en.owner_mod
+          ev_opt = self.try_eval_const_int_d(de, 1)
+          @cur_mod_id = saved_m
+          if ev_opt == nil
+            return nil
+          end
+          if ev_opt != nil
+            dv = ev_opt
+          end
+        else
+          dv = vd.disc_val
+        end
+      end
+      if vi == tg.to_usize
+        return dv
+      end
+      next_dv = dv + 1
+      vi += 1
+    end
+    nil
+  end
+
   def try_eval_const_int(e: Expr) -> I64?
     self.try_eval_const_int_d(e, 0)
   end
@@ -1209,6 +2067,53 @@ class TypeChecker
         return 1
       end
       return 0
+    when .type_call
+      if e.text == "Target" and e.args.len == 0
+        if e.aux == "ptr_bits"
+          return @target_info.ptr_bits.to_i64
+        elsif e.aux == "is_windows"
+          if @target_info.os == "windows"
+            return 1
+          end
+          return 0
+        elsif e.aux == "is_linux"
+          if @target_info.os == "linux"
+            return 1
+          end
+          return 0
+        elsif e.aux == "is_64bit"
+          if @target_info.ptr_bits == 64
+            return 1
+          end
+          return 0
+        elsif e.aux == "is_freestanding"
+          if @target_info.is_freestanding
+            return 1
+          end
+          return 0
+        elsif e.aux == "is_nogc"
+          if @target_info.is_nogc
+            return 1
+          end
+          return 0
+        end
+        return nil
+      end
+      if e.args.len == 0
+        en_tc: TcEnum? = nil
+        if e.mod_alias.len > 0
+          qmid = self.find_import_alias(e.mod_alias)
+          if qmid >= 0
+            en_tc = self.find_enum_in_mod(qmid, e.text)
+          end
+        else
+          en_tc = self.find_visible_enum(e.text, 0)
+        end
+        if en_tc != nil and (!en_tc.decl.is_priv or en_tc.owner_mod == @cur_mod_id)
+          return self.tc_eval_enum_const_val(en_tc, e.aux)
+        end
+      end
+      return nil
     when .ident
       lv = self.find_local(e.text)
       if lv != nil
@@ -1219,7 +2124,17 @@ class TypeChecker
         if gv.is_const and !gv.is_extern
           ie = gv.init_expr
           if ie != nil
-            return self.try_eval_const_int_d(ie, depth + 1)
+            ck = "#{@cur_mod_id}:#{gv.name}"
+            if tc_list_has(@const_eval_stack, ck)
+              return nil
+            end
+            @const_eval_stack.push(ck)
+            rv = self.try_eval_const_int_d(ie, depth + 1)
+            _ = @const_eval_stack.pop
+            if rv != nil and gv.ty.kind != TypeKind.named_t
+              return self.tc_mask_const_i64(rv, gv.ty.kind)
+            end
+            return rv
           end
         end
       end
@@ -1232,21 +2147,87 @@ class TypeChecker
             tmod = self.find_import_alias(rex.text)
             if tmod >= 0
               mgv = self.find_global_in_mod(tmod, e.text)
-              if mgv != nil
+              if mgv != nil and (!mgv.is_priv or mgv.owner_mod == @cur_mod_id)
                 if mgv.is_const and !mgv.is_extern
                   ie = mgv.init_expr
                   if ie != nil
+                    ck = "#{tmod}:#{mgv.name}"
+                    if tc_list_has(@const_eval_stack, ck)
+                      return nil
+                    end
+                    @const_eval_stack.push(ck)
                     saved_m = @cur_mod_id
                     @cur_mod_id = tmod
                     rv = self.try_eval_const_int_d(ie, depth + 1)
                     @cur_mod_id = saved_m
+                    _ = @const_eval_stack.pop
+                    if rv != nil and mgv.ty.kind != TypeKind.named_t
+                      return self.tc_mask_const_i64(rv, mgv.ty.kind)
+                    end
                     return rv
                   end
                 end
               end
             end
           end
+          if e.text == "to_i8" or e.text == "to_i16" or e.text == "to_i32" or e.text == "to_i64" or e.text == "to_isize" or e.text == "to_u8" or e.text == "to_u16" or e.text == "to_u32" or e.text == "to_u64" or e.text == "to_usize"
+            cv_c = self.try_eval_const_int_d(rex, depth + 1)
+            if cv_c != nil
+              if e.text == "to_u8"
+                return self.tc_mask_const_i64(cv_c, TypeKind.u8_t)
+              elsif e.text == "to_u16"
+                return self.tc_mask_const_i64(cv_c, TypeKind.u16_t)
+              elsif e.text == "to_u32"
+                return self.tc_mask_const_i64(cv_c, TypeKind.u32_t)
+              elsif e.text == "to_usize"
+                return self.tc_mask_const_i64(cv_c, TypeKind.usize_t)
+              elsif e.text == "to_i8"
+                return self.tc_mask_const_i64(cv_c, TypeKind.i8_t)
+              elsif e.text == "to_i16"
+                return self.tc_mask_const_i64(cv_c, TypeKind.i16_t)
+              elsif e.text == "to_i32"
+                return self.tc_mask_const_i64(cv_c, TypeKind.i32_t)
+              elsif e.text == "to_isize"
+                return self.tc_mask_const_i64(cv_c, TypeKind.isize_t)
+              end
+              return cv_c
+            end
+          end
         end
+      end
+      return nil
+    when .call
+      if e.text == "sizeof" and e.type_args.len == 1 and e.args.len == 0
+        rt_sz = self.resolve_type(e.type_args[0], e.line)
+        if !self.is_err_ty(rt_sz) and rt_sz.kind != TypeKind.void_t
+          return self.tc_type_size_bytes(rt_sz).to_i64
+        end
+        return nil
+      elsif e.text == "alignof" and e.type_args.len == 1 and e.args.len == 0
+        rt_al = self.resolve_type(e.type_args[0], e.line)
+        if !self.is_err_ty(rt_al) and rt_al.kind != TypeKind.void_t
+          return self.tc_type_align_bytes(rt_al).to_i64
+        end
+        return nil
+      elsif e.text == "offsetof" and e.type_args.len == 1 and e.args.len == 1
+        rt_off = self.resolve_type(e.type_args[0], e.line)
+        ae_off = self.find_agg_by_type(rt_off)
+        if ae_off != nil and !ae_off.decl.is_class
+          if e.args[0].kind == ExprKind.str_lit or e.args[0].kind == ExprKind.ident
+            fidx_off = self.find_field_idx(ae_off.decl, e.args[0].text)
+            if fidx_off >= 0 and !ae_off.decl.fields[fidx_off.to_usize].is_bitfield and (!ae_off.decl.fields[fidx_off.to_usize].is_priv or ae_off.owner_mod == @cur_mod_id)
+              return self.tc_agg_field_offset_bytes(ae_off, fidx_off.to_usize).to_i64
+            end
+          end
+        end
+        return nil
+      elsif e.text == "bitcast" and e.type_args.len == 1 and e.args.len == 1
+        bv_c = self.try_eval_const_int_d(e.args[0], depth + 1)
+        if bv_c != nil
+          tb_c = self.resolve_type(e.type_args[0], e.line)
+          return self.tc_mask_const_i64(bv_c, tb_c.kind)
+        end
+        return nil
       end
       return nil
     when .unary
@@ -1256,6 +2237,11 @@ class TypeChecker
         if ov != nil
           if e.uop == UnaryOp.neg
             return 0 - ov
+          elsif e.uop == UnaryOp.not_op
+            if ov == 0
+              return 1
+            end
+            return 0
           elsif e.uop == UnaryOp.bit_not
             return ~ov
           end
@@ -1267,11 +2253,40 @@ class TypeChecker
       r = e.rhs
       if l != nil
         if r != nil
+          if e.bop == BinOp.eq or e.bop == BinOp.neq
+            ls = self.tc_eval_const_str_d(l, depth + 1)
+            rs = self.tc_eval_const_str_d(r, depth + 1)
+            if ls != nil
+              if rs != nil
+                eq_s = (ls == rs)
+                if e.bop == BinOp.neq
+                  eq_s = !eq_s
+                end
+                if eq_s
+                  return 1
+                end
+                return 0
+              end
+            end
+          end
           lv = self.try_eval_const_int_d(l, depth + 1)
           rv = self.try_eval_const_int_d(r, depth + 1)
           if lv != nil
             if rv != nil
               i64_min: I64 = -9223372036854775807 - 1
+              is_u = false
+              if (l.kind == ExprKind.chain and (l.text == "to_u8" or l.text == "to_u16" or l.text == "to_u32" or l.text == "to_u64" or l.text == "to_usize")) or (r.kind == ExprKind.chain and (r.text == "to_u8" or r.text == "to_u16" or r.text == "to_u32" or r.text == "to_u64" or r.text == "to_usize"))
+                is_u = true
+              elsif l.kind == ExprKind.int_lit and l.int_val < 0
+                is_u = true
+              elsif r.kind == ExprKind.int_lit and r.int_val < 0
+                is_u = true
+              elsif l.kind == ExprKind.ident
+                gl_c = self.find_global(l.text)
+                if gl_c != nil and ast.type_is_unsigned_int(gl_c.ty)
+                  is_u = true
+                end
+              end
               match e.bop
               when .add
                 return lv + rv
@@ -1280,16 +2295,27 @@ class TypeChecker
               when .mul
                 return lv * rv
               when .div
-                if rv != 0 and !(lv == i64_min and rv == -1)
-                  return lv / rv
+                if rv != 0
+                  if is_u
+                    return (lv.to_u64 / rv.to_u64).to_i64
+                  elsif !(lv == i64_min and rv == -1)
+                    return lv / rv
+                  end
                 end
               when .mod
-                if rv != 0 and !(lv == i64_min and rv == -1)
-                  return lv % rv
+                if rv != 0
+                  if is_u
+                    return (lv.to_u64 % rv.to_u64).to_i64
+                  elsif !(lv == i64_min and rv == -1)
+                    return lv % rv
+                  end
                 end
               when .shl
                 return lv << rv
               when .shr
+                if is_u
+                  return (lv.to_u64 >> rv.to_u64).to_i64
+                end
                 return lv >> rv
               when .bit_and
                 return lv & rv
@@ -1297,10 +2323,137 @@ class TypeChecker
                 return lv | rv
               when .bit_xor
                 return lv ^ rv
+              when .eq
+                if lv == rv
+                  return 1
+                end
+                return 0
+              when .neq
+                if lv != rv
+                  return 1
+                end
+                return 0
+              when .lt
+                if is_u
+                  if lv.to_u64 < rv.to_u64
+                    return 1
+                  end
+                  return 0
+                end
+                if lv < rv
+                  return 1
+                end
+                return 0
+              when .lte
+                if is_u
+                  if lv.to_u64 <= rv.to_u64
+                    return 1
+                  end
+                  return 0
+                end
+                if lv <= rv
+                  return 1
+                end
+                return 0
+              when .gt
+                if is_u
+                  if lv.to_u64 > rv.to_u64
+                    return 1
+                  end
+                  return 0
+                end
+                if lv > rv
+                  return 1
+                end
+                return 0
+              when .gte
+                if is_u
+                  if lv.to_u64 >= rv.to_u64
+                    return 1
+                  end
+                  return 0
+                end
+                if lv >= rv
+                  return 1
+                end
+                return 0
+              when .and_op
+                if lv != 0 and rv != 0
+                  return 1
+                end
+                return 0
+              when .or_op
+                if lv != 0 or rv != 0
+                  return 1
+                end
+                return 0
               else
                 return nil
               end
             end
+          end
+        end
+      end
+      return nil
+    when .match_e
+      scr = e.lhs
+      if scr != nil
+        scr_i = self.try_eval_const_int_d(scr, depth + 1)
+        scr_s = self.tc_eval_const_str_d(scr, depth + 1)
+        ai_m: Usize = 0
+        while ai_m < e.arms.len
+          arm_m = e.arms[ai_m]
+          matched_arm = false
+          pi_m: Usize = 0
+          while pi_m < arm_m.patterns.len
+            pat_m = arm_m.patterns[pi_m]
+            if pat_m.is_enum_pat and scr_i != nil
+              scr_ity = scr.inferred_ty
+              if scr_ity != nil
+                en_m = self.find_enum_by_type(scr_ity)
+                if en_m != nil
+                  ev_m = self.tc_eval_enum_const_val(en_m, pat_m.variant_name)
+                  if ev_m != nil and ev_m == scr_i
+                    matched_arm = true
+                    break
+                  end
+                end
+              end
+            else
+              pex_m = pat_m.expr
+              if pex_m != nil
+                if scr_s != nil
+                  ps_m = self.tc_eval_const_str_d(pex_m, depth + 1)
+                  if ps_m != nil and ps_m == scr_s
+                    matched_arm = true
+                    break
+                  end
+                elsif scr_i != nil
+                  pi_v = self.try_eval_const_int_d(pex_m, depth + 1)
+                  if pi_v != nil and pi_v == scr_i
+                    matched_arm = true
+                    break
+                  end
+                end
+              end
+            end
+            pi_m += 1
+          end
+          if matched_arm
+            if arm_m.body.len == 1 and arm_m.body[0].kind == StmtKind.expr_s
+              arm_ex = arm_m.body[0].expr
+              if arm_ex != nil
+                return self.try_eval_const_int_d(arm_ex, depth + 1)
+              end
+            end
+            return nil
+          end
+          ai_m += 1
+        end
+        if e.has_else and e.else_body.len == 1 and e.else_body[0].kind == StmtKind.expr_s
+          el_ex = e.else_body[0].expr
+          if el_ex != nil
+            return self.try_eval_const_int_d(el_ex, depth + 1)
           end
         end
       end
@@ -1375,7 +2528,7 @@ class TypeChecker
       i: Usize = 0
       while i < m.import_ids.len
         cand = self.find_iface_in_mod(m.import_ids[i], name)
-        if cand != nil
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == ctx_mod)
           if found != nil
             if found.owner_mod != cand.owner_mod
               self.add_err(line, "ambiguous interface '#{name}' matches multiple imported modules")
@@ -1392,6 +2545,16 @@ class TypeChecker
 
   def find_visible_iface(name: String, line: I64) -> TcInterface?
     self.find_visible_iface_in_mod(@cur_mod_id, name, line)
+  end
+
+  def find_iface_by_type(ty: TypeRef) -> TcInterface?
+    if ty.kind != TypeKind.iface_t
+      return nil
+    end
+    if ty.resolved_mod >= 0
+      return self.find_iface_in_mod(ty.resolved_mod, ty.name)
+    end
+    self.find_visible_iface(ty.name, 0)
   end
 
   def find_enum_in_mod(mid: I32, name: String) -> TcEnum?
@@ -1416,7 +2579,7 @@ class TypeChecker
       i: Usize = 0
       while i < m.import_ids.len
         cand = self.find_enum_in_mod(m.import_ids[i], name)
-        if cand != nil
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == @cur_mod_id)
           if found != nil
             if found.owner_mod != cand.owner_mod
               self.add_err(line, "ambiguous type '#{name}' matches multiple imported modules")
@@ -1474,7 +2637,7 @@ class TypeChecker
       i: Usize = 0
       while i < m.import_ids.len
         cand = self.find_agg_in_mod(m.import_ids[i], name)
-        if cand != nil
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == @cur_mod_id)
           if found != nil
             if found.owner_mod != cand.owner_mod
               self.add_err(line, "ambiguous type '#{name}' matches multiple imported modules")
@@ -1500,7 +2663,7 @@ class TypeChecker
   end
 
   def has_ambig_type_in_imports(name: String) -> Bool
-    if self.find_enum_in_mod(@cur_mod_id, name) != nil or self.find_agg_in_mod(@cur_mod_id, name) != nil
+    if self.find_enum_in_mod(@cur_mod_id, name) != nil or self.find_agg_in_mod(@cur_mod_id, name) != nil or self.find_iface_in_mod(@cur_mod_id, name) != nil
       return false
     end
     seen_mod: I32 = -1
@@ -1509,7 +2672,13 @@ class TypeChecker
       i: Usize = 0
       while i < m.import_ids.len
         mid = m.import_ids[i]
-        if self.find_enum_in_mod(mid, name) != nil or self.find_agg_in_mod(mid, name) != nil
+        en_m = self.find_enum_in_mod(mid, name)
+        ag_m = self.find_agg_in_mod(mid, name)
+        if_m = self.find_iface_in_mod(mid, name)
+        has_pub_e = en_m != nil and (!en_m.decl.is_priv or en_m.owner_mod == @cur_mod_id)
+        has_pub_a = ag_m != nil and (!ag_m.decl.is_priv or ag_m.owner_mod == @cur_mod_id)
+        has_pub_i = if_m != nil and (!if_m.decl.is_priv or if_m.owner_mod == @cur_mod_id)
+        if has_pub_e or has_pub_a or has_pub_i
           if seen_mod >= 0 and seen_mod != mid
             return true
           end
@@ -1531,7 +2700,11 @@ class TypeChecker
       i: Usize = 0
       while i < m.import_ids.len
         mid = m.import_ids[i]
-        if self.find_gen_enum_in_mod(mid, name) != nil or self.find_gen_agg_in_mod(mid, name) != nil
+        ge_m = self.find_gen_enum_in_mod(mid, name)
+        ga_m = self.find_gen_agg_in_mod(mid, name)
+        has_pub_ge = ge_m != nil and (!ge_m.decl.is_priv or ge_m.owner_mod == @cur_mod_id)
+        has_pub_ga = ga_m != nil and (!ga_m.decl.is_priv or ga_m.owner_mod == @cur_mod_id)
+        if has_pub_ge or has_pub_ga
           if seen_mod >= 0 and seen_mod != mid
             return true
           end
@@ -1544,6 +2717,9 @@ class TypeChecker
   end
 
   def find_field_idx(ad: AggDecl, fname: String) -> I32
+    if fname.len == 0 or fname == "_"
+      return -1
+    end
     i: Usize = 0
     while i < ad.fields.len
       if ad.fields[i].name == fname
@@ -1552,6 +2728,17 @@ class TypeChecker
       i += 1
     end
     -1
+  end
+
+  def agg_has_priv_field(ad: AggDecl) -> Bool
+    i: Usize = 0
+    while i < ad.fields.len
+      if ad.fields[i].is_priv
+        return true
+      end
+      i += 1
+    end
+    false
   end
 
   def find_fn_in_mod(mid: I32, name: String) -> TcFn?
@@ -1587,7 +2774,7 @@ class TypeChecker
       i: Usize = 0
       while i < m.import_ids.len
         cand = self.find_fn_in_mod(m.import_ids[i], name)
-        if cand != nil
+        if cand != nil and (!cand.is_priv or cand.owner_mod == @cur_mod_id)
           if found != nil
             if found.sym_name != cand.sym_name
               self.add_err(line, "ambiguous function '#{name}' matches multiple imported modules; qualify with 'module.#{name}'")
@@ -1624,7 +2811,7 @@ class TypeChecker
       mi: Usize = 0
       while mi < m.import_ids.len
         cand = self.find_gen_enum_in_mod(m.import_ids[mi], name)
-        if cand != nil
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == @cur_mod_id)
           if found != nil
             if found.owner_mod != cand.owner_mod
               self.add_err(line, "ambiguous generic type '#{name}' matches multiple imported modules")
@@ -1661,7 +2848,7 @@ class TypeChecker
       mi: Usize = 0
       while mi < m.import_ids.len
         cand = self.find_gen_agg_in_mod(m.import_ids[mi], name)
-        if cand != nil
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == @cur_mod_id)
           if found != nil
             if found.owner_mod != cand.owner_mod
               self.add_err(line, "ambiguous generic type '#{name}' matches multiple imported modules")
@@ -1698,7 +2885,7 @@ class TypeChecker
       i: Usize = 0
       while i < m.import_ids.len
         cand = self.find_gen_fn_in_mod(m.import_ids[i], name)
-        if cand != nil
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == @cur_mod_id)
           if found != nil
             if found.owner_mod != cand.owner_mod
               self.add_err(line, "ambiguous generic function '#{name}' matches multiple imported modules; qualify with 'module.#{name}'")
@@ -1718,24 +2905,44 @@ class TypeChecker
   end
 
   def check_iface_in_mod(ty: TypeRef, iface_name: String, iface_mod: I32, line: I64) -> Void
+    _ = self.check_iface_in_mod_inner(ty, iface_name, iface_mod, line, false)
+  end
+
+  def check_iface_in_mod_inner(ty: TypeRef, iface_name: String, iface_mod: I32, line: I64, silent: Bool) -> Bool
     if self.is_err_ty(ty)
-      return
+      return true
     end
-    if @defer_iface_checks
+    if !silent and @defer_iface_checks
       rty_d = self.resolve_type(ty, line)
       @deferred_iface_checks.push(TcDeferredIfaceCheck.new(rty_d, iface_name, iface_mod, @cur_mod_id, line))
-      return
+      return true
     end
     d0 = @diags.len
-    ie = self.find_visible_iface_in_mod(iface_mod, iface_name, line)
+    ie: TcInterface? = nil
+    if silent
+      ie = self.find_iface_in_mod(iface_mod, iface_name)
+    else
+      ie = self.find_visible_iface_in_mod(iface_mod, iface_name, line)
+    end
     if ie == nil
-      if @diags.len == d0
+      if !silent and @diags.len == d0
         self.add_err(line, "unknown interface '#{iface_name}'")
       end
-      return
+      return false
     end
     if ie != nil
       rty = self.resolve_type(ty, line)
+      if self.is_err_ty(rty)
+        return true
+      end
+      is_ptr_recv = (rty.kind == TypeKind.ptr_t)
+      recv_base = rty
+      if is_ptr_recv
+        inn_p = rty.inner
+        if inn_p != nil
+          recv_base = inn_p
+        end
+      end
       tlabel = ast.type_mangle(rty)
       mi: Usize = 0
       while mi < ie.decl.methods.len
@@ -1743,23 +2950,35 @@ class TypeChecker
         matched: TcFn? = nil
         is_val_struct = false
         type_owner_mod: I32 = -1
-        if rty.kind == TypeKind.named_t
-          ae = self.find_agg_by_type(rty)
+        if recv_base.kind == TypeKind.named_t
+          ae = self.find_agg_by_type(recv_base)
           if ae != nil
+            if is_ptr_recv and ae.decl.is_class
+              if !silent
+                self.add_err(line, "cannot pass Ptr[#{ae.decl.name}] to interface '#{iface_name}'; pass class instance directly")
+              end
+              return false
+            end
             is_val_struct = !ae.decl.is_class
             type_owner_mod = ae.owner_mod
             matched = self.find_fn_by_sym("#{ae.sym_name}__#{msig.name}")
+          else
+            en_c = self.find_enum_by_type(recv_base)
+            if en_c != nil
+              is_val_struct = true
+              type_owner_mod = en_c.owner_mod
+            end
           end
         end
         if matched == nil and type_owner_mod >= 0
           cand_own = self.find_fn_in_mod(type_owner_mod, msig.name)
-          if cand_own != nil and cand_own.param_tys.len > 0 and ast.type_eql(cand_own.param_tys[0], rty)
+          if cand_own != nil and (!cand_own.is_priv or cand_own.owner_mod == @cur_mod_id) and cand_own.param_tys.len > 0 and (ast.type_eql(cand_own.param_tys[0], rty) or (is_ptr_recv and ast.type_eql(cand_own.param_tys[0], recv_base)))
             matched = cand_own
           end
         end
         if matched == nil
           cand_cur = self.find_fn_in_mod(@cur_mod_id, msig.name)
-          if cand_cur != nil and cand_cur.param_tys.len > 0 and ast.type_eql(cand_cur.param_tys[0], rty)
+          if cand_cur != nil and cand_cur.param_tys.len > 0 and (ast.type_eql(cand_cur.param_tys[0], rty) or (is_ptr_recv and ast.type_eql(cand_cur.param_tys[0], recv_base)))
             matched = cand_cur
           end
         end
@@ -1768,7 +2987,7 @@ class TypeChecker
           ci_if: Usize = 0
           while ci_if < cm.import_ids.len
             cand_imp = self.find_fn_in_mod(cm.import_ids[ci_if], msig.name)
-            if cand_imp != nil and cand_imp.param_tys.len > 0 and ast.type_eql(cand_imp.param_tys[0], rty)
+            if cand_imp != nil and (!cand_imp.is_priv or cand_imp.owner_mod == @cur_mod_id) and cand_imp.param_tys.len > 0 and (ast.type_eql(cand_imp.param_tys[0], rty) or (is_ptr_recv and ast.type_eql(cand_imp.param_tys[0], recv_base)))
               matched = cand_imp
               break
             end
@@ -1776,25 +2995,47 @@ class TypeChecker
           end
         end
         if matched == nil
-          self.add_err(line, "type '#{tlabel}' does not satisfy interface '#{iface_name}': missing method '#{msig.name}'")
-          return
+          if !silent
+            self.add_err(line, "type '#{tlabel}' does not satisfy interface '#{iface_name}': missing method '#{msig.name}'")
+          end
+          return false
         end
         if matched != nil
+          if matched.is_priv and matched.owner_mod != @cur_mod_id
+            if !silent
+              self.add_err(line, "method '#{msig.name}' on '#{tlabel}' is private and cannot satisfy interface '#{iface_name}'")
+            end
+            return false
+          end
+          if matched.uses_yield
+            if !silent
+              self.add_err(line, "yield method '#{msig.name}' on '#{tlabel}' cannot satisfy interface '#{iface_name}'")
+            end
+            return false
+          end
           if msig.is_nogc and !matched.is_nogc
-            self.add_err(line, "type '#{tlabel}' method '#{msig.name}' must be @[nogc] to satisfy interface '#{iface_name}'")
-            return
+            if !silent
+              self.add_err(line, "type '#{tlabel}' method '#{msig.name}' must be @[nogc] to satisfy interface '#{iface_name}'")
+            end
+            return false
           end
           if msig.is_mut and !matched.is_mut
-            self.add_err(line, "type '#{tlabel}' method '#{msig.name}' must be 'mut def' to satisfy interface '#{iface_name}'")
-            return
+            if !silent
+              self.add_err(line, "type '#{tlabel}' method '#{msig.name}' must be 'mut def' to satisfy interface '#{iface_name}'")
+            end
+            return false
           end
           if !msig.is_mut and matched.is_mut and is_val_struct
-            self.add_err(line, "type '#{tlabel}' method '#{msig.name}' is 'mut def' but interface '#{iface_name}' expects non-mut 'def'")
-            return
+            if !silent
+              self.add_err(line, "type '#{tlabel}' method '#{msig.name}' is 'mut def' but interface '#{iface_name}' expects non-mut 'def'")
+            end
+            return false
           end
           if matched.param_tys.len != msig.params.len + 1
-            self.add_err(line, "type '#{tlabel}' method '#{msig.name}' parameter count mismatch for interface '#{iface_name}'")
-            return
+            if !silent
+              self.add_err(line, "type '#{tlabel}' method '#{msig.name}' parameter count mismatch for interface '#{iface_name}'")
+            end
+            return false
           end
           saved_mod = @cur_mod_id
           saved_sn_if = @subst_names
@@ -1812,8 +3053,10 @@ class TypeChecker
                 @cur_mod_id = saved_mod
                 @subst_names = saved_sn_if
                 @subst_vals = saved_sv_if
-                self.add_err(line, "type '#{tlabel}' method '#{msig.name}' parameter #{pi + 1} type mismatch for interface '#{iface_name}'")
-                return
+                if !silent
+                  self.add_err(line, "type '#{tlabel}' method '#{msig.name}' parameter #{pi + 1} type mismatch for interface '#{iface_name}'")
+                end
+                return false
               end
             end
             pi += 1
@@ -1822,13 +3065,17 @@ class TypeChecker
           @subst_names = saved_sn_if
           @subst_vals = saved_sv_if
           if !ast.type_eql(matched.ret_ty, exp_ret)
-            self.add_err(line, "type '#{tlabel}' method '#{msig.name}' return type mismatch for interface '#{iface_name}'")
-            return
+            if !silent
+              self.add_err(line, "type '#{tlabel}' method '#{msig.name}' return type mismatch for interface '#{iface_name}'")
+            end
+            return false
           end
         end
         mi += 1
       end
+      return true
     end
+    false
   end
 
   def resolve_type(ty: TypeRef, line: I64) -> TypeRef
@@ -1858,7 +3105,48 @@ class TypeChecker
     when .static_array_t
       inn = t.inner
       if inn != nil
-        return ast.type_static_array(self.resolve_type(inn, line), t.arr_len)
+        r_inn = self.resolve_type(inn, line)
+        ne_sa = t.arr_len_expr
+        if ne_sa != nil
+          ev_sa = self.try_eval_const_int(ne_sa)
+          if ev_sa == nil
+            self.add_err(line, "StaticArray size N must be a compile-time constant integer")
+            return ast.type_static_array(r_inn, 1)
+          end
+          if ev_sa != nil
+            if ev_sa <= 0
+              self.add_err(line, "StaticArray size N must be positive")
+              return ast.type_static_array(r_inn, 1)
+            end
+            return ast.type_static_array(r_inn, ev_sa.to_u64)
+          end
+        end
+        return ast.type_static_array(r_inn, t.arr_len)
+      end
+      t
+    when .simd_t
+      inn = t.inner
+      if inn != nil
+        r_inn = self.resolve_type(inn, line)
+        if !self.is_err_ty(r_inn) and !self.tc_is_valid_simd_elem(r_inn)
+          self.add_err(line, "Simd[T, N] element type must be Bool, an integer primitive, F32, or F64")
+        end
+        n_val: I64 = t.arr_len.to_i64
+        ne_sm = t.arr_len_expr
+        if ne_sm != nil
+          ev_sm = self.try_eval_const_int(ne_sm)
+          if ev_sm != nil
+            n_val = ev_sm
+          else
+            self.add_err(line, "Simd[T, N] lane count N must be a compile-time constant integer")
+            n_val = 4
+          end
+        end
+        if n_val < 1 or n_val > 64 or (n_val & (n_val - 1)) != 0
+          self.add_err(line, "Simd[T, N] lane count N must be a power of two between 1 and 64")
+          n_val = 4
+        end
+        return ast.type_simd(r_inn, n_val.to_u64)
       end
       t
     when .opt_t
@@ -1880,6 +3168,33 @@ class TypeChecker
         nr = self.resolve_type(rr, line)
       end
       ast.type_fn_full(nps, nr, t.fn_nogc, t.fn_callconv, t.fn_variadic)
+    when .iface_t
+      if t.resolved_mod >= 0
+        return t
+      end
+      if t.mod_alias.len > 0
+        iqm = self.find_import_alias(t.mod_alias)
+        if iqm < 0
+          self.add_err(line, "unknown module alias '#{t.mod_alias}' in qualified interface '#{t.mod_alias}.#{t.name}'")
+          return @err_ty
+        end
+        qie_i = self.find_iface_in_mod(iqm, t.name)
+        if qie_i != nil
+          if qie_i.decl.is_priv and qie_i.owner_mod != @cur_mod_id
+            self.add_err(line, "cannot access private interface '#{t.mod_alias}.#{t.name}'")
+            return @err_ty
+          end
+          return ast.type_iface_mod(qie_i.decl.name, qie_i.owner_mod)
+        end
+        self.add_err(line, "unknown interface '#{t.mod_alias}.#{t.name}'")
+        return @err_ty
+      end
+      vi_if0 = self.find_visible_iface(t.name, line)
+      if vi_if0 != nil
+        return ast.type_iface_mod(vi_if0.decl.name, vi_if0.owner_mod)
+      end
+      self.add_err(line, "unknown interface '#{t.name}'")
+      return @err_ty
     when .named_t
       if t.resolved_mod >= 0
         return t
@@ -1899,6 +3214,10 @@ class TypeChecker
           end
           qge = self.find_gen_enum_in_mod(qmid, t.name)
           if qge != nil
+            if qge.decl.is_priv and qge.owner_mod != @cur_mod_id
+              self.add_err(line, "cannot access private generic enum '#{t.mod_alias}.#{t.name}'")
+              return @err_ty
+            end
             qen = self.ensure_mono_enum(qge, qrargs, line)
             if qen != nil
               return ast.type_named_mod(qen.decl.name, qen.owner_mod)
@@ -1907,10 +3226,19 @@ class TypeChecker
           end
           qga = self.find_gen_agg_in_mod(qmid, t.name)
           if qga != nil
+            if qga.decl.is_priv and qga.owner_mod != @cur_mod_id
+              self.add_err(line, "cannot access private generic type '#{t.mod_alias}.#{t.name}'")
+              return @err_ty
+            end
             qae = self.ensure_mono_agg(qga, qrargs, line)
             if qae != nil
               return ast.type_named_mod(qae.decl.name, qae.owner_mod)
             end
+            return @err_ty
+          end
+          qie_g = self.find_iface_in_mod(qmid, t.name)
+          if qie_g != nil
+            self.add_err(line, "interface '#{t.mod_alias}.#{t.name}' does not accept type arguments")
             return @err_ty
           end
           self.add_err(line, "unknown generic type '#{t.mod_alias}.#{t.name}'")
@@ -1918,11 +3246,27 @@ class TypeChecker
         end
         qve = self.find_enum_in_mod(qmid, t.name)
         if qve != nil
+          if qve.decl.is_priv and qve.owner_mod != @cur_mod_id
+            self.add_err(line, "cannot access private enum '#{t.mod_alias}.#{t.name}'")
+            return @err_ty
+          end
           return ast.type_named_mod(qve.decl.name, qve.owner_mod)
         end
         qva = self.find_agg_in_mod(qmid, t.name)
         if qva != nil
+          if qva.decl.is_priv and qva.owner_mod != @cur_mod_id
+            self.add_err(line, "cannot access private type '#{t.mod_alias}.#{t.name}'")
+            return @err_ty
+          end
           return ast.type_named_mod(qva.decl.name, qva.owner_mod)
+        end
+        qie = self.find_iface_in_mod(qmid, t.name)
+        if qie != nil
+          if qie.decl.is_priv and qie.owner_mod != @cur_mod_id
+            self.add_err(line, "cannot access private interface '#{t.mod_alias}.#{t.name}'")
+            return @err_ty
+          end
+          return ast.type_iface_mod(qie.decl.name, qie.owner_mod)
         end
         self.add_err(line, "unknown type '#{t.mod_alias}.#{t.name}'")
         return @err_ty
@@ -1955,6 +3299,10 @@ class TypeChecker
           end
           return @err_ty
         end
+        if self.find_visible_iface(t.name, line) != nil
+          self.add_err(line, "interface '#{t.name}' does not accept type arguments")
+          return @err_ty
+        end
         if @diags.len == d0
           self.add_err(line, "unknown generic type '#{t.name}'")
         end
@@ -1972,6 +3320,10 @@ class TypeChecker
       va = self.find_visible_agg(t.name, line)
       if va != nil
         return ast.type_named_mod(va.decl.name, va.owner_mod)
+      end
+      vif = self.find_visible_iface(t.name, line)
+      if vif != nil
+        return ast.type_iface_mod(vif.decl.name, vif.owner_mod)
       end
       if @diags.len == d1
         self.add_err(line, "unknown type '#{t.name}'")
@@ -2064,6 +3416,7 @@ class TypeChecker
     cdecl = EnumDecl.new(mname, variants)
     cdecl.line = ge.decl.line
     cdecl.repr_type = ge.decl.repr_type
+    cdecl.is_priv = ge.decl.is_priv
     en = TcEnum.new(ge.owner_mod, cdecl, false)
     en.orig_name = ge.decl.name
     en.orig_args = rargs
@@ -2178,8 +3531,11 @@ class TypeChecker
     cdecl.is_packed = ga.decl.is_packed
     cdecl.is_union = ga.decl.is_union
     cdecl.align_bytes = ga.decl.align_bytes
+    cdecl.align_expr = ga.decl.align_expr
     cdecl.interfaces = ga.decl.interfaces
+    cdecl.is_priv = ga.decl.is_priv
     cdecl.line = ga.decl.line
+    cdecl.align_bytes = self.tc_eval_align_expr(cdecl.align_expr, cdecl.align_bytes, line)
     ae = TcAgg.new(ga.owner_mod, sym_n, cdecl)
     ae.orig_name = ga.decl.name
     ae.orig_args = rargs
@@ -2188,9 +3544,15 @@ class TypeChecker
     fi: Usize = 0
     while fi < ga.decl.fields.len
       rft = self.resolve_type(ga.decl.fields[fi].ty, line)
-      cfields.push(FieldDecl.new(ga.decl.fields[fi].name, rft))
+      f_mono = FieldDecl.new(ga.decl.fields[fi].name, rft)
+      f_mono.is_priv = ga.decl.fields[fi].is_priv
+      f_mono.is_bitfield = ga.decl.fields[fi].is_bitfield
+      f_mono.bit_width = ga.decl.fields[fi].bit_width
+      f_mono.bit_width_expr = ga.decl.fields[fi].bit_width_expr
+      cfields.push(f_mono)
       fi += 1
     end
+    self.validate_agg_bitfields(ae, line)
 
     j: Usize = 0
     while j < ga.decl.methods.len
@@ -2217,6 +3579,7 @@ class TypeChecker
       md.ret = rret
       uy = tc_stmts_have_yield(md.body)
       fe = TcFn.new(ga.owner_mod, mangled, mangled, ptys, rret, false, false, md.is_mut or ae.decl.is_class, md.is_nogc, uy, md, ae)
+      fe.is_priv = md.is_priv
       fe.subst_names = tp_names
       fe.subst_vals = rargs
       fe.fn_id = @fns.len.to_i32
@@ -2312,6 +3675,7 @@ class TypeChecker
     uy = tc_stmts_have_yield(fd_c.body)
     fe = TcFn.new(gf.owner_mod, sym, sym, ptys, rret, false, false, false, fd_c.is_nogc, uy, fd_c, nil)
     fe.callconv = fd_c.callconv
+    fe.is_priv = gf.decl.is_priv
     fe.subst_names = tp_names
     fe.subst_vals = rargs
     fe.fn_id = @fns.len.to_i32
@@ -2370,7 +3734,13 @@ class TypeChecker
       return
     end
     if pat.kind == actual.kind
-      if pat.kind == TypeKind.array_t or pat.kind == TypeKind.slice_t or pat.kind == TypeKind.ptr_t or pat.kind == TypeKind.opt_t or pat.kind == TypeKind.static_array_t
+      if pat.kind == TypeKind.array_t or pat.kind == TypeKind.slice_t or pat.kind == TypeKind.ptr_t or pat.kind == TypeKind.opt_t or pat.kind == TypeKind.static_array_t or pat.kind == TypeKind.simd_t
+        if pat.kind == TypeKind.simd_t and pat.arr_len != actual.arr_len
+          return
+        end
+        if pat.kind == TypeKind.static_array_t and pat.arr_len != actual.arr_len
+          return
+        end
         pi = pat.inner
         ai = actual.inner
         if pi != nil
@@ -2397,6 +3767,23 @@ class TypeChecker
     end
   end
 
+  def iface_src_eligible(src: TypeRef) -> Bool
+    if src.kind == TypeKind.named_t
+      return self.find_agg_by_type(src) != nil or self.find_enum_by_type(src) != nil
+    end
+    if src.kind == TypeKind.ptr_t
+      pin = src.inner
+      if pin != nil and pin.kind == TypeKind.named_t
+        ae = self.find_agg_by_type(pin)
+        if ae != nil
+          return !ae.decl.is_class
+        end
+        return self.find_enum_by_type(pin) != nil
+      end
+    end
+    false
+  end
+
   def compatible(src: TypeRef, dst: TypeRef) -> Bool
     if self.is_err_ty(src) or self.is_err_ty(dst)
       return true
@@ -2410,6 +3797,12 @@ class TypeChecker
         return true
       end
     end
+    if dst.kind == TypeKind.iface_t and src.kind != TypeKind.iface_t
+      if self.iface_src_eligible(src)
+        return self.check_iface_in_mod_inner(src, dst.name, dst.resolved_mod, 0, true)
+      end
+      return false
+    end
     if dst.kind == TypeKind.opt_t
       inn = dst.inner
       if inn != nil
@@ -2421,7 +3814,31 @@ class TypeChecker
 
   def check_assignable(src: TypeRef, dst: TypeRef, line: I64) -> Void
     if !self.compatible(src, dst)
+      eff_dst = dst
+      if eff_dst.kind == TypeKind.opt_t and eff_dst.inner != nil
+        eff_dst = eff_dst.inner ?? eff_dst
+      end
+      if eff_dst.kind == TypeKind.iface_t and src.kind != TypeKind.iface_t and self.iface_src_eligible(src)
+        _ = self.check_iface_in_mod_inner(src, eff_dst.name, eff_dst.resolved_mod, line, false)
+        return
+      end
       self.add_err(line, "type mismatch: expected #{ast.type_mangle(dst)}, got #{ast.type_mangle(src)}")
+      return
+    end
+    eff_dst2 = dst
+    inn_e2 = eff_dst2.inner
+    if eff_dst2.kind == TypeKind.opt_t and inn_e2 != nil
+      eff_dst2 = inn_e2
+    end
+    if eff_dst2.kind == TypeKind.iface_t and src.kind == TypeKind.named_t
+      ae_bx = self.find_agg_by_type(src)
+      is_cls_bx = false
+      if ae_bx != nil
+        is_cls_bx = ae_bx.decl.is_class
+      end
+      if !is_cls_bx
+        self.mark_gc(line, "converting value type '#{ast.type_mangle(src)}' to interface '#{eff_dst2.name}' allocates a GC box and is forbidden in @[nogc]; pass '&val' for zero-alloc")
+      end
     end
   end
 
@@ -2453,6 +3870,7 @@ class TypeChecker
         else
           has_pay = false
           vs_copy = Array[EnumVariantDecl].new()
+          has_disc_expr = false
           vi: Usize = 0
           while vi < ed.variants.len
             vp = Array[TypeRef].new()
@@ -2465,14 +3883,21 @@ class TypeChecker
             evc = EnumVariantDecl.new(ed.variants[vi].name, vp)
             evc.has_val = ed.variants[vi].has_val
             evc.disc_val = ed.variants[vi].disc_val
+            evc.disc_expr = ed.variants[vi].disc_expr
+            if evc.disc_expr != nil
+              has_disc_expr = true
+            end
             vs_copy.push(evc)
             vi += 1
           end
           ed_copy = EnumDecl.new(ed.name, vs_copy)
           ed_copy.repr_type = ed.repr_type
+          ed_copy.is_priv = ed.is_priv
           ed_copy.line = ed.line
           tce = TcEnum.new(m.id, ed_copy, has_pay)
-          self.populate_and_validate_enum(tce, ed.name)
+          if !has_disc_expr
+            self.populate_and_validate_enum(tce, ed.name)
+          end
           @enums.push(tce)
         end
         ei += 1
@@ -2490,14 +3915,21 @@ class TypeChecker
           fs_copy = Array[FieldDecl].new()
           fi_c: Usize = 0
           while fi_c < ad.fields.len
-            fs_copy.push(FieldDecl.new(ad.fields[fi_c].name, ad.fields[fi_c].ty))
+            fcopy = FieldDecl.new(ad.fields[fi_c].name, ad.fields[fi_c].ty)
+            fcopy.is_priv = ad.fields[fi_c].is_priv
+            fcopy.is_bitfield = ad.fields[fi_c].is_bitfield
+            fcopy.bit_width = ad.fields[fi_c].bit_width
+            fcopy.bit_width_expr = ad.fields[fi_c].bit_width_expr
+            fs_copy.push(fcopy)
             fi_c += 1
           end
           ad_copy = AggDecl.new(ad.name, ad.is_class, ad.repr_c, fs_copy, ad.methods)
           ad_copy.is_packed = ad.is_packed
           ad_copy.is_union = ad.is_union
           ad_copy.align_bytes = ad.align_bytes
+          ad_copy.align_expr = ad.align_expr
           ad_copy.interfaces = ad.interfaces
+          ad_copy.is_priv = ad.is_priv
           ad_copy.line = ad.line
           @aggs.push(TcAgg.new(m.id, sn, ad_copy))
         end
@@ -2510,6 +3942,28 @@ class TypeChecker
         end
         fi_g += 1
       end
+      gi_pre: Usize = 0
+      while gi_pre < m.globals.len
+        gd_p = m.globals[gi_pre]
+        tg_p = TcGlobal.new(m.id, gd_p.name, ast.type_simple(TypeKind.i64_t), gd_p.is_const, gd_p.init_expr)
+        if gd_p.has_ty
+          tg_p.ty = gd_p.ty
+        else
+          tg_p.ty = @err_ty
+        end
+        tg_p.is_priv = gd_p.is_priv
+        tg_p.is_export = gd_p.is_export
+        tg_p.export_name = gd_p.export_name
+        tg_p.export_aliases = gd_p.export_aliases
+        tg_p.is_extern = gd_p.is_extern
+        tg_p.is_thread_local = gd_p.is_thread_local
+        tg_p.align_bytes = gd_p.align_bytes
+        tg_p.visibility = gd_p.visibility
+        tg_p.section = gd_p.section
+        tg_p.is_used = gd_p.is_used
+        @globals.push(tg_p)
+        gi_pre += 1
+      end
       mi += 1
     end
 
@@ -2517,11 +3971,28 @@ class TypeChecker
     concrete_agg_n = @aggs.len
     @defer_iface_checks = true
 
-    # Pass 1b: Resolve concrete enum payload types & agg field types
+    # Pass 1b: Resolve enum discriminants, agg alignments, payload types, and field types
     ei: Usize = 0
     while ei < concrete_enum_n
       en = @enums[ei]
       @cur_mod_id = en.owner_mod
+      if en.disc_vals.len == 0 and en.decl.variants.len > 0
+        vi_de: Usize = 0
+        while vi_de < en.decl.variants.len
+          vd_de = en.decl.variants[vi_de]
+          dex = vd_de.disc_expr
+          if dex != nil
+            dv_ev = self.try_eval_const_int(dex)
+            if dv_ev == nil
+              self.add_err(en.decl.line, "enum discriminant for '#{en.decl.name}.#{vd_de.name}' must be a compile-time constant integer")
+            else
+              vd_de.disc_val = dv_ev
+            end
+          end
+          vi_de += 1
+        end
+        self.populate_and_validate_enum(en, en.decl.name)
+      end
       vi: Usize = 0
       while vi < en.decl.variants.len
         v = en.decl.variants[vi]
@@ -2539,46 +4010,60 @@ class TypeChecker
     while ai < concrete_agg_n
       ae = @aggs[ai]
       @cur_mod_id = ae.owner_mod
+      ae.decl.align_bytes = self.tc_eval_align_expr(ae.decl.align_expr, ae.decl.align_bytes, ae.decl.line)
       fi: Usize = 0
       while fi < ae.decl.fields.len
         ae.decl.fields[fi].ty = self.resolve_type(ae.decl.fields[fi].ty, ae.decl.line)
         fi += 1
       end
+      self.validate_agg_bitfields(ae, ae.decl.line)
       ai += 1
     end
 
-    # Pass 1c: Register module globals, externs, concrete methods, concrete fns
+    # Pass 1c: Resolve module globals, externs, concrete methods, concrete fns
     mi = 0
     while mi < @mods.len
       m = @mods[mi]
       @cur_mod_id = m.id
       is_std_m = self.mod_is_std(m)
+      ifi_p: Usize = 0
+      while ifi_p < m.interfaces.len
+        imd = m.interfaces[ifi_p]
+        imi_p: Usize = 0
+        while imi_p < imd.methods.len
+          imsig = imd.methods[imi_p]
+          impi: Usize = 0
+          while impi < imsig.params.len
+            ip_opt = imsig.params[impi].ty
+            if ip_opt != nil
+              imsig.params[impi].ty = self.resolve_type(ip_opt, imd.line)
+            end
+            impi += 1
+          end
+          imsig.ret = self.resolve_type(imsig.ret, imd.line)
+          imi_p += 1
+        end
+        ifi_p += 1
+      end
       gi: Usize = 0
       while gi < m.globals.len
         gd = m.globals[gi]
         if gd.is_extern and gd.init_expr != nil
           self.add_err(gd.line, "extern global '#{gd.name}' cannot have an initializer")
         end
-        tg: TcGlobal? = nil
+        tg = self.find_global_in_mod(m.id, gd.name)
+        if gd.align_expr != nil
+          gd.align_bytes = self.tc_eval_align_expr(gd.align_expr, gd.align_bytes, gd.line)
+          if tg != nil
+            tg.align_bytes = gd.align_bytes
+          end
+        end
         if gd.has_ty
           rty = self.resolve_type(gd.ty, gd.line)
           gd.ty = rty
-          tg = TcGlobal.new(m.id, gd.name, rty, gd.is_const, gd.init_expr)
-        else
-          # Placeholder until Pass 2a infers initializer expression type
-          tg = TcGlobal.new(m.id, gd.name, @err_ty, gd.is_const, gd.init_expr)
-        end
-        if tg != nil
-          tg.is_export = gd.is_export
-          tg.export_name = gd.export_name
-          tg.export_aliases = gd.export_aliases
-          tg.is_extern = gd.is_extern
-          tg.is_thread_local = gd.is_thread_local
-          tg.align_bytes = gd.align_bytes
-          tg.visibility = gd.visibility
-          tg.section = gd.section
-          tg.is_used = gd.is_used
-          @globals.push(tg)
+          if tg != nil
+            tg.ty = rty
+          end
         end
         gi += 1
       end
@@ -2603,6 +4088,7 @@ class TypeChecker
         end
         ext_fn = TcFn.new(m.id, ex.name, ex.link_name, ptys, self.resolve_type(ex.ret, 0), true, ex.is_variadic, false, true, false, nil, nil)
         ext_fn.callconv = ex.callconv
+        ext_fn.is_priv = ex.is_priv
         ext_fn.fn_id = @fns.len.to_i32
         @fns.push(ext_fn)
         xi += 1
@@ -2643,6 +4129,7 @@ class TypeChecker
             uy = tc_stmts_have_yield(md.body)
             mfe_new = TcFn.new(m.id, mangled, mangled, ptys, mret, false, false, md.is_mut or ae.decl.is_class, md.is_nogc, uy, md, ae)
             mfe_new.callconv = md.callconv
+            mfe_new.is_priv = md.is_priv
             mfe_new.fn_id = @fns.len.to_i32
             @fns.push(mfe_new)
             j += 1
@@ -2705,6 +4192,7 @@ class TypeChecker
           fn_new.visibility = fd.visibility
           fn_new.section = fd.section
           fn_new.is_used = fd.is_used
+          fn_new.is_priv = fd.is_priv
           fn_new.fn_id = @fns.len.to_i32
           @fns.push(fn_new)
         end
@@ -3002,7 +4490,11 @@ class TypeChecker
       end
       if param_off + i < fe.param_tys.len
         pty = fe.param_tys[param_off + i]
-        @locals.push(TcLocal.new(p.name, pty, true, nil))
+        plv = TcLocal.new(p.name, pty, true, nil)
+        if pty.kind == TypeKind.fn_t and (pty.fn_nogc or @cur_nogc)
+          plv.fn_is_nogc = true
+        end
+        @locals.push(plv)
       end
       i += 1
     end
@@ -3494,7 +4986,7 @@ class TypeChecker
         if lty.kind == TypeKind.array_t or lty.kind == TypeKind.slice_t or lty.kind == TypeKind.ptr_t
           return 1
         end
-        if lty.kind == TypeKind.static_array_t
+        if lty.kind == TypeKind.static_array_t or lty.kind == TypeKind.simd_t
           return self.place_mutability(lex)
         end
       end
@@ -3574,6 +5066,12 @@ class TypeChecker
           end
           ex_loc.narrowed = nil
           ex_loc.assign_gen += 1
+          is_n_fn = self.expr_is_stat_nogc_fn(ex) or (ex_loc.ty.kind == TypeKind.fn_t and ex_loc.ty.fn_nogc)
+          if !is_n_fn
+            ex_loc.fn_is_nogc = false
+          elsif @loop_depth == 0
+            ex_loc.fn_is_nogc = true
+          end
           return false
         end
         gv = self.find_global(st.name)
@@ -3599,14 +5097,22 @@ class TypeChecker
           st.type_ann = rann
           vt = self.check_expr(ex, rann)
           self.check_assignable(vt, rann, st.line)
-          @locals.push(TcLocal.new(st.name, rann, st.is_const, nil))
+          nlv = TcLocal.new(st.name, rann, st.is_const, nil)
+          if self.expr_is_stat_nogc_fn(ex) or (rann.kind == TypeKind.fn_t and rann.fn_nogc)
+            nlv.fn_is_nogc = true
+          end
+          @locals.push(nlv)
         else
           vt = self.check_expr(ex, nil)
           if !self.is_err_ty(vt) and vt.kind == TypeKind.void_t
             self.add_err(st.line, "cannot bind Void expression to '#{st.name}'")
             return false
           end
-          @locals.push(TcLocal.new(st.name, vt, st.is_const, nil))
+          nlv = TcLocal.new(st.name, vt, st.is_const, nil)
+          if self.expr_is_stat_nogc_fn(ex)
+            nlv.fn_is_nogc = true
+          end
+          @locals.push(nlv)
         end
       end
       false
@@ -3648,6 +5154,10 @@ class TypeChecker
                 return false
               end
               if mgv_fa != nil
+                if mgv_fa.is_priv and mgv_fa.owner_mod != @cur_mod_id
+                  self.add_err(st.line, "cannot access private global '#{tgt.text}.#{st.name}'")
+                  return false
+                end
                 if mgv_fa.is_const
                   self.add_err(st.line, "cannot reassign immutable global '#{tgt.text}.#{st.name}'")
                   return false
@@ -3691,6 +5201,10 @@ class TypeChecker
               idx = self.find_field_idx(ae.decl, st.name)
               if idx < 0
                 self.add_err(st.line, "unknown field '#{st.name}' on #{ae.decl.name}")
+                return false
+              end
+              if ae.decl.fields[idx.to_usize].is_priv and ae.owner_mod != @cur_mod_id
+                self.add_err(st.line, "cannot assign to private field '#{st.name}' on #{ae.decl.name}")
                 return false
               end
               fty = ae.decl.fields[idx.to_usize].ty
@@ -3770,12 +5284,16 @@ class TypeChecker
             if !self.is_err_ty(ix_ty) and !ast.type_is_int(ix_ty)
               self.add_err(st.line, "index expression must be an integer")
             end
-            if tt.kind == TypeKind.static_array_t
+            if tt.kind == TypeKind.static_array_t or tt.kind == TypeKind.simd_t
+              kind_nm = "StaticArray"
+              if tt.kind == TypeKind.simd_t
+                kind_nm = "Simd"
+              end
               pm_sa = self.place_mutability(tgt)
               if pm_sa < 0
-                self.add_err(st.line, "cannot mutate const StaticArray binding")
+                self.add_err(st.line, "cannot mutate const #{kind_nm} binding")
               elsif pm_sa == 0
-                self.add_err(st.line, "cannot mutate temporary StaticArray value")
+                self.add_err(st.line, "cannot mutate temporary #{kind_nm} value")
               end
               inn = tt.inner
               if inn != nil
@@ -4232,6 +5750,10 @@ class TypeChecker
         return @err_ty
       end
       if fe != nil
+        if fe.is_priv and fe.owner_mod != @cur_mod_id
+          self.add_err(e.line, "cannot access private function '#{e.aux}.#{e.text}' in '&' reference")
+          return @err_ty
+        end
         if fe.uses_yield
           self.add_err(e.line, "cannot take '&' reference to a 'yield' function")
           return @err_ty
@@ -4279,19 +5801,33 @@ class TypeChecker
         match e.uop
         when .neg
           ot = self.check_expr(opd, inner_exp)
-          if !self.is_err_ty(ot) and !ast.type_is_numeric(ot)
-            self.add_err(e.line, "unary '-' requires a numeric operand")
+          is_num_vec = ot.kind == TypeKind.simd_t and ot.inner != nil and ast.type_is_numeric(ot.inner ?? @err_ty)
+          if !self.is_err_ty(ot) and !ast.type_is_numeric(ot) and !is_num_vec
+            self.add_err(e.line, "unary '-' requires a numeric or numeric Simd operand")
             return @err_ty
           end
           return ot
         when .not_op
-          ot = self.check_expr(opd, ast.type_simple(TypeKind.bool_t))
+          exp_not = ast.type_simple(TypeKind.bool_t)
+          if inner_exp != nil and inner_exp.kind == TypeKind.simd_t
+            exp_not = inner_exp
+          end
+          ot = self.check_expr(opd, exp_not)
+          if ot.kind == TypeKind.simd_t
+            inn_s = ot.inner
+            if inn_s != nil and inn_s.kind == TypeKind.bool_t
+              return ot
+            end
+            self.add_err(e.line, "'!'/'not' on Simd requires Simd[Bool, N]")
+            return @err_ty
+          end
           self.require_bool(ot, e.line, "'!'/'not' requires non-nullable Bool")
           return ast.type_simple(TypeKind.bool_t)
         when .bit_not
           ot = self.check_expr(opd, inner_exp)
-          if !self.is_err_ty(ot) and !ast.type_is_int(ot)
-            self.add_err(e.line, "unary '~' requires an integer operand")
+          is_bw_vec = ot.kind == TypeKind.simd_t and ot.inner != nil and (ast.type_is_int(ot.inner ?? @err_ty) or (ot.inner ?? @err_ty).kind == TypeKind.bool_t)
+          if !self.is_err_ty(ot) and !ast.type_is_int(ot) and !is_bw_vec
+            self.add_err(e.line, "unary '~' requires an integer or integer/Bool Simd operand")
             return @err_ty
           end
           return ot
@@ -4338,12 +5874,20 @@ class TypeChecker
                 if tmod >= 0
                   mgv = self.find_global_in_mod(tmod, opd.text)
                   if mgv != nil
+                    if mgv.is_priv and mgv.owner_mod != @cur_mod_id
+                      self.add_err(e.line, "cannot access private global '#{lex.text}.#{opd.text}' in '&' expression")
+                      return @err_ty
+                    end
                     e.aux = "place"
                     vt_mg = self.check_expr(opd, nil)
                     return ast.type_ptr(vt_mg)
                   end
                   mfe = self.find_fn_in_mod(tmod, opd.text)
                   if mfe != nil
+                    if mfe.is_priv and mfe.owner_mod != @cur_mod_id
+                      self.add_err(e.line, "cannot access private function '#{lex.text}.#{opd.text}' in '&' expression")
+                      return @err_ty
+                    end
                     if mfe.uses_yield
                       self.add_err(e.line, "cannot take '&' reference to a 'yield' function")
                       return @err_ty
@@ -4365,6 +5909,42 @@ class TypeChecker
           vt_p = self.check_expr(opd, nil)
           if self.is_err_ty(vt_p)
             return @err_ty
+          end
+          if opd.kind == ExprKind.ivar
+            ca_bf = @cur_agg
+            if ca_bf != nil
+              fi_bf = self.find_field_idx(ca_bf.decl, opd.text)
+              if fi_bf >= 0 and ca_bf.decl.fields[fi_bf.to_usize].is_bitfield
+                self.add_err(e.line, "cannot take '&' address of bitfield '@#{opd.text}'")
+                return @err_ty
+              end
+            end
+          elsif opd.kind == ExprKind.chain and opd.aux == "field"
+            lx_bf = opd.lhs
+            if lx_bf != nil
+              lty_bf = lx_bf.inferred_ty
+              if lty_bf != nil
+                agg_ty_bf: TypeRef? = nil
+                if lty_bf.kind == TypeKind.named_t
+                  agg_ty_bf = lty_bf
+                elsif lty_bf.kind == TypeKind.ptr_t and lty_bf.inner != nil
+                  pinn_bf = lty_bf.inner
+                  if pinn_bf != nil and pinn_bf.kind == TypeKind.named_t
+                    agg_ty_bf = pinn_bf
+                  end
+                end
+                if agg_ty_bf != nil
+                  ae_bf = self.find_agg_by_type(agg_ty_bf)
+                  if ae_bf != nil
+                    fi_bf = self.find_field_idx(ae_bf.decl, opd.text)
+                    if fi_bf >= 0 and ae_bf.decl.fields[fi_bf.to_usize].is_bitfield
+                      self.add_err(e.line, "cannot take '&' address of bitfield '.#{opd.text}'")
+                      return @err_ty
+                    end
+                  end
+                end
+              end
+            end
           end
           pm_p = self.place_mutability(opd)
           if pm_p == 0
@@ -4446,11 +6026,15 @@ class TypeChecker
       ci += 1
     end
 
+    e.cl_stack_env = false
     if cap_vars.len > 0
       if e.cl_nogc
         self.add_err(e.line, "@[nogc] closure cannot capture outer variables")
+      elsif @cur_nogc
+        e.cl_stack_env = true
+      else
+        self.mark_gc(e.line, "capturing closure allocates on the GC heap and is forbidden in @[nogc]")
       end
-      self.mark_gc(e.line, "capturing closure allocates on the GC heap and is forbidden in @[nogc]")
     end
 
     saved_locals = @locals
@@ -4472,7 +6056,7 @@ class TypeChecker
     @cur_agg = nil
     @cur_is_mut = false
     cl_force_nogc = @no_gc_mode and !(@cur_mod_id >= 0 and @cur_mod_id.to_usize < @mods.len and self.mod_is_std(@mods[@cur_mod_id.to_usize]))
-    @cur_nogc = e.cl_nogc or cl_force_nogc
+    @cur_nogc = e.cl_nogc or saved_nogc or cl_force_nogc
     @cur_variadic = false
     @saw_gc = false
     @loop_depth = 0
@@ -4485,12 +6069,18 @@ class TypeChecker
     ci = 0
     while ci < cap_vars.len
       cty = cap_vars[ci].narrowed ?? cap_vars[ci].ty
-      @locals.push(TcLocal.new(cap_vars[ci].name, cty, true, nil))
+      clv_c = TcLocal.new(cap_vars[ci].name, cty, true, nil)
+      clv_c.fn_is_nogc = cap_vars[ci].fn_is_nogc
+      @locals.push(clv_c)
       ci += 1
     end
     pi = 0
     while pi < e.cl_params.len
-      @locals.push(TcLocal.new(e.cl_params[pi].name, ptys[pi], true, nil))
+      plv_c = TcLocal.new(e.cl_params[pi].name, ptys[pi], true, nil)
+      if ptys[pi].kind == TypeKind.fn_t and (ptys[pi].fn_nogc or @cur_nogc)
+        plv_c.fn_is_nogc = true
+      end
+      @locals.push(plv_c)
       pi += 1
     end
     cl_need_ret = ret_ty.kind != TypeKind.void_t
@@ -4499,6 +6089,7 @@ class TypeChecker
       self.add_err(e.line, "missing return value in non-Void closure")
     end
     body_gc = @saw_gc
+    e.cl_body_nogc = !body_gc
 
     @locals = saved_locals
     @cur_ret = saved_ret
@@ -4557,7 +6148,7 @@ class TypeChecker
         if tt.kind == TypeKind.string_t
           return ast.type_simple(TypeKind.u8_t)
         end
-        if tt.kind == TypeKind.array_t or tt.kind == TypeKind.slice_t or tt.kind == TypeKind.static_array_t
+        if tt.kind == TypeKind.array_t or tt.kind == TypeKind.slice_t or tt.kind == TypeKind.static_array_t or tt.kind == TypeKind.simd_t
           inn = tt.inner
           if inn != nil
             return inn
@@ -4751,6 +6342,45 @@ class TypeChecker
         if lt.kind == TypeKind.opt_t or rt.kind == TypeKind.opt_t
           self.add_err(e.line, "cannot apply binary operator to nullable 'T?'; unwrap first or compare with 'nil'")
           return @err_ty
+        end
+
+        if lt.kind == TypeKind.simd_t or rt.kind == TypeKind.simd_t
+          if lt.kind != TypeKind.simd_t or rt.kind != TypeKind.simd_t or !ast.type_eql(lt, rt)
+            self.add_err(e.line, "SIMD binary operator requires matching 'Simd[T, N]' operands")
+            return @err_ty
+          end
+          s_inn = lt.inner ?? @err_ty
+          match e.bop
+          when .eq, .neq
+            return ast.type_simd(ast.type_simple(TypeKind.bool_t), lt.arr_len)
+          when .lt, .lte, .gt, .gte
+            if !ast.type_is_numeric(s_inn)
+              self.add_err(e.line, "SIMD ordering comparison requires numeric Simd[T, N] elements")
+              return @err_ty
+            end
+            return ast.type_simd(ast.type_simple(TypeKind.bool_t), lt.arr_len)
+          when .add, .sub, .mul, .div
+            if !ast.type_is_numeric(s_inn)
+              self.add_err(e.line, "SIMD arithmetic requires numeric Simd[T, N] elements")
+              return @err_ty
+            end
+            return lt
+          when .bit_and, .bit_or, .bit_xor
+            if !ast.type_is_int(s_inn) and s_inn.kind != TypeKind.bool_t
+              self.add_err(e.line, "SIMD bitwise operator requires integer or Bool Simd[T, N] elements")
+              return @err_ty
+            end
+            return lt
+          when .mod, .shl, .shr
+            if !ast.type_is_int(s_inn)
+              self.add_err(e.line, "SIMD modulo/shift requires integer Simd[T, N] elements")
+              return @err_ty
+            end
+            return lt
+          else
+            self.add_err(e.line, "unsupported operator on Simd[T, N]")
+            return @err_ty
+          end
         end
 
         match e.bop
@@ -4970,6 +6600,7 @@ class TypeChecker
       if i < fe.param_tys.len
         at = self.check_expr(args[i], fe.param_tys[i])
         self.check_assignable(at, fe.param_tys[i], line)
+        self.check_nogc_fn_arg(args[i], fe.param_tys[i], fe.is_nogc, line)
       else
         _ = self.check_expr(args[i], nil)
       end
@@ -5085,6 +6716,7 @@ class TypeChecker
           end
           at = self.check_expr(args[ai], fe.param_tys[idx])
           self.check_assignable(at, fe.param_tys[idx], line)
+          self.check_nogc_fn_arg(args[ai], fe.param_tys[idx], fe.is_nogc, line)
           ai += 1
         end
       else
@@ -5111,6 +6743,9 @@ class TypeChecker
             end
           end
           self.check_assignable(pt, fe.param_tys[i], line)
+          if arg_idx_ok and aidx < args.len
+            self.check_nogc_fn_arg(args[aidx], fe.param_tys[i], fe.is_nogc, line)
+          end
           i += 1
         end
       end
@@ -5156,6 +6791,18 @@ class TypeChecker
       pb * 2
     when .string_t, .slice_t
       pb * 2
+    when .simd_t
+      inn_s = ty.inner
+      if inn_s != nil
+        if inn_s.kind == TypeKind.bool_t
+          return ty.arr_len.to_i32
+        end
+        eb_sb = self.tc_known_scalar_bits(inn_s)
+        if eb_sb > 0
+          return eb_sb * ty.arr_len.to_i32
+        end
+      end
+      0
     when .named_t
       en = self.find_enum_by_type(ty)
       if en != nil and !en.has_payload
@@ -5189,7 +6836,23 @@ class TypeChecker
       self.add_err(e.line, "cannot call non-function value '#{e.text}'")
       return @err_ty
     end
-    if !ct.fn_nogc
+    is_nogc_cal = ct.fn_nogc
+    if !is_nogc_cal
+      if aux_kind == "expr_fn"
+        rex_cf = e.lhs
+        if rex_cf != nil and self.expr_is_stat_nogc_fn(rex_cf)
+          is_nogc_cal = true
+        end
+      elsif aux_kind == "local_fn"
+        lv_cf = self.find_local(e.text)
+        if lv_cf != nil and lv_cf.fn_is_nogc
+          is_nogc_cal = true
+        end
+      elsif @no_gc_mode and !(@cur_mod_id >= 0 and @cur_mod_id.to_usize < @mods.len and self.mod_is_std(@mods[@cur_mod_id.to_usize]))
+        is_nogc_cal = true
+      end
+    end
+    if !is_nogc_cal
       self.mark_gc(e.line, "@[nogc] function cannot invoke non-@[nogc] Fn callback")
     end
     if ct.fn_variadic
@@ -5201,6 +6864,7 @@ class TypeChecker
           if i < ct.fn_params.len
             at = self.check_expr(e.args[i], ct.fn_params[i])
             self.check_assignable(at, ct.fn_params[i], e.line)
+            self.check_nogc_fn_arg(e.args[i], ct.fn_params[i], is_nogc_cal, e.line)
           else
             _ = self.check_expr(e.args[i], nil)
           end
@@ -5214,6 +6878,7 @@ class TypeChecker
       while i < e.args.len
         at = self.check_expr(e.args[i], ct.fn_params[i])
         self.check_assignable(at, ct.fn_params[i], e.line)
+        self.check_nogc_fn_arg(e.args[i], ct.fn_params[i], is_nogc_cal, e.line)
         i += 1
       end
     end
@@ -5237,6 +6902,10 @@ class TypeChecker
     end
     if ae.decl.is_class
       self.add_err(e.line, "#{ae.decl.name} is a class; use #{ae.decl.name}.new(...) instead of '{ ... }'")
+      return @err_ty
+    end
+    if ae.owner_mod != @cur_mod_id and self.agg_has_priv_field(ae.decl)
+      self.add_err(e.line, "cannot construct struct literal '#{ae.decl.name}' because it has private fields")
       return @err_ty
     end
     if ae.decl.is_union and e.field_names.len > 1
@@ -5397,6 +7066,14 @@ class TypeChecker
           self.add_err(e.line, "unknown field '#{fname_off}' on #{ae_off.decl.name}")
           return ast.type_simple(TypeKind.usize_t)
         end
+        if ae_off.decl.fields[fidx_off.to_usize].is_bitfield
+          self.add_err(e.line, "cannot compute offsetof bitfield '#{fname_off}' on #{ae_off.decl.name}")
+          return ast.type_simple(TypeKind.usize_t)
+        end
+        if ae_off.decl.fields[fidx_off.to_usize].is_priv and ae_off.owner_mod != @cur_mod_id
+          self.add_err(e.line, "cannot compute offsetof private field '#{fname_off}' on #{ae_off.decl.name}")
+          return ast.type_simple(TypeKind.usize_t)
+        end
         e.int_val = fidx_off.to_i64
       end
       return ast.type_simple(TypeKind.usize_t)
@@ -5418,8 +7095,13 @@ class TypeChecker
           msg_sa = e.args[1].text
         end
       end
-      if e.args[0].kind == ExprKind.bool_lit and !e.args[0].bool_val
-        self.add_err(e.line, "static_assert failed: #{msg_sa}")
+      if ct_sa.kind == TypeKind.bool_t
+        cv_sa = self.try_eval_const_int(e.args[0])
+        if cv_sa == nil
+          self.add_err(e.line, "static_assert condition is not a compile-time constant expression")
+        elsif cv_sa == 0
+          self.add_err(e.line, "static_assert failed: #{msg_sa}")
+        end
       end
       return ast.type_simple(TypeKind.void_t)
     end
@@ -5474,6 +7156,14 @@ class TypeChecker
         fidx_fp = self.find_field_idx(ae_fp.decl, fname_fp)
         if fidx_fp < 0
           self.add_err(e.line, "unknown field '#{fname_fp}' on #{ae_fp.decl.name}")
+          return ast.type_ptr(parent_ty)
+        end
+        if ae_fp.decl.fields[fidx_fp.to_usize].is_bitfield
+          self.add_err(e.line, "cannot use field_parent_ptr on bitfield '#{fname_fp}' of #{ae_fp.decl.name}")
+          return ast.type_ptr(parent_ty)
+        end
+        if ae_fp.decl.fields[fidx_fp.to_usize].is_priv and ae_fp.owner_mod != @cur_mod_id
+          self.add_err(e.line, "cannot use field_parent_ptr on private field '#{fname_fp}' of #{ae_fp.decl.name}")
           return ast.type_ptr(parent_ty)
         end
         fty_fp = ae_fp.decl.fields[fidx_fp.to_usize].ty
@@ -5635,6 +7325,28 @@ class TypeChecker
     @err_ty
   end
 
+  def check_simd_ptr_arg(arg_ex: Expr, simd_ty: TypeRef, elem_ty: TypeRef, op_name: String, line: I64) -> Void
+    if elem_ty.kind == TypeKind.bool_t
+      self.add_err(line, "Simd[Bool, N].#{op_name} is not supported; use integer or float SIMD elements")
+      _ = self.check_expr(arg_ex, nil)
+      return
+    end
+    exp_p = ast.type_ptr(elem_ty)
+    at = self.check_expr(arg_ex, exp_p)
+    if !self.is_err_ty(at)
+      ok_sp = false
+      if at.kind == TypeKind.ptr_t
+        pinn = at.inner
+        if pinn != nil and (ast.type_eql(pinn, elem_ty) or ast.type_eql(pinn, simd_ty))
+          ok_sp = true
+        end
+      end
+      if !ok_sp
+        self.add_err(line, "Simd.#{op_name} requires Ptr[#{ast.type_mangle(elem_ty)}] or Ptr[#{ast.type_mangle(simd_ty)}]")
+      end
+    end
+  end
+
   def check_type_call(e: Expr) -> TypeRef
     tname = e.text
     resolved_rty: TypeRef? = nil
@@ -5660,6 +7372,44 @@ class TypeChecker
           self.add_err(e.line, "StaticArray.zero() takes no arguments")
         end
         return rty
+      end
+      if rty.kind == TypeKind.simd_t
+        inn_sv = rty.inner ?? @err_ty
+        if e.aux == "zero"
+          if e.args.len != 0
+            self.add_err(e.line, "Simd.zero() takes no arguments")
+          end
+          return rty
+        elsif e.aux == "splat"
+          if e.args.len != 1
+            self.add_err(e.line, "Simd.splat expects 1 element argument")
+          else
+            at_sp = self.check_expr(e.args[0], inn_sv)
+            self.check_assignable(at_sp, inn_sv, e.line)
+          end
+          return rty
+        elsif e.aux == "new"
+          if e.args.len.to_u64 != rty.arr_len
+            self.add_err(e.line, "Simd.new expects #{rty.arr_len} lane arguments")
+          else
+            i_sm: Usize = 0
+            while i_sm < e.args.len
+              at_sm = self.check_expr(e.args[i_sm], inn_sv)
+              self.check_assignable(at_sm, inn_sv, e.line)
+              i_sm += 1
+            end
+          end
+          return rty
+        elsif e.aux == "load" or e.aux == "load_aligned"
+          if e.args.len != 1
+            self.add_err(e.line, "Simd.#{e.aux} expects 1 pointer argument")
+          else
+            self.check_simd_ptr_arg(e.args[0], rty, inn_sv, e.aux, e.line)
+          end
+          return rty
+        end
+        self.add_err(e.line, "unknown static call '#{ast.type_mangle(rty)}.#{e.aux}'")
+        return @err_ty
       end
       if rty.kind == TypeKind.array_t and e.aux == "new"
         if e.args.len != 0
@@ -5884,6 +7634,10 @@ class TypeChecker
     end
     if ae != nil
       if e.aux == "zero" and !ae.decl.is_class
+        if ae.owner_mod != @cur_mod_id and self.agg_has_priv_field(ae.decl)
+          self.add_err(e.line, "cannot construct '#{ae.decl.name}.zero()' outside its module because it has private fields")
+          return @err_ty
+        end
         if e.args.len != 0
           self.add_err(e.line, "#{tname}.zero expects 0 arguments")
         end
@@ -5891,10 +7645,26 @@ class TypeChecker
       end
       if e.aux == "new"
         if ae.decl.is_union
+          if ae.owner_mod != @cur_mod_id and self.agg_has_priv_field(ae.decl)
+            self.add_err(e.line, "cannot construct union '#{ae.decl.name}.new()' outside its module because it has private fields")
+            return @err_ty
+          end
           if e.args.len != 0
             self.add_err(e.line, "union #{tname}.new expects 0 arguments (use #{tname}.zero() and assign the active field)")
           end
           return ast.type_named_mod(ae.decl.name, ae.owner_mod)
+        end
+        if ae.owner_mod != @cur_mod_id
+          init_vis = self.find_fn_by_sym("#{ae.sym_name}__initialize")
+          if init_vis != nil
+            if init_vis.is_priv
+              self.add_err(e.line, "cannot call private initializer on '#{ae.decl.name}'")
+              return @err_ty
+            end
+          elsif self.agg_has_priv_field(ae.decl)
+            self.add_err(e.line, "cannot construct '#{ae.decl.name}.new(...)' outside its module because it has private fields")
+            return @err_ty
+          end
         end
         if ae.decl.is_class
           self.mark_gc(e.line, "class instantiation allocates on the GC heap and is forbidden in @[nogc]")
@@ -5911,26 +7681,38 @@ class TypeChecker
               end
             end
           else
-            if e.args.len != ae.decl.fields.len
+            named_cnt_c = self.tc_agg_named_field_count(ae.decl)
+            if e.args.len != named_cnt_c
               self.add_err(e.line, "wrong number of field arguments to #{tname}.new")
             else
-              i: Usize = 0
-              while i < e.args.len
-                at = self.check_expr(e.args[i], ae.decl.fields[i].ty)
-                self.check_assignable(at, ae.decl.fields[i].ty, e.line)
-                i += 1
+              ai_c: Usize = 0
+              fi_c: Usize = 0
+              while fi_c < ae.decl.fields.len
+                f_c = ae.decl.fields[fi_c]
+                if f_c.name.len > 0 and f_c.name != "_"
+                  at = self.check_expr(e.args[ai_c], f_c.ty)
+                  self.check_assignable(at, f_c.ty, e.line)
+                  ai_c += 1
+                end
+                fi_c += 1
               end
             end
           end
         else
-          if e.args.len != ae.decl.fields.len
+          named_cnt_s = self.tc_agg_named_field_count(ae.decl)
+          if e.args.len != named_cnt_s
             self.add_err(e.line, "wrong number of arguments to #{tname}.new")
           else
-            i: Usize = 0
-            while i < e.args.len
-              at = self.check_expr(e.args[i], ae.decl.fields[i].ty)
-              self.check_assignable(at, ae.decl.fields[i].ty, e.line)
-              i += 1
+            ai_s: Usize = 0
+            fi_s: Usize = 0
+            while fi_s < ae.decl.fields.len
+              f_s = ae.decl.fields[fi_s]
+              if f_s.name.len > 0 and f_s.name != "_"
+                at = self.check_expr(e.args[ai_s], f_s.ty)
+                self.check_assignable(at, f_s.ty, e.line)
+                ai_s += 1
+              end
+              fi_s += 1
             end
           end
         end
@@ -5957,6 +7739,10 @@ class TypeChecker
           if !e.has_parens and e.args.len == 0 and e.type_args.len == 0 and e.block == nil
             mgv = self.find_global_in_mod(tmod, e.text)
             if mgv != nil
+              if mgv.is_priv and mgv.owner_mod != @cur_mod_id
+                self.add_err(e.line, "cannot access private global '#{rex.text}.#{e.text}'")
+                return @err_ty
+              end
               e.aux = "mod_global"
               e.resolved_sym = mgv.name
               e.int_val = tmod.to_i64
@@ -5966,12 +7752,20 @@ class TypeChecker
           if e.type_args.len > 0
             mgf = self.find_gen_fn_in_mod(tmod, e.text)
             if mgf != nil
+              if mgf.decl.is_priv and mgf.owner_mod != @cur_mod_id
+                self.add_err(e.line, "cannot call private generic function '#{rex.text}.#{e.text}'")
+                return @err_ty
+              end
               e.aux = "mod_call"
               return self.check_gen_fn_call(e, mgf, e.type_args, nil, e.args, e.block, e.line)
             end
           end
           mfe = self.find_fn_in_mod(tmod, e.text)
           if mfe != nil
+            if mfe.is_priv and mfe.owner_mod != @cur_mod_id
+              self.add_err(e.line, "cannot call private function '#{rex.text}.#{e.text}'")
+              return @err_ty
+            end
             e.aux = "mod_call"
             e.resolved_sym = mfe.sym_name
             e.resolved_fn_id = mfe.fn_id
@@ -5979,11 +7773,19 @@ class TypeChecker
           end
           mgf2 = self.find_gen_fn_in_mod(tmod, e.text)
           if mgf2 != nil
+            if mgf2.decl.is_priv and mgf2.owner_mod != @cur_mod_id
+              self.add_err(e.line, "cannot call private generic function '#{rex.text}.#{e.text}'")
+              return @err_ty
+            end
             e.aux = "mod_call"
             return self.check_gen_fn_call(e, mgf2, e.type_args, nil, e.args, e.block, e.line)
           end
           mgv_fn = self.find_global_in_mod(tmod, e.text)
           if mgv_fn != nil
+            if mgv_fn.is_priv and mgv_fn.owner_mod != @cur_mod_id
+              self.add_err(e.line, "cannot access private global '#{rex.text}.#{e.text}'")
+              return @err_ty
+            end
             e.resolved_sym = mgv_fn.name
             e.int_val = tmod.to_i64
             return self.check_fn_val_call(e, mgv_fn.ty, "mod_global_fn")
@@ -6115,6 +7917,141 @@ class TypeChecker
         if inn != nil
           return ast.type_slice(inn)
         end
+      end
+    end
+
+    if rty.kind == TypeKind.simd_t
+      s_inn = rty.inner ?? @err_ty
+      if !e.has_parens and e.args.len == 0 and e.type_args.len == 0
+        if e.text == "len"
+          return ast.type_simple(TypeKind.usize_t)
+        end
+      elsif e.text == "cast" and e.args.len == 0 and e.type_args.len == 1
+        dst_sc = self.resolve_type(e.type_args[0], e.line)
+        e.type_arg = dst_sc
+        if !self.is_err_ty(dst_sc) and !self.tc_is_valid_simd_elem(dst_sc)
+          self.add_err(e.line, "Simd.cast[U] target element must be Bool, an integer primitive, F32, or F64")
+          return @err_ty
+        end
+        return ast.type_simd(dst_sc, rty.arr_len)
+      elsif e.text == "to_array" and e.args.len == 0
+        return ast.type_static_array(s_inn, rty.arr_len)
+      elsif (e.text == "reduce_add" or e.text == "reduce_mul" or e.text == "reduce_min" or e.text == "reduce_max") and e.args.len == 0
+        if !ast.type_is_numeric(s_inn)
+          self.add_err(e.line, "Simd.#{e.text} requires numeric Simd elements")
+          return @err_ty
+        end
+        return s_inn
+      elsif (e.text == "reduce_and" or e.text == "reduce_or" or e.text == "reduce_xor") and e.args.len == 0
+        if !ast.type_is_int(s_inn)
+          self.add_err(e.line, "Simd.#{e.text} requires integer Simd elements")
+          return @err_ty
+        end
+        return s_inn
+      elsif (e.text == "any" or e.text == "all") and e.args.len == 0
+        if s_inn.kind != TypeKind.bool_t
+          self.add_err(e.line, "Simd.#{e.text} requires Simd[Bool, N]")
+          return @err_ty
+        end
+        return ast.type_simple(TypeKind.bool_t)
+      elsif e.text == "bitmask" and e.args.len == 0
+        if s_inn.kind != TypeKind.bool_t
+          self.add_err(e.line, "Simd.bitmask requires Simd[Bool, N]")
+          return @err_ty
+        end
+        return ast.type_simple(TypeKind.u64_t)
+      elsif e.text == "abs" and e.args.len == 0
+        if !ast.type_is_float(s_inn) and !ast.type_is_signed_int(s_inn)
+          self.add_err(e.line, "Simd.abs requires signed integer or float Simd elements")
+          return @err_ty
+        end
+        return rty
+      elsif e.text == "sqrt" and e.args.len == 0
+        if !ast.type_is_float(s_inn)
+          self.add_err(e.line, "Simd.sqrt requires F32 or F64 Simd elements")
+          return @err_ty
+        end
+        return rty
+      elsif (e.text == "store" or e.text == "store_aligned") and e.args.len == 1
+        self.check_simd_ptr_arg(e.args[0], rty, s_inn, e.text, e.line)
+        return ast.type_simple(TypeKind.void_t)
+      elsif (e.text == "min" or e.text == "max") and e.args.len == 1
+        if !ast.type_is_numeric(s_inn)
+          self.add_err(e.line, "Simd.#{e.text} requires numeric Simd elements")
+          return @err_ty
+        end
+        ot_mm = self.check_expr(e.args[0], rty)
+        self.check_assignable(ot_mm, rty, e.line)
+        return rty
+      elsif e.text == "fma" and e.args.len == 2
+        if !ast.type_is_float(s_inn)
+          self.add_err(e.line, "Simd.fma requires F32 or F64 Simd elements")
+          return @err_ty
+        end
+        bt_f = self.check_expr(e.args[0], rty)
+        self.check_assignable(bt_f, rty, e.line)
+        ct_f = self.check_expr(e.args[1], rty)
+        self.check_assignable(ct_f, rty, e.line)
+        return rty
+      elsif e.text == "select" and e.args.len == 2
+        if s_inn.kind != TypeKind.bool_t
+          self.add_err(e.line, "Simd.select requires a Simd[Bool, N] mask receiver")
+          return @err_ty
+        end
+        at_s = self.check_expr(e.args[0], nil)
+        bt_s = self.check_expr(e.args[1], at_s)
+        if !self.is_err_ty(at_s)
+          if at_s.kind != TypeKind.simd_t or at_s.arr_len != rty.arr_len
+            self.add_err(e.line, "Simd.select operands must be Simd[T, #{rty.arr_len}]")
+            return @err_ty
+          end
+          self.check_assignable(bt_s, at_s, e.line)
+        end
+        return at_s
+      elsif e.text == "shuffle" and e.args.len >= 1
+        idx_start: Usize = 0
+        max_lane = rty.arr_len.to_i64
+        e.aux = "simd_shuffle1"
+        a0_sh = self.check_expr(e.args[0], nil)
+        if !self.is_err_ty(a0_sh) and a0_sh.kind == TypeKind.simd_t
+          self.check_assignable(a0_sh, rty, e.line)
+          idx_start = 1
+          max_lane = (rty.arr_len * 2).to_i64
+          e.aux = "simd_shuffle2"
+          if e.args.len < 2
+            self.add_err(e.line, "Simd.shuffle requires at least 1 lane index argument")
+            return rty
+          end
+        elsif !self.is_err_ty(a0_sh) and !ast.type_is_int(a0_sh)
+          self.add_err(e.line, "Simd.shuffle lane index 0 must be a compile-time constant integer")
+        end
+        out_lanes = e.args.len - idx_start
+        if out_lanes < 1 or out_lanes > 64 or (out_lanes & (out_lanes - 1)) != 0
+          self.add_err(e.line, "Simd.shuffle lane index count must be a power of two between 1 and 64")
+          return ast.type_simd(s_inn, rty.arr_len)
+        end
+        ki_sh: Usize = idx_start
+        while ki_sh < e.args.len
+          if ki_sh > 0
+            kt_sh = self.check_expr(e.args[ki_sh], ast.type_simple(TypeKind.i64_t))
+            if !self.is_err_ty(kt_sh) and !ast.type_is_int(kt_sh)
+              self.add_err(e.line, "Simd.shuffle lane index must be an integer")
+            end
+          end
+          kv_sh = self.try_eval_const_int(e.args[ki_sh])
+          if kv_sh != nil
+            kv_i = kv_sh
+            if kv_i < 0 or kv_i >= max_lane
+              self.add_err(e.line, "Simd.shuffle lane index #{kv_i} out of bounds [0, #{max_lane})")
+            else
+              e.args[ki_sh].int_val = kv_i
+            end
+          else
+            self.add_err(e.line, "Simd.shuffle lane index must be a compile-time constant integer")
+          end
+          ki_sh += 1
+        end
+        return ast.type_simd(s_inn, out_lanes.to_u64)
       end
     end
 
@@ -6455,11 +8392,52 @@ class TypeChecker
         end
       end
     end
+    if rty.kind == TypeKind.iface_t
+      ie = self.find_iface_by_type(rty)
+      if ie != nil
+        mi_if: Usize = 0
+        while mi_if < ie.decl.methods.len
+          msig = ie.decl.methods[mi_if]
+          if msig.name == e.text
+            if !msig.is_nogc
+              self.mark_gc(e.line, "@[nogc] function cannot call non-@[nogc] interface method '#{e.text}'")
+            end
+            if msig.is_mut and rex != nil and self.place_mutability(rex) < 0
+              self.add_err(e.line, "cannot call mut method '#{e.text}' on immutable interface binding")
+            end
+            if e.args.len != msig.params.len
+              self.add_err(e.line, "wrong number of arguments to interface method '#{e.text}'")
+            else
+              ai_if: Usize = 0
+              while ai_if < e.args.len
+                pt_if = msig.params[ai_if].ty ?? @err_ty
+                at_if = self.check_expr(e.args[ai_if], pt_if)
+                self.check_assignable(at_if, pt_if, e.line)
+                self.check_nogc_fn_arg(e.args[ai_if], pt_if, msig.is_nogc, e.line)
+                ai_if += 1
+              end
+            end
+            if blk != nil
+              self.add_err(e.line, "unexpected 'do' block on interface method '#{e.text}'")
+            end
+            e.aux = "iface_method"
+            e.int_val = mi_if.to_i64
+            e.recv_type = rty
+            return msig.ret
+          end
+          mi_if += 1
+        end
+      end
+    end
     if agg_ty != nil
       ae = self.find_agg_by_type(agg_ty)
       if ae != nil
         fidx = self.find_field_idx(ae.decl, e.text)
         if fidx >= 0
+          if ae.decl.fields[fidx.to_usize].is_priv and ae.owner_mod != @cur_mod_id
+            self.add_err(e.line, "cannot access private field '#{e.text}' on #{ae.decl.name}")
+            return @err_ty
+          end
           fty = ae.decl.fields[fidx.to_usize].ty
           if !e.has_parens and e.args.len == 0
             e.aux = "field"
@@ -6472,6 +8450,10 @@ class TypeChecker
 
         mfe = self.find_fn_by_sym("#{ae.sym_name}__#{e.text}")
         if mfe != nil
+          if mfe.is_priv and mfe.owner_mod != @cur_mod_id
+            self.add_err(e.line, "cannot call private method '#{e.text}' on #{ae.decl.name}")
+            return @err_ty
+          end
           e.aux = "method"
           e.resolved_sym = mfe.sym_name
           e.resolved_fn_id = mfe.fn_id
@@ -6497,6 +8479,7 @@ class TypeChecker
             while i < e.args.len
               at = self.check_expr(e.args[i], mfe.param_tys[i + 1])
               self.check_assignable(at, mfe.param_tys[i + 1], e.line)
+              self.check_nogc_fn_arg(e.args[i], mfe.param_tys[i + 1], mfe.is_nogc, e.line)
               i += 1
             end
           end
@@ -6530,6 +8513,7 @@ class TypeChecker
         while i < e.args.len
           at = self.check_expr(e.args[i], fe.param_tys[i + 1])
           self.check_assignable(at, fe.param_tys[i + 1], e.line)
+          self.check_nogc_fn_arg(e.args[i], fe.param_tys[i + 1], fe.is_nogc, e.line)
           i += 1
         end
         if fe.uses_yield
@@ -6640,6 +8624,9 @@ class TypeChecker
           pat = arm.patterns[pi]
           if pat.is_enum_pat
             if scrut_en != nil
+              if scrut_en.decl.is_priv and scrut_en.owner_mod != @cur_mod_id
+                self.add_err(arm.line, "cannot match variants of private enum '#{scrut_en.decl.name}'")
+              end
               en_matches = (pat.enum_name.len == 0 or pat.enum_name == scrut_en.decl.name or (scrut_en.orig_name.len > 0 and pat.enum_name == scrut_en.orig_name))
               if pat.mod_alias.len > 0
                 pm_id = self.find_import_alias(pat.mod_alias)
@@ -6932,11 +8919,141 @@ class TypeChecker
     TcMatchOut.new(void_ty, false)
   end
 
+  def try_err_owner_mod(ty: TypeRef) -> I32
+    if ty.kind != TypeKind.named_t and ty.kind != TypeKind.iface_t
+      return -1
+    end
+    if ty.resolved_mod >= 0
+      return ty.resolved_mod
+    end
+    if ty.kind == TypeKind.named_t
+      ae = self.find_agg_by_type(ty)
+      if ae != nil
+        return ae.owner_mod
+      end
+      en = self.find_enum_by_type(ty)
+      if en != nil
+        return en.owner_mod
+      end
+    end
+    -1
+  end
+
+  def find_try_method_or_ufcs(src_ty: TypeRef, mname: String, ret_ty: TypeRef) -> TcFn?
+    src_mod = self.try_err_owner_mod(src_ty)
+    if src_ty.kind == TypeKind.named_t
+      ae = self.find_agg_by_type(src_ty)
+      if ae != nil
+        mfe = self.find_fn_by_sym("#{ae.sym_name}__#{mname}")
+        if mfe != nil and (!mfe.is_priv or mfe.owner_mod == @cur_mod_id) and !mfe.uses_yield and mfe.param_tys.len == 1 and ast.type_eql(mfe.param_tys[0], src_ty) and ast.type_eql(mfe.ret_ty, ret_ty)
+          return mfe
+        end
+      end
+    end
+    if src_mod >= 0
+      i: Usize = 0
+      while i < @fns.len
+        f = @fns[i]
+        if f.owner_mod == src_mod and f.short_name == mname and (!f.is_priv or f.owner_mod == @cur_mod_id) and !f.uses_yield and f.param_tys.len == 1 and ast.type_eql(f.param_tys[0], src_ty) and ast.type_eql(f.ret_ty, ret_ty)
+          return f
+        end
+        i += 1
+      end
+    end
+    j: Usize = 0
+    while j < @fns.len
+      f = @fns[j]
+      if f.owner_mod == @cur_mod_id and f.short_name == mname and !f.uses_yield and f.param_tys.len == 1 and ast.type_eql(f.param_tys[0], src_ty) and ast.type_eql(f.ret_ty, ret_ty)
+        return f
+      end
+      j += 1
+    end
+    if @cur_mod_id >= 0 and @cur_mod_id.to_usize < @mods.len
+      cm = @mods[@cur_mod_id.to_usize]
+      ci: Usize = 0
+      while ci < cm.import_ids.len
+        mid = cm.import_ids[ci]
+        k: Usize = 0
+        while k < @fns.len
+          f = @fns[k]
+          if f.owner_mod == mid and f.short_name == mname and !f.is_priv and !f.uses_yield and f.param_tys.len == 1 and ast.type_eql(f.param_tys[0], src_ty) and ast.type_eql(f.ret_ty, ret_ty)
+            return f
+          end
+          k += 1
+        end
+        ci += 1
+      end
+    end
+    nil
+  end
+
+  def find_try_from_fn(src_ty: TypeRef, dst_ty: TypeRef, line: I64) -> TcFn?
+    dst_mod = self.try_err_owner_mod(dst_ty)
+    src_mod = self.try_err_owner_mod(src_ty)
+    i: Usize = 0
+    while i < @fns.len
+      f = @fns[i]
+      if f.owner_mod == @cur_mod_id and f.short_name == "from" and !f.uses_yield and f.param_tys.len == 1 and ast.type_eql(f.param_tys[0], src_ty) and ast.type_eql(f.ret_ty, dst_ty)
+        return f
+      end
+      i += 1
+    end
+    if dst_mod >= 0
+      j: Usize = 0
+      while j < @fns.len
+        f = @fns[j]
+        if f.owner_mod == dst_mod and f.short_name == "from" and (!f.is_priv or f.owner_mod == @cur_mod_id) and !f.uses_yield and f.param_tys.len == 1 and ast.type_eql(f.param_tys[0], src_ty) and ast.type_eql(f.ret_ty, dst_ty)
+          return f
+        end
+        j += 1
+      end
+    end
+    if src_mod >= 0 and src_mod != dst_mod
+      s_i: Usize = 0
+      while s_i < @fns.len
+        f = @fns[s_i]
+        if f.owner_mod == src_mod and f.short_name == "from" and (!f.is_priv or f.owner_mod == @cur_mod_id) and !f.uses_yield and f.param_tys.len == 1 and ast.type_eql(f.param_tys[0], src_ty) and ast.type_eql(f.ret_ty, dst_ty)
+          return f
+        end
+        s_i += 1
+      end
+    end
+    if @cur_mod_id >= 0 and @cur_mod_id.to_usize < @mods.len
+      cm = @mods[@cur_mod_id.to_usize]
+      found: TcFn? = nil
+      ci: Usize = 0
+      while ci < cm.import_ids.len
+        mid = cm.import_ids[ci]
+        k: Usize = 0
+        while k < @fns.len
+          f = @fns[k]
+          if f.owner_mod == mid and f.short_name == "from" and !f.is_priv and !f.uses_yield and f.param_tys.len == 1 and ast.type_eql(f.param_tys[0], src_ty) and ast.type_eql(f.ret_ty, dst_ty)
+            if found != nil and found.owner_mod != f.owner_mod
+              self.add_err(line, "ambiguous 'from' conversion for '?' from '#{ast.type_mangle(src_ty)}' to '#{ast.type_mangle(dst_ty)}'")
+              return nil
+            end
+            found = f
+          end
+          k += 1
+        end
+        ci += 1
+      end
+      if found != nil
+        return found
+      end
+    end
+    nil
+  end
+
   def check_try_op(e: Expr) -> TypeRef
     if @in_defer
       self.add_err(e.line, "cannot use '?' operator inside 'defer'")
       return @err_ty
     end
+    e.try_conv_kind = ""
+    e.try_conv_fn = ""
+    e.try_conv_fn_id = -1
+    e.try_err_ty = nil
     opd = e.lhs
     if opd == nil
       return @err_ty
@@ -6949,9 +9066,27 @@ class TypeChecker
       if vt.kind == TypeKind.opt_t
         inn = vt.inner
         if inn != nil
-          if @cur_ret.kind != TypeKind.opt_t
-            self.add_err(e.line, "'?' on nullable value requires enclosing function to return an optional 'T?' type")
+          if @cur_ret.kind == TypeKind.opt_t
+            return inn
           end
+          ret_en_opt: TcEnum? = nil
+          if @cur_ret.kind == TypeKind.named_t
+            ret_en_opt = self.find_enum_by_type(@cur_ret)
+          end
+          if ret_en_opt != nil
+            rok_o = self.find_enum_tag(ret_en_opt.decl, "ok")
+            re_o = self.find_enum_tag(ret_en_opt.decl, "err")
+            if rok_o >= 0 and re_o >= 0 and ret_en_opt.decl.variants[rok_o.to_usize].payload.len == 1 and ret_en_opt.decl.variants[re_o.to_usize].payload.len == 1
+              ret_err_o = ret_en_opt.decl.variants[re_o.to_usize].payload[0]
+              if ret_err_o.kind == TypeKind.string_t
+                e.try_conv_kind = "opt_to_res_str"
+                return inn
+              end
+              self.add_err(e.line, "'?' on nullable '#{ast.type_mangle(vt)}' cannot convert to error type '#{ast.type_mangle(ret_err_o)}' (use '.ok_or(err)?')")
+              return inn
+            end
+          end
+          self.add_err(e.line, "'?' on nullable value requires enclosing function to return an optional 'T?' or 'Result[U, String]' type")
           return inn
         end
       end
@@ -6966,21 +9101,78 @@ class TypeChecker
             if ok_v.payload.len == 1 and err_v.payload.len == 1
               ok_ty = ok_v.payload[0]
               err_ty = err_v.payload[0]
+              if @cur_ret.kind == TypeKind.opt_t
+                e.try_conv_kind = "res_to_opt"
+                return ok_ty
+              end
               ret_en: TcEnum? = nil
               if @cur_ret.kind == TypeKind.named_t
                 ret_en = self.find_enum_by_type(@cur_ret)
               end
               if ret_en == nil
-                self.add_err(e.line, "'?' on Result requires enclosing function to return a matching Result[_, E] enum")
+                self.add_err(e.line, "'?' on Result requires enclosing function to return 'U?' or a Result[_, E] enum")
                 return ok_ty
               end
               if ret_en != nil
                 rok_tag = self.find_enum_tag(ret_en.decl, "ok")
                 re_tag = self.find_enum_tag(ret_en.decl, "err")
-                if rok_tag < 0 or ret_en.decl.variants[rok_tag.to_usize].payload.len != 1
-                  self.add_err(e.line, "'?' on Result requires enclosing function to return a matching Result[_, E] enum")
-                elsif re_tag < 0 or ret_en.decl.variants[re_tag.to_usize].payload.len != 1 or !ast.type_eql(ret_en.decl.variants[re_tag.to_usize].payload[0], err_ty)
-                  self.add_err(e.line, "'?' error type mismatch with enclosing function return Result")
+                if rok_tag < 0 or ret_en.decl.variants[rok_tag.to_usize].payload.len != 1 or re_tag < 0 or ret_en.decl.variants[re_tag.to_usize].payload.len != 1
+                  self.add_err(e.line, "'?' on Result requires enclosing function to return a Result[_, E] enum")
+                else
+                  ret_err_ty = ret_en.decl.variants[re_tag.to_usize].payload[0]
+                  if !ast.type_eql(ret_err_ty, err_ty)
+                    e.try_err_ty = err_ty
+                    conv_fe = self.find_try_method_or_ufcs(err_ty, "into", ret_err_ty)
+                    if conv_fe == nil
+                      d_fr = @diags.len
+                      conv_fe = self.find_try_from_fn(err_ty, ret_err_ty, e.line)
+                      if @diags.len > d_fr
+                        return ok_ty
+                      end
+                    end
+                    if conv_fe == nil and ret_err_ty.kind == TypeKind.string_t
+                      conv_fe = self.find_try_method_or_ufcs(err_ty, "to_string", ret_err_ty)
+                    end
+                    if conv_fe != nil
+                      if !conv_fe.is_nogc
+                        self.mark_gc(e.line, "@[nogc] function cannot convert '?' error via non-@[nogc] function '#{conv_fe.short_name}'")
+                      end
+                      e.try_conv_kind = "fn"
+                      e.try_conv_fn = conv_fe.sym_name
+                      e.try_conv_fn_id = conv_fe.fn_id
+                      return ok_ty
+                    end
+                    if ret_err_ty.kind == TypeKind.named_t
+                      ret_err_en = self.find_enum_by_type(ret_err_ty)
+                      if ret_err_en != nil and (!ret_err_en.decl.is_priv or ret_err_en.owner_mod == @cur_mod_id)
+                        match_cnt: I64 = 0
+                        wrap_tag: I64 = -1
+                        wi_v: Usize = 0
+                        while wi_v < ret_err_en.decl.variants.len
+                          wv = ret_err_en.decl.variants[wi_v]
+                          if wv.payload.len == 1 and ast.type_eql(wv.payload[0], err_ty)
+                            match_cnt += 1
+                            wrap_tag = wi_v.to_i64
+                          end
+                          wi_v += 1
+                        end
+                        if match_cnt == 1 and wrap_tag >= 0
+                          e.try_conv_kind = "enum_wrap"
+                          e.int_val = wrap_tag
+                          return ok_ty
+                        elsif match_cnt > 1
+                          self.add_err(e.line, "'?' error conversion is ambiguous: '#{ret_err_en.decl.name}' has multiple variants wrapping '#{ast.type_mangle(err_ty)}'")
+                          return ok_ty
+                        end
+                      end
+                    end
+                    if self.compatible(err_ty, ret_err_ty)
+                      self.check_assignable(err_ty, ret_err_ty, e.line)
+                      e.try_conv_kind = "coerce"
+                      return ok_ty
+                    end
+                    self.add_err(e.line, "'?' cannot convert error '#{ast.type_mangle(err_ty)}' to '#{ast.type_mangle(ret_err_ty)}'")
+                  end
                 end
               end
               return ok_ty
@@ -7239,7 +9431,7 @@ class TypeChecker
 
   def reg_ty_has_ref_rec(ty: TypeRef, seen: Array[String]) -> Bool
     match ty.kind
-    when .arena_t, .ptr_t, .slice_t
+    when .arena_t, .ptr_t, .slice_t, .iface_t
       return true
     when .opt_t, .static_array_t
       inn = ty.inner
@@ -7481,11 +9673,55 @@ class TypeChecker
     false
   end
 
+  def reg_check_iface_box(rv: region.RegVal, src_ty: TypeRef?, dst_ty: TypeRef?, line: I64) -> region.RegVal
+    if src_ty == nil
+      return rv
+    end
+    if dst_ty == nil
+      return rv
+    end
+    dt = dst_ty
+    while dt.kind == TypeKind.opt_t
+      dt_in = dt.inner
+      if dt_in == nil
+        break
+      end
+      dt = dt_in
+    end
+    if dt.kind != TypeKind.iface_t
+      return rv
+    end
+    st = src_ty
+    while st.kind == TypeKind.opt_t
+      st_in = st.inner
+      if st_in == nil
+        break
+      end
+      st = st_in
+    end
+    if st.kind == TypeKind.iface_t
+      return rv
+    end
+    if st.kind == TypeKind.named_t
+      ae = self.find_agg_by_type(st)
+      if ae != nil and ae.decl.is_class
+        return region.reg_empty()
+      end
+      if self.reg_may_reference_scoped(rv)
+        self.reg_check_gc_escape(rv, line, "boxed interface value")
+      end
+      return region.reg_empty()
+    end
+    region.reg_keep_ref_only(rv)
+  end
+
   def reg_check_gc_escape(rv: region.RegVal, line: I64, ctx: String) -> Void
     if rv.local_depth > 0
       self.reg_err(line, "value allocated in arena '#{rv.local_name}' cannot escape into #{ctx}")
     elsif rv.is_arena
       self.reg_err(line, "'Arena' handle cannot be stored into #{ctx}")
+    elsif rv.is_fn_stack
+      self.reg_err(line, "stack-allocated capturing closure cannot escape into #{ctx}")
     elsif self.reg_val_slot_depth(rv) > 0
       self.reg_err(line, "pointer or slice referencing stack storage in 'with_arena' cannot escape into #{ctx}")
     end
@@ -7503,6 +9739,12 @@ class TypeChecker
       end
     elsif rv.is_arena and @reg_ret_base_depth == 0 and rv.local_depth > 0
       self.reg_err(line, "cannot return 'Arena' handle '#{rv.local_name}' outside its 'with_arena' block")
+    elsif rv.is_fn_stack
+      if via_try
+        self.reg_err(line, "cannot propagate stack-allocated capturing closure outside its function via '?'")
+      else
+        self.reg_err(line, "cannot return stack-allocated capturing closure from function")
+      end
     elsif self.reg_val_slot_depth(rv) > @reg_ret_base_depth
       if via_try
         self.reg_err(line, "cannot propagate pointer or slice referencing stack storage outside its 'with_arena' block via '?'")
@@ -7710,6 +9952,9 @@ class TypeChecker
       end
       return
     end
+    if src_rv.is_fn_stack and (dst_rv.local_depth > 0 or dst_rv.is_arena or dst_rv.param_mask != 0 or dst_rv.slot_param_mask != 0)
+      self.reg_err(line, "stack-allocated capturing closure cannot escape into #{ctx}")
+    end
     if dst_rv.slot_locals.len > 0
       bad_local = false
       work = Array[I64].new()
@@ -7735,6 +9980,9 @@ class TypeChecker
             else
               self.reg_err(line, "pointer or slice referencing stack storage cannot outlive '#{rlv.name}' (#{ctx})")
             end
+            bad_local = true
+          elsif src_rv.is_fn_stack and src_rv.fn_loop_depth > rlv.loop_depth
+            self.reg_err(line, "stack-allocated capturing closure created inside loop cannot outlive '#{rlv.name}' (#{ctx})")
             bad_local = true
           end
           sub_i: Usize = 0
@@ -7993,6 +10241,13 @@ class TypeChecker
 
     ai: Usize = 0
     while ai < arg_rvs.len
+      if ai < fe.param_tys.len
+        at_b: TypeRef? = nil
+        if ai < arg_tys.len
+          at_b = arg_tys[ai]
+        end
+        arg_rvs[ai] = self.reg_check_iface_box(arg_rvs[ai], at_b, fe.param_tys[ai], line)
+      end
       if region.reg_has_mask_bit(fe.reg_gc_mask, ai) and self.reg_may_reference_scoped(arg_rvs[ai])
         self.reg_check_gc_escape(arg_rvs[ai], line, "call to '#{fe.short_name}'")
       end
@@ -8057,6 +10312,13 @@ class TypeChecker
     end
     i: Usize = 0
     while i < arg_rvs.len
+      if eff_fn_ty.kind == TypeKind.fn_t and i < eff_fn_ty.fn_params.len
+        at_fv: TypeRef? = nil
+        if i < arg_tys.len
+          at_fv = arg_tys[i]
+        end
+        arg_rvs[i] = self.reg_check_iface_box(arg_rvs[i], at_fv, eff_fn_ty.fn_params[i], line)
+      end
       arv = arg_rvs[i]
       if self.reg_may_reference_scoped(arv)
         if eff_fn_ty.kind == TypeKind.fn_t and !eff_fn_ty.fn_nogc
@@ -8293,12 +10555,21 @@ class TypeChecker
     end
     cands = Array[String].new()
     tc_scan_stmts_free(e.cl_body, bound, cands)
+    cap_stack_rv = region.reg_empty()
+    if e.cl_stack_env
+      cap_stack_rv.is_fn_stack = true
+      cap_stack_rv.fn_loop_depth = @reg_loop_stack.len.to_i64
+    end
     ci: Usize = 0
     while ci < cands.len
       lidx = self.reg_find_local_idx(cands[ci])
       if lidx >= 0
         rlv = @reg_locals[lidx.to_usize]
-        if self.reg_may_reference_scoped(rlv.val)
+        if e.cl_stack_env
+          if region.reg_has_ref_info(rlv.val)
+            cap_stack_rv = region.reg_join(cap_stack_rv, region.reg_keep_ref_only(rlv.val))
+          end
+        elsif self.reg_may_reference_scoped(rlv.val)
           self.reg_check_gc_escape(rlv.val, e.line, "captured variable '#{rlv.name}' in closure")
         end
       end
@@ -8352,7 +10623,11 @@ class TypeChecker
       end
       if lidx >= 0
         slv = saved_locals[lidx.to_usize]
-        @reg_locals.push(region.RegLocal.new(slv.name, slv.ty, 0, region.reg_empty()))
+        cap_rv = region.reg_empty()
+        if e.cl_stack_env
+          cap_rv = region.reg_keep_ref_only(slv.val)
+        end
+        @reg_locals.push(region.RegLocal.new(slv.name, slv.ty, 0, cap_rv))
       end
       ci += 1
     end
@@ -8417,7 +10692,7 @@ class TypeChecker
       end
     end
 
-    out = region.reg_empty()
+    out = region.reg_clone(cap_stack_rv)
     out.fn_gc_mask = cl_gc
     out.fn_ret_mask = cl_ret
     out.fn_store_any = cl_sa
@@ -8460,21 +10735,50 @@ class TypeChecker
           if init_fe != nil
             i = 0
             while i < arg_rvs.len
-              if region.reg_has_mask_bit(init_fe.reg_gc_mask, i + 1) and self.reg_may_reference_scoped(arg_rvs[i])
-                self.reg_check_gc_escape(arg_rvs[i], e.line, "#{ae.decl.name}.new")
+              ar_ic = arg_rvs[i]
+              if i + 1 < init_fe.param_tys.len
+                ar_ic = self.reg_check_iface_box(ar_ic, e.args[i].inferred_ty, init_fe.param_tys[i + 1], e.line)
+              end
+              if region.reg_has_mask_bit(init_fe.reg_gc_mask, i + 1) and self.reg_may_reference_scoped(ar_ic)
+                self.reg_check_gc_escape(ar_ic, e.line, "#{ae.decl.name}.new")
               end
               i += 1
             end
           else
             i = 0
             while i < arg_rvs.len
-              if self.reg_may_reference_scoped(arg_rvs[i])
-                self.reg_check_gc_escape(arg_rvs[i], e.line, "#{ae.decl.name}.new")
+              ar_dc = arg_rvs[i]
+              ai_dc: Usize = 0
+              fi_dc: Usize = 0
+              while fi_dc < ae.decl.fields.len
+                fd_dc = ae.decl.fields[fi_dc]
+                if fd_dc.name.len > 0 and fd_dc.name != "_"
+                  if ai_dc == i
+                    ar_dc = self.reg_check_iface_box(ar_dc, e.args[i].inferred_ty, fd_dc.ty, e.line)
+                    break
+                  end
+                  ai_dc += 1
+                end
+                fi_dc += 1
+              end
+              if self.reg_may_reference_scoped(ar_dc)
+                self.reg_check_gc_escape(ar_dc, e.line, "#{ae.decl.name}.new")
               end
               i += 1
             end
           end
           return region.reg_empty()
+        elsif ae != nil
+          i_st_c: Usize = 0
+          fi_st_c: Usize = 0
+          while fi_st_c < ae.decl.fields.len and i_st_c < arg_rvs.len
+            fd_sc = ae.decl.fields[fi_st_c]
+            if fd_sc.name.len > 0 and fd_sc.name != "_"
+              arg_rvs[i_st_c] = self.reg_check_iface_box(arg_rvs[i_st_c], e.args[i_st_c].inferred_ty, fd_sc.ty, e.line)
+              i_st_c += 1
+            end
+            fi_st_c += 1
+          end
         end
       end
       if self.reg_ty_tracks_regval(rty)
@@ -8816,6 +11120,43 @@ class TypeChecker
           return self.reg_check_fn_val_call(frv, fty_c, arg_rvs, arg_tys, e.inferred_ty, e.line)
         end
 
+        if e.aux == "iface_method"
+          ret_if = e.inferred_ty
+          has_ret_if = ret_if != nil and self.reg_ty_tracks_regval(ret_if)
+          out_if = region.reg_empty()
+          has_out_if = false
+          if has_ret_if and region.reg_has_ref_info(rval)
+            out_if = region.reg_keep_ref_only(rval)
+            has_out_if = true
+          end
+          if_ty = e.recv_type ?? rty
+          ie_r = self.find_iface_by_type(if_ty)
+          i_if: Usize = 0
+          while i_if < e.args.len
+            arv_if = self.reg_check_expr(e.args[i_if])
+            if ie_r != nil and e.int_val >= 0 and e.int_val.to_usize < ie_r.decl.methods.len
+              ms_r = ie_r.decl.methods[e.int_val.to_usize]
+              if i_if < ms_r.params.len
+                arv_if = self.reg_check_iface_box(arv_if, e.args[i_if].inferred_ty, ms_r.params[i_if].ty, e.line)
+              end
+            end
+            if self.reg_may_reference_scoped(arv_if)
+              self.reg_check_gc_escape(arv_if, e.line, "interface method '#{e.text}'")
+            end
+            if has_ret_if and region.reg_has_ref_info(arv_if)
+              cand_if = region.reg_keep_ref_only(arv_if)
+              if !has_out_if
+                out_if = cand_if
+                has_out_if = true
+              else
+                out_if = region.reg_join(out_if, cand_if)
+              end
+            end
+            i_if += 1
+          end
+          return out_if
+        end
+
         if (e.aux == "method" or e.aux == "ufcs") and e.resolved_fn_id >= 0 and e.resolved_fn_id.to_usize < @fns.len
           mfe = @fns[e.resolved_fn_id.to_usize]
           recv_arg_rv = rval
@@ -9110,12 +11451,23 @@ class TypeChecker
       end
       return region.reg_empty()
     when .struct_lit
+      sl_ity = e.inferred_ty
+      ae_sl: TcAgg? = nil
+      if sl_ity != nil
+        ae_sl = self.find_agg_by_type(sl_ity)
+      end
       out = region.reg_empty()
       has_out = false
       i: Usize = 0
       while i < e.args.len
         rv = self.reg_check_expr(e.args[i])
         aty = e.args[i].inferred_ty
+        if ae_sl != nil and i < e.field_names.len
+          fidx_sl = self.find_field_idx(ae_sl.decl, e.field_names[i])
+          if fidx_sl >= 0
+            rv = self.reg_check_iface_box(rv, aty, ae_sl.decl.fields[fidx_sl.to_usize].ty, e.line)
+          end
+        end
         if (aty == nil or self.reg_ty_tracks_regval(aty)) and region.reg_has_ref_info(rv)
           cand = region.reg_keep_ref_only(rv)
           if !has_out
@@ -9130,7 +11482,6 @@ class TypeChecker
         out.fn_store_any = out.fn_store_any or rv.fn_store_any
         i += 1
       end
-      sl_ity = e.inferred_ty
       if sl_ity != nil and !self.reg_ty_tracks_regval(sl_ity)
         return region.reg_empty()
       end
@@ -9371,8 +11722,26 @@ class TypeChecker
             if ok_tag >= 0 and err_tag >= 0
               err_v = en.decl.variants[err_tag.to_usize]
               ok_v = en.decl.variants[ok_tag.to_usize]
-              if err_v.payload.len == 1 and self.reg_ty_tracks_regval(err_v.payload[0])
-                self.reg_check_return_val(vrv, @cur_ret, e.line, true)
+              if e.try_conv_kind != "res_to_opt"
+                err_rv = region.reg_keep_ref_only(vrv)
+                if e.try_conv_kind == "fn" and e.try_conv_fn_id >= 0 and e.try_conv_fn_id.to_usize < @fns.len
+                  conv_fe = @fns[e.try_conv_fn_id.to_usize]
+                  conv_tys = Array[TypeRef?].new()
+                  conv_tys.push(e.try_err_ty)
+                  err_rv = self.reg_check_fn_call(conv_fe, [err_rv], conv_tys, nil, e.line)
+                  self.reg_check_return_val(err_rv, @cur_ret, e.line, true)
+                elsif e.try_conv_kind == "coerce"
+                  ret_en_r = self.find_enum_by_type(@cur_ret)
+                  if ret_en_r != nil
+                    re_tr = self.find_enum_tag(ret_en_r.decl, "err")
+                    if re_tr >= 0 and ret_en_r.decl.variants[re_tr.to_usize].payload.len == 1
+                      err_rv = self.reg_check_iface_box(err_rv, e.try_err_ty, ret_en_r.decl.variants[re_tr.to_usize].payload[0], e.line)
+                    end
+                  end
+                  self.reg_check_return_val(err_rv, @cur_ret, e.line, true)
+                elsif err_v.payload.len == 1 and (e.try_conv_kind == "enum_wrap" or self.reg_ty_tracks_regval(err_v.payload[0]))
+                  self.reg_check_return_val(err_rv, @cur_ret, e.line, true)
+                end
               end
               if ok_v.payload.len == 1 and self.reg_ty_tracks_regval(ok_v.payload[0])
                 return region.reg_keep_ref_only(vrv)
@@ -9453,7 +11822,9 @@ class TypeChecker
       sl = @reg_locals.len
       pi: Usize = 0
       while pi < pnames.len and pi < ptys.len and pi < prvs.len
-        @reg_locals.push(region.RegLocal.new(pnames[pi], ptys[pi], self.reg_cur_depth(), region.reg_clone(prvs[pi])))
+        blv_p = region.RegLocal.new(pnames[pi], ptys[pi], self.reg_cur_depth(), region.reg_clone(prvs[pi]))
+        blv_p.loop_depth = @reg_loop_stack.len.to_i64
+        @reg_locals.push(blv_p)
         pi += 1
       end
       _ = self.reg_check_stmt_list(body)
@@ -9483,7 +11854,9 @@ class TypeChecker
       sl = @reg_locals.len
       pi: Usize = 0
       while pi < pnames.len and pi < ptys.len and pi < prvs.len
-        @reg_locals.push(region.RegLocal.new(pnames[pi], ptys[pi], self.reg_cur_depth(), region.reg_clone(prvs[pi])))
+        blv_p = region.RegLocal.new(pnames[pi], ptys[pi], self.reg_cur_depth(), region.reg_clone(prvs[pi]))
+        blv_p.loop_depth = @reg_loop_stack.len.to_i64
+        @reg_locals.push(blv_p)
         pi += 1
       end
       _ = self.reg_check_stmt_list(body)
@@ -9554,18 +11927,25 @@ class TypeChecker
       if ex != nil
         rv = self.reg_check_expr(ex)
         if st.name == "_" and !st.is_const
+          ann_u = st.type_ann
+          if ann_u != nil
+            _ = self.reg_check_iface_box(rv, ex.inferred_ty, ann_u, st.line)
+          end
           return false
         end
         vty = st.type_ann ?? (ex.inferred_ty ?? ast.type_simple(TypeKind.void_t))
         lidx = self.reg_find_local_idx(st.name)
         if lidx >= 0
           rlv = @reg_locals[lidx.to_usize]
+          rv = self.reg_check_iface_box(rv, ex.inferred_ty, rlv.ty, st.line)
           if rv.local_depth > rlv.decl_depth
             self.reg_err(st.line, "value allocated in arena '#{rv.local_name}' cannot outlive its 'with_arena' block via '#{st.name}'")
           elsif rv.is_arena and rlv.decl_depth == 0 and rv.local_depth > 0
             self.reg_err(st.line, "'Arena' handle '#{rv.local_name}' cannot outlive its 'with_arena' block via '#{st.name}'")
           elsif self.reg_val_slot_depth(rv) > rlv.decl_depth
             self.reg_err(st.line, "pointer or slice referencing stack storage cannot outlive its 'with_arena' block via '#{st.name}'")
+          elsif rv.is_fn_stack and rv.fn_loop_depth > rlv.loop_depth
+            self.reg_err(st.line, "stack-allocated capturing closure created inside loop cannot outlive '#{st.name}'")
           else
             if self.reg_ty_tracks_regval(vty)
               rlv.val = region.reg_clone(rv)
@@ -9577,6 +11957,7 @@ class TypeChecker
         end
         gv = self.find_global(st.name)
         if gv != nil
+          rv = self.reg_check_iface_box(rv, ex.inferred_ty, gv.ty, st.line)
           if self.reg_may_reference_scoped(rv)
             self.reg_check_gc_escape(rv, st.line, "global '#{st.name}'")
           end
@@ -9592,11 +11973,14 @@ class TypeChecker
           end
           return false
         end
+        rv = self.reg_check_iface_box(rv, ex.inferred_ty, vty, st.line)
         store_rv = region.reg_empty()
         if self.reg_ty_tracks_regval(vty)
           store_rv = region.reg_clone(rv)
         end
-        @reg_locals.push(region.RegLocal.new(st.name, vty, self.reg_cur_depth(), store_rv))
+        nrlv = region.RegLocal.new(st.name, vty, self.reg_cur_depth(), store_rv)
+        nrlv.loop_depth = @reg_loop_stack.len.to_i64
+        @reg_locals.push(nrlv)
       end
       return false
 
@@ -9606,6 +11990,10 @@ class TypeChecker
         rv = self.reg_check_expr(ex)
         ae = @cur_agg
         if ae != nil
+          fidx_iv = self.find_field_idx(ae.decl, st.name)
+          if fidx_iv >= 0
+            rv = self.reg_check_iface_box(rv, ex.inferred_ty, ae.decl.fields[fidx_iv.to_usize].ty, st.line)
+          end
           if ae.decl.is_class
             if self.reg_may_reference_scoped(rv)
               self.reg_check_gc_escape(rv, st.line, "GC class field '@#{st.name}'")
@@ -9662,11 +12050,17 @@ class TypeChecker
           end
           if agg_ty_f != nil
             ae = self.find_agg_by_type(agg_ty_f)
-            if ae != nil and ae.decl.is_class
-              if self.reg_may_reference_scoped(vrv)
-                self.reg_check_gc_escape(vrv, st.line, "GC class field '#{st.name}'")
+            if ae != nil
+              fidx_f = self.find_field_idx(ae.decl, st.name)
+              if fidx_f >= 0
+                vrv = self.reg_check_iface_box(vrv, ex.inferred_ty, ae.decl.fields[fidx_f.to_usize].ty, st.line)
               end
-              return false
+              if ae.decl.is_class
+                if self.reg_may_reference_scoped(vrv)
+                  self.reg_check_gc_escape(vrv, st.line, "GC class field '#{st.name}'")
+                end
+                return false
+              end
             end
           end
           self.reg_store_into(trv, vrv, ex.inferred_ty, st.line, "field '.#{st.name}'")
@@ -9909,6 +12303,7 @@ class TypeChecker
       ex = st.expr
       if ex != nil
         rv = self.reg_check_expr(ex)
+        rv = self.reg_check_iface_box(rv, ex.inferred_ty, @cur_ret, st.line)
         self.reg_check_return_val(rv, @cur_ret, st.line, false)
       end
       self.reg_record_yield_caller_ret()
@@ -9938,6 +12333,7 @@ class TypeChecker
           if lex != nil
             rv = self.reg_check_expr(lex)
             if !tc_expr_diverges(lex)
+              rv = self.reg_check_iface_box(rv, lex.inferred_ty, ret_ty, st.line)
               self.reg_check_return_val(rv, ret_ty, st.line, false)
               self.reg_record_yield_caller_ret()
             end

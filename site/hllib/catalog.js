@@ -6277,7 +6277,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.4.0-pre",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/result.hln",
       "nogcModule": false,
-      "summary": "Generic Result[T, E] tagged enum and combinators supporting postfix ? propagation.",
+      "summary": "Generic Result[T, E] tagged enum, @[nogc] unwrapping helpers, and combinators supporting postfix ? conversion.",
       "note": "",
       "importCode": "import \"std/result\" as result\n# or short form:\nimport result",
       "example": "import \"std/result\" as result\n\ndef safe_div(a: I64, b: I64) -> Result[I64, String]\n  if b == 0\n    return Result[I64, String].err(\"zero divisor\")\n  end\n  Result[I64, String].ok(a / b)\nend",
@@ -6299,16 +6299,66 @@ window.HLLIB_CATALOG = {
       "funcs": [
         {
           "sig": "def is_ok[T, E](r: Result[T, E]) -> Bool",
-          "attrs": [],
+          "attrs": ["@[nogc]"],
           "doc": ""
         },
         {
           "sig": "def is_err[T, E](r: Result[T, E]) -> Bool",
-          "attrs": [],
+          "attrs": ["@[nogc]"],
           "doc": ""
         },
         {
           "sig": "def unwrap_or[T, E](r: Result[T, E], fallback: T) -> T",
+          "attrs": ["@[nogc]"],
+          "doc": ""
+        },
+        {
+          "sig": "def ok[T, E](r: Result[T, E]) -> T?",
+          "attrs": ["@[nogc]"],
+          "doc": ""
+        },
+        {
+          "sig": "def err_val[T, E](r: Result[T, E]) -> E?",
+          "attrs": ["@[nogc]"],
+          "doc": ""
+        },
+        {
+          "sig": "def ok_or[T, E](opt: T?, err: E) -> Result[T, E]",
+          "attrs": ["@[nogc]"],
+          "doc": ""
+        },
+        {
+          "sig": "def expect[T, E](r: Result[T, E], msg: String) -> T",
+          "attrs": ["@[nogc]"],
+          "doc": ""
+        },
+        {
+          "sig": "def unwrap_or_else[T, E](r: Result[T, E], f: Fn(E) -> T) -> T",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def ok_or_else[T, E](opt: T?, f: Fn() -> E) -> Result[T, E]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map[T, E, U](r: Result[T, E], f: Fn(T) -> U) -> Result[U, E]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_err[T, E, F](r: Result[T, E], f: Fn(E) -> F) -> Result[T, F]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def and_then[T, E, U](r: Result[T, E], f: Fn(T) -> Result[U, E]) -> Result[U, E]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def or_else[T, E, F](r: Result[T, E], f: Fn(E) -> Result[T, F]) -> Result[T, F]",
           "attrs": [],
           "doc": ""
         }
