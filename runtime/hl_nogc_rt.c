@@ -1,5 +1,11 @@
 #ifndef _WIN32
+#if defined(__APPLE__)
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
 #endif
 
 #include "hl_runtime.h"
