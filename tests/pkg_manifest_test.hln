@@ -3,6 +3,7 @@ import "std/fs" as fs
 import "std/str" as str
 import "../compiler/manifest" as mf
 import "../compiler/pkg_archive" as pa
+import "../compiler/pkg" as pk
 
 def clean_test_dir(p: String) -> Void
   _ = fs.remove_all(p)
@@ -216,4 +217,88 @@ def test_pkg_archive_hardening() -> Void
       t.assert_eq_str(redir.target, "/a/v2/pkg.tar.gz", "normalized redirect path")
     end
   end
+end
+
+def pk_make_pkt_line(payload: String) -> String
+  total = payload.len + 4
+  hex = "0123456789abcdef"
+  d0 = hex[(total >> 12) & 0xF]
+  d1 = hex[(total >> 8) & 0xF]
+  d2 = hex[(total >> 4) & 0xF]
+  d3 = hex[total & 0xF]
+  bytes = Array[U8].new()
+  bytes.push(d0)
+  bytes.push(d1)
+  bytes.push(d2)
+  bytes.push(d3)
+  i: Usize = 0
+  while i < payload.len
+    bytes.push(payload[i])
+    i += 1
+  end
+  bytes.as_slice.to_string
+end
+
+def test_pkg_shorthand_and_latest_ref_parsers() -> Void
+  # Bare official hllibs shorthands with explicit tag work offline
+  e1 = pa.PkgErrBox.new()
+  d1 = pk.parse_add_spec_ex("hlev@v0.1.0", "", false, e1)
+  t.assert(d1 != nil and e1.msg == nil, "bare hlev@v0.1.0 parses cleanly")
+  if d1 != nil
+    t.assert_eq_str(d1.name, "hlev", "hlev package name")
+    t.assert_eq_str(d1.github, "buntatoes/hlev", "hlev resolved to buntatoes/hlev")
+    t.assert_eq_str(d1.tag, "v0.1.0", "hlev explicit tag")
+  end
+
+  e2 = pa.PkgErrBox.new()
+  d2 = pk.parse_add_spec_ex("hl-zip@v0.2.1", "", false, e2)
+  t.assert(d2 != nil and e2.msg == nil, "hl-zip@v0.2.1 parses cleanly")
+  if d2 != nil
+    t.assert_eq_str(d2.name, "hl_zip", "hl-zip sanitized ident hl_zip")
+    t.assert_eq_str(d2.github, "buntatoes/hl-zip", "hl-zip github slug")
+  end
+
+  # Omitted @tag in offline mode fails deterministically without network calls
+  e3 = pa.PkgErrBox.new()
+  d3 = pk.parse_add_spec_ex("hlev", "", false, e3)
+  t.assert(d3 == nil and e3.msg != nil, "bare hlev rejected in offline mode")
+
+  e4 = pa.PkgErrBox.new()
+  d4 = pk.parse_add_spec_ex("acme/widget", "", false, e4)
+  t.assert(d4 == nil and e4.msg != nil, "owner/repo without @tag rejected in offline mode")
+
+  e5 = pa.PkgErrBox.new()
+  d5 = pk.parse_add_spec_ex("unknown_pkg_xyz", "", false, e5)
+  t.assert(d5 == nil and e5.msg != nil, "unknown bare shorthand rejected")
+
+  # Redirect Location tag extraction
+  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/buntatoes/h-lang/releases/tag/v0.3.4"), "v0.3.4", "extract v0.3.4 from Location")
+  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/buntatoes/hlev/releases"), "", "no tag when Location ends in /releases")
+  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/a/b/releases/tag/v1.0.0?foo=1"), "v1.0.0", "strip query after tag")
+
+  # Semver comparator ordering
+  t.assert(pk.pk_cmp_tags("v0.10.0", "v0.2.0") > 0, "v0.10.0 > v0.2.0")
+  t.assert(pk.pk_cmp_tags("v1.0.0", "v1.0.0-rc1") > 0, "v1.0.0 > v1.0.0-rc1")
+  t.assert(pk.pk_cmp_tags("v0.3.4", "v0.3.3") > 0, "v0.3.4 > v0.3.3")
+
+  # Git smart HTTP pkt-line parser (handles NUL capability bytes, peeled tags, and HEAD fallback)
+  sha_head = "7efc5b64b3fb8a8a388f42e0cecda13246b00dcb"
+  sha_t1 = "aae84ef5be1ce32690f1a194e59de10e902f8c46"
+  sha_t2 = "7b49f4e31b73eb44b5a0c22a834a19e63badf695"
+  # Untagged repo advertises HEAD only
+  head_only = pk_make_pkt_line("# service=git-upload-pack\n") + "0000" + \
+    pk_make_pkt_line("#{sha_head} HEAD\n") + \
+    pk_make_pkt_line("#{sha_head} refs/heads/main\n") + "0000"
+  info_head = pk.pk_parse_git_upload_pack_refs(head_only.slice(0, head_only.len))
+  t.assert_eq_str(info_head.best_tag, "", "no tags when only HEAD present")
+  t.assert_eq_str(info_head.head_sha, sha_head, "parsed HEAD sha40")
+
+  # Multi-tag repo picks highest semver tag
+  with_tags = pk_make_pkt_line("# service=git-upload-pack\n") + "0000" + \
+    pk_make_pkt_line("#{sha_t2} HEAD\n") + \
+    pk_make_pkt_line("#{sha_t1} refs/tags/v0.2.0\n") + \
+    pk_make_pkt_line("#{sha_t2} refs/tags/v0.10.0^{}\n") + \
+    pk_make_pkt_line("#{sha_t1} refs/tags/v0.9.9\n") + "0000"
+  info_tags = pk.pk_parse_git_upload_pack_refs(with_tags.slice(0, with_tags.len))
+  t.assert_eq_str(info_tags.best_tag, "v0.10.0", "selected highest semver tag v0.10.0 over v0.9.9/v0.2.0")
 end

@@ -126,6 +126,7 @@ import "tests/http_and_ergonomics_test" as http_t
 import "tests/systems_abi_test" as sys_t
 import "tests/hash_compress_test" as hc_t
 import "tests/net_url_tar_test" as nut_t
+import "tests/cpu_unicode_test" as cu_t
 
 def main() -> I32
   gc.test_gc_reclaims_dead_garbage()
@@ -162,6 +163,13 @@ def main() -> I32
   nut_t.test_http_chunked_redirects_and_gzip_client()
   nut_t.test_tar_and_targz_extract_and_traversal_guard()
   nut_t.test_tls_invalid_record_rejection()
+  cu_t.test_cpu_live_probe()
+  cu_t.test_cpu_x86_xcr0_gating()
+  cu_t.test_cpu_arm_caps_decoding()
+  cu_t.test_unicode_utf8_codec_and_validation()
+  cu_t.test_unicode_categories_and_digits()
+  cu_t.test_unicode_case_mapping_and_fold()
+  cu_t.test_std_math_float_and_trig()
 
   t.assert_eq_str(env.os_name(), "windows", "win env.os_name")
 

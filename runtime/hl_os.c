@@ -2000,6 +2000,114 @@ const char *hl_arch_name(void) {
 #endif
 }
 
+#if (defined(__linux__) || defined(__FreeBSD__)) && (defined(__aarch64__) || defined(__arm__))
+#include <sys/auxv.h>
+#endif
+#if defined(__APPLE__) && defined(__aarch64__)
+#include <sys/sysctl.h>
+#endif
+
+uint32_t hl_cpu_count(void) {
+#if defined(_SC_NPROCESSORS_ONLN)
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    if (n > 0) return (uint32_t)n;
+#endif
+    return 1u;
+}
+
+uint64_t hl_cpu_arm_caps(void) {
+#if defined(__aarch64__) && (defined(__linux__) || defined(__FreeBSD__))
+    unsigned long hw = 0;
+    unsigned long hw2 = 0;
+#ifdef __FreeBSD__
+#ifdef AT_HWCAP
+    elf_aux_info(AT_HWCAP, &hw, (int)sizeof(hw));
+#endif
+#ifdef AT_HWCAP2
+    elf_aux_info(AT_HWCAP2, &hw2, (int)sizeof(hw2));
+#endif
+#else
+#ifdef AT_HWCAP
+    hw = getauxval(AT_HWCAP);
+#endif
+#ifdef AT_HWCAP2
+    hw2 = getauxval(AT_HWCAP2);
+#endif
+#endif
+    uint64_t caps = 0;
+    if (hw & (1UL << 1)) caps |= (1ULL << 0);  /* NEON / ASIMD */
+    if (hw & (1UL << 3)) caps |= (1ULL << 1);  /* AES */
+    if (hw & (1UL << 4)) caps |= (1ULL << 2);  /* PMULL */
+    if (hw & (1UL << 5)) caps |= (1ULL << 3);  /* SHA1 */
+    if (hw & (1UL << 6)) caps |= (1ULL << 4);  /* SHA2 */
+    if (hw & (1UL << 7)) caps |= (1ULL << 5);  /* CRC32 */
+    if (hw & (1UL << 8)) caps |= (1ULL << 6);  /* ATOMICS / LSE */
+    if ((hw & ((1UL << 9) | (1UL << 10))) == ((1UL << 9) | (1UL << 10))) caps |= (1ULL << 7); /* FP16 */
+    if (hw & (1UL << 20)) caps |= (1ULL << 8); /* DOTPROD */
+    if (hw & (1UL << 21)) caps |= (1ULL << 9); /* SHA512 */
+    if (hw & (1UL << 17)) caps |= (1ULL << 10); /* SHA3 */
+    if (hw & (1UL << 12)) caps |= (1ULL << 11); /* RDM */
+    if (hw & (1UL << 22)) caps |= (1ULL << 12); /* SVE */
+    if (hw2 & (1UL << 1)) caps |= (1ULL << 13); /* SVE2 */
+    if (hw2 & (1UL << 13)) caps |= (1ULL << 14); /* I8MM */
+    if (hw2 & (1UL << 14)) caps |= (1ULL << 15); /* BF16 */
+    return caps;
+#elif defined(__arm__) && (defined(__linux__) || defined(__FreeBSD__))
+    unsigned long hw = 0;
+    unsigned long hw2 = 0;
+#ifdef __FreeBSD__
+#ifdef AT_HWCAP
+    elf_aux_info(AT_HWCAP, &hw, (int)sizeof(hw));
+#endif
+#ifdef AT_HWCAP2
+    elf_aux_info(AT_HWCAP2, &hw2, (int)sizeof(hw2));
+#endif
+#else
+#ifdef AT_HWCAP
+    hw = getauxval(AT_HWCAP);
+#endif
+#ifdef AT_HWCAP2
+    hw2 = getauxval(AT_HWCAP2);
+#endif
+#endif
+    uint64_t caps = 0;
+    if (hw & (1UL << 12)) caps |= (1ULL << 0); /* NEON */
+    if (hw2 & (1UL << 0)) caps |= (1ULL << 1); /* AES */
+    if (hw2 & (1UL << 1)) caps |= (1ULL << 2); /* PMULL */
+    if (hw2 & (1UL << 2)) caps |= (1ULL << 3); /* SHA1 */
+    if (hw2 & (1UL << 3)) caps |= (1ULL << 4); /* SHA2 */
+    if (hw2 & (1UL << 4)) caps |= (1ULL << 5); /* CRC32 */
+    return caps;
+#elif defined(__APPLE__) && defined(__aarch64__)
+    uint64_t caps = (1ULL << 0);
+    struct { const char *name; uint64_t bit; } probes[] = {
+        { "hw.optional.arm.FEAT_AES", 1ULL << 1 },
+        { "hw.optional.arm.FEAT_PMULL", 1ULL << 2 },
+        { "hw.optional.arm.FEAT_SHA1", 1ULL << 3 },
+        { "hw.optional.arm.FEAT_SHA256", 1ULL << 4 },
+        { "hw.optional.armv8_crc32", 1ULL << 5 },
+        { "hw.optional.armv8_1_atomics", 1ULL << 6 },
+        { "hw.optional.arm.FEAT_FP16", 1ULL << 7 },
+        { "hw.optional.arm.FEAT_DotProd", 1ULL << 8 },
+        { "hw.optional.armv8_2_sha512", 1ULL << 9 },
+        { "hw.optional.armv8_2_sha3", 1ULL << 10 },
+        { "hw.optional.arm.FEAT_RDM", 1ULL << 11 },
+        { "hw.optional.arm.FEAT_I8MM", 1ULL << 14 },
+        { "hw.optional.arm.FEAT_BF16", 1ULL << 15 },
+    };
+    for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); i++) {
+        int val = 0;
+        size_t len = sizeof(val);
+        if (sysctlbyname(probes[i].name, &val, &len, NULL, 0) == 0 && val != 0) {
+            caps |= probes[i].bit;
+        }
+    }
+    return caps;
+#else
+    return 0;
+#endif
+}
+
 void hl_process_exit(int32_t code) {
     fflush(NULL);
     exit((int)code);

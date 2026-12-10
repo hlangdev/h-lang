@@ -82,6 +82,8 @@ void hl_eputs(const char *msg);
 int32_t hl_getpid(void);
 const char *hl_os_name(void);
 const char *hl_arch_name(void);
+uint32_t hl_cpu_count(void);
+uint64_t hl_cpu_arm_caps(void);
 void hl_process_exit(int32_t code);
 
 /* Portable chunked & random-access 64-bit file handle API */

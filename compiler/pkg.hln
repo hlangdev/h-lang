@@ -470,7 +470,401 @@ def cmd_seed(args: Array[String]) -> I32
   0
 end
 
-def parse_add_spec(spec: String, alias_override: String, err: PkgErrBox) -> DepSpec?
+def pk_resolve_hllib_repo(raw_name: String) -> String
+  if raw_name == "hlev"
+    return "buntatoes/hlev"
+  elsif raw_name == "hlgraphics"
+    return "buntatoes/hlgraphics"
+  elsif raw_name == "hlgui"
+    return "buntatoes/hlgui"
+  elsif raw_name == "hlshaders"
+    return "buntatoes/hlshaders"
+  elsif raw_name == "hltensor"
+    return "buntatoes/hltensor"
+  elsif raw_name == "hlwin"
+    return "buntatoes/hlwin"
+  elsif raw_name == "hl-zip" or raw_name == "hl_zip"
+    return "buntatoes/hl-zip"
+  elsif raw_name == "hl-zbench" or raw_name == "hl_zbench"
+    return "buntatoes/hl-zbench"
+  end
+  ""
+end
+
+def pk_is_safe_gh_segment(seg: String) -> Bool
+  if seg.len == 0 or seg == "." or seg == ".."
+    return false
+  end
+  i: Usize = 0
+  while i < seg.len
+    b = seg[i]
+    ok = (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z') or (b >= '0' and b <= '9') or b == '-' or b == '_' or b == '.'
+    if !ok
+      return false
+    end
+    if b == '.' and i + 1 < seg.len and seg[i + 1] == '.'
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def pk_is_safe_github_slug(gh: String) -> Bool
+  sl = pkg_archive.pa_str_index_of(gh, '/')
+  if sl <= 0 or sl.to_usize + 1 >= gh.len
+    return false
+  end
+  owner = gh.slice(0, sl.to_usize).to_string
+  repo = gh.slice(sl.to_usize + 1, gh.len).to_string
+  if pkg_archive.pa_str_index_of(repo, '/') >= 0
+    return false
+  end
+  pk_is_safe_gh_segment(owner) and pk_is_safe_gh_segment(repo)
+end
+
+def pk_is_safe_git_ref(tag: String) -> Bool
+  if tag.len == 0 or tag.len > 128 or tag == "." or tag == ".."
+    return false
+  end
+  i: Usize = 0
+  while i < tag.len
+    b = tag[i]
+    if b <= 32 or b == 127 or b == '?' or b == '#' or b == '\\' or b == '"' or b == '\''
+      return false
+    end
+    if b == '.' and i + 1 < tag.len and tag[i + 1] == '.'
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def pk_extract_tag_from_release_location(loc: String) -> String
+  needle = "/releases/tag/"
+  if loc.len < needle.len
+    return ""
+  end
+  found: I64 = -1
+  i: Usize = 0
+  while i + needle.len <= loc.len
+    if loc.slice(i, i + needle.len).to_string == needle
+      found = i.to_i64
+      break
+    end
+    i += 1
+  end
+  if found < 0
+    return ""
+  end
+  start = found.to_usize + needle.len
+  end_i = start
+  while end_i < loc.len
+    ch = loc[end_i]
+    if ch == '?' or ch == '#' or ch <= 32
+      break
+    end
+    end_i += 1
+  end
+  if end_i > start and loc[end_i - 1] == '/'
+    end_i -= 1
+  end
+  raw_tag = loc.slice(start, end_i).to_string
+  if pkg_archive.pa_str_index_of(raw_tag, '/') >= 0 or !pk_is_safe_git_ref(raw_tag)
+    return ""
+  end
+  raw_tag
+end
+
+class PkSemver
+  valid: Bool
+  major: U64
+  minor: U64
+  patch: U64
+  has_pre: Bool
+  pre: String
+
+  def initialize(@valid: Bool, @major: U64, @minor: U64, @patch: U64, @has_pre: Bool, @pre: String)
+  end
+end
+
+def pk_parse_uint_slice(s: String, start: Usize, end_idx: Usize, out_val: Array[U64]) -> Bool
+  if start >= end_idx
+    return false
+  end
+  acc: U64 = 0
+  i = start
+  while i < end_idx
+    b = s[i]
+    if b < '0' or b > '9'
+      return false
+    end
+    d = (b - '0').to_u64
+    if acc > (0xFFFFFFFFFFFFFFFF.to_u64 / 10)
+      return false
+    end
+    acc = acc * 10 + d
+    i += 1
+  end
+  out_val.push(acc)
+  true
+end
+
+def pk_parse_semver_tag(tag: String) -> PkSemver
+  if tag.len == 0
+    return PkSemver.new(false, 0, 0, 0, false, "")
+  end
+  s = tag
+  if s[0] == 'v' or s[0] == 'V'
+    s = s.slice(1, s.len).to_string
+  end
+  if s.len == 0
+    return PkSemver.new(false, 0, 0, 0, false, "")
+  end
+  # Ignore optional +build metadata and split optional -prerelease
+  plus_i = pkg_archive.pa_str_index_of(s, '+')
+  if plus_i >= 0
+    s = s.slice(0, plus_i.to_usize).to_string
+  end
+  pre = ""
+  has_pre = false
+  dash_i = pkg_archive.pa_str_index_of(s, '-')
+  if dash_i >= 0
+    has_pre = true
+    pre = s.slice(dash_i.to_usize + 1, s.len).to_string
+    s = s.slice(0, dash_i.to_usize).to_string
+  end
+  d1 = pkg_archive.pa_str_index_of(s, '.')
+  if d1 <= 0
+    return PkSemver.new(false, 0, 0, 0, false, "")
+  end
+  v0 = Array[U64].new()
+  if !pk_parse_uint_slice(s, 0, d1.to_usize, v0)
+    return PkSemver.new(false, 0, 0, 0, false, "")
+  end
+  rest = s.slice(d1.to_usize + 1, s.len).to_string
+  d2 = pkg_archive.pa_str_index_of(rest, '.')
+  maj = v0[0]
+  min: U64 = 0
+  pat: U64 = 0
+  if d2 < 0
+    v1 = Array[U64].new()
+    if !pk_parse_uint_slice(rest, 0, rest.len, v1)
+      return PkSemver.new(false, 0, 0, 0, false, "")
+    end
+    min = v1[0]
+  else
+    v1 = Array[U64].new()
+    v2 = Array[U64].new()
+    if !pk_parse_uint_slice(rest, 0, d2.to_usize, v1) or !pk_parse_uint_slice(rest, d2.to_usize + 1, rest.len, v2)
+      return PkSemver.new(false, 0, 0, 0, false, "")
+    end
+    min = v1[0]
+    pat = v2[0]
+  end
+  PkSemver.new(true, maj, min, pat, has_pre, pre)
+end
+
+def pk_cmp_str(a: String, b: String) -> I32
+  min_len = a.len
+  if b.len < min_len
+    min_len = b.len
+  end
+  i: Usize = 0
+  while i < min_len
+    if a[i] > b[i]
+      return 1
+    elsif a[i] < b[i]
+      return -1
+    end
+    i += 1
+  end
+  if a.len > b.len
+    return 1
+  elsif a.len < b.len
+    return -1
+  end
+  0
+end
+
+def pk_cmp_tags(a: String, b: String) -> I32
+  sa = pk_parse_semver_tag(a)
+  sb = pk_parse_semver_tag(b)
+  if sa.valid and !sb.valid
+    return 1
+  end
+  if !sa.valid and sb.valid
+    return -1
+  end
+  if sa.valid and sb.valid
+    if sa.major != sb.major
+      if sa.major > sb.major
+        return 1
+      end
+      return -1
+    end
+    if sa.minor != sb.minor
+      if sa.minor > sb.minor
+        return 1
+      end
+      return -1
+    end
+    if sa.patch != sb.patch
+      if sa.patch > sb.patch
+        return 1
+      end
+      return -1
+    end
+    if !sa.has_pre and sb.has_pre
+      return 1
+    end
+    if sa.has_pre and !sb.has_pre
+      return -1
+    end
+    return pk_cmp_str(sa.pre, sb.pre)
+  end
+  pk_cmp_str(a, b)
+end
+
+class PkGitRefInfo
+  best_tag: String
+  head_sha: String
+
+  def initialize(@best_tag: String, @head_sha: String)
+  end
+end
+
+def pk_hex4_val(b: Slice[U8], off: Usize) -> I64
+  if off + 4 > b.len
+    return -1
+  end
+  acc: I64 = 0
+  k: Usize = 0
+  while k < 4
+    n = pkg_archive.pa_hex_nib(b[off + k])
+    if n < 0
+      return -1
+    end
+    acc = (acc << 4) | n.to_i64
+    k += 1
+  end
+  acc
+end
+
+def pk_parse_git_upload_pack_refs(body: Slice[U8]) -> PkGitRefInfo
+  best_tag = ""
+  head_sha = ""
+  pos: Usize = 0
+  while pos + 4 <= body.len
+    plen = pk_hex4_val(body, pos)
+    if plen < 0
+      break
+    end
+    if plen == 0
+      pos += 4
+      next
+    end
+    if plen < 4 or pos + plen.to_usize > body.len
+      break
+    end
+    p_start = pos + 4
+    p_end = pos + plen.to_usize
+    pos += plen.to_usize
+
+    # Strip NUL capability suffix and trailing CR/LF
+    nul_i = p_start
+    while nul_i < p_end
+      if body[nul_i] == 0
+        break
+      end
+      nul_i += 1
+    end
+    line_end = nul_i
+    while line_end > p_start and (body[line_end - 1] == '\n' or body[line_end - 1] == '\r')
+      line_end -= 1
+    end
+    if line_end <= p_start or body[p_start] == '#'
+      next
+    end
+
+    if line_end - p_start > 42 and body[p_start + 40] == ' '
+      sha = body.slice(p_start, p_start + 40).to_string
+      if !pk_is_hex40(sha)
+        next
+      end
+      ref_name = body.slice(p_start + 41, line_end).to_string
+      if ref_name == "HEAD"
+        head_sha = sha
+      elsif pkg_archive.pa_starts_with(ref_name, "refs/tags/")
+        raw_t = ref_name.slice(10, ref_name.len).to_string
+        if pk_ends_with(raw_t, "^{}") and raw_t.len > 3
+          raw_t = raw_t.slice(0, raw_t.len - 3).to_string
+        end
+        if pkg_archive.pa_str_index_of(raw_t, '/') < 0 and pk_is_safe_git_ref(raw_t)
+          if best_tag.len == 0 or pk_cmp_tags(raw_t, best_tag) > 0
+            best_tag = raw_t
+          end
+        end
+      end
+    end
+  end
+  PkGitRefInfo.new(best_tag, head_sha)
+end
+
+def pk_resolve_github_latest_ref(
+  gh: String,
+  out_tag: Array[String],
+  out_rev: Array[String],
+  err: PkgErrBox
+) -> Bool
+  if (os.getenv("HL_PKG_OFFLINE") ?? "") == "1"
+    err.fail("cannot resolve latest version for '#{gh}' in offline mode (specify @tag or @rev)")
+    return false
+  end
+
+  # 1. Fast check: /releases/latest redirect header (excludes drafts/prereleases, no API quota)
+  rel_err = PkgErrBox.new()
+  rel_url = "https://github.com/#{gh}/releases/latest"
+  r_opt = pkg_archive.pkg_fetch_once_url(rel_url, rel_err)
+  if r_opt != nil
+    resp = r_opt
+    st = resp.status
+    if st == 301 or st == 302 or st == 303 or st == 307 or st == 308
+      tag = pk_extract_tag_from_release_location(resp.location)
+      if tag.len > 0
+        out_tag.push(tag)
+        return true
+      end
+    end
+  end
+
+  # 2. Fallback: Git smart HTTP ref advertisement (handles tagged repos without Releases and untagged repos via HEAD)
+  git_url = "https://github.com/#{gh}.git/info/refs?service=git-upload-pack"
+  git_err = PkgErrBox.new()
+  raw_opt = pkg_archive.pkg_download_url(git_url, git_err)
+  if raw_opt == nil
+    emsg = git_err.msg ?? (rel_err.msg ?? "network query failed")
+    err.fail("failed resolving latest ref for '#{gh}': #{emsg}")
+    return false
+  end
+  if raw_opt != nil
+    info = pk_parse_git_upload_pack_refs(raw_opt.as_slice)
+    if info.best_tag.len > 0
+      out_tag.push(info.best_tag)
+      return true
+    end
+    if pk_is_hex40(info.head_sha)
+      out_rev.push(info.head_sha)
+      return true
+    end
+  end
+
+  err.fail("could not determine a release tag or HEAD commit for GitHub repository '#{gh}'")
+  false
+end
+
+def parse_add_spec_ex(spec: String, alias_override: String, allow_network: Bool, err: PkgErrBox) -> DepSpec?
   # 1. Direct URL (https://... or http://...)
   if pkg_archive.pa_starts_with(spec, "https://") or pkg_archive.pa_starts_with(spec, "http://")
     nm = alias_override
@@ -503,42 +897,110 @@ def parse_add_spec(spec: String, alias_override: String, err: PkgErrBox) -> DepS
     return DepSpec.new(nm, 0, clean_p, clean_p, "", "", "", "")
   end
 
-  # 3. GitHub shorthand: owner/repo@tag_or_rev (or github.com/owner/repo@tag_or_rev)
-  if at_idx > 0
-    gh_part = spec.slice(0, at_idx.to_usize).to_string
+  # 3. GitHub or bare official hllibs shorthand:
+  #    <hllib> | <hllib>@<tag|rev|latest> | owner/repo | owner/repo@<tag|rev|latest>
+  left = spec
+  ref_part = ""
+  has_at = false
+  if at_idx == 0
+    err.fail("invalid package spec '#{spec}' (empty package name before '@')")
+    return nil
+  elsif at_idx > 0
+    has_at = true
+    left = spec.slice(0, at_idx.to_usize).to_string
     ref_part = spec.slice(at_idx.to_usize + 1, spec.len).to_string
-    if pkg_archive.pa_starts_with(gh_part, "github.com/")
-      gh_part = gh_part.slice(11, gh_part.len).to_string
-    end
-    sl_idx = pkg_archive.pa_str_index_of(gh_part, '/')
-    if sl_idx > 0 and sl_idx.to_usize + 1 < gh_part.len and ref_part.len > 0
-      repo_part = gh_part.slice(sl_idx.to_usize + 1, gh_part.len).to_string
-      nm = alias_override
-      if nm.len == 0
-        nm = pk_sanitize_ident(repo_part)
-      end
-      if pk_is_hex40(ref_part)
-        u = manifest.github_archive_url(gh_part, "", ref_part)
-        return DepSpec.new(nm, 1, "", "", u, gh_part, "", ref_part)
-      end
-      u = manifest.github_archive_url(gh_part, ref_part, "")
-      return DepSpec.new(nm, 1, "", "", u, gh_part, ref_part, "")
+    if ref_part.len == 0
+      err.fail("invalid package spec '#{spec}' (empty version after '@')")
+      return nil
     end
   end
 
-  err.fail("invalid package spec '#{spec}' (expected ../local_dir, owner/repo@tag, or https://.../pkg.tar.gz)")
+  if pkg_archive.pa_starts_with(left, "github.com/")
+    left = left.slice(11, left.len).to_string
+  end
+
+  gh_part = ""
+  repo_part = ""
+  sl_idx = pkg_archive.pa_str_index_of(left, '/')
+  if sl_idx > 0 and sl_idx.to_usize + 1 < left.len
+    if !pk_is_safe_github_slug(left)
+      err.fail("invalid GitHub repository '#{left}'")
+      return nil
+    end
+    gh_part = left
+    repo_part = left.slice(sl_idx.to_usize + 1, left.len).to_string
+  elsif sl_idx < 0
+    resolved_hllib = pk_resolve_hllib_repo(left)
+    if resolved_hllib.len == 0
+      err.fail("invalid package spec '#{spec}' (expected <hllib>, owner/repo[@tag], ../local_dir, or https://.../pkg.tar.gz)")
+      return nil
+    end
+    gh_part = resolved_hllib
+    repo_part = left
+  else
+    err.fail("invalid package spec '#{spec}' (expected <hllib>, owner/repo[@tag], ../local_dir, or https://.../pkg.tar.gz)")
+    return nil
+  end
+
+  nm = alias_override
+  if nm.len == 0
+    nm = pk_sanitize_ident(repo_part)
+  end
+
+  if has_at and ref_part != "latest"
+    if pk_is_hex40(ref_part)
+      u = manifest.github_archive_url(gh_part, "", ref_part)
+      return DepSpec.new(nm, 1, "", "", u, gh_part, "", ref_part)
+    end
+    if !pk_is_safe_git_ref(ref_part)
+      err.fail("invalid version tag or revision '#{ref_part}' for '#{gh_part}'")
+      return nil
+    end
+    u = manifest.github_archive_url(gh_part, ref_part, "")
+    return DepSpec.new(nm, 1, "", "", u, gh_part, ref_part, "")
+  end
+
+  if !allow_network or (os.getenv("HL_PKG_OFFLINE") ?? "") == "1"
+    err.fail("cannot resolve latest version for '#{gh_part}' in offline mode (specify @tag or @rev)")
+    return nil
+  end
+
+  out_tags = Array[String].new()
+  out_revs = Array[String].new()
+  if !pk_resolve_github_latest_ref(gh_part, out_tags, out_revs, err)
+    return nil
+  end
+  if out_tags.len > 0
+    rt = out_tags[0]
+    u = manifest.github_archive_url(gh_part, rt, "")
+    return DepSpec.new(nm, 1, "", "", u, gh_part, rt, "")
+  end
+  if out_revs.len > 0
+    rr = out_revs[0]
+    u = manifest.github_archive_url(gh_part, "", rr)
+    return DepSpec.new(nm, 1, "", "", u, gh_part, "", rr)
+  end
   nil
+end
+
+def parse_add_spec(spec: String, alias_override: String, err: PkgErrBox) -> DepSpec?
+  parse_add_spec_ex(spec, alias_override, true, err)
 end
 
 def cmd_pin(args: Array[String]) -> I32
   spec = ""
   alias_name = ""
   pin_dev = false
+  offline = false
   i: Usize = 0
   while i < args.len
     a = args[i]
     if a == "--dev"
       pin_dev = true
+      i += 1
+      next
+    elsif a == "--offline"
+      offline = true
       i += 1
       next
     end
@@ -561,7 +1023,7 @@ def cmd_pin(args: Array[String]) -> I32
   end
 
   if spec.len == 0
-    os.eputs("Usage: hlpkg pin [--dev] <owner/repo@tag | https://... | ../path> [--name <alias>]")
+    os.eputs("Usage: hlpkg pin [--dev] [--offline] <hllib | owner/repo[@tag] | https://... | ../path> [--name <alias>]")
     return 1
   end
 
@@ -577,7 +1039,7 @@ def cmd_pin(args: Array[String]) -> I32
   end
 
   err = PkgErrBox.new()
-  d_opt = parse_add_spec(spec, alias_name, err)
+  d_opt = parse_add_spec_ex(spec, alias_name, !offline, err)
   if d_opt == nil
     emsg = err.msg ?? "invalid dependency spec"
     os.eputs("hlpkg pin: #{emsg}")
@@ -862,14 +1324,65 @@ def pk_str_in_list(list: Array[String], needle: String) -> Bool
   false
 end
 
+# Returns 1 if list modified, 0 if unchanged, -1 on error (with rollback performed).
+def pk_bump_dep_list_latest(
+  deps: Array[DepSpec],
+  cfg: manifest.ManifestData,
+  prev_toml: String,
+  prev_lock_raw: String?
+) -> I32
+  dirty = false
+  di: Usize = 0
+  while di < deps.len
+    dcur = deps[di]
+    if dcur.kind != 0 and cfg.find_patch(dcur.name) == nil
+      gh = pk_extract_github_from_dep(dcur)
+      if gh.len > 0
+        uerr = PkgErrBox.new()
+        ot = Array[String].new()
+        orv = Array[String].new()
+        if !pk_resolve_github_latest_ref(gh, ot, orv, uerr)
+          pk_rollback_manifest(prev_toml, prev_lock_raw)
+          emsg = uerr.msg ?? "failed resolving latest ref for '#{gh}'"
+          os.eputs("hlpkg update: #{emsg}")
+          return -1
+        end
+        nt = ""
+        nr = ""
+        if ot.len > 0
+          nt = ot[0]
+        elsif orv.len > 0
+          nr = orv[0]
+        end
+        dcur.github = gh
+        dcur.tag = nt
+        dcur.rev = nr
+        dcur.url = manifest.github_archive_url(gh, nt, nr)
+        deps[di] = dcur
+        dirty = true
+      end
+    end
+    di += 1
+  end
+  if dirty
+    return 1
+  end
+  0
+end
+
 def cmd_update(args: Array[String]) -> I32
   target_name = ""
   new_tag = ""
   new_rev = ""
+  use_latest = false
   i: Usize = 0
   while i < args.len
     a = args[i]
-    if a == "--tag"
+    if a == "--latest"
+      use_latest = true
+      i += 1
+      next
+    elsif a == "--tag"
       if i + 1 >= args.len or args[i + 1].len == 0
         os.eputs("hlpkg update: missing value after --tag")
         return 1
@@ -890,12 +1403,16 @@ def cmd_update(args: Array[String]) -> I32
       i += 1
       next
     end
-    os.eputs("hlpkg update: unexpected argument '#{a}' (expected [name] [--tag <tag> | --rev <sha>])")
+    os.eputs("hlpkg update: unexpected argument '#{a}' (expected [name] [--tag <tag> | --rev <sha> | --latest])")
     return 1
   end
 
   if new_tag.len > 0 and new_rev.len > 0
     os.eputs("hlpkg update: '--tag' and '--rev' cannot be combined")
+    return 1
+  end
+  if use_latest and (new_tag.len > 0 or new_rev.len > 0)
+    os.eputs("hlpkg update: '--latest' cannot be combined with '--tag' or '--rev'")
     return 1
   end
   if (new_tag.len > 0 or new_rev.len > 0) and target_name.len == 0
@@ -970,11 +1487,26 @@ def cmd_update(args: Array[String]) -> I32
         os.eputs("hlpkg update: '#{target_name}' is a local path dependency")
         return 1
       end
-      if new_tag.len > 0 or new_rev.len > 0
+      if new_tag.len > 0 or new_rev.len > 0 or use_latest
         gh = pk_extract_github_from_dep(dcur)
         if gh.len == 0
-          os.eputs("hlpkg update: dependency '#{target_name}' uses url '#{dcur.url}' and cannot apply --tag/--rev")
+          os.eputs("hlpkg update: dependency '#{target_name}' uses url '#{dcur.url}' and cannot apply --tag/--rev/--latest")
           return 1
+        end
+        if use_latest
+          uerr = PkgErrBox.new()
+          ot = Array[String].new()
+          orv = Array[String].new()
+          if !pk_resolve_github_latest_ref(gh, ot, orv, uerr)
+            emsg = uerr.msg ?? "failed resolving latest ref for '#{gh}'"
+            os.eputs("hlpkg update: #{emsg}")
+            return 1
+          end
+          if ot.len > 0
+            new_tag = ot[0]
+          elsif orv.len > 0
+            new_rev = orv[0]
+          end
         end
         dcur.github = gh
         dcur.tag = new_tag
@@ -1003,6 +1535,24 @@ def cmd_update(args: Array[String]) -> I32
       end
     end
   else
+    # If --latest requested globally, bump all unpatched GitHub deps in h.toml first
+    if use_latest
+      r1 = pk_bump_dep_list_latest(cfg.deps, cfg, prev_toml, prev_lock_raw)
+      if r1 < 0
+        return 1
+      end
+      r2 = pk_bump_dep_list_latest(cfg.dev_deps, cfg, prev_toml, prev_lock_raw)
+      if r2 < 0
+        return 1
+      end
+      if r1 > 0 or r2 > 0
+        if os.write_file("h.toml", manifest.format_manifest_toml(cfg)) != 0
+          pk_rollback_manifest(prev_toml, prev_lock_raw)
+          os.eputs("hlpkg update: failed writing h.toml")
+          return 1
+        end
+      end
+    end
     # Refresh all unpatched remote dependencies
     if lf_prev.found
       kept_patched = LockFileData.new()
@@ -1700,7 +2250,7 @@ def cmd_install(args: Array[String]) -> I32
   end
 
   if spec.len == 0
-    os.eputs("Usage: hlpkg install <owner/repo@tag | https://... | ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]")
+    os.eputs("Usage: hlpkg install <hllib | owner/repo[@tag] | https://... | ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]")
     return 1
   end
 
@@ -1710,7 +2260,7 @@ def cmd_install(args: Array[String]) -> I32
   end
 
   err = PkgErrBox.new()
-  d_opt = parse_add_spec(spec, "", err)
+  d_opt = parse_add_spec_ex(spec, "", !offline, err)
   if d_opt == nil
     emsg = err.msg ?? "invalid package spec"
     os.eputs("hlpkg install: #{emsg}")

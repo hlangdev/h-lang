@@ -1958,6 +1958,41 @@ const char *hl_arch_name(void) {
 #endif
 }
 
+uint32_t hl_cpu_count(void) {
+#ifdef ALL_PROCESSOR_GROUPS
+    DWORD active = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    if (active > 0) return (uint32_t)active;
+#endif
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return si.dwNumberOfProcessors > 0 ? (uint32_t)si.dwNumberOfProcessors : 1u;
+}
+
+uint64_t hl_cpu_arm_caps(void) {
+#if defined(_M_ARM64) || defined(__aarch64__)
+    uint64_t caps = 0;
+    if (IsProcessorFeaturePresent(19)) caps |= (1ULL << 0); /* PF_ARM_NEON_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(30)) { /* PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE */
+        caps |= (1ULL << 1) | (1ULL << 2) | (1ULL << 3) | (1ULL << 4);
+    }
+    if (IsProcessorFeaturePresent(31)) caps |= (1ULL << 5); /* PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(34)) caps |= (1ULL << 6); /* PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(43)) caps |= (1ULL << 8); /* PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(46)) caps |= (1ULL << 12); /* PF_ARM_SVE_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(47)) caps |= (1ULL << 13); /* PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(64)) caps |= (1ULL << 10); /* PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(65)) caps |= (1ULL << 9); /* PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(66)) caps |= (1ULL << 14); /* PF_ARM_V82_I8MM_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(67)) caps |= (1ULL << 7); /* PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(68)) caps |= (1ULL << 15); /* PF_ARM_V86_BF16_INSTRUCTIONS_AVAILABLE */
+    return caps;
+#elif defined(_M_ARM) || defined(__arm__)
+    return IsProcessorFeaturePresent(19) ? (1ULL << 0) : 0ULL;
+#else
+    return 0ULL;
+#endif
+}
+
 void hl_process_exit(int32_t code) {
     fflush(NULL);
     exit((int)code);
