@@ -1,3 +1,14 @@
+h-lang (0.4.0-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.4.0: pre-freeze language release with compile-time constants, priv
+    visibility, runtime Interface dispatch, @[nogc] stack closures, ? error
+    conversions, C/C++ bitfields, Simd[T, N], @[weak] linkage, bitwise/unary
+    operator overloading, contextual type aliases, lexical with_arena
+    lifetime tracking, 42 stdlib modules, hlpkg hllibs/hlinfer shorthands,
+    and updated docs.
+
+ -- @MAINTAINER@  Thu, 10 Dec 2026 17:55:00 -0600
+
 h-lang (0.4.0~RC2-1~ppa1~noble1) noble; urgency=medium
 
   * H 0.4.0~RC2: constant expressions, priv visibility, runtime Interface

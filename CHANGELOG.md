@@ -2,9 +2,7 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 
-## [0.4.0-RC] - 2026-12-10
-
-> **Release Candidate (`0.4.0RC`) on `testing`:** Compiler and tool banners report `0.4.0` (`hlc 0.4.0`, `hlpkg 0.4.0`).
+## [0.4.0] - 2026-12-10
 
 ### Added
 - **Compile-Time Constant Expressions (`compiler/{ast,parser,typecheck,codegen,c_emit}.hln`, `tests/pre_freeze_features_test.hln`):**
@@ -46,8 +44,8 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Added `--offline` to `hlpkg pin` (rejecting omitted `@tag` / `@latest` specs when offline) and `--latest` to `hlpkg update` (updating one or all unpatched GitHub dependencies in `h.toml` and `h.lock` with rollback on failure).
 - **Additional Standard Library Modules (`std/{base64,csv,log,regex,toml,uuid}.hln`, `tests/stdlib_ext_test.hln`):**
   - Added `std/base64` (`encode`, `encode_url`, `decode`, `decode_url` with `@[nogc]` buffer helpers), `std/csv` (RFC 4180 streaming/slice parsing and encoding), `std/log` (text and JSON logger), `std/uuid` (UUID v4/v7 generation, formatting, and parsing), `std/toml` (TOML parser and serializer), and `std/regex` (NFA/UTF-8 regular expression matcher, search/capture/replace/split with bounded recursion/step guards), expanding `std/` to 42 modules.
-- **`hllibs` Monorepo Subdirectory Resolution (`compiler/{main,manifest,pkg}.hln`, `tools/hl_lsp.hln`, `tests/pkg_manifest_test.hln`):**
-  - Added optional `subdir` metadata and shared archive caching for `hlpkg` dependencies and `hl-lsp` import resolution across the 16-package `hllibs` monorepo shorthands (`hlev`, `hlwin`, `hlgraphics`, `hlgui`, `hlshaders`, `hltensor`, `hl_zip`/`hl-zip`, `hl_zbench`/`hl-zbench`, `hl_crypto`, `hl_cli`, `hl_datetime`, `hl_yaml`, `hl_image`, `hl_sqlite`, `hl_ws`, `hl_linalg`), alongside `--subdir` safety checks and lockfile roundtrip tests.
+- **`hllibs` Monorepo Subdirectory & `hlinfer` Resolution (`compiler/{main,manifest,pkg}.hln`, `tools/hl_lsp.hln`, `tests/pkg_manifest_test.hln`):**
+  - Added optional `subdir` metadata and shared archive caching for `hlpkg` dependencies and `hl-lsp` import resolution across the 16-package `hllibs` monorepo shorthands (`hlev`, `hlwin`, `hlgraphics`, `hlgui`, `hlshaders`, `hltensor`, `hl_zip`/`hl-zip`, `hl_zbench`/`hl-zbench`, `hl_crypto`, `hl_cli`, `hl_datetime`, `hl_yaml`, `hl_image`, `hl_sqlite`, `hl_ws`, `hl_linalg`), plus the standalone `hlinfer` shorthand (`buntatoes/hlinfer`), alongside `--subdir` safety checks and lockfile roundtrip tests.
 - **Documentation, Manual Pages & Website (`wiki/`, `man/`, `site/`):**
   - Updated `wiki/`, `man/man{1,3,7}/*`, `editors/vscode/syntaxes/h.tmLanguage.json`, `site/wiki/`, `site/hllib/`, and `site/` docs for 42 `std/` modules, the 16-package `hllibs` monorepo, lexical arena lifetimes, `type` aliases, `@[weak]` linkage, unary/bitwise operator overloading, `Simd[T, N]`, C/C++ bitfields, and runtime `Interface` dispatch (including escaped GFM table pipes in `Language-Guide.md` / `Memory-Model.md`, rebuilt `site/wiki/wiki-index.js`, multi-size favicons, `robots.txt`, `sitemap.xml`, `site.webmanifest`, and `Organization` JSON-LD logo metadata).
 - **Tests, Benchmarks & Bootstrap Snapshots (`tests/cpu_unicode_test.hln`, `tests/pkg_manifest_test.hln`, `tests/arena_region_test.hln`, `tests/stdlib_ext_test.hln`, `tests/pre_freeze_features_test.hln`, `BENCHMARKS.md`, `wiki/Benchmarks.md`, `.github/workflows/ci.yml`, `scripts/build-win.sh`, `bootstrap/`):**
