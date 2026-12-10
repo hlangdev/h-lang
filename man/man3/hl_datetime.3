@@ -1,0 +1,33 @@
+.TH HL_DATETIME 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hl_datetime \- Gregorian calendar dates, fixed-offset datetimes, RFC 3339, and HTTP dates for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIhl_datetime\fR | \fIhllibs\fR
+.PP
+\fBimport "hl_datetime" as dt\fR
+.br
+\fBimport "hllibs/hl_datetime" as dt\fR
+.SH DESCRIPTION
+.B hl_datetime
+provides proleptic Gregorian calendar arithmetic, fixed-offset timestamps, duration math, RFC 3339 parsing and formatting, and RFC 9110 IMF-fixdate HTTP-date formatting in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). Core calendar and Unix-millisecond conversions are \fB@[nogc]\fR. Timezones use fixed numeric offsets (\fBoffset_sec\fR in \fB\-86399..86399\fR); IANA named timezones and leap-second \fB:60\fR values are not supported.
+.SH MODULES
+.TP
+.B hl_datetime
+Package module (\fIsrc/lib.hln\fR) exporting \fBDate\fR, \fBTimeOfDay\fR, \fBDateTime\fR, \fBDuration\fR, \fBIsoWeek\fR, \fBWeekday\fR, validated constructors (\fBmake_date\fR, \fBmake_time\fR, \fBmake_datetime\fR, \fBdatetime_from_parts\fR), \fB@[nogc]\fR arithmetic (\fBis_leap_year\fR, \fBdays_in_month\fR, \fBweekday\fR, \fBday_of_year\fR, \fBiso_week\fR, \fBfrom_unix_ms\fR, \fBto_unix_ms\fR, \fBto_utc\fR, \fBwith_offset\fR, \fBadd_seconds\fR, \fBadd_days\fR, \fBadd_duration\fR, \fBdiff\fR, \fBnow_utc\fR), and text codecs (\fBparse_rfc3339\fR, \fBformat_rfc3339\fR, \fBformat_http_date\fR).
+.SH INSTALL
+Pin as a dependency inside an H project (accepts \fBhl_datetime\fR or \fBhl\-datetime\fR):
+.PP
+.RS
+hlpkg pin hl_datetime
+.br
+hlpkg sync \-\-locked
+.RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_datetime"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_datetime\fR).
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlpkg (1),
+.BR h-lang (7)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

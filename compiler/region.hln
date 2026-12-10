@@ -1,0 +1,240 @@
+# Lexical Arena / region lifetime data structures and lattice operations for H.
+# Pure-H, zero-LLVM helpers consumed by compiler/typecheck.hln (Pass 2d).
+
+import ast
+
+class RegVal
+  local_depth: I64
+  local_name: String
+  param_mask: U64
+  is_arena: Bool
+  slot_depth: I64
+  slot_param_mask: U64
+  slot_locals: Array[I64]
+  slot_dirty_ref: Bool
+  fn_gc_mask: U64
+  fn_ret_mask: U64
+  fn_store_any: Bool
+
+  def initialize()
+    @local_depth = 0
+    @local_name = ""
+    @param_mask = 0
+    @is_arena = false
+    @slot_depth = 0
+    @slot_param_mask = 0
+    @slot_locals = Array[I64].new()
+    @slot_dirty_ref = false
+    @fn_gc_mask = 0
+    @fn_ret_mask = 0
+    @fn_store_any = false
+  end
+end
+
+class RegLocal
+  name: String
+  ty: TypeRef
+  decl_depth: I64
+  val: RegVal
+
+  def initialize(@name: String, @ty: TypeRef, @decl_depth: I64, @val: RegVal)
+  end
+end
+
+class RegArenaFrame
+  name: String
+  depth: I64
+  has_ref_store: Bool
+  min_pointee_depth: I64
+  outer_pointee_locals: Array[I64]
+
+  def initialize(@name: String, @depth: I64)
+    @has_ref_store = false
+    @min_pointee_depth = @depth
+    @outer_pointee_locals = Array[I64].new()
+  end
+end
+
+class RegClosureSummary
+  expr: Expr
+  gc_mask: U64
+  ret_mask: U64
+  store_any: Bool
+
+  def initialize(@expr: Expr, @gc_mask: U64, @ret_mask: U64, @store_any: Bool)
+  end
+end
+
+class RegLocalSnap
+  idx: Usize
+  val: RegVal
+
+  def initialize(@idx: Usize, @val: RegVal)
+  end
+end
+
+def reg_empty() -> RegVal
+  RegVal.new()
+end
+
+def reg_param_bit(idx: Usize) -> U64
+  if idx >= 63
+    return (1.to_u64 << 63)
+  end
+  (1.to_u64 << idx.to_u64)
+end
+
+def reg_has_mask_bit(mask: U64, idx: Usize) -> Bool
+  b = reg_param_bit(idx)
+  (mask & b) != 0
+end
+
+def reg_push_unique_i64(dst: Array[I64], v: I64) -> Void
+  i: Usize = 0
+  while i < dst.len
+    if dst[i] == v
+      return
+    end
+    i += 1
+  end
+  dst.push(v)
+end
+
+def reg_clone(v: RegVal) -> RegVal
+  r = RegVal.new()
+  r.local_depth = v.local_depth
+  r.local_name = v.local_name
+  r.param_mask = v.param_mask
+  r.is_arena = v.is_arena
+  r.slot_depth = v.slot_depth
+  r.slot_param_mask = v.slot_param_mask
+  i: Usize = 0
+  while i < v.slot_locals.len
+    r.slot_locals.push(v.slot_locals[i])
+    i += 1
+  end
+  r.slot_dirty_ref = v.slot_dirty_ref
+  r.fn_gc_mask = v.fn_gc_mask
+  r.fn_ret_mask = v.fn_ret_mask
+  r.fn_store_any = v.fn_store_any
+  r
+end
+
+def reg_with_arena(depth: I64, name: String) -> RegVal
+  r = RegVal.new()
+  r.local_depth = depth
+  r.local_name = name
+  r.is_arena = true
+  r.slot_depth = depth
+  r
+end
+
+def reg_alloc(ar: RegVal) -> RegVal
+  r = RegVal.new()
+  r.local_depth = ar.local_depth
+  r.local_name = ar.local_name
+  r.param_mask = ar.param_mask
+  r.is_arena = false
+  if ar.local_depth > 0
+    r.slot_depth = ar.local_depth
+  else
+    r.slot_depth = -1
+  end
+  r.slot_param_mask = ar.param_mask
+  r
+end
+
+def reg_from_param(idx: Usize, is_arena_handle: Bool) -> RegVal
+  r = RegVal.new()
+  b = reg_param_bit(idx)
+  r.param_mask = b
+  r.is_arena = is_arena_handle
+  r.slot_depth = -1
+  r.slot_param_mask = b
+  r
+end
+
+def reg_join(a: RegVal, b: RegVal) -> RegVal
+  r = RegVal.new()
+  if a.local_depth >= b.local_depth
+    r.local_depth = a.local_depth
+    r.local_name = a.local_name
+  else
+    r.local_depth = b.local_depth
+    r.local_name = b.local_name
+  end
+  r.param_mask = a.param_mask | b.param_mask
+  r.is_arena = a.is_arena or b.is_arena
+  if a.slot_depth < 0
+    r.slot_depth = b.slot_depth
+  elsif b.slot_depth < 0
+    r.slot_depth = a.slot_depth
+  elsif a.slot_depth <= b.slot_depth
+    r.slot_depth = a.slot_depth
+  else
+    r.slot_depth = b.slot_depth
+  end
+  r.slot_param_mask = a.slot_param_mask | b.slot_param_mask
+  i: Usize = 0
+  while i < a.slot_locals.len
+    reg_push_unique_i64(r.slot_locals, a.slot_locals[i])
+    i += 1
+  end
+  i = 0
+  while i < b.slot_locals.len
+    reg_push_unique_i64(r.slot_locals, b.slot_locals[i])
+    i += 1
+  end
+  r.slot_dirty_ref = a.slot_dirty_ref or b.slot_dirty_ref
+  r.fn_gc_mask = a.fn_gc_mask | b.fn_gc_mask
+  r.fn_ret_mask = a.fn_ret_mask | b.fn_ret_mask
+  r.fn_store_any = a.fn_store_any or b.fn_store_any
+  r
+end
+
+def reg_keep_ref_only(v: RegVal) -> RegVal
+  r = RegVal.new()
+  r.local_depth = v.local_depth
+  r.local_name = v.local_name
+  r.param_mask = v.param_mask
+  r.is_arena = v.is_arena
+  if v.local_depth > 0
+    r.slot_depth = v.local_depth
+  elsif v.param_mask != 0
+    r.slot_depth = -1
+  else
+    r.slot_depth = 0
+  end
+  r.slot_param_mask = v.param_mask
+  r.fn_gc_mask = v.fn_gc_mask
+  r.fn_ret_mask = v.fn_ret_mask
+  r.fn_store_any = v.fn_store_any
+  r
+end
+
+def reg_has_origin(v: RegVal) -> Bool
+  v.local_depth > 0 or v.param_mask != 0 or v.is_arena
+end
+
+def reg_eql(a: RegVal, b: RegVal) -> Bool
+  if a.local_depth != b.local_depth or a.param_mask != b.param_mask or a.is_arena != b.is_arena
+    return false
+  end
+  if a.slot_depth != b.slot_depth or a.slot_param_mask != b.slot_param_mask or a.slot_dirty_ref != b.slot_dirty_ref
+    return false
+  end
+  if a.fn_gc_mask != b.fn_gc_mask or a.fn_ret_mask != b.fn_ret_mask or a.fn_store_any != b.fn_store_any
+    return false
+  end
+  if a.slot_locals.len != b.slot_locals.len
+    return false
+  end
+  i: Usize = 0
+  while i < a.slot_locals.len
+    if a.slot_locals[i] != b.slot_locals[i]
+      return false
+    end
+    i += 1
+  end
+  true
+end

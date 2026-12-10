@@ -1,0 +1,212 @@
+# RFC 4180 CSV parser and writer.
+
+import result
+
+struct CsvDoc
+  headers: Array[String]
+  rows: Array[Array[String]]
+
+  def col_index(name: String) -> Usize?
+    i: Usize = 0
+    while i < @headers.len
+      if @headers[i] == name
+        return i
+      end
+      i += 1
+    end
+    nil
+  end
+
+  def row_get(row_idx: Usize, col_name: String) -> String?
+    if row_idx >= @rows.len
+      return nil
+    end
+    ci = self.col_index(col_name)
+    if ci == nil
+      return nil
+    end
+    row = @rows[row_idx]
+    if ci >= row.len
+      return nil
+    end
+    row[ci]
+  end
+end
+
+def parse_with_delim(src: String, delim: U8) -> Result[Array[Array[String]], String]
+  if delim == '"' or delim == '\n' or delim == '\r'
+    return Result[Array[Array[String]], String].err("invalid CSV delimiter")
+  end
+  rows = Array[Array[String]].new()
+  pos: Usize = 0
+  while pos < src.len
+    row = Array[String].new()
+    while true
+      buf = Array[U8].new()
+      if pos < src.len and src[pos] == '"'
+        pos += 1
+        closed = false
+        while pos < src.len
+          c = src[pos]
+          if c == '"'
+            if pos + 1 < src.len and src[pos + 1] == '"'
+              buf.push('"')
+              pos += 2
+              next
+            end
+            pos += 1
+            closed = true
+            break
+          end
+          buf.push(c)
+          pos += 1
+        end
+        if !closed
+          return Result[Array[Array[String]], String].err("unclosed quoted field in CSV")
+        end
+        if pos < src.len and src[pos] != delim and src[pos] != '\n' and src[pos] != '\r'
+          return Result[Array[Array[String]], String].err("unexpected character after closing quote in CSV at offset #{pos}")
+        end
+      else
+        while pos < src.len and src[pos] != delim and src[pos] != '\n' and src[pos] != '\r'
+          c = src[pos]
+          if c == '"'
+            return Result[Array[Array[String]], String].err("unexpected quote in unquoted CSV field at offset #{pos}")
+          end
+          buf.push(c)
+          pos += 1
+        end
+      end
+      row.push(buf.as_slice.to_string)
+      if pos >= src.len
+        break
+      end
+      if src[pos] == delim
+        pos += 1
+        next
+      end
+      if src[pos] == '\r'
+        pos += 1
+        if pos < src.len and src[pos] == '\n'
+          pos += 1
+        end
+        break
+      end
+      if src[pos] == '\n'
+        pos += 1
+        break
+      end
+    end
+    rows.push(row)
+  end
+  Result[Array[Array[String]], String].ok(rows)
+end
+
+def parse(src: String) -> Result[Array[Array[String]], String]
+  parse_with_delim(src, ',')
+end
+
+def parse_with_headers_delim(src: String, delim: U8) -> Result[CsvDoc, String]
+  all = parse_with_delim(src, delim)?
+  if all.len == 0
+    return Result[CsvDoc, String].ok(CsvDoc.new(Array[String].new(), Array[Array[String]].new()))
+  end
+  headers = all[0]
+  rows = Array[Array[String]].new()
+  i: Usize = 1
+  while i < all.len
+    rows.push(all[i])
+    i += 1
+  end
+  Result[CsvDoc, String].ok(CsvDoc.new(headers, rows))
+end
+
+def parse_with_headers(src: String) -> Result[CsvDoc, String]
+  parse_with_headers_delim(src, ',')
+end
+
+def field_needs_quoting(field: String, delim: U8) -> Bool
+  i: Usize = 0
+  while i < field.len
+    c = field[i]
+    if c == delim or c == '"' or c == '\n' or c == '\r'
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def write_csv_row_into(row: Array[String], delim: U8, out: Array[U8]) -> Void
+  fi: Usize = 0
+  while fi < row.len
+    if fi > 0
+      out.push(delim)
+    end
+    f = row[fi]
+    if field_needs_quoting(f, delim)
+      out.push('"')
+      j: Usize = 0
+      while j < f.len
+        c = f[j]
+        if c == '"'
+          out.push('"')
+        end
+        out.push(c)
+        j += 1
+      end
+      out.push('"')
+    else
+      j: Usize = 0
+      while j < f.len
+        out.push(f[j])
+        j += 1
+      end
+    end
+    fi += 1
+  end
+end
+
+def stringify_row_with_delim(row: Array[String], delim: U8) -> String
+  out = Array[U8].new()
+  write_csv_row_into(row, delim, out)
+  out.as_slice.to_string
+end
+
+def stringify_row(row: Array[String]) -> String
+  stringify_row_with_delim(row, ',')
+end
+
+def stringify_with_delim(rows: Array[Array[String]], delim: U8) -> String
+  if rows.len == 0
+    return ""
+  end
+  out = Array[U8].new()
+  ri: Usize = 0
+  while ri < rows.len
+    write_csv_row_into(rows[ri], delim, out)
+    out.push('\n')
+    ri += 1
+  end
+  out.as_slice.to_string
+end
+
+def stringify(rows: Array[Array[String]]) -> String
+  stringify_with_delim(rows, ',')
+end
+
+def stringify_doc(doc: CsvDoc, delim: U8 = ',') -> String
+  if doc.headers.len == 0 and doc.rows.len == 0
+    return ""
+  end
+  out = Array[U8].new()
+  write_csv_row_into(doc.headers, delim, out)
+  out.push('\n')
+  ri: Usize = 0
+  while ri < doc.rows.len
+    write_csv_row_into(doc.rows[ri], delim, out)
+    out.push('\n')
+    ri += 1
+  end
+  out.as_slice.to_string
+end

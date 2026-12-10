@@ -4,6 +4,7 @@
 import ast
 import diag
 import os
+import region
 
 class TcDiag
   file_path: String
@@ -133,6 +134,50 @@ class TcActiveYield
   end
 end
 
+class TcRegActiveYield
+  block: DoBlock
+  caller_locals: Array[region.RegLocal]
+  caller_ret_base_depth: I64
+  caller_ret_mask: U64
+  caller_agg: TcAgg?
+  caller_is_mut: Bool
+  caller_param_stored_mask: U64
+  caller_param_stored_vals: Array[U64]
+  caller_param_min_pdepth: Array[I64]
+  caller_loop_stack: Array[TcRegLoopCtx]
+  prev: TcRegActiveYield?
+
+  def initialize(
+    @block: DoBlock,
+    @caller_locals: Array[region.RegLocal],
+    @caller_ret_base_depth: I64,
+    @caller_ret_mask: U64,
+    @caller_agg: TcAgg?,
+    @caller_is_mut: Bool,
+    @caller_param_stored_mask: U64,
+    @caller_param_stored_vals: Array[U64],
+    @caller_param_min_pdepth: Array[I64],
+    @caller_loop_stack: Array[TcRegLoopCtx],
+    @prev: TcRegActiveYield?
+  )
+  end
+end
+
+class TcRegLoopCtx
+  base_len: Usize
+  has_next: Bool
+  next_snaps: Array[region.RegLocalSnap]
+  has_break: Bool
+  break_snaps: Array[region.RegLocalSnap]
+
+  def initialize(@base_len: Usize)
+    @has_next = false
+    @next_snaps = Array[region.RegLocalSnap].new()
+    @has_break = false
+    @break_snaps = Array[region.RegLocalSnap].new()
+  end
+end
+
 class TcFn
   owner_mod: I32
   short_name: String
@@ -156,6 +201,11 @@ class TcFn
   fn_id: I32
   subst_names: Array[String]
   subst_vals: Array[TypeRef]
+  reg_ret_mask: U64
+  reg_gc_mask: U64
+  reg_store_masks: Array[U64]
+  reg_store_any: Bool
+  reg_taken_fnptr: Bool
 
   def initialize(
     @owner_mod: I32,
@@ -181,6 +231,11 @@ class TcFn
     @fn_id = -1
     @subst_names = Array[String].new()
     @subst_vals = Array[TypeRef].new()
+    @reg_ret_mask = 0
+    @reg_gc_mask = 0
+    @reg_store_masks = Array[U64].new()
+    @reg_store_any = false
+    @reg_taken_fnptr = false
   end
 end
 
@@ -622,6 +677,28 @@ class TypeChecker
   target_info: TargetInfo
   diags: Array[TcDiag]
   err_ty: TypeRef
+  reg_arena_stack: Array[region.RegArenaFrame]
+  reg_locals: Array[region.RegLocal]
+  reg_closures: Array[region.RegClosureSummary]
+  reg_emit_errs: Bool
+  reg_changed: Bool
+  reg_cur_ret_mask: U64
+  reg_cur_gc_mask: U64
+  reg_cur_store_masks: Array[U64]
+  reg_cur_store_any: Bool
+  reg_cur_param_stored_vals: Array[U64]
+  reg_param_min_pointee_depth: Array[I64]
+  reg_loop_stack: Array[TcRegLoopCtx]
+  reg_param_ref_stored_mask: U64
+  reg_ret_base_depth: I64
+  reg_in_yield: Bool
+  reg_active_yield: TcRegActiveYield?
+  reg_yield_stack: Array[String]
+  reg_global_fn_gc_mask: U64
+  reg_global_fn_store_any: Bool
+  reg_any_fnptr_gc_mask: U64
+  reg_any_fnptr_ret_mask: U64
+  reg_any_fnptr_store_any: Bool
 
   def initialize()
     @mods = Array[ModuleAst].new()
@@ -657,6 +734,28 @@ class TypeChecker
     @target_info = ast.parse_target_triple("", os.os_name(), os.arch_name())
     @diags = Array[TcDiag].new()
     @err_ty = ast.type_named("__hl_err_t")
+    @reg_arena_stack = Array[region.RegArenaFrame].new()
+    @reg_locals = Array[region.RegLocal].new()
+    @reg_closures = Array[region.RegClosureSummary].new()
+    @reg_emit_errs = false
+    @reg_changed = false
+    @reg_cur_ret_mask = 0
+    @reg_cur_gc_mask = 0
+    @reg_cur_store_masks = Array[U64].new()
+    @reg_cur_store_any = false
+    @reg_cur_param_stored_vals = Array[U64].new()
+    @reg_param_min_pointee_depth = Array[I64].new()
+    @reg_loop_stack = Array[TcRegLoopCtx].new()
+    @reg_param_ref_stored_mask = 0
+    @reg_ret_base_depth = 0
+    @reg_in_yield = false
+    @reg_active_yield = nil
+    @reg_yield_stack = Array[String].new()
+    @reg_global_fn_gc_mask = 0
+    @reg_global_fn_store_any = false
+    @reg_any_fnptr_gc_mask = 0
+    @reg_any_fnptr_ret_mask = 0
+    @reg_any_fnptr_store_any = false
   end
 
   def enable_no_gc() -> Void
@@ -2625,6 +2724,9 @@ class TypeChecker
 
     # Pass 2c: Reject direct by-value recursive struct/union/enum cycles
     self.check_value_cycles()
+
+    # Pass 2d: Check lexical Arena / region lifetimes across all globals, functions, and generics
+    self.check_regions()
   end
 
   def check_value_type_cycle(ty: TypeRef, visiting: Array[String], safe: Array[String], line: I64) -> Bool
@@ -6649,5 +6751,2732 @@ class TypeChecker
       self.add_err(e.line, "'?' operator requires an optional 'T?' or Result[T, E] enum")
     end
     @err_ty
+  end
+
+  def reg_err(line: I64, msg: String) -> Void
+    if @reg_emit_errs
+      self.add_err(line, msg)
+    end
+  end
+
+  def reg_cur_depth() -> I64
+    @reg_arena_stack.len.to_i64
+  end
+
+  def reg_find_local_idx(name: String) -> I64
+    i = @reg_locals.len
+    while i > 0
+      i -= 1
+      if @reg_locals[i].name == name
+        return i.to_i64
+      end
+    end
+    -1
+  end
+
+  def reg_snap_locals() -> Array[region.RegLocalSnap]
+    out = Array[region.RegLocalSnap].new()
+    i: Usize = 0
+    while i < @reg_locals.len
+      out.push(region.RegLocalSnap.new(i, region.reg_clone(@reg_locals[i].val)))
+      i += 1
+    end
+    out
+  end
+
+  def reg_restore_snaps(snaps: Array[region.RegLocalSnap]) -> Void
+    i: Usize = 0
+    while i < snaps.len
+      sn = snaps[i]
+      if sn.idx < @reg_locals.len
+        @reg_locals[sn.idx].val = region.reg_clone(sn.val)
+      end
+      i += 1
+    end
+  end
+
+  def reg_merge_snaps(snaps: Array[region.RegLocalSnap]) -> Void
+    i: Usize = 0
+    while i < snaps.len
+      sn = snaps[i]
+      if sn.idx < @reg_locals.len
+        @reg_locals[sn.idx].val = region.reg_join(@reg_locals[sn.idx].val, sn.val)
+      end
+      i += 1
+    end
+  end
+
+  def reg_snaps_eql(a: Array[region.RegLocalSnap], b: Array[region.RegLocalSnap]) -> Bool
+    if a.len != b.len
+      return false
+    end
+    i: Usize = 0
+    while i < a.len
+      if !region.reg_eql(a[i].val, b[i].val)
+        return false
+      end
+      i += 1
+    end
+    true
+  end
+
+  def reg_ty_has_arena_rec(ty: TypeRef, seen: Array[String]) -> Bool
+    match ty.kind
+    when .arena_t
+      return true
+    when .ptr_t, .slice_t, .array_t, .static_array_t, .opt_t
+      inn = ty.inner
+      if inn != nil
+        return self.reg_ty_has_arena_rec(inn, seen)
+      end
+      return false
+    when .named_t
+      sig = ast.type_mangle_unique(ty)
+      if tc_list_has(seen, sig)
+        return false
+      end
+      seen.push(sig)
+      en = self.find_enum_by_type(ty)
+      if en != nil
+        vi: Usize = 0
+        while vi < en.decl.variants.len
+          vd = en.decl.variants[vi]
+          pi: Usize = 0
+          while pi < vd.payload.len
+            if self.reg_ty_has_arena_rec(vd.payload[pi], seen)
+              return true
+            end
+            pi += 1
+          end
+          vi += 1
+        end
+        return false
+      end
+      ae = self.find_agg_by_type(ty)
+      if ae != nil
+        if ae.decl.is_class
+          return false
+        end
+        fi: Usize = 0
+        while fi < ae.decl.fields.len
+          if self.reg_ty_has_arena_rec(ae.decl.fields[fi].ty, seen)
+            return true
+          end
+          fi += 1
+        end
+      end
+      return false
+    else
+      return false
+    end
+  end
+
+  def reg_ty_has_arena(ty: TypeRef) -> Bool
+    self.reg_ty_has_arena_rec(ty, Array[String].new())
+  end
+
+  def reg_ty_has_ref_rec(ty: TypeRef, seen: Array[String]) -> Bool
+    match ty.kind
+    when .arena_t, .ptr_t, .slice_t
+      return true
+    when .opt_t, .static_array_t
+      inn = ty.inner
+      if inn != nil
+        return self.reg_ty_has_ref_rec(inn, seen)
+      end
+      return false
+    when .named_t
+      sig = ast.type_mangle_unique(ty)
+      if tc_list_has(seen, sig)
+        return false
+      end
+      seen.push(sig)
+      en = self.find_enum_by_type(ty)
+      if en != nil
+        vi: Usize = 0
+        while vi < en.decl.variants.len
+          vd = en.decl.variants[vi]
+          pi: Usize = 0
+          while pi < vd.payload.len
+            if self.reg_ty_has_ref_rec(vd.payload[pi], seen)
+              return true
+            end
+            pi += 1
+          end
+          vi += 1
+        end
+        return false
+      end
+      ae = self.find_agg_by_type(ty)
+      if ae != nil
+        if ae.decl.is_class
+          return false
+        end
+        fi: Usize = 0
+        while fi < ae.decl.fields.len
+          if self.reg_ty_has_ref_rec(ae.decl.fields[fi].ty, seen)
+            return true
+          end
+          fi += 1
+        end
+      end
+      return false
+    else
+      return false
+    end
+  end
+
+  def reg_ty_has_ref(ty: TypeRef) -> Bool
+    self.reg_ty_has_ref_rec(ty, Array[String].new())
+  end
+
+  def reg_ty_is_fn_like(ty: TypeRef) -> Bool
+    if ty.kind == TypeKind.fn_t
+      return true
+    end
+    if ty.kind == TypeKind.opt_t
+      inn = ty.inner
+      if inn != nil
+        return self.reg_ty_is_fn_like(inn)
+      end
+    end
+    false
+  end
+
+  def reg_mark_arena_pointee(depth: I64, pdepth: I64, locals: Array[I64]) -> Void
+    if depth <= 0
+      return
+    end
+    i = @reg_arena_stack.len
+    while i > 0
+      i -= 1
+      fr = @reg_arena_stack[i]
+      if fr.depth == depth
+        fr.has_ref_store = true
+        if pdepth >= 0 and pdepth < fr.min_pointee_depth
+          fr.min_pointee_depth = pdepth
+        end
+        li: Usize = 0
+        while li < locals.len
+          region.reg_push_unique_i64(fr.outer_pointee_locals, locals[li])
+          li += 1
+        end
+        return
+      end
+    end
+  end
+
+  def reg_snap_loop_locals(limit: Usize) -> Array[region.RegLocalSnap]
+    out = Array[region.RegLocalSnap].new()
+    i: Usize = 0
+    while i < limit and i < @reg_locals.len
+      out.push(region.RegLocalSnap.new(i, region.reg_clone(@reg_locals[i].val)))
+      i += 1
+    end
+    out
+  end
+
+  def reg_merge_snap_into(dst: Array[region.RegLocalSnap], src: Array[region.RegLocalSnap]) -> Void
+    if dst.len == 0
+      i: Usize = 0
+      while i < src.len
+        dst.push(region.RegLocalSnap.new(src[i].idx, region.reg_clone(src[i].val)))
+        i += 1
+      end
+      return
+    end
+    i: Usize = 0
+    while i < dst.len and i < src.len
+      dst[i].val = region.reg_join(dst[i].val, src[i].val)
+      i += 1
+    end
+  end
+
+  def reg_mark_arena_ref_stored(depth: I64) -> Void
+    if depth <= 0
+      return
+    end
+    i = @reg_arena_stack.len
+    while i > 0
+      i -= 1
+      fr = @reg_arena_stack[i]
+      if fr.depth == depth
+        fr.has_ref_store = true
+        return
+      end
+    end
+  end
+
+  def reg_arena_has_ref_store(depth: I64) -> Bool
+    if depth <= 0
+      return false
+    end
+    i = @reg_arena_stack.len
+    while i > 0
+      i -= 1
+      fr = @reg_arena_stack[i]
+      if fr.depth == depth
+        return fr.has_ref_store
+      end
+    end
+    false
+  end
+
+  def reg_check_gc_escape(rv: region.RegVal, line: I64, ctx: String) -> Void
+    if rv.local_depth > 0
+      self.reg_err(line, "value allocated in arena '#{rv.local_name}' cannot escape into #{ctx}")
+    elsif rv.is_arena
+      self.reg_err(line, "'Arena' handle cannot be stored into #{ctx}")
+    end
+    if rv.param_mask != 0
+      @reg_cur_gc_mask |= rv.param_mask
+    end
+  end
+
+  def reg_check_return_val(rv: region.RegVal, ret_ty: TypeRef?, line: I64, via_try: Bool) -> Void
+    if rv.local_depth > @reg_ret_base_depth
+      if via_try
+        self.reg_err(line, "cannot propagate value allocated in arena '#{rv.local_name}' outside its 'with_arena' block via '?'")
+      else
+        self.reg_err(line, "cannot return value allocated in arena '#{rv.local_name}' outside its 'with_arena' block")
+      end
+    elsif rv.is_arena and @reg_ret_base_depth == 0 and rv.local_depth > 0
+      self.reg_err(line, "cannot return 'Arena' handle '#{rv.local_name}' outside its 'with_arena' block")
+    end
+    if rv.param_mask != 0
+      need = true
+      if ret_ty != nil
+        if !self.reg_ty_has_ref(ret_ty) and !self.reg_ty_is_fn_like(ret_ty)
+          need = false
+        end
+      end
+      if need
+        @reg_cur_ret_mask |= rv.param_mask
+      end
+    end
+  end
+
+  def reg_load_through_ptr(ptr_rv: region.RegVal, elem_ty: TypeRef) -> region.RegVal
+    if elem_ty.kind == TypeKind.fn_t
+      frv = region.reg_empty()
+      frv.fn_gc_mask = @reg_any_fnptr_gc_mask
+      frv.fn_ret_mask = @reg_any_fnptr_ret_mask
+      frv.fn_store_any = @reg_any_fnptr_store_any
+      return frv
+    end
+    if !self.reg_ty_has_ref(elem_ty)
+      return region.reg_empty()
+    end
+    if ptr_rv.slot_locals.len > 0
+      acc = region.reg_empty()
+      li: Usize = 0
+      while li < ptr_rv.slot_locals.len
+        idx = ptr_rv.slot_locals[li]
+        if idx >= 0 and idx.to_usize < @reg_locals.len
+          acc = region.reg_join(acc, region.reg_keep_ref_only(@reg_locals[idx.to_usize].val))
+        end
+        li += 1
+      end
+      return acc
+    end
+    res = region.reg_empty()
+    tainted = false
+    if ptr_rv.local_depth > 0
+      res.local_depth = ptr_rv.local_depth
+      res.local_name = ptr_rv.local_name
+      res.slot_depth = ptr_rv.local_depth
+      tainted = true
+      ai = @reg_arena_stack.len
+      while ai > 0
+        ai -= 1
+        fr = @reg_arena_stack[ai]
+        if fr.depth == ptr_rv.local_depth
+          if fr.min_pointee_depth < res.slot_depth
+            res.slot_depth = fr.min_pointee_depth
+          end
+          oli: Usize = 0
+          while oli < fr.outer_pointee_locals.len
+            region.reg_push_unique_i64(res.slot_locals, fr.outer_pointee_locals[oli])
+            oli += 1
+          end
+          break
+        end
+      end
+    end
+    pm = ptr_rv.param_mask | ptr_rv.slot_param_mask
+    if pm != 0
+      res.param_mask |= pm
+      res.slot_param_mask |= pm
+      if res.local_depth == 0
+        res.slot_depth = -1
+      end
+      tainted = true
+      pi: Usize = 0
+      while pi < @reg_cur_param_stored_vals.len
+        if region.reg_has_mask_bit(pm, pi)
+          if @reg_cur_param_stored_vals[pi] != 0
+            sm = @reg_cur_param_stored_vals[pi]
+            res.param_mask |= sm
+            res.slot_param_mask |= sm
+          end
+          if pi < @reg_param_min_pointee_depth.len and @reg_param_min_pointee_depth[pi] >= 0
+            mpd = @reg_param_min_pointee_depth[pi]
+            if res.slot_depth < 0 or mpd < res.slot_depth
+              res.slot_depth = mpd
+            end
+          end
+        end
+        pi += 1
+      end
+    end
+    if self.reg_ty_has_arena(elem_ty) and tainted
+      res.is_arena = true
+    end
+    res
+  end
+
+  def reg_record_store_param_masks(dst_pmask: U64, src_rv: region.RegVal, src_has_ref: Bool) -> Void
+    if dst_pmask == 0
+      return
+    end
+    pi: Usize = 0
+    while pi < @reg_cur_store_masks.len
+      if region.reg_has_mask_bit(dst_pmask, pi)
+        if src_rv.param_mask != 0
+          @reg_cur_store_masks[pi] |= src_rv.param_mask
+          @reg_cur_store_any = true
+        end
+        if src_has_ref and pi < @reg_cur_param_stored_vals.len
+          @reg_cur_param_stored_vals[pi] |= src_rv.param_mask
+        end
+        if src_has_ref and src_rv.slot_depth >= 0 and pi < @reg_param_min_pointee_depth.len
+          if @reg_param_min_pointee_depth[pi] < 0 or src_rv.slot_depth < @reg_param_min_pointee_depth[pi]
+            @reg_param_min_pointee_depth[pi] = src_rv.slot_depth
+          end
+        end
+      end
+      pi += 1
+    end
+    if src_has_ref and (src_rv.param_mask != 0 or src_rv.local_depth > 0)
+      @reg_param_ref_stored_mask |= dst_pmask
+    end
+  end
+
+  def reg_store_into(dst_rv: region.RegVal, src_rv: region.RegVal, src_ty: TypeRef?, line: I64, ctx: String) -> Void
+    src_has_ref = true
+    if src_ty != nil
+      src_has_ref = self.reg_ty_has_ref(src_ty) or self.reg_ty_is_fn_like(src_ty)
+    end
+    if src_has_ref and !region.reg_has_origin(src_rv)
+      if dst_rv.local_depth > 0 and (src_rv.slot_depth >= 0 or src_rv.slot_locals.len > 0)
+        self.reg_mark_arena_pointee(dst_rv.local_depth, src_rv.slot_depth, src_rv.slot_locals)
+      end
+      if dst_rv.slot_param_mask != 0 and src_rv.slot_depth >= 0
+        pi: Usize = 0
+        while pi < @reg_param_min_pointee_depth.len
+          if region.reg_has_mask_bit(dst_rv.slot_param_mask, pi)
+            if @reg_param_min_pointee_depth[pi] < 0 or src_rv.slot_depth < @reg_param_min_pointee_depth[pi]
+              @reg_param_min_pointee_depth[pi] = src_rv.slot_depth
+            end
+          end
+          pi += 1
+        end
+      end
+      return
+    end
+    if !region.reg_has_origin(src_rv) or !src_has_ref
+      return
+    end
+    if dst_rv.slot_locals.len > 0
+      bad_local = false
+      li: Usize = 0
+      while li < dst_rv.slot_locals.len
+        idx = dst_rv.slot_locals[li]
+        if idx >= 0 and idx.to_usize < @reg_locals.len
+          rlv = @reg_locals[idx.to_usize]
+          if src_rv.local_depth > rlv.decl_depth
+            self.reg_err(line, "value allocated in arena '#{src_rv.local_name}' cannot outlive '#{rlv.name}' (#{ctx})")
+            bad_local = true
+          elsif rlv.decl_depth == 0 and src_rv.param_mask != 0
+            @reg_cur_gc_mask |= src_rv.param_mask
+          end
+        end
+        li += 1
+      end
+      if !bad_local
+        li = 0
+        while li < dst_rv.slot_locals.len
+          idx = dst_rv.slot_locals[li]
+          if idx >= 0 and idx.to_usize < @reg_locals.len
+            rlv = @reg_locals[idx.to_usize]
+            rlv.val = region.reg_join(rlv.val, region.reg_keep_ref_only(src_rv))
+          end
+          li += 1
+        end
+      end
+      if dst_rv.slot_depth > 0
+        dst_rv.slot_dirty_ref = true
+        self.reg_mark_arena_ref_stored(dst_rv.slot_depth)
+      end
+      if src_rv.param_mask != 0
+        @reg_param_ref_stored_mask |= src_rv.param_mask
+      end
+      return
+    end
+    if dst_rv.slot_depth == 0
+      self.reg_check_gc_escape(src_rv, line, ctx)
+      if dst_rv.slot_param_mask != 0
+        self.reg_record_store_param_masks(dst_rv.slot_param_mask, src_rv, src_has_ref)
+      end
+      return
+    end
+    if dst_rv.slot_depth < 0
+      if src_rv.local_depth > 0
+        self.reg_err(line, "value allocated in arena '#{src_rv.local_name}' cannot escape into parameter storage (#{ctx})")
+      elsif src_rv.is_arena
+        self.reg_err(line, "'Arena' handle cannot be stored into parameter storage (#{ctx})")
+      else
+        self.reg_record_store_param_masks(dst_rv.slot_param_mask, src_rv, src_has_ref)
+      end
+      return
+    end
+    if src_rv.local_depth > dst_rv.slot_depth
+      self.reg_err(line, "value from inner arena '#{src_rv.local_name}' cannot outlive outer storage (#{ctx})")
+      return
+    end
+    dst_rv.slot_dirty_ref = true
+    self.reg_mark_arena_ref_stored(dst_rv.slot_depth)
+    if src_rv.local_depth > 0 and src_rv.slot_depth >= 0 and src_rv.slot_depth < dst_rv.slot_depth
+      self.reg_mark_arena_pointee(dst_rv.slot_depth, src_rv.slot_depth, src_rv.slot_locals)
+    end
+    if src_rv.param_mask != 0
+      @reg_param_ref_stored_mask |= src_rv.param_mask
+    end
+  end
+
+  def reg_find_place_local_idx(ex: Expr) -> I64
+    if ex.kind == ExprKind.ident
+      return self.reg_find_local_idx(ex.text)
+    end
+    if ex.kind == ExprKind.chain and !ex.safe_nav and ex.aux == "field"
+      lx = ex.lhs
+      if lx != nil
+        lty = lx.inferred_ty
+        if lty != nil
+          if lty.kind == TypeKind.named_t
+            ae = self.find_agg_by_type(lty)
+            if ae != nil and !ae.decl.is_class
+              return self.reg_find_place_local_idx(lx)
+            end
+          end
+        end
+      end
+      return -1
+    end
+    if ex.kind == ExprKind.index
+      lx = ex.lhs
+      if lx != nil
+        lty = lx.inferred_ty
+        if lty != nil and lty.kind == TypeKind.static_array_t
+          return self.reg_find_place_local_idx(lx)
+        end
+      end
+      return -1
+    end
+    -1
+  end
+
+  def reg_place_storage(ex: Expr, for_addr_of: Bool) -> region.RegVal
+    if ex.kind == ExprKind.ident
+      idx = self.reg_find_local_idx(ex.text)
+      if idx >= 0
+        rlv = @reg_locals[idx.to_usize]
+        if !for_addr_of and (rlv.ty.kind == TypeKind.ptr_t or rlv.ty.kind == TypeKind.slice_t)
+          return region.reg_clone(rlv.val)
+        end
+        rv = region.reg_clone(rlv.val)
+        rv.slot_depth = rlv.decl_depth
+        rv.slot_locals = Array[I64].new()
+        rv.slot_locals.push(idx)
+        return rv
+      end
+      return region.reg_empty()
+    end
+    if ex.kind == ExprKind.ivar
+      ca = @cur_agg
+      if ca != nil
+        if ca.decl.is_class
+          return region.reg_empty()
+        end
+        sidx = self.reg_find_local_idx("self")
+        if !@cur_is_mut
+          if for_addr_of and sidx >= 0
+            ex_ty = ex.inferred_ty
+            if ex_ty != nil and self.reg_ty_has_ref(ex_ty)
+              return region.reg_keep_ref_only(@reg_locals[sidx.to_usize].val)
+            end
+          end
+          return region.reg_empty()
+        end
+        if sidx >= 0
+          return region.reg_clone(@reg_locals[sidx.to_usize].val)
+        end
+      end
+      return region.reg_empty()
+    end
+    if ex.kind == ExprKind.deref
+      lx = ex.lhs
+      if lx != nil
+        return self.reg_check_expr(lx)
+      end
+      return region.reg_empty()
+    end
+    if ex.kind == ExprKind.chain
+      if ex.aux == "mod_global"
+        return region.reg_empty()
+      end
+      if ex.aux == "field"
+        lx = ex.lhs
+        if lx != nil
+          lty = lx.inferred_ty
+          if for_addr_of and lty != nil and lty.kind == TypeKind.named_t
+            ae = self.find_agg_by_type(lty)
+            if ae != nil and ae.decl.is_class
+              _ = self.reg_check_expr(lx)
+              return region.reg_empty()
+            end
+            return self.reg_place_storage(lx, true)
+          end
+          lrv = self.reg_check_expr(lx)
+          if lty != nil
+            if lty.kind == TypeKind.ptr_t
+              return lrv
+            end
+            if lty.kind == TypeKind.named_t
+              ae = self.find_agg_by_type(lty)
+              if ae != nil and ae.decl.is_class
+                return region.reg_empty()
+              end
+              ex_ty = ex.inferred_ty
+              if !for_addr_of and ex_ty != nil and (ex_ty.kind == TypeKind.ptr_t or ex_ty.kind == TypeKind.slice_t)
+                return self.reg_load_through_ptr(lrv, ex_ty)
+              end
+              pidx = self.reg_find_place_local_idx(lx)
+              if pidx >= 0
+                rlv = @reg_locals[pidx.to_usize]
+                lrv.slot_depth = rlv.decl_depth
+                lrv.slot_locals = Array[I64].new()
+                lrv.slot_locals.push(pidx)
+              end
+              return lrv
+            end
+          end
+          return lrv
+        end
+      end
+      return self.reg_check_expr(ex)
+    end
+    if ex.kind == ExprKind.index
+      lx = ex.lhs
+      ix = ex.rhs
+      if ix != nil
+        _ = self.reg_check_expr(ix)
+      end
+      if lx != nil
+        lty = lx.inferred_ty
+        if lty != nil
+          if lty.kind == TypeKind.array_t
+            _ = self.reg_check_expr(lx)
+            return region.reg_empty()
+          end
+          if lty.kind == TypeKind.static_array_t and for_addr_of
+            return self.reg_place_storage(lx, true)
+          end
+          lrv = self.reg_check_expr(lx)
+          if lty.kind == TypeKind.ptr_t or lty.kind == TypeKind.slice_t
+            ex_ty = ex.inferred_ty
+            if !for_addr_of and ex_ty != nil and (ex_ty.kind == TypeKind.ptr_t or ex_ty.kind == TypeKind.slice_t)
+              return self.reg_load_through_ptr(lrv, ex_ty)
+            end
+            return lrv
+          end
+          if lty.kind == TypeKind.static_array_t
+            pidx = self.reg_find_place_local_idx(lx)
+            if pidx >= 0
+              rlv = @reg_locals[pidx.to_usize]
+              lrv.slot_depth = rlv.decl_depth
+              lrv.slot_locals = Array[I64].new()
+              lrv.slot_locals.push(pidx)
+            end
+            return lrv
+          end
+          return lrv
+        end
+        return self.reg_check_expr(lx)
+      end
+    end
+    self.reg_check_expr(ex)
+  end
+
+  def reg_check_fn_call(fe: TcFn, arg_rvs: Array[region.RegVal], arg_tys: Array[TypeRef?], blk: DoBlock?, line: I64) -> region.RegVal
+    if fe.is_extern
+      return region.reg_empty()
+    end
+
+    if fe.uses_yield and blk != nil
+      self.reg_check_yield_inline(fe, arg_rvs, blk, line)
+    end
+
+    ai: Usize = 0
+    while ai < arg_rvs.len
+      if region.reg_has_mask_bit(fe.reg_gc_mask, ai) and region.reg_has_origin(arg_rvs[ai])
+        self.reg_check_gc_escape(arg_rvs[ai], line, "call to '#{fe.short_name}'")
+      end
+      ai += 1
+    end
+
+    di: Usize = 0
+    while di < fe.reg_store_masks.len and di < arg_rvs.len
+      sm = fe.reg_store_masks[di]
+      if sm != 0
+        sj: Usize = 0
+        while sj < arg_rvs.len
+          if region.reg_has_mask_bit(sm, sj)
+            st_ty: TypeRef? = nil
+            if sj < arg_tys.len
+              st_ty = arg_tys[sj]
+            end
+            self.reg_store_into(arg_rvs[di], arg_rvs[sj], st_ty, line, "call to '#{fe.short_name}'")
+          end
+          sj += 1
+        end
+      end
+      di += 1
+    end
+
+    if !self.reg_ty_has_ref(fe.ret_ty) and fe.ret_ty.kind != TypeKind.fn_t
+      return region.reg_empty()
+    end
+    ret_rv = region.reg_empty()
+    ri: Usize = 0
+    while ri < arg_rvs.len
+      if region.reg_has_mask_bit(fe.reg_ret_mask, ri)
+        ret_rv = region.reg_join(ret_rv, arg_rvs[ri])
+      end
+      ri += 1
+    end
+    ret_rv
+  end
+
+  def reg_check_fn_val_call(fn_rv: region.RegVal, fn_ty: TypeRef, arg_rvs: Array[region.RegVal], arg_tys: Array[TypeRef?], ret_ty: TypeRef?, line: I64) -> region.RegVal
+    gc_mask = fn_rv.fn_gc_mask
+    store_any = fn_rv.fn_store_any
+    if fn_ty.kind == TypeKind.fn_t and fn_ty.fn_nogc
+      gc_mask |= @reg_any_fnptr_gc_mask
+      store_any = store_any or @reg_any_fnptr_store_any
+    end
+    i: Usize = 0
+    while i < arg_rvs.len
+      arv = arg_rvs[i]
+      if region.reg_has_origin(arv)
+        if fn_ty.kind == TypeKind.fn_t and !fn_ty.fn_nogc
+          self.reg_check_gc_escape(arv, line, "non-@[nogc] Fn callback")
+        elsif region.reg_has_mask_bit(gc_mask, i)
+          self.reg_check_gc_escape(arv, line, "@[nogc] Fn callback")
+        end
+      end
+      i += 1
+    end
+    if store_any
+      di: Usize = 0
+      while di < arg_rvs.len
+        dty = arg_tys[di]
+        can_dst = false
+        if dty != nil
+          if dty.kind == TypeKind.ptr_t or dty.kind == TypeKind.slice_t
+            can_dst = true
+          elsif dty.kind == TypeKind.opt_t and dty.inner != nil
+            din = dty.inner ?? dty
+            if din.kind == TypeKind.ptr_t or din.kind == TypeKind.slice_t
+              can_dst = true
+            end
+          end
+        end
+        if can_dst
+          sj: Usize = 0
+          while sj < arg_rvs.len
+            if sj != di and region.reg_has_origin(arg_rvs[sj])
+              self.reg_store_into(arg_rvs[di], arg_rvs[sj], arg_tys[sj], line, "indirect Fn callback")
+            end
+            sj += 1
+          end
+        end
+        di += 1
+      end
+    end
+    if ret_ty != nil and (self.reg_ty_has_ref(ret_ty) or self.reg_ty_is_fn_like(ret_ty)) and fn_rv.fn_ret_mask != 0
+      ret_rv = region.reg_empty()
+      i = 0
+      while i < arg_rvs.len
+        if region.reg_has_mask_bit(fn_rv.fn_ret_mask, i) and region.reg_has_origin(arg_rvs[i])
+          ret_rv = region.reg_join(ret_rv, region.reg_keep_ref_only(arg_rvs[i]))
+        end
+        i += 1
+      end
+      return ret_rv
+    end
+    region.reg_empty()
+  end
+
+  def reg_check_yield_inline(fe: TcFn, arg_rvs: Array[region.RegVal], blk: DoBlock, line: I64) -> Void
+    if tc_list_has(@reg_yield_stack, fe.sym_name)
+      return
+    end
+    fd = fe.ast_decl
+    if fd == nil
+      return
+    end
+    if fd != nil
+      @reg_yield_stack.push(fe.sym_name)
+      saved_psvals = Array[U64].new()
+      vi: Usize = 0
+      while vi < @reg_cur_param_stored_vals.len
+        saved_psvals.push(@reg_cur_param_stored_vals[vi])
+        vi += 1
+      end
+      saved_pmpd = Array[I64].new()
+      vi = 0
+      while vi < @reg_param_min_pointee_depth.len
+        saved_pmpd.push(@reg_param_min_pointee_depth[vi])
+        vi += 1
+      end
+      ay = TcRegActiveYield.new(
+        blk,
+        @reg_locals,
+        @reg_ret_base_depth,
+        @reg_cur_ret_mask,
+        @cur_agg,
+        @cur_is_mut,
+        @reg_param_ref_stored_mask,
+        saved_psvals,
+        saved_pmpd,
+        @reg_loop_stack,
+        @reg_active_yield
+      )
+
+      saved_agg = @cur_agg
+      saved_mut = @cur_is_mut
+      saved_iy = @reg_in_yield
+      saved_rbd = @reg_ret_base_depth
+      saved_rm = @reg_cur_ret_mask
+      saved_prsm = @reg_param_ref_stored_mask
+      saved_ls = @reg_loop_stack
+
+      @reg_locals = Array[region.RegLocal].new()
+      @reg_ret_base_depth = self.reg_cur_depth()
+      @reg_cur_ret_mask = 0
+      @cur_agg = fe.owner_agg
+      @cur_is_mut = fe.is_mut
+      if fe.owner_agg != nil
+        oa = fe.owner_agg
+        if oa != nil and oa.decl.is_class
+          @cur_is_mut = true
+        end
+      end
+      @reg_in_yield = true
+      @reg_active_yield = ay
+      @reg_loop_stack = Array[TcRegLoopCtx].new()
+      @reg_param_ref_stored_mask = 0
+      @reg_cur_param_stored_vals = Array[U64].new()
+      @reg_param_min_pointee_depth = Array[I64].new()
+      pi0: Usize = 0
+      while pi0 < fe.param_tys.len
+        @reg_cur_param_stored_vals.push(0)
+        @reg_param_min_pointee_depth.push(-1)
+        pi0 += 1
+      end
+
+      param_off: Usize = 0
+      if fe.owner_agg != nil
+        oa = fe.owner_agg
+        if oa != nil
+          sty = ast.type_named_mod(oa.decl.name, oa.owner_mod)
+          if !oa.decl.is_class and fd.is_mut
+            sty = ast.type_ptr(sty)
+          end
+          s_rv = region.reg_empty()
+          if arg_rvs.len > 0
+            s_rv = region.reg_clone(arg_rvs[0])
+          end
+          @reg_locals.push(region.RegLocal.new("self", sty, self.reg_cur_depth(), s_rv))
+          param_off = 1
+        end
+      end
+
+      pi: Usize = 0
+      while pi < fd.params.len
+        idx = param_off + pi
+        if idx < fe.param_tys.len
+          pty = fe.param_tys[idx]
+          prv = region.reg_empty()
+          if idx < arg_rvs.len
+            prv = region.reg_clone(arg_rvs[idx])
+          end
+          @reg_locals.push(region.RegLocal.new(fd.params[pi].name, pty, self.reg_cur_depth(), prv))
+        end
+        pi += 1
+      end
+
+      _ = self.reg_check_stmt_list(fd.body)
+
+      @reg_locals = ay.caller_locals
+      @reg_ret_base_depth = saved_rbd
+      @reg_cur_ret_mask = saved_rm
+      @cur_agg = saved_agg
+      @cur_is_mut = saved_mut
+      @reg_in_yield = saved_iy
+      @reg_active_yield = ay.prev
+      @reg_param_ref_stored_mask = saved_prsm
+      @reg_cur_param_stored_vals = saved_psvals
+      @reg_param_min_pointee_depth = saved_pmpd
+      @reg_loop_stack = saved_ls
+      _ = @reg_yield_stack.pop
+    end
+  end
+
+  def reg_lookup_closure(e: Expr) -> region.RegClosureSummary?
+    i: Usize = 0
+    while i < @reg_closures.len
+      if @reg_closures[i].expr == e
+        return @reg_closures[i]
+      end
+      i += 1
+    end
+    nil
+  end
+
+  def reg_check_closure(e: Expr) -> region.RegVal
+    bound = Array[String].new()
+    pi: Usize = 0
+    while pi < e.cl_params.len
+      bound.push(e.cl_params[pi].name)
+      pi += 1
+    end
+    cands = Array[String].new()
+    tc_scan_stmts_free(e.cl_body, bound, cands)
+    ci: Usize = 0
+    while ci < cands.len
+      lidx = self.reg_find_local_idx(cands[ci])
+      if lidx >= 0
+        rlv = @reg_locals[lidx.to_usize]
+        if region.reg_has_origin(rlv.val)
+          self.reg_check_gc_escape(rlv.val, e.line, "captured variable '#{rlv.name}' in closure")
+        end
+      end
+      ci += 1
+    end
+
+    saved_stack = @reg_arena_stack
+    saved_locals = @reg_locals
+    saved_ret = @cur_ret
+    saved_agg = @cur_agg
+    saved_mut = @cur_is_mut
+    saved_rm = @reg_cur_ret_mask
+    saved_gm = @reg_cur_gc_mask
+    saved_sm = @reg_cur_store_masks
+    saved_sa = @reg_cur_store_any
+    saved_ps = @reg_cur_param_stored_vals
+    saved_pmpd = @reg_param_min_pointee_depth
+    saved_ls = @reg_loop_stack
+    saved_pr = @reg_param_ref_stored_mask
+    saved_rbd = @reg_ret_base_depth
+    saved_iy = @reg_in_yield
+    saved_ay = @reg_active_yield
+
+    @reg_arena_stack = Array[region.RegArenaFrame].new()
+    @reg_locals = Array[region.RegLocal].new()
+    @cur_ret = e.cl_ret ?? ast.type_simple(TypeKind.void_t)
+    @cur_agg = nil
+    @cur_is_mut = false
+    @reg_cur_ret_mask = 0
+    @reg_cur_gc_mask = 0
+    @reg_cur_store_masks = Array[U64].new()
+    @reg_cur_store_any = false
+    @reg_cur_param_stored_vals = Array[U64].new()
+    @reg_param_min_pointee_depth = Array[I64].new()
+    @reg_loop_stack = Array[TcRegLoopCtx].new()
+    @reg_param_ref_stored_mask = 0
+    @reg_ret_base_depth = 0
+    @reg_in_yield = false
+    @reg_active_yield = nil
+
+    ci = 0
+    while ci < cands.len
+      lidx = -1
+      si = saved_locals.len
+      while si > 0
+        si -= 1
+        if saved_locals[si].name == cands[ci]
+          lidx = si.to_i64
+          break
+        end
+      end
+      if lidx >= 0
+        slv = saved_locals[lidx.to_usize]
+        @reg_locals.push(region.RegLocal.new(slv.name, slv.ty, 0, region.reg_empty()))
+      end
+      ci += 1
+    end
+
+    pi = 0
+    while pi < e.cl_params.len
+      pty = e.cl_params[pi].ty ?? ast.type_simple(TypeKind.i64_t)
+      prv = region.reg_empty()
+      if self.reg_ty_has_ref(pty)
+        prv = region.reg_from_param(pi, pty.kind == TypeKind.arena_t)
+      end
+      @reg_locals.push(region.RegLocal.new(e.cl_params[pi].name, pty, 0, prv))
+      @reg_cur_store_masks.push(0)
+      @reg_cur_param_stored_vals.push(0)
+      @reg_param_min_pointee_depth.push(-1)
+      pi += 1
+    end
+
+    self.reg_check_fn_stmts_tail(e.cl_body, @cur_ret)
+
+    cl_gc = @reg_cur_gc_mask
+    cl_ret = @reg_cur_ret_mask
+    cl_sa = @reg_cur_store_any
+
+    @reg_arena_stack = saved_stack
+    @reg_locals = saved_locals
+    @cur_ret = saved_ret
+    @cur_agg = saved_agg
+    @cur_is_mut = saved_mut
+    @reg_cur_ret_mask = saved_rm
+    @reg_cur_gc_mask = saved_gm
+    @reg_cur_store_masks = saved_sm
+    @reg_cur_store_any = saved_sa
+    @reg_cur_param_stored_vals = saved_ps
+    @reg_param_min_pointee_depth = saved_pmpd
+    @reg_loop_stack = saved_ls
+    @reg_param_ref_stored_mask = saved_pr
+    @reg_ret_base_depth = saved_rbd
+    @reg_in_yield = saved_iy
+    @reg_active_yield = saved_ay
+
+    existing = self.reg_lookup_closure(e)
+    if existing != nil
+      existing.gc_mask |= cl_gc
+      existing.ret_mask |= cl_ret
+      existing.store_any = existing.store_any or cl_sa
+    else
+      @reg_closures.push(region.RegClosureSummary.new(e, cl_gc, cl_ret, cl_sa))
+    end
+    if e.cl_inferred_nogc
+      if (cl_gc & ~@reg_any_fnptr_gc_mask) != 0
+        @reg_any_fnptr_gc_mask |= cl_gc
+        @reg_changed = true
+      end
+      if (cl_ret & ~@reg_any_fnptr_ret_mask) != 0
+        @reg_any_fnptr_ret_mask |= cl_ret
+        @reg_changed = true
+      end
+      if cl_sa and !@reg_any_fnptr_store_any
+        @reg_any_fnptr_store_any = true
+        @reg_changed = true
+      end
+    end
+
+    out = region.reg_empty()
+    out.fn_gc_mask = cl_gc
+    out.fn_ret_mask = cl_ret
+    out.fn_store_any = cl_sa
+    out
+  end
+
+  def reg_check_type_call(e: Expr) -> region.RegVal
+    arg_rvs = Array[region.RegVal].new()
+    i: Usize = 0
+    while i < e.args.len
+      arg_rvs.push(self.reg_check_expr(e.args[i]))
+      i += 1
+    end
+    rty = e.inferred_ty
+    if rty == nil
+      return region.reg_empty()
+    end
+    tname = e.text
+    rrec = e.recv_type
+    if rrec != nil and rrec.kind == TypeKind.named_t
+      tname = rrec.name
+    end
+    if tname == "Heap"
+      if e.aux == "free" or e.aux == "free_slice"
+        if arg_rvs.len > 0 and arg_rvs[0].local_depth > 0
+          self.reg_err(e.line, "cannot pass value allocated in arena '#{arg_rvs[0].local_name}' to 'Heap.#{e.aux}' (arena memory is freed automatically)")
+        end
+        return region.reg_empty()
+      end
+      return region.reg_empty()
+    end
+    if tname == "String" or tname == "Embed" or tname == "Target" or tname == "Atomic" or tname == "VaList"
+      return region.reg_empty()
+    end
+    if rty != nil
+      if rty.kind == TypeKind.named_t
+        ae = self.find_agg_by_type(rty)
+        if ae != nil and ae.decl.is_class
+          init_fe = self.find_fn_by_sym("#{ae.sym_name}__initialize")
+          if init_fe != nil
+            i = 0
+            while i < arg_rvs.len
+              if region.reg_has_mask_bit(init_fe.reg_gc_mask, i + 1) and region.reg_has_origin(arg_rvs[i])
+                self.reg_check_gc_escape(arg_rvs[i], e.line, "#{ae.decl.name}.new")
+              end
+              i += 1
+            end
+          else
+            i = 0
+            while i < arg_rvs.len
+              if region.reg_has_origin(arg_rvs[i])
+                self.reg_check_gc_escape(arg_rvs[i], e.line, "#{ae.decl.name}.new")
+              end
+              i += 1
+            end
+          end
+          return region.reg_empty()
+        end
+      end
+      if self.reg_ty_has_ref(rty)
+        out = region.reg_empty()
+        i = 0
+        while i < arg_rvs.len
+          if region.reg_has_origin(arg_rvs[i])
+            out = region.reg_join(out, region.reg_keep_ref_only(arg_rvs[i]))
+          end
+          i += 1
+        end
+        return out
+      end
+    end
+    region.reg_empty()
+  end
+
+  def reg_check_chain(e: Expr) -> region.RegVal
+    rex = e.lhs
+    if rex == nil
+      return region.reg_empty()
+    end
+    if rex != nil
+      if !e.safe_nav and rex.kind == ExprKind.ident and self.find_local(rex.text) == nil
+        tmod = self.find_import_alias(rex.text)
+        if tmod >= 0
+          if e.aux == "mod_global"
+            mgt = e.inferred_ty
+            if mgt != nil and mgt.kind == TypeKind.fn_t
+              gf = region.reg_empty()
+              gf.fn_gc_mask = @reg_global_fn_gc_mask
+              gf.fn_ret_mask = @reg_any_fnptr_ret_mask
+              gf.fn_store_any = @reg_global_fn_store_any
+              return gf
+            end
+            return region.reg_empty()
+          end
+          arg_rvs = Array[region.RegVal].new()
+          arg_tys = Array[TypeRef?].new()
+          i: Usize = 0
+          while i < e.args.len
+            arg_rvs.push(self.reg_check_expr(e.args[i]))
+            arg_tys.push(e.args[i].inferred_ty)
+            i += 1
+          end
+          if e.aux == "mod_call" and e.resolved_fn_id >= 0 and e.resolved_fn_id.to_usize < @fns.len
+            mfe = @fns[e.resolved_fn_id.to_usize]
+            return self.reg_check_fn_call(mfe, arg_rvs, arg_tys, e.block, e.line)
+          end
+          if e.aux == "mod_global_fn"
+            gv_ty = ast.type_fn(Array[TypeRef].new(), e.inferred_ty ?? ast.type_simple(TypeKind.void_t), false)
+            mgv = self.find_global_in_mod(tmod, e.text)
+            if mgv != nil
+              gv_ty = mgv.ty
+            end
+            grv = region.reg_empty()
+            grv.fn_gc_mask = @reg_global_fn_gc_mask
+            grv.fn_ret_mask = @reg_any_fnptr_ret_mask
+            grv.fn_store_any = @reg_global_fn_store_any
+            return self.reg_check_fn_val_call(grv, gv_ty, arg_rvs, arg_tys, e.inferred_ty, e.line)
+          end
+          return region.reg_empty()
+        end
+      end
+
+      use_addr_recv = false
+      rty0 = rex.inferred_ty
+      if rty0 != nil
+        pre_rty: TypeRef = rty0
+        if e.safe_nav and pre_rty.kind == TypeKind.opt_t
+          pinn = pre_rty.inner
+          if pinn != nil
+            pre_rty = pinn
+          end
+        end
+        if pre_rty.kind == TypeKind.static_array_t and e.text == "as_slice" and e.args.len == 0
+          use_addr_recv = true
+        elsif e.aux == "method" and e.resolved_fn_id >= 0 and e.resolved_fn_id.to_usize < @fns.len
+          pre_mfe = @fns[e.resolved_fn_id.to_usize]
+          if pre_mfe.param_tys.len > 0 and pre_mfe.param_tys[0].kind == TypeKind.ptr_t and pre_rty.kind != TypeKind.ptr_t
+            use_addr_recv = true
+          end
+        end
+      end
+      rval = region.reg_empty()
+      if use_addr_recv
+        rval = self.reg_place_storage(rex, true)
+      else
+        rval = self.reg_check_expr(rex)
+      end
+      rty_raw = rex.inferred_ty
+      if rty_raw == nil
+        i: Usize = 0
+        while i < e.args.len
+          _ = self.reg_check_expr(e.args[i])
+          i += 1
+        end
+        return region.reg_empty()
+      end
+      if rty_raw != nil
+        rty = rty_raw
+        if e.safe_nav and rty.kind == TypeKind.opt_t
+          inn = rty.inner
+          if inn != nil
+            rty = inn
+          end
+        end
+
+        if rty.kind == TypeKind.arena_t
+          i: Usize = 0
+          while i < e.args.len
+            _ = self.reg_check_expr(e.args[i])
+            i += 1
+          end
+          if e.text == "alloc" or e.text == "alloc_slice"
+            return region.reg_alloc(rval)
+          end
+          return region.reg_empty()
+        end
+
+        if rty.kind == TypeKind.static_array_t and e.text == "as_slice" and e.args.len == 0
+          return region.reg_keep_ref_only(rval)
+        end
+
+        if rty.kind == TypeKind.ptr_t
+          p_inn = rty.inner
+          if e.text == "as_ptr" or e.text == "offset" or e.text == "as_fn"
+            i: Usize = 0
+            while i < e.args.len
+              _ = self.reg_check_expr(e.args[i])
+              i += 1
+            end
+            return region.reg_clone(rval)
+          end
+          if e.text == "volatile_load" or e.text == "atomic_load"
+            i: Usize = 0
+            while i < e.args.len
+              _ = self.reg_check_expr(e.args[i])
+              i += 1
+            end
+            if p_inn != nil
+              return self.reg_load_through_ptr(rval, p_inn)
+            end
+            return region.reg_empty()
+          end
+          if (e.text == "volatile_store" or e.text == "atomic_store") and e.args.len >= 1
+            vrv = self.reg_check_expr(e.args[0])
+            i: Usize = 1
+            while i < e.args.len
+              _ = self.reg_check_expr(e.args[i])
+              i += 1
+            end
+            self.reg_store_into(rval, vrv, e.args[0].inferred_ty, e.line, "Ptr.#{e.text}")
+            return region.reg_empty()
+          end
+          if (e.text == "atomic_xchg") and e.args.len >= 1
+            vrv = self.reg_check_expr(e.args[0])
+            i: Usize = 1
+            while i < e.args.len
+              _ = self.reg_check_expr(e.args[i])
+              i += 1
+            end
+            self.reg_store_into(rval, vrv, e.args[0].inferred_ty, e.line, "Ptr.atomic_xchg")
+            if p_inn != nil
+              return self.reg_load_through_ptr(rval, p_inn)
+            end
+            return region.reg_empty()
+          end
+          if (e.text == "atomic_cmpxchg" or e.text == "atomic_cas") and e.args.len >= 2
+            _ = self.reg_check_expr(e.args[0])
+            drv = self.reg_check_expr(e.args[1])
+            i: Usize = 2
+            while i < e.args.len
+              _ = self.reg_check_expr(e.args[i])
+              i += 1
+            end
+            self.reg_store_into(rval, drv, e.args[1].inferred_ty, e.line, "Ptr.#{e.text}")
+            if e.text == "atomic_cmpxchg" and p_inn != nil
+              return self.reg_load_through_ptr(rval, p_inn)
+            end
+            return region.reg_empty()
+          end
+        end
+
+        if rty.kind == TypeKind.slice_t
+          i: Usize = 0
+          while i < e.args.len
+            _ = self.reg_check_expr(e.args[i])
+            i += 1
+          end
+          if e.text == "ptr" or e.text == "slice"
+            return region.reg_clone(rval)
+          end
+          return region.reg_empty()
+        end
+
+        if rty.kind == TypeKind.array_t
+          if e.text == "push" and e.args.len == 1
+            prv = self.reg_check_expr(e.args[0])
+            self.reg_check_gc_escape(prv, e.line, "Array.push")
+            return region.reg_empty()
+          end
+          i: Usize = 0
+          while i < e.args.len
+            _ = self.reg_check_expr(e.args[i])
+            i += 1
+          end
+          return region.reg_empty()
+        end
+
+        if rty.kind == TypeKind.string_t
+          i: Usize = 0
+          while i < e.args.len
+            _ = self.reg_check_expr(e.args[i])
+            i += 1
+          end
+          return region.reg_empty()
+        end
+
+        blk = e.block
+        if blk != nil
+          if e.text == "times" and e.args.len == 0 and ast.type_is_int(rty)
+            empty_el = Array[region.RegVal].new()
+            empty_names = Array[String].new()
+            empty_tys = Array[TypeRef].new()
+            if blk.params.len > 0
+              empty_names.push(blk.params[0])
+              empty_tys.push(rty)
+              empty_el.push(region.reg_empty())
+            end
+            self.reg_check_block_loop(empty_names, empty_tys, empty_el, blk.body)
+            return region.reg_empty()
+          end
+          if (e.text == "each" or e.text == "each_with_index") and e.args.len == 0
+            et: TypeRef? = nil
+            if rty.kind == TypeKind.array_t or rty.kind == TypeKind.slice_t or rty.kind == TypeKind.static_array_t
+              et = rty.inner
+            elsif rty.kind == TypeKind.string_t
+              et = ast.type_simple(TypeKind.u8_t)
+            end
+            if et != nil
+              el_rv = region.reg_empty()
+              if rty.kind == TypeKind.slice_t
+                el_rv = self.reg_load_through_ptr(rval, et)
+              elsif rty.kind == TypeKind.static_array_t and self.reg_ty_has_ref(et)
+                el_rv = region.reg_keep_ref_only(rval)
+              end
+              pnames = Array[String].new()
+              ptys = Array[TypeRef].new()
+              prvs = Array[region.RegVal].new()
+              if blk.params.len > 0
+                pnames.push(blk.params[0])
+                ptys.push(et)
+                prvs.push(el_rv)
+              end
+              if e.text == "each_with_index" and blk.params.len > 1
+                pnames.push(blk.params[1])
+                ptys.push(ast.type_simple(TypeKind.usize_t))
+                prvs.push(region.reg_empty())
+              end
+              self.reg_check_block_loop(pnames, ptys, prvs, blk.body)
+              return region.reg_empty()
+            end
+          end
+        end
+
+        if e.aux == "field"
+          fty = e.inferred_ty
+          if fty == nil
+            return region.reg_empty()
+          end
+          if fty != nil
+            if fty.kind == TypeKind.fn_t
+              fr = region.reg_empty()
+              fr.fn_gc_mask = @reg_any_fnptr_gc_mask
+              fr.fn_ret_mask = @reg_any_fnptr_ret_mask
+              fr.fn_store_any = @reg_any_fnptr_store_any
+              return fr
+            end
+            if rty.kind == TypeKind.ptr_t
+              return self.reg_load_through_ptr(rval, fty)
+            end
+            if rty.kind == TypeKind.named_t
+              ae = self.find_agg_by_type(rty)
+              if ae != nil and ae.decl.is_class
+                return region.reg_empty()
+              end
+              if self.reg_ty_has_ref(fty)
+                return region.reg_keep_ref_only(rval)
+              end
+            end
+          end
+          return region.reg_empty()
+        end
+
+        if e.aux == "field_fn"
+          arg_rvs = Array[region.RegVal].new()
+          arg_tys = Array[TypeRef?].new()
+          i: Usize = 0
+          while i < e.args.len
+            arg_rvs.push(self.reg_check_expr(e.args[i]))
+            arg_tys.push(e.args[i].inferred_ty)
+            i += 1
+          end
+          fty_c = ast.type_fn(Array[TypeRef].new(), e.inferred_ty ?? ast.type_simple(TypeKind.void_t), false)
+          if rty.kind == TypeKind.named_t or rty.kind == TypeKind.ptr_t
+            aty_f = rty
+            if rty.kind == TypeKind.ptr_t and rty.inner != nil
+              aty_f = rty.inner ?? rty
+            end
+            ae = self.find_agg_by_type(aty_f)
+            if ae != nil
+              fi = self.find_field_idx(ae.decl, e.text)
+              if fi >= 0
+                fty_c = ae.decl.fields[fi.to_usize].ty
+              end
+            end
+          end
+          frv = region.reg_empty()
+          frv.fn_gc_mask = @reg_any_fnptr_gc_mask
+          frv.fn_ret_mask = @reg_any_fnptr_ret_mask
+          frv.fn_store_any = @reg_any_fnptr_store_any
+          return self.reg_check_fn_val_call(frv, fty_c, arg_rvs, arg_tys, e.inferred_ty, e.line)
+        end
+
+        if (e.aux == "method" or e.aux == "ufcs") and e.resolved_fn_id >= 0 and e.resolved_fn_id.to_usize < @fns.len
+          mfe = @fns[e.resolved_fn_id.to_usize]
+          recv_arg_rv = rval
+          arg_rvs = Array[region.RegVal].new()
+          arg_tys = Array[TypeRef?].new()
+          arg_rvs.push(recv_arg_rv)
+          arg_tys.push(rty)
+          i: Usize = 0
+          while i < e.args.len
+            arg_rvs.push(self.reg_check_expr(e.args[i]))
+            arg_tys.push(e.args[i].inferred_ty)
+            i += 1
+          end
+          return self.reg_check_fn_call(mfe, arg_rvs, arg_tys, e.block, e.line)
+        end
+      end
+      i: Usize = 0
+      while i < e.args.len
+        _ = self.reg_check_expr(e.args[i])
+        i += 1
+      end
+    end
+    region.reg_empty()
+  end
+
+  def reg_check_call(e: Expr) -> region.RegVal
+    if e.aux == "local_fn" or e.aux == "global_fn"
+      arg_rvs = Array[region.RegVal].new()
+      arg_tys = Array[TypeRef?].new()
+      i: Usize = 0
+      while i < e.args.len
+        arg_rvs.push(self.reg_check_expr(e.args[i]))
+        arg_tys.push(e.args[i].inferred_ty)
+        i += 1
+      end
+      if e.aux == "local_fn"
+        idx = self.reg_find_local_idx(e.text)
+        if idx >= 0
+          rlv = @reg_locals[idx.to_usize]
+          return self.reg_check_fn_val_call(rlv.val, rlv.ty, arg_rvs, arg_tys, e.inferred_ty, e.line)
+        end
+      else
+        gv = self.find_global(e.text)
+        grv = region.reg_empty()
+        grv.fn_gc_mask = @reg_global_fn_gc_mask
+        grv.fn_ret_mask = @reg_any_fnptr_ret_mask
+        grv.fn_store_any = @reg_global_fn_store_any
+        gty = ast.type_fn(Array[TypeRef].new(), e.inferred_ty ?? ast.type_simple(TypeKind.void_t), false)
+        if gv != nil
+          gty = gv.ty
+        end
+        return self.reg_check_fn_val_call(grv, gty, arg_rvs, arg_tys, e.inferred_ty, e.line)
+      end
+      return region.reg_empty()
+    end
+
+    if e.text == "bitcast" and e.args.len == 1
+      src_rv = self.reg_check_expr(e.args[0])
+      bct = e.inferred_ty
+      if bct != nil and self.reg_ty_has_ref(bct)
+        return src_rv
+      end
+      return region.reg_empty()
+    end
+
+    if e.text == "field_parent_ptr" and e.args.len >= 1
+      return self.reg_check_expr(e.args[0])
+    end
+
+    arg_rvs = Array[region.RegVal].new()
+    arg_tys = Array[TypeRef?].new()
+    i: Usize = 0
+    while i < e.args.len
+      arg_rvs.push(self.reg_check_expr(e.args[i]))
+      arg_tys.push(e.args[i].inferred_ty)
+      i += 1
+    end
+    if e.resolved_fn_id >= 0 and e.resolved_fn_id.to_usize < @fns.len
+      fe = @fns[e.resolved_fn_id.to_usize]
+      return self.reg_check_fn_call(fe, arg_rvs, arg_tys, e.block, e.line)
+    end
+    region.reg_empty()
+  end
+
+  def reg_check_match(e: Expr) -> region.RegVal
+    scrut = e.lhs
+    if scrut == nil
+      return region.reg_empty()
+    end
+    scrut_rv = self.reg_check_expr(scrut)
+    scrut_en: TcEnum? = nil
+    st_ty = scrut.inferred_ty
+    if st_ty != nil and st_ty.kind == TypeKind.named_t
+      scrut_en = self.find_enum_by_type(st_ty)
+    end
+
+    base = self.reg_snap_locals()
+    merged = self.reg_snap_locals()
+    any_surv = false
+    out_rv = region.reg_empty()
+
+    ai: Usize = 0
+    while ai < e.arms.len
+      self.reg_restore_snaps(base)
+      arm = e.arms[ai]
+      bind_tag: I32 = -1
+      bind_names = Array[String].new()
+      pi: Usize = 0
+      while pi < arm.patterns.len
+        pat = arm.patterns[pi]
+        if pat.is_enum_pat and scrut_en != nil
+          tag = self.find_enum_tag(scrut_en.decl, pat.variant_name)
+          if tag >= 0
+            bind_tag = tag
+            bind_names = pat.bindings
+          end
+        elsif !pat.is_enum_pat and pat.expr != nil
+          pe = pat.expr
+          if pe != nil
+            _ = self.reg_check_expr(pe)
+          end
+        end
+        pi += 1
+      end
+
+      saved_l = @reg_locals.len
+      if bind_tag >= 0 and scrut_en != nil
+        vd = scrut_en.decl.variants[bind_tag.to_usize]
+        bi: Usize = 0
+        while bi < bind_names.len and bi < vd.payload.len
+          if bind_names[bi] != "_"
+            pty = vd.payload[bi]
+            brv = region.reg_empty()
+            if self.reg_ty_has_ref(pty) and region.reg_has_origin(scrut_rv)
+              brv = region.reg_keep_ref_only(scrut_rv)
+            end
+            @reg_locals.push(region.RegLocal.new(bind_names[bi], pty, self.reg_cur_depth(), brv))
+          end
+          bi += 1
+        end
+      end
+
+      arm_term = false
+      si: Usize = 0
+      while si < arm.body.len
+        if arm_term
+          break
+        end
+        is_last = (si + 1 == arm.body.len)
+        st_a = arm.body[si]
+        if is_last and st_a.kind == StmtKind.expr_s and st_a.expr != nil
+          lex = st_a.expr
+          if lex != nil
+            rv_a = self.reg_check_expr(lex)
+            if tc_expr_diverges(lex)
+              arm_term = true
+            else
+              out_rv = region.reg_join(out_rv, rv_a)
+            end
+          end
+        else
+          arm_term = self.reg_check_stmt(st_a)
+        end
+        si += 1
+      end
+
+      if !arm_term
+        cur_end = self.reg_snap_locals()
+        i_m: Usize = 0
+        while i_m < merged.len and i_m < cur_end.len
+          if !any_surv
+            merged[i_m].val = cur_end[i_m].val
+          else
+            merged[i_m].val = region.reg_join(merged[i_m].val, cur_end[i_m].val)
+          end
+          i_m += 1
+        end
+        any_surv = true
+      end
+      while @reg_locals.len > saved_l
+        _ = @reg_locals.pop
+      end
+      ai += 1
+    end
+
+    if e.has_else
+      self.reg_restore_snaps(base)
+      el_term = false
+      si: Usize = 0
+      while si < e.else_body.len
+        if el_term
+          break
+        end
+        is_last = (si + 1 == e.else_body.len)
+        st_e = e.else_body[si]
+        if is_last and st_e.kind == StmtKind.expr_s and st_e.expr != nil
+          lex = st_e.expr
+          if lex != nil
+            rv_e = self.reg_check_expr(lex)
+            if tc_expr_diverges(lex)
+              el_term = true
+            else
+              out_rv = region.reg_join(out_rv, rv_e)
+            end
+          end
+        else
+          el_term = self.reg_check_stmt(st_e)
+        end
+        si += 1
+      end
+      if !el_term
+        cur_end = self.reg_snap_locals()
+        i_m: Usize = 0
+        while i_m < merged.len and i_m < cur_end.len
+          if !any_surv
+            merged[i_m].val = cur_end[i_m].val
+          else
+            merged[i_m].val = region.reg_join(merged[i_m].val, cur_end[i_m].val)
+          end
+          i_m += 1
+        end
+        any_surv = true
+      end
+    else
+      if !any_surv
+        any_surv = true
+      else
+        self.reg_restore_snaps(base)
+        self.reg_merge_snaps(merged)
+        merged = self.reg_snap_locals()
+      end
+    end
+
+    if any_surv
+      self.reg_restore_snaps(merged)
+    else
+      self.reg_restore_snaps(base)
+    end
+    m_ity = e.inferred_ty
+    if m_ity != nil and !self.reg_ty_has_ref(m_ity) and m_ity.kind != TypeKind.fn_t
+      return region.reg_empty()
+    end
+    out_rv
+  end
+
+  def reg_check_expr(e: Expr) -> region.RegVal
+    match e.kind
+    when .int_lit, .char_lit, .float_lit, .bool_lit, .nil_lit, .str_lit, .range_e
+      return region.reg_empty()
+    when .str_interp
+      i: Usize = 0
+      while i < e.args.len
+        _ = self.reg_check_expr(e.args[i])
+        i += 1
+      end
+      return region.reg_empty()
+    when .array_lit
+      is_static = false
+      ety = e.inferred_ty
+      if ety != nil and ety.kind == TypeKind.static_array_t
+        is_static = true
+      end
+      if is_static
+        out = region.reg_empty()
+        i: Usize = 0
+        while i < e.args.len
+          rv = self.reg_check_expr(e.args[i])
+          if region.reg_has_origin(rv)
+            out = region.reg_join(out, region.reg_keep_ref_only(rv))
+          end
+          i += 1
+        end
+        return out
+      end
+      i: Usize = 0
+      while i < e.args.len
+        rv = self.reg_check_expr(e.args[i])
+        if region.reg_has_origin(rv)
+          self.reg_check_gc_escape(rv, e.line, "array literal")
+        end
+        i += 1
+      end
+      return region.reg_empty()
+    when .struct_lit
+      out = region.reg_empty()
+      i: Usize = 0
+      while i < e.args.len
+        rv = self.reg_check_expr(e.args[i])
+        aty = e.args[i].inferred_ty
+        if (aty == nil or self.reg_ty_has_ref(aty)) and region.reg_has_origin(rv)
+          out = region.reg_join(out, region.reg_keep_ref_only(rv))
+        end
+        out.fn_gc_mask |= rv.fn_gc_mask
+        out.fn_ret_mask |= rv.fn_ret_mask
+        out.fn_store_any = out.fn_store_any or rv.fn_store_any
+        i += 1
+      end
+      sl_ity = e.inferred_ty
+      if sl_ity != nil and !self.reg_ty_has_ref(sl_ity) and sl_ity.kind != TypeKind.fn_t
+        return region.reg_empty()
+      end
+      return out
+    when .ident
+      idx = self.reg_find_local_idx(e.text)
+      if idx >= 0
+        return region.reg_clone(@reg_locals[idx.to_usize].val)
+      end
+      id_ity = e.inferred_ty
+      if id_ity != nil and id_ity.kind == TypeKind.fn_t
+        grv = region.reg_empty()
+        grv.fn_gc_mask = @reg_global_fn_gc_mask
+        grv.fn_ret_mask = @reg_any_fnptr_ret_mask
+        grv.fn_store_any = @reg_global_fn_store_any
+        return grv
+      end
+      return region.reg_empty()
+    when .ivar
+      ca = @cur_agg
+      if ca != nil and !ca.decl.is_class
+        sidx = self.reg_find_local_idx("self")
+        fidx = self.find_field_idx(ca.decl, e.text)
+        if sidx >= 0 and fidx >= 0
+          srv = @reg_locals[sidx.to_usize].val
+          fty = ca.decl.fields[fidx.to_usize].ty
+          if fty.kind == TypeKind.fn_t
+            frv = region.reg_empty()
+            frv.fn_gc_mask = @reg_any_fnptr_gc_mask
+            frv.fn_ret_mask = @reg_any_fnptr_ret_mask
+            frv.fn_store_any = @reg_any_fnptr_store_any
+            return frv
+          end
+          if self.reg_ty_has_ref(fty)
+            if @cur_is_mut
+              return self.reg_load_through_ptr(srv, fty)
+            end
+            res_iv = region.reg_keep_ref_only(srv)
+            if self.reg_ty_has_arena(fty) and region.reg_has_origin(srv)
+              res_iv.is_arena = true
+            end
+            return res_iv
+          end
+        end
+      end
+      return region.reg_empty()
+    when .fn_ref
+      if e.resolved_fn_id >= 0 and e.resolved_fn_id.to_usize < @fns.len
+        fe = @fns[e.resolved_fn_id.to_usize]
+        if !fe.reg_taken_fnptr
+          fe.reg_taken_fnptr = true
+          @reg_changed = true
+        end
+        rv = region.reg_empty()
+        rv.fn_gc_mask = fe.reg_gc_mask
+        rv.fn_ret_mask = fe.reg_ret_mask
+        rv.fn_store_any = fe.reg_store_any
+        return rv
+      end
+      return region.reg_empty()
+    when .closure
+      return self.reg_check_closure(e)
+    when .deref
+      lx = e.lhs
+      if lx != nil
+        lrv = self.reg_check_expr(lx)
+        inn = e.inferred_ty
+        if inn != nil
+          return self.reg_load_through_ptr(lrv, inn)
+        end
+      end
+      return region.reg_empty()
+    when .index
+      tgt = e.lhs
+      idx_e = e.rhs
+      if tgt != nil and idx_e != nil
+        trv = self.reg_check_expr(tgt)
+        irv = self.reg_check_expr(idx_e)
+        tt = tgt.inferred_ty
+        if tt != nil and tt.kind == TypeKind.named_t
+          ae = self.find_agg_by_type(tt)
+          if ae != nil
+            mfe = self.find_fn_by_sym("#{ae.sym_name}____op_index")
+            if mfe != nil
+              arvs = Array[region.RegVal].new()
+              atys = Array[TypeRef?].new()
+              arvs.push(trv)
+              atys.push(tt)
+              arvs.push(irv)
+              atys.push(idx_e.inferred_ty)
+              return self.reg_check_fn_call(mfe, arvs, atys, nil, e.line)
+            end
+          end
+        end
+        inn = e.inferred_ty
+        if inn != nil and tt != nil
+          if tt.kind == TypeKind.array_t
+            if inn.kind == TypeKind.fn_t
+              fr = region.reg_empty()
+              fr.fn_gc_mask = @reg_any_fnptr_gc_mask
+              fr.fn_ret_mask = @reg_any_fnptr_ret_mask
+              fr.fn_store_any = @reg_any_fnptr_store_any
+              return fr
+            end
+            return region.reg_empty()
+          end
+          if tt.kind == TypeKind.static_array_t
+            if self.reg_ty_has_ref(inn)
+              return region.reg_keep_ref_only(trv)
+            end
+            return region.reg_empty()
+          end
+          if tt.kind == TypeKind.ptr_t or tt.kind == TypeKind.slice_t
+            return self.reg_load_through_ptr(trv, inn)
+          end
+        end
+      end
+      return region.reg_empty()
+    when .unary
+      opd = e.lhs
+      if opd == nil
+        return region.reg_empty()
+      end
+      if opd != nil
+        if e.uop == UnaryOp.addr_of
+          if e.aux == "fn"
+            if e.resolved_fn_id >= 0 and e.resolved_fn_id.to_usize < @fns.len
+              fe = @fns[e.resolved_fn_id.to_usize]
+              if !fe.reg_taken_fnptr
+                fe.reg_taken_fnptr = true
+                @reg_changed = true
+              end
+              rv = region.reg_empty()
+              rv.fn_gc_mask = fe.reg_gc_mask
+              rv.fn_ret_mask = fe.reg_ret_mask
+              rv.fn_store_any = fe.reg_store_any
+              return rv
+            end
+            return region.reg_empty()
+          end
+          pl = self.reg_place_storage(opd, true)
+          res = region.reg_keep_ref_only(pl)
+          res.slot_depth = pl.slot_depth
+          res.slot_param_mask = pl.slot_param_mask
+          res.slot_locals = pl.slot_locals
+          res.slot_dirty_ref = pl.slot_dirty_ref
+          return res
+        end
+        _ = self.reg_check_expr(opd)
+      end
+      return region.reg_empty()
+    when .binary
+      l = e.lhs
+      r = e.rhs
+      if l == nil or r == nil
+        return region.reg_empty()
+      end
+      if l != nil and r != nil
+        if e.bop == BinOp.coalesce
+          lrv = self.reg_check_expr(l)
+          rrv = self.reg_check_expr(r)
+          c_ity = e.inferred_ty
+          if c_ity != nil and !self.reg_ty_has_ref(c_ity) and c_ity.kind != TypeKind.fn_t
+            return region.reg_empty()
+          end
+          return region.reg_join(lrv, rrv)
+        end
+        lrv = self.reg_check_expr(l)
+        rrv = self.reg_check_expr(r)
+        lt = l.inferred_ty
+        if lt != nil and lt.kind == TypeKind.named_t
+          ae = self.find_agg_by_type(lt)
+          if ae != nil
+            op_m = tc_bop_method(e.bop)
+            if op_m.len > 0
+              mfe = self.find_fn_by_sym("#{ae.sym_name}__#{op_m}")
+              if mfe == nil and e.bop == BinOp.neq
+                mfe = self.find_fn_by_sym("#{ae.sym_name}____op_eq")
+              end
+              if mfe != nil
+                arvs = Array[region.RegVal].new()
+                atys = Array[TypeRef?].new()
+                arvs.push(lrv)
+                atys.push(lt)
+                arvs.push(rrv)
+                atys.push(r.inferred_ty)
+                return self.reg_check_fn_call(mfe, arvs, atys, nil, e.line)
+              end
+            end
+          end
+        end
+      end
+      return region.reg_empty()
+    when .call
+      return self.reg_check_call(e)
+    when .expr_call
+      cal = e.lhs
+      frv = region.reg_empty()
+      fty = ast.type_fn(Array[TypeRef].new(), e.inferred_ty ?? ast.type_simple(TypeKind.void_t), false)
+      if cal != nil
+        frv = self.reg_check_expr(cal)
+        if cal.inferred_ty != nil
+          fty = cal.inferred_ty ?? fty
+        end
+      end
+      arg_rvs = Array[region.RegVal].new()
+      arg_tys = Array[TypeRef?].new()
+      i: Usize = 0
+      while i < e.args.len
+        arg_rvs.push(self.reg_check_expr(e.args[i]))
+        arg_tys.push(e.args[i].inferred_ty)
+        i += 1
+      end
+      return self.reg_check_fn_val_call(frv, fty, arg_rvs, arg_tys, e.inferred_ty, e.line)
+    when .type_call
+      return self.reg_check_type_call(e)
+    when .chain
+      return self.reg_check_chain(e)
+    when .match_e
+      return self.reg_check_match(e)
+    when .try_op
+      opd = e.lhs
+      if opd != nil
+        vrv = self.reg_check_expr(opd)
+        vt = opd.inferred_ty
+        if vt != nil and vt.kind == TypeKind.named_t
+          en = self.find_enum_by_type(vt)
+          if en != nil
+            ok_tag = self.find_enum_tag(en.decl, "ok")
+            err_tag = self.find_enum_tag(en.decl, "err")
+            if ok_tag >= 0 and err_tag >= 0
+              err_v = en.decl.variants[err_tag.to_usize]
+              ok_v = en.decl.variants[ok_tag.to_usize]
+              if err_v.payload.len == 1 and self.reg_ty_has_ref(err_v.payload[0])
+                self.reg_check_return_val(vrv, @cur_ret, e.line, true)
+              end
+              if ok_v.payload.len == 1 and self.reg_ty_has_ref(ok_v.payload[0])
+                return region.reg_keep_ref_only(vrv)
+              end
+              return region.reg_empty()
+            end
+          end
+        end
+        tr_ity = e.inferred_ty
+        if tr_ity != nil and self.reg_ty_has_ref(tr_ity)
+          return region.reg_keep_ref_only(vrv)
+        end
+      end
+      return region.reg_empty()
+    end
+  end
+
+  def reg_check_while_loop(cond: Expr, body: Array[Stmt]) -> Void
+    save_emit = @reg_emit_errs
+    @reg_emit_errs = false
+    lctx = TcRegLoopCtx.new(@reg_locals.len)
+    @reg_loop_stack.push(lctx)
+    iter: Usize = 0
+    while iter < 64
+      before = self.reg_snap_locals()
+      lctx.has_next = false
+      lctx.next_snaps = Array[region.RegLocalSnap].new()
+      _ = self.reg_check_expr(cond)
+      _ = self.reg_check_stmt_list(body)
+      if lctx.has_next
+        self.reg_merge_snaps(lctx.next_snaps)
+      end
+      self.reg_merge_snaps(before)
+      after = self.reg_snap_locals()
+      if self.reg_snaps_eql(before, after)
+        break
+      end
+      iter += 1
+    end
+    if save_emit
+      @reg_emit_errs = true
+      keep = self.reg_snap_locals()
+      lctx.has_next = false
+      lctx.next_snaps = Array[region.RegLocalSnap].new()
+      lctx.has_break = false
+      lctx.break_snaps = Array[region.RegLocalSnap].new()
+      _ = self.reg_check_expr(cond)
+      _ = self.reg_check_stmt_list(body)
+      if lctx.has_next
+        self.reg_merge_snaps(lctx.next_snaps)
+      end
+      self.reg_merge_snaps(keep)
+    end
+    if lctx.has_break
+      self.reg_merge_snaps(lctx.break_snaps)
+    end
+    _ = @reg_loop_stack.pop
+    @reg_emit_errs = save_emit
+  end
+
+  def reg_check_block_loop(pnames: Array[String], ptys: Array[TypeRef], prvs: Array[region.RegVal], body: Array[Stmt]) -> Void
+    save_emit = @reg_emit_errs
+    @reg_emit_errs = false
+    lctx = TcRegLoopCtx.new(@reg_locals.len)
+    @reg_loop_stack.push(lctx)
+    iter: Usize = 0
+    while iter < 64
+      before = self.reg_snap_locals()
+      lctx.has_next = false
+      lctx.next_snaps = Array[region.RegLocalSnap].new()
+      sl = @reg_locals.len
+      pi: Usize = 0
+      while pi < pnames.len and pi < ptys.len and pi < prvs.len
+        @reg_locals.push(region.RegLocal.new(pnames[pi], ptys[pi], self.reg_cur_depth(), region.reg_clone(prvs[pi])))
+        pi += 1
+      end
+      _ = self.reg_check_stmt_list(body)
+      while @reg_locals.len > sl
+        _ = @reg_locals.pop
+      end
+      if lctx.has_next
+        self.reg_merge_snaps(lctx.next_snaps)
+      end
+      self.reg_merge_snaps(before)
+      after = self.reg_snap_locals()
+      if self.reg_snaps_eql(before, after)
+        break
+      end
+      iter += 1
+    end
+    if save_emit
+      @reg_emit_errs = true
+      keep = self.reg_snap_locals()
+      lctx.has_next = false
+      lctx.next_snaps = Array[region.RegLocalSnap].new()
+      lctx.has_break = false
+      lctx.break_snaps = Array[region.RegLocalSnap].new()
+      sl = @reg_locals.len
+      pi: Usize = 0
+      while pi < pnames.len and pi < ptys.len and pi < prvs.len
+        @reg_locals.push(region.RegLocal.new(pnames[pi], ptys[pi], self.reg_cur_depth(), region.reg_clone(prvs[pi])))
+        pi += 1
+      end
+      _ = self.reg_check_stmt_list(body)
+      while @reg_locals.len > sl
+        _ = @reg_locals.pop
+      end
+      if lctx.has_next
+        self.reg_merge_snaps(lctx.next_snaps)
+      end
+      self.reg_merge_snaps(keep)
+    end
+    if lctx.has_break
+      self.reg_merge_snaps(lctx.break_snaps)
+    end
+    _ = @reg_loop_stack.pop
+    @reg_emit_errs = save_emit
+  end
+
+  def reg_check_if_stmt(st: Stmt) -> Bool
+    cond = st.expr
+    if cond != nil
+      _ = self.reg_check_expr(cond)
+    end
+    base = self.reg_snap_locals()
+    then_term = self.reg_check_stmt_list(st.then_body)
+    then_end = self.reg_snap_locals()
+
+    self.reg_restore_snaps(base)
+    else_term = false
+    if st.else_body.len > 0
+      else_term = self.reg_check_stmt_list(st.else_body)
+    end
+    else_end = self.reg_snap_locals()
+
+    if then_term and else_term
+      self.reg_restore_snaps(base)
+      return true
+    elsif then_term
+      self.reg_restore_snaps(else_end)
+      return false
+    elsif else_term
+      self.reg_restore_snaps(then_end)
+      return false
+    end
+    self.reg_restore_snaps(then_end)
+    self.reg_merge_snaps(else_end)
+    false
+  end
+
+  def reg_check_stmt(st: Stmt) -> Bool
+    match st.kind
+    when .var_assign
+      ex = st.expr
+      if ex != nil
+        rv = self.reg_check_expr(ex)
+        if st.name == "_" and !st.is_const
+          return false
+        end
+        vty = st.type_ann ?? (ex.inferred_ty ?? ast.type_simple(TypeKind.void_t))
+        lidx = self.reg_find_local_idx(st.name)
+        if lidx >= 0
+          rlv = @reg_locals[lidx.to_usize]
+          if rv.local_depth > rlv.decl_depth
+            self.reg_err(st.line, "value allocated in arena '#{rv.local_name}' cannot outlive its 'with_arena' block via '#{st.name}'")
+          elsif rv.is_arena and rlv.decl_depth == 0 and rv.local_depth > 0
+            self.reg_err(st.line, "'Arena' handle '#{rv.local_name}' cannot outlive its 'with_arena' block via '#{st.name}'")
+          else
+            if vty.kind == TypeKind.fn_t or self.reg_ty_has_ref(vty)
+              rlv.val = region.reg_clone(rv)
+            else
+              rlv.val = region.reg_empty()
+            end
+          end
+          return false
+        end
+        gv = self.find_global(st.name)
+        if gv != nil
+          if region.reg_has_origin(rv)
+            self.reg_check_gc_escape(rv, st.line, "global '#{st.name}'")
+          end
+          if gv.ty.kind == TypeKind.fn_t
+            if (rv.fn_gc_mask & ~@reg_global_fn_gc_mask) != 0
+              @reg_global_fn_gc_mask |= rv.fn_gc_mask
+              @reg_changed = true
+            end
+            if rv.fn_store_any and !@reg_global_fn_store_any
+              @reg_global_fn_store_any = true
+              @reg_changed = true
+            end
+          end
+          return false
+        end
+        store_rv = region.reg_empty()
+        if vty.kind == TypeKind.fn_t or self.reg_ty_has_ref(vty)
+          store_rv = region.reg_clone(rv)
+        end
+        @reg_locals.push(region.RegLocal.new(st.name, vty, self.reg_cur_depth(), store_rv))
+      end
+      return false
+
+    when .ivar_assign
+      ex = st.expr
+      if ex != nil
+        rv = self.reg_check_expr(ex)
+        ae = @cur_agg
+        if ae != nil
+          if ae.decl.is_class
+            if region.reg_has_origin(rv)
+              self.reg_check_gc_escape(rv, st.line, "GC class field '@#{st.name}'")
+            end
+          else
+            sidx = self.reg_find_local_idx("self")
+            if sidx >= 0
+              self.reg_store_into(@reg_locals[sidx.to_usize].val, rv, ex.inferred_ty, st.line, "@#{st.name}")
+            end
+          end
+        end
+      end
+      return false
+
+    when .field_assign
+      tgt = st.target
+      ex = st.expr
+      if tgt != nil and ex != nil
+        if tgt.kind == ExprKind.ident and self.reg_find_local_idx(tgt.text) < 0
+          tmod = self.find_import_alias(tgt.text)
+          if tmod >= 0
+            rv_mg = self.reg_check_expr(ex)
+            mgv = self.find_global_in_mod(tmod, st.name)
+            if mgv != nil
+              if region.reg_has_origin(rv_mg)
+                self.reg_check_gc_escape(rv_mg, st.line, "module global '#{tgt.text}.#{st.name}'")
+              end
+              if mgv.ty.kind == TypeKind.fn_t and (rv_mg.fn_gc_mask & ~@reg_global_fn_gc_mask) != 0
+                @reg_global_fn_gc_mask |= rv_mg.fn_gc_mask
+                @reg_changed = true
+              end
+            end
+            return false
+          end
+        end
+        trv = self.reg_place_storage(tgt, false)
+        vrv = self.reg_check_expr(ex)
+        tt = tgt.inferred_ty
+        if tt != nil
+          if tt.kind == TypeKind.named_t
+            ae = self.find_agg_by_type(tt)
+            if ae != nil and ae.decl.is_class
+              if region.reg_has_origin(vrv)
+                self.reg_check_gc_escape(vrv, st.line, "GC class field '#{st.name}'")
+              end
+              return false
+            end
+          end
+          self.reg_store_into(trv, vrv, ex.inferred_ty, st.line, "field '.#{st.name}'")
+        end
+      end
+      return false
+
+    when .deref_assign
+      tgt = st.target
+      ex = st.expr
+      if tgt != nil and ex != nil
+        prv = self.reg_check_expr(tgt)
+        vrv = self.reg_check_expr(ex)
+        self.reg_store_into(prv, vrv, ex.inferred_ty, st.line, "pointer dereference '.*'")
+      end
+      return false
+
+    when .index_assign
+      tgt = st.target
+      ix = st.index_expr
+      ex = st.expr
+      if tgt != nil and ix != nil and ex != nil
+        trv = self.reg_place_storage(tgt, false)
+        irv = self.reg_check_expr(ix)
+        vrv = self.reg_check_expr(ex)
+        tt = tgt.inferred_ty
+        if tt != nil
+          if tt.kind == TypeKind.named_t
+            ae = self.find_agg_by_type(tt)
+            if ae != nil
+              mfe = self.find_fn_by_sym("#{ae.sym_name}____op_index_set")
+              if mfe != nil
+                arvs = Array[region.RegVal].new()
+                atys = Array[TypeRef?].new()
+                arvs.push(trv)
+                atys.push(tt)
+                arvs.push(irv)
+                atys.push(ix.inferred_ty)
+                arvs.push(vrv)
+                atys.push(ex.inferred_ty)
+                _ = self.reg_check_fn_call(mfe, arvs, atys, nil, st.line)
+                return false
+              end
+            end
+          end
+          if tt.kind == TypeKind.array_t
+            if region.reg_has_origin(vrv)
+              self.reg_check_gc_escape(vrv, st.line, "Array element assignment")
+            end
+            return false
+          end
+          self.reg_store_into(trv, vrv, ex.inferred_ty, st.line, "indexed assignment")
+        end
+      end
+      return false
+
+    when .if_s
+      return self.reg_check_if_stmt(st)
+
+    when .while_s
+      cnd = st.expr
+      if cnd != nil
+        self.reg_check_while_loop(cnd, st.then_body)
+      end
+      return false
+
+    when .for_s
+      iex = st.expr
+      if iex != nil
+        pnames = Array[String].new()
+        ptys = Array[TypeRef].new()
+        prvs = Array[region.RegVal].new()
+        elem_ty = ast.type_simple(TypeKind.i64_t)
+        el_rv = region.reg_empty()
+        if iex.kind == ExprKind.range_e
+          il = iex.lhs
+          if il != nil
+            _ = self.reg_check_expr(il)
+            ilt = il.inferred_ty
+            if ilt != nil
+              elem_ty = ilt
+            end
+          end
+          ir = iex.rhs
+          if ir != nil
+            _ = self.reg_check_expr(ir)
+          end
+        else
+          irv = self.reg_check_expr(iex)
+          it = iex.inferred_ty
+          if it != nil
+            if (it.kind == TypeKind.array_t or it.kind == TypeKind.slice_t or it.kind == TypeKind.static_array_t) and it.inner != nil
+              elem_ty = it.inner ?? elem_ty
+              if it.kind == TypeKind.slice_t
+                el_rv = self.reg_load_through_ptr(irv, elem_ty)
+              elsif it.kind == TypeKind.static_array_t and self.reg_ty_has_ref(elem_ty)
+                el_rv = region.reg_keep_ref_only(irv)
+              end
+            elsif it.kind == TypeKind.string_t
+              elem_ty = ast.type_simple(TypeKind.u8_t)
+            end
+          end
+        end
+        pnames.push(st.name)
+        ptys.push(elem_ty)
+        prvs.push(el_rv)
+        self.reg_check_block_loop(pnames, ptys, prvs, st.then_body)
+      end
+      return false
+
+    when .with_arena_s
+      sz = st.expr
+      if sz != nil
+        _ = self.reg_check_expr(sz)
+      end
+      new_depth = self.reg_cur_depth() + 1
+      @reg_arena_stack.push(region.RegArenaFrame.new(st.name, new_depth))
+      saved = @reg_locals.len
+      @reg_locals.push(region.RegLocal.new(st.name, ast.type_simple(TypeKind.arena_t), new_depth, region.reg_with_arena(new_depth, st.name)))
+      w_term = self.reg_check_stmt_list(st.then_body)
+      while @reg_locals.len > saved
+        _ = @reg_locals.pop
+      end
+      _ = @reg_arena_stack.pop
+      return w_term
+
+    when .defer_s
+      dex = st.expr
+      if dex != nil
+        _ = self.reg_check_expr(dex)
+      end
+      return false
+
+    when .yield_s
+      ay = @reg_active_yield
+      if !@reg_in_yield or ay == nil
+        yi: Usize = 0
+        while yi < st.args.len
+          _ = self.reg_check_expr(st.args[yi])
+          yi += 1
+        end
+        return false
+      end
+      if ay != nil
+        yrvs = Array[region.RegVal].new()
+        ytys = Array[TypeRef].new()
+        yi: Usize = 0
+        while yi < st.args.len
+          yrvs.push(self.reg_check_expr(st.args[yi]))
+          ytys.push(st.args[yi].inferred_ty ?? ast.type_simple(TypeKind.void_t))
+          yi += 1
+        end
+        saved_l = @reg_locals
+        saved_rbd = @reg_ret_base_depth
+        saved_rm = @reg_cur_ret_mask
+        saved_agg = @cur_agg
+        saved_mut = @cur_is_mut
+        saved_prsm = @reg_param_ref_stored_mask
+        saved_psvals = @reg_cur_param_stored_vals
+        saved_pmpd = @reg_param_min_pointee_depth
+        saved_ls = @reg_loop_stack
+        saved_iy = @reg_in_yield
+        saved_ay = @reg_active_yield
+
+        @reg_locals = ay.caller_locals
+        @reg_ret_base_depth = ay.caller_ret_base_depth
+        @reg_cur_ret_mask = ay.caller_ret_mask
+        @cur_agg = ay.caller_agg
+        @cur_is_mut = ay.caller_is_mut
+        @reg_param_ref_stored_mask = ay.caller_param_stored_mask
+        @reg_cur_param_stored_vals = ay.caller_param_stored_vals
+        @reg_param_min_pointee_depth = ay.caller_param_min_pdepth
+        @reg_loop_stack = ay.caller_loop_stack
+        @reg_in_yield = (ay.prev != nil)
+        @reg_active_yield = ay.prev
+
+        base_len = @reg_locals.len
+        pi: Usize = 0
+        while pi < ay.block.params.len and pi < yrvs.len
+          bty = ytys[pi]
+          brv = region.reg_clone(yrvs[pi])
+          @reg_locals.push(region.RegLocal.new(ay.block.params[pi], bty, self.reg_cur_depth(), brv))
+          pi += 1
+        end
+        _ = self.reg_check_stmt_list(ay.block.body)
+        while @reg_locals.len > base_len
+          _ = @reg_locals.pop
+        end
+
+        ay.caller_ret_mask = @reg_cur_ret_mask
+        ay.caller_param_stored_mask = @reg_param_ref_stored_mask
+
+        @reg_locals = saved_l
+        @reg_ret_base_depth = saved_rbd
+        @reg_cur_ret_mask = saved_rm
+        @cur_agg = saved_agg
+        @cur_is_mut = saved_mut
+        @reg_param_ref_stored_mask = saved_prsm
+        @reg_cur_param_stored_vals = saved_psvals
+        @reg_param_min_pointee_depth = saved_pmpd
+        @reg_loop_stack = saved_ls
+        @reg_in_yield = saved_iy
+        @reg_active_yield = saved_ay
+      end
+      return false
+
+    when .break_s
+      if @reg_loop_stack.len > 0
+        ctx = @reg_loop_stack[@reg_loop_stack.len - 1]
+        sn = self.reg_snap_loop_locals(ctx.base_len)
+        self.reg_merge_snap_into(ctx.break_snaps, sn)
+        ctx.has_break = true
+      end
+      return true
+
+    when .next_s
+      if @reg_loop_stack.len > 0
+        ctx = @reg_loop_stack[@reg_loop_stack.len - 1]
+        sn = self.reg_snap_loop_locals(ctx.base_len)
+        self.reg_merge_snap_into(ctx.next_snaps, sn)
+        ctx.has_next = true
+      end
+      return true
+
+    when .return_s
+      ex = st.expr
+      if ex != nil
+        rv = self.reg_check_expr(ex)
+        self.reg_check_return_val(rv, @cur_ret, st.line, false)
+      end
+      return true
+
+    when .expr_s
+      ex = st.expr
+      if ex != nil
+        _ = self.reg_check_expr(ex)
+        if tc_expr_diverges(ex)
+          return true
+        end
+      end
+      return false
+    end
+  end
+
+  def reg_check_stmt_list(stmts: Array[Stmt]) -> Bool
+    i: Usize = 0
+    while i < stmts.len
+      if self.reg_check_stmt(stmts[i])
+        return true
+      end
+      i += 1
+    end
+    false
+  end
+
+  def reg_check_fn_stmts_tail(stmts: Array[Stmt], ret_ty: TypeRef) -> Void
+    need_ret = (ret_ty.kind != TypeKind.void_t)
+    i: Usize = 0
+    while i < stmts.len
+      is_last = (i + 1 == stmts.len)
+      st = stmts[i]
+      if is_last and need_ret and st.kind == StmtKind.expr_s and st.expr != nil
+        lex = st.expr
+        if lex != nil
+          rv = self.reg_check_expr(lex)
+          if !tc_expr_diverges(lex)
+            self.reg_check_return_val(rv, ret_ty, st.line, false)
+          end
+        end
+        return
+      end
+      if self.reg_check_stmt(st)
+        return
+      end
+      i += 1
+    end
+  end
+
+  def reg_check_fn_body(fe: TcFn, fd: FnDecl, owner_agg: TcAgg?) -> Bool
+    @reg_arena_stack = Array[region.RegArenaFrame].new()
+    @reg_locals = Array[region.RegLocal].new()
+    @cur_ret = fe.ret_ty
+    @cur_agg = owner_agg
+    @cur_is_mut = fd.is_mut
+    if owner_agg != nil and owner_agg.decl.is_class
+      @cur_is_mut = true
+    end
+    @reg_cur_ret_mask = 0
+    @reg_cur_gc_mask = 0
+    @reg_cur_store_masks = Array[U64].new()
+    @reg_cur_param_stored_vals = Array[U64].new()
+    @reg_param_min_pointee_depth = Array[I64].new()
+    @reg_loop_stack = Array[TcRegLoopCtx].new()
+    while @reg_cur_store_masks.len < fe.param_tys.len
+      @reg_cur_store_masks.push(0)
+      @reg_cur_param_stored_vals.push(0)
+      @reg_param_min_pointee_depth.push(-1)
+    end
+    @reg_cur_store_any = false
+    @reg_param_ref_stored_mask = 0
+    @reg_ret_base_depth = 0
+    @reg_in_yield = false
+    @reg_active_yield = nil
+
+    param_off: Usize = 0
+    if owner_agg != nil
+      self_ty = ast.type_named_mod(owner_agg.decl.name, owner_agg.owner_mod)
+      if !owner_agg.decl.is_class and fd.is_mut
+        self_ty = ast.type_ptr(self_ty)
+      end
+      srv = region.reg_empty()
+      if self.reg_ty_has_ref(self_ty)
+        srv = region.reg_from_param(0, false)
+      end
+      @reg_locals.push(region.RegLocal.new("self", self_ty, 0, srv))
+      param_off = 1
+    end
+
+    i: Usize = 0
+    while i < fd.params.len
+      p = fd.params[i]
+      pidx = param_off + i
+      if pidx < fe.param_tys.len
+        pty = fe.param_tys[pidx]
+        prv = region.reg_empty()
+        if self.reg_ty_has_ref(pty)
+          prv = region.reg_from_param(pidx, pty.kind == TypeKind.arena_t)
+        elsif pty.kind == TypeKind.fn_t and pty.fn_nogc
+          prv.fn_gc_mask = @reg_any_fnptr_gc_mask
+          prv.fn_ret_mask = @reg_any_fnptr_ret_mask
+          prv.fn_store_any = @reg_any_fnptr_store_any
+        end
+        @reg_locals.push(region.RegLocal.new(p.name, pty, 0, prv))
+        if p.is_ivar and owner_agg != nil
+          if owner_agg.decl.is_class
+            if self.reg_ty_has_ref(pty)
+              @reg_cur_gc_mask |= prv.param_mask
+            end
+          elsif @reg_locals.len > 0
+            self.reg_store_into(@reg_locals[0].val, prv, pty, fd.line, "@#{p.name}")
+          end
+        end
+        dv = p.default_val
+        if dv != nil
+          _ = self.reg_check_expr(dv)
+        end
+      end
+      i += 1
+    end
+
+    self.reg_check_fn_stmts_tail(fd.body, fe.ret_ty)
+
+    changed = false
+    old_ret = fe.reg_ret_mask
+    old_gc = fe.reg_gc_mask
+    fe.reg_ret_mask |= @reg_cur_ret_mask
+    fe.reg_gc_mask |= @reg_cur_gc_mask
+    if fe.reg_ret_mask != old_ret or fe.reg_gc_mask != old_gc
+      changed = true
+    end
+    if @reg_cur_store_any and !fe.reg_store_any
+      fe.reg_store_any = true
+      changed = true
+    end
+    while fe.reg_store_masks.len < @reg_cur_store_masks.len
+      fe.reg_store_masks.push(0)
+    end
+    si: Usize = 0
+    while si < @reg_cur_store_masks.len
+      om = fe.reg_store_masks[si]
+      fe.reg_store_masks[si] |= @reg_cur_store_masks[si]
+      if fe.reg_store_masks[si] != om
+        changed = true
+      end
+      si += 1
+    end
+    if fe.reg_taken_fnptr and fe.is_nogc
+      if (fe.reg_gc_mask & ~@reg_any_fnptr_gc_mask) != 0
+        @reg_any_fnptr_gc_mask |= fe.reg_gc_mask
+        changed = true
+      end
+      if (fe.reg_ret_mask & ~@reg_any_fnptr_ret_mask) != 0
+        @reg_any_fnptr_ret_mask |= fe.reg_ret_mask
+        changed = true
+      end
+      if fe.reg_store_any and !@reg_any_fnptr_store_any
+        @reg_any_fnptr_store_any = true
+        changed = true
+      end
+    end
+    changed
+  end
+
+  def reg_check_type_arena_rules() -> Void
+    ai: Usize = 0
+    while ai < @aggs.len
+      ae = @aggs[ai]
+      if ae.decl.is_class
+        fi: Usize = 0
+        while fi < ae.decl.fields.len
+          if self.reg_ty_has_arena(ae.decl.fields[fi].ty)
+            self.reg_err(ae.decl.line, "GC class '#{ae.decl.name}' cannot contain 'Arena' field '#{ae.decl.fields[fi].name}'")
+          end
+          fi += 1
+        end
+      end
+      ai += 1
+    end
+    mi: Usize = 0
+    while mi < @mods.len
+      m = @mods[mi]
+      gi: Usize = 0
+      while gi < m.globals.len
+        gd = m.globals[gi]
+        gv = self.find_global_in_mod(m.id, gd.name)
+        if gv != nil and self.reg_ty_has_arena(gv.ty)
+          self.reg_err(gd.line, "global '#{gd.name}' cannot have or contain 'Arena' type")
+        end
+        gi += 1
+      end
+      mi += 1
+    end
+  end
+
+  def reg_run_all_globals(emit: Bool) -> Void
+    @reg_emit_errs = emit
+    @reg_arena_stack = Array[region.RegArenaFrame].new()
+    @reg_locals = Array[region.RegLocal].new()
+    @reg_cur_ret_mask = 0
+    @reg_cur_gc_mask = 0
+    @reg_cur_store_masks = Array[U64].new()
+    @reg_cur_param_stored_vals = Array[U64].new()
+    @reg_param_ref_stored_mask = 0
+    @reg_ret_base_depth = 0
+    @reg_in_yield = false
+    @reg_active_yield = nil
+    mi: Usize = 0
+    while mi < @mods.len
+      m = @mods[mi]
+      @cur_mod_id = m.id
+      gi: Usize = 0
+      while gi < m.globals.len
+        gd = m.globals[gi]
+        gv = self.find_global_in_mod(m.id, gd.name)
+        iex = gd.init_expr
+        if iex != nil
+          rv = self.reg_check_expr(iex)
+          if gv != nil
+            if region.reg_has_origin(rv)
+              self.reg_check_gc_escape(rv, gd.line, "global '#{gd.name}'")
+            end
+            if gv.ty.kind == TypeKind.fn_t
+              if (rv.fn_gc_mask & ~@reg_global_fn_gc_mask) != 0
+                @reg_global_fn_gc_mask |= rv.fn_gc_mask
+                @reg_changed = true
+              end
+              if rv.fn_store_any and !@reg_global_fn_store_any
+                @reg_global_fn_store_any = true
+                @reg_changed = true
+              end
+            end
+          end
+        end
+        gi += 1
+      end
+      mi += 1
+    end
+  end
+
+  def check_regions() -> Void
+    # Pass 1: Interprocedural fixed-point region summary propagation
+    @reg_emit_errs = false
+    pass: Usize = 0
+    while pass < 24
+      @reg_changed = false
+      self.reg_run_all_globals(false)
+      fi: Usize = 0
+      while fi < @fns.len
+        fe = @fns[fi]
+        if !fe.is_extern and fe.ast_decl != nil
+          fd = fe.ast_decl
+          if fd != nil
+            @cur_mod_id = fe.owner_mod
+            @subst_names = fe.subst_names
+            @subst_vals = fe.subst_vals
+            if self.reg_check_fn_body(fe, fd, fe.owner_agg)
+              @reg_changed = true
+            end
+            @subst_names = Array[String].new()
+            @subst_vals = Array[TypeRef].new()
+          end
+        end
+        fi += 1
+      end
+      if !@reg_changed
+        break
+      end
+      pass += 1
+    end
+
+    # Pass 2: Emit region diagnostics once using converged summaries
+    @reg_emit_errs = true
+    self.reg_check_type_arena_rules()
+    self.reg_run_all_globals(true)
+    fi: Usize = 0
+    while fi < @fns.len
+      fe = @fns[fi]
+      if !fe.is_extern and fe.ast_decl != nil
+        fd = fe.ast_decl
+        if fd != nil
+          @cur_mod_id = fe.owner_mod
+          @subst_names = fe.subst_names
+          @subst_vals = fe.subst_vals
+          _ = self.reg_check_fn_body(fe, fd, fe.owner_agg)
+          @subst_names = Array[String].new()
+          @subst_vals = Array[TypeRef].new()
+        end
+      end
+      fi += 1
+    end
+    @reg_emit_errs = false
   end
 end

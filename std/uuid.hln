@@ -1,0 +1,214 @@
+# UUID v4 (random) and v7 (Unix millisecond time-ordered) generation, parsing, and formatting.
+
+import result
+import rand
+import time
+
+@[nogc]
+def uuid_nibble_lower(n: U8) -> U8
+  if n < 10
+    return '0' + n
+  end
+  'a' + (n - 10)
+end
+
+@[nogc]
+def uuid_hex_val(c: U8) -> I32
+  if c >= '0' and c <= '9'
+    return (c - '0').to_i32
+  end
+  if c >= 'a' and c <= 'f'
+    return (c - 'a').to_i32 + 10
+  end
+  if c >= 'A' and c <= 'F'
+    return (c - 'A').to_i32 + 10
+  end
+  -1
+end
+
+struct Uuid
+  bytes: StaticArray[U8, 16]
+
+  @[nogc]
+  def ==(other: Uuid) -> Bool
+    i: Usize = 0
+    while i < 16
+      if @bytes[i] != other.bytes[i]
+        return false
+      end
+      i += 1
+    end
+    true
+  end
+
+  @[nogc]
+  def is_nil() -> Bool
+    i: Usize = 0
+    while i < 16
+      if @bytes[i] != 0
+        return false
+      end
+      i += 1
+    end
+    true
+  end
+
+  @[nogc]
+  def version() -> U8
+    (@bytes[6] >> 4) & 0x0F
+  end
+
+  @[nogc]
+  def variant() -> U8
+    b = @bytes[8]
+    if (b & 0x80) == 0
+      return 0
+    end
+    if (b & 0xC0) == 0x80
+      return 2
+    end
+    if (b & 0xE0) == 0xC0
+      return 6
+    end
+    7
+  end
+
+  @[nogc]
+  def to_buf(out: Slice[U8]) -> Result[Usize, String]
+    if out.len < 36
+      return Result[Usize, String].err("UUID destination buffer too small")
+    end
+    p: Usize = 0
+    i: Usize = 0
+    while i < 16
+      if i == 4 or i == 6 or i == 8 or i == 10
+        out[p] = '-'
+        p += 1
+      end
+      b = @bytes[i]
+      out[p] = uuid_nibble_lower((b >> 4) & 0x0F)
+      out[p + 1] = uuid_nibble_lower(b & 0x0F)
+      p += 2
+      i += 1
+    end
+    Result[Usize, String].ok(36)
+  end
+
+  def to_string() -> String
+    buf = StaticArray[U8, 36].zero()
+    _ = self.to_buf(buf.as_slice)
+    String.from_bytes(&buf[0], 36)
+  end
+
+  def to_hex() -> String
+    buf = StaticArray[U8, 32].zero()
+    i: Usize = 0
+    while i < 16
+      b = @bytes[i]
+      buf[i * 2] = uuid_nibble_lower((b >> 4) & 0x0F)
+      buf[i * 2 + 1] = uuid_nibble_lower(b & 0x0F)
+      i += 1
+    end
+    String.from_bytes(&buf[0], 32)
+  end
+end
+
+@[nogc]
+def nil_uuid() -> Uuid
+  Uuid.zero()
+end
+
+@[nogc]
+def from_bytes(data: Slice[U8]) -> Result[Uuid, String]
+  if data.len != 16
+    return Result[Uuid, String].err("UUID must be exactly 16 bytes")
+  end
+  buf = StaticArray[U8, 16].zero()
+  i: Usize = 0
+  while i < 16
+    buf[i] = data[i]
+    i += 1
+  end
+  Result[Uuid, String].ok(Uuid.new(buf))
+end
+
+@[nogc]
+def v4() -> Result[Uuid, String]
+  buf = StaticArray[U8, 16].zero()
+  if !rand.fill_bytes(buf.as_slice)
+    return Result[Uuid, String].err("OS CSPRNG failed")
+  end
+  buf[6] = (buf[6] & 0x0F) | 0x40
+  buf[8] = (buf[8] & 0x3F) | 0x80
+  Result[Uuid, String].ok(Uuid.new(buf))
+end
+
+@[nogc]
+def v7_at(unix_ms: I64) -> Result[Uuid, String]
+  buf = StaticArray[U8, 16].zero()
+  if !rand.fill_bytes(buf.as_slice)
+    return Result[Uuid, String].err("OS CSPRNG failed")
+  end
+  ms: U64 = 0
+  if unix_ms > 0
+    ms = unix_ms.to_u64
+  end
+  buf[0] = ((ms >> 40) & 0xFF).to_u8
+  buf[1] = ((ms >> 32) & 0xFF).to_u8
+  buf[2] = ((ms >> 24) & 0xFF).to_u8
+  buf[3] = ((ms >> 16) & 0xFF).to_u8
+  buf[4] = ((ms >> 8) & 0xFF).to_u8
+  buf[5] = (ms & 0xFF).to_u8
+  buf[6] = (buf[6] & 0x0F) | 0x70
+  buf[8] = (buf[8] & 0x3F) | 0x80
+  Result[Uuid, String].ok(Uuid.new(buf))
+end
+
+@[nogc]
+def v7() -> Result[Uuid, String]
+  v7_at(time.now_ms())
+end
+
+@[nogc]
+def parse(s: String) -> Result[Uuid, String]
+  start: Usize = 0
+  stop = s.len
+  hyphenated = false
+  if s.len == 38 and s[0] == 123 and s[37] == 125
+    start = 1
+    stop = 37
+    hyphenated = true
+  elsif s.len == 36
+    hyphenated = true
+  elsif s.len == 32
+    hyphenated = false
+  else
+    return Result[Uuid, String].err("invalid UUID length")
+  end
+  buf = StaticArray[U8, 16].zero()
+  pos = start
+  bi: Usize = 0
+  while bi < 16
+    if hyphenated and (bi == 4 or bi == 6 or bi == 8 or bi == 10)
+      if pos >= stop or s[pos] != '-'
+        return Result[Uuid, String].err("invalid UUID hyphen placement")
+      end
+      pos += 1
+    end
+    if pos + 1 >= stop
+      return Result[Uuid, String].err("unexpected end of UUID")
+    end
+    hi = uuid_hex_val(s[pos])
+    lo = uuid_hex_val(s[pos + 1])
+    if hi < 0 or lo < 0
+      return Result[Uuid, String].err("invalid hex digit in UUID")
+    end
+    buf[bi] = ((hi << 4) | lo).to_u8
+    pos += 2
+    bi += 1
+  end
+  if pos != stop
+    return Result[Uuid, String].err("trailing characters in UUID")
+  end
+  Result[Uuid, String].ok(Uuid.new(buf))
+end

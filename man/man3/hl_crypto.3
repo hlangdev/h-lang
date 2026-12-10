@@ -1,0 +1,48 @@
+.TH HL_CRYPTO 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hl_crypto \- cryptographic hashes, MACs, KDF, AEAD, and CSPRNG helpers for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIhl_crypto\fR | \fIhllibs\fR
+.PP
+\fBimport "hl_crypto" as crypto\fR
+.br
+\fBimport "hllibs/hl_crypto" as crypto\fR
+.SH DESCRIPTION
+.B hl_crypto
+provides pure-H cryptographic primitives (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR): FIPS 180-4 SHA-512, RFC 2104 / RFC 4231 HMAC-SHA256 and HMAC-SHA512, RFC 5869 HKDF-SHA256 (up to 8160 output bytes per expand), BLAKE3 256-bit hashing, keyed hashing, and key derivation (single-chunk and multi-chunk Merkle tree), RFC 8439 ChaCha20-Poly1305 AEAD (32-byte key, 12-byte nonce, 16-byte tag with constant-time tag verification), and OS CSPRNG helpers backed by \fIstd/rand\fR.
+.SH MODULES
+.TP
+.B hl_crypto
+Top-level re-exports (\fBsha512_hash\fR, \fBsha512_hash_bytes\fR, \fBhmac_sha256\fR, \fBhmac_sha512\fR, \fBhkdf_sha256_extract\fR, \fBhkdf_sha256_expand\fR, \fBhkdf_sha256\fR, \fBblake3_hash\fR, \fBblake3_keyed_hash\fR, \fBblake3_derive_key\fR, \fBseal\fR, \fBopen\fR, \fBconstant_time_eq\fR) and CSPRNG helpers (\fBrandom_bytes\fR, \fBrandom_key32\fR, \fBrandom_nonce12\fR) (\fIsrc/lib.hln\fR).
+.TP
+.B hl_crypto/sha512
+\fBhash\fR, \fBhash_bytes\fR, \fBhash_str\fR, \fBhash_str_bytes\fR, and \fB@[nogc]\fR streaming \fBSha512State\fR.
+.TP
+.B hl_crypto/hmac
+\fBhmac_sha256\fR, \fBhmac_sha512\fR, \fBhmac_sha256_hex\fR, \fBhmac_sha512_hex\fR, \fB@[nogc]\fR streaming \fBHmacSha256State\fR, and \fBconstant_time_eq\fR.
+.TP
+.B hl_crypto/hkdf
+\fBhkdf_sha256_extract\fR, \fBhkdf_sha256_expand\fR, and \fBhkdf_sha256\fR (output length bounded to 255 * 32 = 8160 bytes).
+.TP
+.B hl_crypto/blake3
+\fBhash\fR, \fBhash_hex\fR, \fBkeyed_hash\fR, \fBkeyed_hash32\fR, \fBderive_key\fR, and \fB@[nogc]\fR streaming \fBBlake3Hasher\fR.
+.TP
+.B hl_crypto/chacha20_poly1305
+\fBchacha20_block\fR, \fBchacha20_encrypt\fR, \fBPoly1305State\fR, \fBpoly1305_mac\fR, \fBseal\fR, \fBopen\fR, \fBseal_detached\fR, \fBopen_detached\fR, and \fBAeadSealed\fR.
+.SH INSTALL
+Pin as a dependency inside an H project (accepts \fBhl_crypto\fR or \fBhl\-crypto\fR):
+.PP
+.RS
+hlpkg pin hl_crypto
+.br
+hlpkg sync \-\-locked
+.RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_crypto"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_crypto\fR).
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hl_ws (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

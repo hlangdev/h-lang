@@ -1,0 +1,1198 @@
+# Pure-H linear-time Thompson NFA / Pike VM regular expression engine.
+
+import result
+import unicode
+
+struct CharRange
+  lo: U32
+  hi: U32
+end
+
+class CharClass
+  negated: Bool
+  ranges: Array[CharRange]
+
+  def initialize(@negated: Bool)
+    @ranges = Array[CharRange].new()
+  end
+
+  def add_range(lo: U32, hi: U32) -> Void
+    @ranges.push(CharRange.new(lo, hi))
+  end
+
+  def matches(cp: U32) -> Bool
+    hit = false
+    i: Usize = 0
+    while i < @ranges.len
+      r = @ranges[i]
+      if cp >= r.lo and cp <= r.hi
+        hit = true
+        break
+      end
+      i += 1
+    end
+    if @negated
+      return !hit
+    end
+    hit
+  end
+end
+
+const ast_empty: U8 = 0
+const ast_char: U8 = 1
+const ast_any: U8 = 2
+const ast_class: U8 = 3
+const ast_bol: U8 = 4
+const ast_eol: U8 = 5
+const ast_concat: U8 = 6
+const ast_alt: U8 = 7
+const ast_rep: U8 = 8
+const ast_cap: U8 = 9
+
+class RegexAst
+  kind: U8
+  cp: U32
+  cls_idx: Usize
+  children: Array[RegexAst]
+  inner: RegexAst?
+  min_rep: Usize
+  max_rep: I64
+  greedy: Bool
+  group_idx: Usize
+
+  def initialize(kind: U8)
+    @kind = kind
+    @cp = 0
+    @cls_idx = 0
+    @children = Array[RegexAst].new()
+    @inner = nil
+    @min_rep = 0
+    @max_rep = 0
+    @greedy = true
+    @group_idx = 0
+  end
+end
+
+const op_char: U8 = 0
+const op_any: U8 = 1
+const op_class: U8 = 2
+const op_split: U8 = 3
+const op_jmp: U8 = 4
+const op_save: U8 = 5
+const op_bol: U8 = 6
+const op_eol: U8 = 7
+const op_match: U8 = 8
+
+class NfaInst
+  op: U8
+  cp: U32
+  arg: Usize
+  out1: Usize
+  out2: Usize
+
+  def initialize(@op: U8, @cp: U32, @arg: Usize, @out1: Usize, @out2: Usize)
+  end
+end
+
+class RegexMatch
+  start: Usize
+  end_idx: Usize
+  text: String
+  groups: Array[String?]
+
+  def initialize(@start: Usize, @end_idx: Usize, @text: String, @groups: Array[String?])
+  end
+
+  def group(idx: Usize) -> String?
+    if idx >= @groups.len
+      return nil
+    end
+    @groups[idx]
+  end
+
+  def group_count() -> Usize
+    @groups.len
+  end
+end
+
+class NfaThread
+  pc: Usize
+  caps: Array[I64]
+
+  def initialize(@pc: Usize, @caps: Array[I64])
+  end
+end
+
+def push_digit_ranges(ranges: Array[CharRange]) -> Void
+  ranges.push(CharRange.new('0'.to_u32, '9'.to_u32))
+end
+
+def push_non_digit_ranges(ranges: Array[CharRange]) -> Void
+  ranges.push(CharRange.new(0, 47))
+  ranges.push(CharRange.new(58, 0x10FFFF))
+end
+
+def push_word_ranges(ranges: Array[CharRange]) -> Void
+  ranges.push(CharRange.new('0'.to_u32, '9'.to_u32))
+  ranges.push(CharRange.new('A'.to_u32, 'Z'.to_u32))
+  ranges.push(CharRange.new('_'.to_u32, '_'.to_u32))
+  ranges.push(CharRange.new('a'.to_u32, 'z'.to_u32))
+end
+
+def push_non_word_ranges(ranges: Array[CharRange]) -> Void
+  ranges.push(CharRange.new(0, 47))
+  ranges.push(CharRange.new(58, 64))
+  ranges.push(CharRange.new(91, 94))
+  ranges.push(CharRange.new(96, 96))
+  ranges.push(CharRange.new(123, 0x10FFFF))
+end
+
+def push_space_ranges(ranges: Array[CharRange]) -> Void
+  ranges.push(CharRange.new(9, 13))
+  ranges.push(CharRange.new(' '.to_u32, ' '.to_u32))
+end
+
+def push_non_space_ranges(ranges: Array[CharRange]) -> Void
+  ranges.push(CharRange.new(0, 8))
+  ranges.push(CharRange.new(14, 31))
+  ranges.push(CharRange.new(33, 0x10FFFF))
+end
+
+def is_regex_escapable(cp: U32) -> Bool
+  if cp >= 128
+    return false
+  end
+  if (cp >= 'a'.to_u32 and cp <= 'z'.to_u32) or (cp >= 'A'.to_u32 and cp <= 'Z'.to_u32) or (cp >= '0'.to_u32 and cp <= '9'.to_u32)
+    return false
+  end
+  true
+end
+
+const max_paren_depth: Usize = 2048
+
+class RegexParser
+  pat: String
+  pos: Usize
+  classes: Array[CharClass]
+  num_groups: Usize
+  paren_depth: Usize
+
+  def initialize(@pat: String)
+    @pos = 0
+    @classes = Array[CharClass].new()
+    @num_groups = 1
+    @paren_depth = 0
+  end
+
+  def next_cp() -> Result[U32, String]
+    if @pos >= @pat.len
+      return Result[U32, String].err("unexpected end of regex pattern")
+    end
+    dec = unicode.decode_utf8(@pat, @pos)
+    @pos += dec.size
+    Result[U32, String].ok(dec.cp)
+  end
+
+  def add_shorthand_class(negated: Bool, kind: U8) -> Usize
+    cls = CharClass.new(negated)
+    if kind == 'd'
+      push_digit_ranges(cls.ranges)
+    elsif kind == 'w'
+      push_word_ranges(cls.ranges)
+    else
+      push_space_ranges(cls.ranges)
+    end
+    idx = @classes.len
+    @classes.push(cls)
+    idx
+  end
+
+  def parse_class_escape(ranges: Array[CharRange]) -> Result[U32?, String]
+    if @pos >= @pat.len
+      return Result[U32?, String].err("unterminated escape inside character class")
+    end
+    c = @pat[@pos]
+    if c == 'd'
+      @pos += 1
+      push_digit_ranges(ranges)
+      return Result[U32?, String].ok(nil)
+    elsif c == 'D'
+      @pos += 1
+      push_non_digit_ranges(ranges)
+      return Result[U32?, String].ok(nil)
+    elsif c == 'w'
+      @pos += 1
+      push_word_ranges(ranges)
+      return Result[U32?, String].ok(nil)
+    elsif c == 'W'
+      @pos += 1
+      push_non_word_ranges(ranges)
+      return Result[U32?, String].ok(nil)
+    elsif c == 's'
+      @pos += 1
+      push_space_ranges(ranges)
+      return Result[U32?, String].ok(nil)
+    elsif c == 'S'
+      @pos += 1
+      push_non_space_ranges(ranges)
+      return Result[U32?, String].ok(nil)
+    elsif c == 'n'
+      @pos += 1
+      return Result[U32?, String].ok(10)
+    elsif c == 't'
+      @pos += 1
+      return Result[U32?, String].ok(9)
+    elsif c == 'r'
+      @pos += 1
+      return Result[U32?, String].ok(13)
+    elsif c == 'f'
+      @pos += 1
+      return Result[U32?, String].ok(12)
+    elsif c == 'v'
+      @pos += 1
+      return Result[U32?, String].ok(11)
+    end
+    cp = self.next_cp()?
+    if is_regex_escapable(cp)
+      return Result[U32?, String].ok(cp)
+    end
+    Result[U32?, String].err("invalid escape sequence in character class")
+  end
+
+  def parse_char_class() -> Result[RegexAst, String]
+    @pos += 1
+    negated = false
+    if @pos < @pat.len and @pat[@pos] == '^'
+      negated = true
+      @pos += 1
+    end
+    cls = CharClass.new(negated)
+    first = true
+    while @pos < @pat.len
+      if !first and @pat[@pos] == ']'
+        @pos += 1
+        idx = @classes.len
+        @classes.push(cls)
+        node = RegexAst.new(ast_class)
+        node.cls_idx = idx
+        return Result[RegexAst, String].ok(node)
+      end
+      first = false
+      start_cp: U32? = nil
+      if @pat[@pos] == '\\'
+        @pos += 1
+        start_cp = self.parse_class_escape(cls.ranges)?
+      else
+        cp = self.next_cp()?
+        start_cp = cp
+      end
+      if start_cp != nil
+        if @pos + 1 < @pat.len and @pat[@pos] == '-' and @pat[@pos + 1] != ']'
+          @pos += 1
+          end_cp: U32? = nil
+          if @pat[@pos] == '\\'
+            @pos += 1
+            end_cp = self.parse_class_escape(cls.ranges)?
+          else
+            cp2 = self.next_cp()?
+            end_cp = cp2
+          end
+          if end_cp == nil
+            cls.add_range(start_cp, start_cp)
+            cls.add_range('-'.to_u32, '-'.to_u32)
+          elsif end_cp < start_cp
+            return Result[RegexAst, String].err("invalid character range in character class")
+          else
+            cls.add_range(start_cp, end_cp)
+          end
+        else
+          cls.add_range(start_cp, start_cp)
+        end
+      end
+    end
+    Result[RegexAst, String].err("unclosed character class '['")
+  end
+
+  def parse_escape_atom() -> Result[RegexAst, String]
+    @pos += 1
+    if @pos >= @pat.len
+      return Result[RegexAst, String].err("trailing '\\' in regex pattern")
+    end
+    c = @pat[@pos]
+    if c == 'd' or c == 'D' or c == 'w' or c == 'W' or c == 's' or c == 'S'
+      @pos += 1
+      neg = (c == 'D' or c == 'W' or c == 'S')
+      kind: U8 = 's'
+      if c == 'd' or c == 'D'
+        kind = 'd'
+      elsif c == 'w' or c == 'W'
+        kind = 'w'
+      end
+      idx = self.add_shorthand_class(neg, kind)
+      node = RegexAst.new(ast_class)
+      node.cls_idx = idx
+      return Result[RegexAst, String].ok(node)
+    end
+    cp: U32 = 0
+    if c == 'n'
+      @pos += 1
+      cp = 10
+    elsif c == 't'
+      @pos += 1
+      cp = 9
+    elsif c == 'r'
+      @pos += 1
+      cp = 13
+    elsif c == 'f'
+      @pos += 1
+      cp = 12
+    elsif c == 'v'
+      @pos += 1
+      cp = 11
+    else
+      dec_cp = self.next_cp()?
+      if !is_regex_escapable(dec_cp)
+        return Result[RegexAst, String].err("invalid escape sequence in regex pattern")
+      end
+      cp = dec_cp
+    end
+    node = RegexAst.new(ast_char)
+    node.cp = cp
+    Result[RegexAst, String].ok(node)
+  end
+
+  def parse_quantifier_brace() -> Result[RegexAst, String]
+    # Returns a dummy ast_rep node carrying min_rep, max_rep, greedy
+    start = @pos
+    @pos += 1
+    if @pos >= @pat.len or @pat[@pos] < '0' or @pat[@pos] > '9'
+      return Result[RegexAst, String].err("invalid repetition quantifier at offset #{start}")
+    end
+    min_rep: Usize = 0
+    while @pos < @pat.len and @pat[@pos] >= '0' and @pat[@pos] <= '9'
+      min_rep = min_rep * 10 + (@pat[@pos] - '0').to_usize
+      if min_rep > 1000
+        return Result[RegexAst, String].err("repetition count exceeds maximum (1000)")
+      end
+      @pos += 1
+    end
+    max_rep: I64 = min_rep.to_i64
+    if @pos < @pat.len and @pat[@pos] == '}'
+      @pos += 1
+    elsif @pos < @pat.len and @pat[@pos] == ','
+      @pos += 1
+      if @pos < @pat.len and @pat[@pos] == '}'
+        @pos += 1
+        max_rep = -1
+      else
+        if @pos >= @pat.len or @pat[@pos] < '0' or @pat[@pos] > '9'
+          return Result[RegexAst, String].err("invalid repetition upper bound at offset #{start}")
+        end
+        mval: Usize = 0
+        while @pos < @pat.len and @pat[@pos] >= '0' and @pat[@pos] <= '9'
+          mval = mval * 10 + (@pat[@pos] - '0').to_usize
+          if mval > 1000
+            return Result[RegexAst, String].err("repetition count exceeds maximum (1000)")
+          end
+          @pos += 1
+        end
+        if @pos >= @pat.len or @pat[@pos] != '}'
+          return Result[RegexAst, String].err("unclosed repetition quantifier at offset #{start}")
+        end
+        @pos += 1
+        if mval < min_rep
+          return Result[RegexAst, String].err("invalid repetition range {#{min_rep},#{mval}}")
+        end
+        max_rep = mval.to_i64
+      end
+    else
+      return Result[RegexAst, String].err("invalid repetition quantifier at offset #{start}")
+    end
+    greedy = true
+    if @pos < @pat.len and @pat[@pos] == '?'
+      greedy = false
+      @pos += 1
+    end
+    rep = RegexAst.new(ast_rep)
+    rep.min_rep = min_rep
+    rep.max_rep = max_rep
+    rep.greedy = greedy
+    Result[RegexAst, String].ok(rep)
+  end
+
+  def parse_atom() -> Result[RegexAst, String]
+    c = @pat[@pos]
+    if c == '.'
+      @pos += 1
+      return Result[RegexAst, String].ok(RegexAst.new(ast_any))
+    elsif c == '^'
+      @pos += 1
+      return Result[RegexAst, String].ok(RegexAst.new(ast_bol))
+    elsif c == '$'
+      @pos += 1
+      return Result[RegexAst, String].ok(RegexAst.new(ast_eol))
+    elsif c == '['
+      return self.parse_char_class()
+    elsif c == '\\'
+      return self.parse_escape_atom()
+    elsif c == '('
+      if @paren_depth >= max_paren_depth
+        return Result[RegexAst, String].err("regex nesting too deep")
+      end
+      @paren_depth += 1
+      @pos += 1
+      capturing = true
+      gidx: Usize = 0
+      if @pos + 1 < @pat.len and @pat[@pos] == '?' and @pat[@pos + 1] == ':'
+        capturing = false
+        @pos += 2
+      else
+        gidx = @num_groups
+        @num_groups += 1
+      end
+      inner_res = self.parse_alt()
+      @paren_depth -= 1
+      inner = inner_res?
+      if @pos >= @pat.len or @pat[@pos] != ')'
+        return Result[RegexAst, String].err("unclosed group '('")
+      end
+      @pos += 1
+      if capturing
+        cap = RegexAst.new(ast_cap)
+        cap.inner = inner
+        cap.group_idx = gidx
+        return Result[RegexAst, String].ok(cap)
+      end
+      return Result[RegexAst, String].ok(inner)
+    elsif c == '*' or c == '+' or c == '?' or c == 123
+      return Result[RegexAst, String].err("quantifier with nothing to repeat at offset #{@pos}")
+    end
+    cp = self.next_cp()?
+    node = RegexAst.new(ast_char)
+    node.cp = cp
+    Result[RegexAst, String].ok(node)
+  end
+
+  def parse_piece() -> Result[RegexAst, String]
+    atom = self.parse_atom()?
+    if @pos < @pat.len
+      c = @pat[@pos]
+      if c == '*' or c == '+' or c == '?'
+        if atom.kind == ast_bol or atom.kind == ast_eol
+          return Result[RegexAst, String].err("cannot repeat anchor at offset #{@pos}")
+        end
+        @pos += 1
+        greedy = true
+        if @pos < @pat.len and @pat[@pos] == '?'
+          greedy = false
+          @pos += 1
+        end
+        rep = RegexAst.new(ast_rep)
+        rep.inner = atom
+        rep.greedy = greedy
+        if c == '*'
+          rep.min_rep = 0
+          rep.max_rep = -1
+        elsif c == '+'
+          rep.min_rep = 1
+          rep.max_rep = -1
+        else
+          rep.min_rep = 0
+          rep.max_rep = 1
+        end
+        if @pos < @pat.len and (@pat[@pos] == '*' or @pat[@pos] == '+' or @pat[@pos] == '?' or @pat[@pos] == 123)
+          return Result[RegexAst, String].err("unexpected nested quantifier at offset #{@pos}")
+        end
+        return Result[RegexAst, String].ok(rep)
+      elsif c == 123
+        if atom.kind == ast_bol or atom.kind == ast_eol
+          return Result[RegexAst, String].err("cannot repeat anchor at offset #{@pos}")
+        end
+        rep = self.parse_quantifier_brace()?
+        rep.inner = atom
+        if @pos < @pat.len and (@pat[@pos] == '*' or @pat[@pos] == '+' or @pat[@pos] == '?' or @pat[@pos] == 123)
+          return Result[RegexAst, String].err("unexpected nested quantifier at offset #{@pos}")
+        end
+        return Result[RegexAst, String].ok(rep)
+      end
+    end
+    Result[RegexAst, String].ok(atom)
+  end
+
+  def parse_concat() -> Result[RegexAst, String]
+    parts = Array[RegexAst].new()
+    while @pos < @pat.len
+      c = @pat[@pos]
+      if c == '|' or c == ')'
+        break
+      end
+      piece = self.parse_piece()?
+      parts.push(piece)
+    end
+    if parts.len == 0
+      return Result[RegexAst, String].ok(RegexAst.new(ast_empty))
+    end
+    if parts.len == 1
+      return Result[RegexAst, String].ok(parts[0])
+    end
+    node = RegexAst.new(ast_concat)
+    node.children = parts
+    Result[RegexAst, String].ok(node)
+  end
+
+  def parse_alt() -> Result[RegexAst, String]
+    branches = Array[RegexAst].new()
+    while true
+      b = self.parse_concat()?
+      branches.push(b)
+      if @pos < @pat.len and @pat[@pos] == '|'
+        @pos += 1
+        next
+      end
+      break
+    end
+    if branches.len == 1
+      return Result[RegexAst, String].ok(branches[0])
+    end
+    node = RegexAst.new(ast_alt)
+    node.children = branches
+    Result[RegexAst, String].ok(node)
+  end
+
+  def parse() -> Result[RegexAst, String]
+    root = self.parse_alt()?
+    if @pos != @pat.len
+      return Result[RegexAst, String].err("unmatched ')' at offset #{@pos}")
+    end
+    Result[RegexAst, String].ok(root)
+  end
+end
+
+struct NfaFrag
+  start: Usize
+  exits: Array[Usize]
+end
+
+class NfaBuilder
+  insts: Array[NfaInst]
+
+  def initialize()
+    @insts = Array[NfaInst].new()
+  end
+
+  def emit(op: U8, cp: U32, arg: Usize, out1: Usize, out2: Usize) -> Result[Usize, String]
+    if @insts.len >= 32768
+      return Result[Usize, String].err("compiled regex exceeds complexity limit")
+    end
+    pc = @insts.len
+    @insts.push(NfaInst.new(op, cp, arg, out1, out2))
+    Result[Usize, String].ok(pc)
+  end
+
+  def patch(exits: Array[Usize], target: Usize) -> Void
+    i: Usize = 0
+    while i < exits.len
+      enc = exits[i]
+      pc = enc >> 1
+      if (enc & 1) == 0
+        @insts[pc].out1 = target
+      else
+        @insts[pc].out2 = target
+      end
+      i += 1
+    end
+  end
+
+  def compile_node(node: RegexAst) -> Result[NfaFrag, String]
+    k = node.kind
+    if k == ast_empty
+      pc = self.emit(op_jmp, 0, 0, 0, 0)?
+      ex = Array[Usize].new()
+      ex.push(pc << 1)
+      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+    elsif k == ast_char
+      pc = self.emit(op_char, node.cp, 0, 0, 0)?
+      ex = Array[Usize].new()
+      ex.push(pc << 1)
+      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+    elsif k == ast_any
+      pc = self.emit(op_any, 0, 0, 0, 0)?
+      ex = Array[Usize].new()
+      ex.push(pc << 1)
+      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+    elsif k == ast_class
+      pc = self.emit(op_class, 0, node.cls_idx, 0, 0)?
+      ex = Array[Usize].new()
+      ex.push(pc << 1)
+      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+    elsif k == ast_bol
+      pc = self.emit(op_bol, 0, 0, 0, 0)?
+      ex = Array[Usize].new()
+      ex.push(pc << 1)
+      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+    elsif k == ast_eol
+      pc = self.emit(op_eol, 0, 0, 0, 0)?
+      ex = Array[Usize].new()
+      ex.push(pc << 1)
+      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+    elsif k == ast_concat
+      if node.children.len == 0
+        pc = self.emit(op_jmp, 0, 0, 0, 0)?
+        ex = Array[Usize].new()
+        ex.push(pc << 1)
+        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      end
+      first = self.compile_node(node.children[0])?
+      start = first.start
+      exits = first.exits
+      i: Usize = 1
+      while i < node.children.len
+        nxt = self.compile_node(node.children[i])?
+        self.patch(exits, nxt.start)
+        exits = nxt.exits
+        i += 1
+      end
+      return Result[NfaFrag, String].ok(NfaFrag.new(start, exits))
+    elsif k == ast_alt
+      frags = Array[NfaFrag].new()
+      i: Usize = 0
+      while i < node.children.len
+        f = self.compile_node(node.children[i])?
+        frags.push(f)
+        i += 1
+      end
+      cur_start = frags[frags.len - 1].start
+      all_exits = Array[Usize].new()
+      fi: Usize = 0
+      while fi < frags.len
+        ei: Usize = 0
+        while ei < frags[fi].exits.len
+          all_exits.push(frags[fi].exits[ei])
+          ei += 1
+        end
+        fi += 1
+      end
+      bi = frags.len - 1
+      while bi > 0
+        bi -= 1
+        sp = self.emit(op_split, 0, 0, frags[bi].start, cur_start)?
+        cur_start = sp
+      end
+      return Result[NfaFrag, String].ok(NfaFrag.new(cur_start, all_exits))
+    elsif k == ast_cap
+      inn = node.inner
+      if inn == nil
+        pc = self.emit(op_jmp, 0, 0, 0, 0)?
+        ex = Array[Usize].new()
+        ex.push(pc << 1)
+        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      end
+      s_open = self.emit(op_save, 0, node.group_idx * 2, 0, 0)?
+      inner_f = self.compile_node(inn)?
+      s_close = self.emit(op_save, 0, node.group_idx * 2 + 1, 0, 0)?
+      @insts[s_open].out1 = inner_f.start
+      self.patch(inner_f.exits, s_close)
+      ex = Array[Usize].new()
+      ex.push(s_close << 1)
+      return Result[NfaFrag, String].ok(NfaFrag.new(s_open, ex))
+    elsif k == ast_rep
+      inn = node.inner
+      if inn == nil
+        pc = self.emit(op_jmp, 0, 0, 0, 0)?
+        ex = Array[Usize].new()
+        ex.push(pc << 1)
+        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      end
+      min_r = node.min_rep
+      max_r = node.max_rep
+      greedy = node.greedy
+
+      if max_r == 0
+        pc = self.emit(op_jmp, 0, 0, 0, 0)?
+        ex = Array[Usize].new()
+        ex.push(pc << 1)
+        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      end
+
+      has_start = false
+      start_pc: Usize = 0
+      cur_exits = Array[Usize].new()
+
+      if max_r < 0
+        # Unbounded: *, +, {n,}
+        mand_count = min_r
+        if min_r >= 1
+          mand_count = min_r - 1
+        end
+        mi: Usize = 0
+        while mi < mand_count
+          mf = self.compile_node(inn)?
+          if !has_start
+            start_pc = mf.start
+            has_start = true
+          else
+            self.patch(cur_exits, mf.start)
+          end
+          cur_exits = mf.exits
+          mi += 1
+        end
+        rep_f = self.compile_node(inn)?
+        sp = self.emit(op_split, 0, 0, 0, 0)?
+        self.patch(rep_f.exits, sp)
+        tail_exit: Usize = 0
+        if greedy
+          @insts[sp].out1 = rep_f.start
+          tail_exit = (sp << 1) | 1
+        else
+          @insts[sp].out2 = rep_f.start
+          tail_exit = sp << 1
+        end
+        tail_entry = sp
+        if min_r >= 1
+          tail_entry = rep_f.start
+        end
+        if !has_start
+          start_pc = tail_entry
+        else
+          self.patch(cur_exits, tail_entry)
+        end
+        out_ex = Array[Usize].new()
+        out_ex.push(tail_exit)
+        return Result[NfaFrag, String].ok(NfaFrag.new(start_pc, out_ex))
+      end
+
+      # Bounded: {n} or {n,m}
+      mi: Usize = 0
+      while mi < min_r
+        mf = self.compile_node(inn)?
+        if !has_start
+          start_pc = mf.start
+          has_start = true
+        else
+          self.patch(cur_exits, mf.start)
+        end
+        cur_exits = mf.exits
+        mi += 1
+      end
+
+      opt_count = max_r.to_usize - min_r
+      skip_exits = Array[Usize].new()
+      oi: Usize = 0
+      while oi < opt_count
+        of = self.compile_node(inn)?
+        sp = self.emit(op_split, 0, 0, 0, 0)?
+        if greedy
+          @insts[sp].out1 = of.start
+          skip_exits.push((sp << 1) | 1)
+        else
+          @insts[sp].out2 = of.start
+          skip_exits.push(sp << 1)
+        end
+        if !has_start
+          start_pc = sp
+          has_start = true
+        else
+          self.patch(cur_exits, sp)
+        end
+        cur_exits = of.exits
+        oi += 1
+      end
+      si: Usize = 0
+      while si < skip_exits.len
+        cur_exits.push(skip_exits[si])
+        si += 1
+      end
+      return Result[NfaFrag, String].ok(NfaFrag.new(start_pc, cur_exits))
+    end
+
+    pc = self.emit(op_jmp, 0, 0, 0, 0)?
+    ex = Array[Usize].new()
+    ex.push(pc << 1)
+    Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+  end
+end
+
+def clone_caps(caps: Array[I64]) -> Array[I64]
+  out = Array[I64].new()
+  i: Usize = 0
+  while i < caps.len
+    out.push(caps[i])
+    i += 1
+  end
+  out
+end
+
+def make_init_caps(num_slots: Usize) -> Array[I64]
+  out = Array[I64].new()
+  i: Usize = 0
+  while i < num_slots
+    out.push(-1)
+    i += 1
+  end
+  out
+end
+
+def decode_text_cps(text: String, cps: Array[U32], offs: Array[Usize]) -> Void
+  pos: Usize = 0
+  while pos < text.len
+    offs.push(pos)
+    b = text[pos]
+    if b < 0x80
+      cps.push(b.to_u32)
+      pos += 1
+    else
+      dec = unicode.decode_utf8(text, pos)
+      cps.push(dec.cp)
+      pos += dec.size
+    end
+  end
+  offs.push(text.len)
+end
+
+class Regex
+  insts: Array[NfaInst]
+  classes: Array[CharClass]
+  start_pc: Usize
+  num_groups: Usize
+
+  def initialize(@insts: Array[NfaInst], @classes: Array[CharClass], @start_pc: Usize, @num_groups: Usize)
+  end
+
+  def add_thread(
+    list: Array[NfaThread],
+    pc: Usize,
+    caps: Array[I64],
+    byte_pos: Usize,
+    text_len: Usize,
+    seen: Array[Usize],
+    gen_id: Usize,
+    track_caps: Bool
+  ) -> Void
+    if seen[pc] == gen_id
+      return
+    end
+    seen[pc] = gen_id
+    inst = @insts[pc]
+    op = inst.op
+    if op == op_jmp
+      self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
+    elsif op == op_split
+      self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
+      self.add_thread(list, inst.out2, caps, byte_pos, text_len, seen, gen_id, track_caps)
+    elsif op == op_save
+      if track_caps
+        ncaps = clone_caps(caps)
+        ncaps[inst.arg] = byte_pos.to_i64
+        self.add_thread(list, inst.out1, ncaps, byte_pos, text_len, seen, gen_id, track_caps)
+      else
+        self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
+      end
+    elsif op == op_bol
+      if byte_pos == 0
+        self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
+      end
+    elsif op == op_eol
+      if byte_pos == text_len
+        self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
+      end
+    else
+      list.push(NfaThread.new(pc, caps))
+    end
+  end
+
+  def run_vm(cps: Array[U32], offs: Array[Usize], text_len: Usize, start_cp_idx: Usize, track_caps: Bool) -> Array[I64]?
+    num_insts = @insts.len
+    num_slots = @num_groups * 2
+    seen = Array[Usize].new()
+    si: Usize = 0
+    while si < num_insts
+      seen.push(0)
+      si += 1
+    end
+    gen_id: Usize = 1
+
+    cur = Array[NfaThread].new()
+    nxt = Array[NfaThread].new()
+    best: Array[I64]? = nil
+    empty_caps = Array[I64].new()
+
+    i = start_cp_idx
+    while i <= cps.len
+      cur_off = offs[i]
+      if best == nil
+        gen_id += 1
+        ti_mark: Usize = 0
+        while ti_mark < cur.len
+          seen[cur[ti_mark].pc] = gen_id
+          ti_mark += 1
+        end
+        scaps = empty_caps
+        if track_caps
+          scaps = make_init_caps(num_slots)
+          scaps[0] = cur_off.to_i64
+        end
+        self.add_thread(cur, @start_pc, scaps, cur_off, text_len, seen, gen_id, track_caps)
+      end
+
+      if cur.len == 0
+        if best != nil
+          break
+        end
+        i += 1
+        next
+      end
+
+      gen_id += 1
+      ti: Usize = 0
+      while ti < cur.len
+        th = cur[ti]
+        inst = @insts[th.pc]
+        op = inst.op
+        if op == op_match
+          if track_caps
+            mcaps = clone_caps(th.caps)
+            mcaps[1] = cur_off.to_i64
+            best = mcaps
+          else
+            mcaps = Array[I64].new()
+            mcaps.push(0)
+            mcaps.push(0)
+            best = mcaps
+            return best
+          end
+          break
+        end
+        if i < cps.len
+          cp = cps[i]
+          matched = false
+          if op == op_char
+            matched = cp == inst.cp
+          elsif op == op_any
+            matched = cp != 10
+          elsif op == op_class
+            matched = @classes[inst.arg].matches(cp)
+          end
+          if matched
+            self.add_thread(nxt, inst.out1, th.caps, offs[i + 1], text_len, seen, gen_id, track_caps)
+          end
+        end
+        ti += 1
+      end
+
+      cur = nxt
+      nxt = Array[NfaThread].new()
+      if best != nil and cur.len == 0
+        break
+      end
+      i += 1
+    end
+    best
+  end
+
+  def build_match(text: String, caps: Array[I64]) -> RegexMatch
+    groups = Array[String?].new()
+    gi: Usize = 0
+    while gi < @num_groups
+      s = caps[gi * 2]
+      e = caps[gi * 2 + 1]
+      if s >= 0 and e >= s
+        groups.push(text.slice(s.to_usize, e.to_usize).to_string)
+      else
+        groups.push(nil)
+      end
+      gi += 1
+    end
+    m_start = caps[0].to_usize
+    m_end = caps[1].to_usize
+    m_text = text.slice(m_start, m_end).to_string
+    RegexMatch.new(m_start, m_end, m_text, groups)
+  end
+
+  def is_match(text: String) -> Bool
+    cps = Array[U32].new()
+    offs = Array[Usize].new()
+    decode_text_cps(text, cps, offs)
+    self.run_vm(cps, offs, text.len, 0, false) != nil
+  end
+
+  def find(text: String) -> RegexMatch?
+    cps = Array[U32].new()
+    offs = Array[Usize].new()
+    decode_text_cps(text, cps, offs)
+    caps = self.run_vm(cps, offs, text.len, 0, true)
+    if caps == nil
+      return nil
+    end
+    self.build_match(text, caps)
+  end
+
+  def find_all(text: String) -> Array[RegexMatch]
+    out = Array[RegexMatch].new()
+    cps = Array[U32].new()
+    offs = Array[Usize].new()
+    decode_text_cps(text, cps, offs)
+    cp_idx: Usize = 0
+    while cp_idx <= cps.len
+      caps = self.run_vm(cps, offs, text.len, cp_idx, true)
+      if caps == nil
+        break
+      end
+      m = self.build_match(text, caps)
+      out.push(m)
+      if m.end_idx > m.start
+        while cp_idx < cps.len and offs[cp_idx] < m.end_idx
+          cp_idx += 1
+        end
+        if offs[cp_idx] < m.end_idx
+          break
+        end
+      else
+        while cp_idx < cps.len and offs[cp_idx] < m.end_idx
+          cp_idx += 1
+        end
+        if cp_idx >= cps.len
+          break
+        end
+        cp_idx += 1
+      end
+    end
+    out
+  end
+
+  def expand_replacement(m: RegexMatch, rep: String) -> String
+    out = Array[U8].new()
+    i: Usize = 0
+    while i < rep.len
+      c = rep[i]
+      if c == '$' and i + 1 < rep.len
+        nxt = rep[i + 1]
+        if nxt == '$'
+          out.push('$')
+          i += 2
+          next
+        elsif nxt == 123
+          j = i + 2
+          if j < rep.len and rep[j] >= '0' and rep[j] <= '9'
+            idx: Usize = 0
+            while j < rep.len and rep[j] >= '0' and rep[j] <= '9'
+              idx = idx * 10 + (rep[j] - '0').to_usize
+              j += 1
+            end
+            if j < rep.len and rep[j] == 125
+              if idx < m.groups.len
+                g = m.groups[idx]
+                if g != nil
+                  k: Usize = 0
+                  while k < g.len
+                    out.push(g[k])
+                    k += 1
+                  end
+                end
+                i = j + 1
+                next
+              end
+            end
+          end
+        elsif nxt >= '0' and nxt <= '9'
+          j = i + 1
+          idx: Usize = 0
+          parsed = false
+          while j < rep.len and rep[j] >= '0' and rep[j] <= '9'
+            cand = idx * 10 + (rep[j] - '0').to_usize
+            if cand >= m.groups.len
+              break
+            end
+            idx = cand
+            parsed = true
+            j += 1
+          end
+          if parsed
+            g = m.groups[idx]
+            if g != nil
+              k: Usize = 0
+              while k < g.len
+                out.push(g[k])
+                k += 1
+              end
+            end
+            i = j
+            next
+          end
+        end
+      end
+      out.push(c)
+      i += 1
+    end
+    out.as_slice.to_string
+  end
+
+  def replace(text: String, rep: String) -> String
+    m = self.find(text)
+    if m == nil
+      return text
+    end
+    expanded = self.expand_replacement(m, rep)
+    text.slice(0, m.start).to_string + expanded + text.slice(m.end_idx, text.len).to_string
+  end
+
+  def replace_all(text: String, rep: String) -> String
+    matches = self.find_all(text)
+    if matches.len == 0
+      return text
+    end
+    out = Array[U8].new()
+    prev: Usize = 0
+    mi: Usize = 0
+    while mi < matches.len
+      m = matches[mi]
+      k = prev
+      while k < m.start
+        out.push(text[k])
+        k += 1
+      end
+      expanded = self.expand_replacement(m, rep)
+      ei: Usize = 0
+      while ei < expanded.len
+        out.push(expanded[ei])
+        ei += 1
+      end
+      prev = m.end_idx
+      mi += 1
+    end
+    k = prev
+    while k < text.len
+      out.push(text[k])
+      k += 1
+    end
+    out.as_slice.to_string
+  end
+
+  def split(text: String) -> Array[String]
+    matches = self.find_all(text)
+    out = Array[String].new()
+    if matches.len == 0
+      out.push(text)
+      return out
+    end
+    prev: Usize = 0
+    mi: Usize = 0
+    while mi < matches.len
+      m = matches[mi]
+      out.push(text.slice(prev, m.start).to_string)
+      prev = m.end_idx
+      mi += 1
+    end
+    out.push(text.slice(prev, text.len).to_string)
+    out
+  end
+end
+
+def compile(pattern: String) -> Result[Regex, String]
+  p = RegexParser.new(pattern)
+  ast = p.parse()?
+  b = NfaBuilder.new()
+  frag = b.compile_node(ast)?
+  m_pc = b.emit(op_match, 0, 0, 0, 0)?
+  b.patch(frag.exits, m_pc)
+  Result[Regex, String].ok(Regex.new(b.insts, p.classes, frag.start, p.num_groups))
+end

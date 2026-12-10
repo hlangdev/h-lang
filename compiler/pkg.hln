@@ -129,10 +129,22 @@ def pk_is_cached_marker_valid(pkg_dir: String, expected_sha: String) -> Bool
   manifest.is_pkg_cached_for_sha(pkg_dir, expected_sha)
 end
 
-def ensure_cached_remote_pkg(
+def pk_existing_cached_dir(cache_root: String, name: String, url: String, subdir: String, sha: String) -> String
+  cdir = manifest.cached_pkg_dir_ex(cache_root, name, url, subdir, sha)
+  if !os.is_dir(cdir) and subdir.len > 0
+    fb = manifest.cached_pkg_dir(cache_root, name, sha)
+    if os.is_dir(fb)
+      return fb
+    end
+  end
+  cdir
+end
+
+def ensure_cached_remote_pkg_ex(
   cache_root: String,
   dep_name: String,
   dep_url: String,
+  subdir: String,
   expected_sha: String,
   offline: Bool,
   out_sha: Array[String],
@@ -142,15 +154,26 @@ def ensure_cached_remote_pkg(
     err.fail("invalid package dependency name '#{dep_name}'")
     return nil
   end
+  if subdir.len > 0 and !manifest.mf_is_safe_subdir(subdir)
+    err.fail("invalid subdirectory '#{subdir}' for dependency '#{dep_name}'")
+    return nil
+  end
   if expected_sha.len > 0
     if !pk_is_hex64(expected_sha)
       err.fail("invalid expected SHA-256 for '#{dep_name}': '#{expected_sha}'")
       return nil
     end
-    existing_dir = manifest.cached_pkg_dir(cache_root, dep_name, expected_sha)
+    existing_dir = manifest.cached_pkg_dir_ex(cache_root, dep_name, dep_url, subdir, expected_sha)
     if pk_is_cached_marker_valid(existing_dir, expected_sha)
       out_sha.push(expected_sha)
       return existing_dir
+    end
+    if subdir.len > 0
+      existing_fb = manifest.cached_pkg_dir(cache_root, dep_name, expected_sha)
+      if pk_is_cached_marker_valid(existing_fb, expected_sha)
+        out_sha.push(expected_sha)
+        return existing_fb
+      end
     end
   end
 
@@ -171,7 +194,7 @@ def ensure_cached_remote_pkg(
       return nil
     end
 
-    pkg_dir = manifest.cached_pkg_dir(cache_root, dep_name, got_sha)
+    pkg_dir = manifest.cached_pkg_dir_ex(cache_root, dep_name, dep_url, subdir, got_sha)
     if pk_is_cached_marker_valid(pkg_dir, got_sha)
       out_sha.push(got_sha)
       return pkg_dir
@@ -204,6 +227,18 @@ def ensure_cached_remote_pkg(
     return pkg_dir
   end
   nil
+end
+
+def ensure_cached_remote_pkg(
+  cache_root: String,
+  dep_name: String,
+  dep_url: String,
+  expected_sha: String,
+  offline: Bool,
+  out_sha: Array[String],
+  err: PkgErrBox
+) -> String?
+  ensure_cached_remote_pkg_ex(cache_root, dep_name, dep_url, "", expected_sha, offline, out_sha, err)
 end
 
 def pk_canon_path(p: String) -> String
@@ -248,6 +283,8 @@ def resolve_project_dependencies_ex(
   queue = Array[String].new()
   seen_pkg_dirs = Array[String].new()
   out_urls = Array[String].new()
+  cached_urls = Array[String].new()
+  cached_shas = Array[String].new()
   queue.push(droot)
 
   qi: Usize = 0
@@ -304,22 +341,45 @@ def resolve_project_dependencies_ex(
       patch = root_mf.find_patch(d.name)
       if patch != nil
         # Root [patch] local path override — zero network, h.lock untouched
-        if !os.is_dir(patch.local_path)
-          err.fail("patch override '#{d.name}' directory not found: '#{patch.local_path}'")
+        eff_p = patch.local_path
+        if patch.subdir.len > 0
+          if !manifest.mf_is_safe_subdir(patch.subdir)
+            err.fail("unsafe subdirectory '#{patch.subdir}' in [patch] for '#{d.name}'")
+            return false
+          end
+          eff_p = manifest.mf_join_dir(eff_p, patch.subdir)
+        end
+        if !os.is_dir(eff_p)
+          err.fail("patch override '#{d.name}' directory not found: '#{eff_p}'")
           return false
         end
-        resolved_dir = patch.local_path
+        resolved_dir = eff_p
         dep_origin = "patch:" + pk_canon_path(resolved_dir)
       elsif d.kind == 0
         # Universal local path dependency — zero network, zero h.lock requirement
-        if !os.is_dir(d.local_path)
-          err.fail("local path dependency '#{d.name}' directory not found: '#{d.local_path}'")
+        eff_l = d.local_path
+        if d.subdir.len > 0
+          if !manifest.mf_is_safe_subdir(d.subdir)
+            err.fail("unsafe subdirectory '#{d.subdir}' for dependency '#{d.name}'")
+            return false
+          end
+          eff_l = manifest.mf_join_dir(eff_l, d.subdir)
+        end
+        if !os.is_dir(eff_l)
+          err.fail("local path dependency '#{d.name}' directory not found: '#{eff_l}'")
           return false
         end
-        resolved_dir = d.local_path
+        resolved_dir = eff_l
         dep_origin = "path:" + pk_canon_path(resolved_dir)
       else
+        if d.subdir.len > 0 and !manifest.mf_is_safe_subdir(d.subdir)
+          err.fail("unsafe subdirectory '#{d.subdir}' for dependency '#{d.name}'")
+          return false
+        end
         dep_origin = "url:" + d.url
+        if d.subdir.len > 0
+          dep_origin = dep_origin + "#subdir=" + d.subdir
+        end
       end
 
       existing_idx: I64 = -1
@@ -331,12 +391,7 @@ def resolve_project_dependencies_ex(
         end
         ei += 1
       end
-      if existing_idx >= 0
-        prev_origin = out_urls[existing_idx.to_usize]
-        if prev_origin != dep_origin
-          err.fail("conflicting dependency sources for '#{d.name}': '#{prev_origin}' vs '#{dep_origin}'")
-          return false
-        end
+      if existing_idx >= 0 and out_urls[existing_idx.to_usize] == dep_origin
         queue.push(out_dirs[existing_idx.to_usize])
         di += 1
         next
@@ -355,6 +410,10 @@ def resolve_project_dependencies_ex(
               err.fail("h.lock URL mismatch for '#{d.name}': lockfile has '#{le.url}', h.toml has '#{d.url}' (--locked)")
               return false
             end
+            if le.subdir != d.subdir
+              err.fail("h.lock subdir mismatch for '#{d.name}': lockfile has '#{le.subdir}', h.toml has '#{d.subdir}' (--locked)")
+              return false
+            end
             expected_sha = le.sha256
           end
         else
@@ -363,26 +422,77 @@ def resolve_project_dependencies_ex(
               expected_sha = le.sha256
             end
           end
+          if expected_sha.len == 0
+            cui: Usize = 0
+            while cui < cached_urls.len
+              if cached_urls[cui] == d.url
+                expected_sha = cached_shas[cui]
+                break
+              end
+              cui += 1
+            end
+          end
+          if expected_sha.len == 0
+            lsha = lf.find_sha_by_url(d.url)
+            if lsha.len > 0 and pk_is_hex64(lsha)
+              expected_sha = lsha
+            end
+          end
         end
 
         got_shas = Array[String].new()
-        cdir_opt = ensure_cached_remote_pkg(cache_root, d.name, d.url, expected_sha, offline, got_shas, err)
+        cdir_opt = ensure_cached_remote_pkg_ex(cache_root, d.name, d.url, d.subdir, expected_sha, offline, got_shas, err)
         if cdir_opt == nil
           return false
         end
         if cdir_opt != nil
-          resolved_dir = cdir_opt
+          base_dir = cdir_opt
           final_sha = got_shas[0]
+          seen_url = false
+          cui2: Usize = 0
+          while cui2 < cached_urls.len
+            if cached_urls[cui2] == d.url
+              seen_url = true
+              break
+            end
+            cui2 += 1
+          end
+          if !seen_url
+            cached_urls.push(d.url)
+            cached_shas.push(final_sha)
+          end
+          eff_dir = base_dir
+          if d.subdir.len > 0
+            eff_dir = manifest.mf_join_dir(base_dir, d.subdir)
+            if !os.is_dir(eff_dir)
+              err.fail("dependency '#{d.name}' subdirectory '#{d.subdir}' not found in '#{base_dir}'")
+              return false
+            end
+          end
+          resolved_dir = eff_dir
           if le == nil
-            lf.upsert(d.name, d.url, final_sha)
+            lf.upsert_ex(d.name, d.url, final_sha, d.subdir)
             lock_dirty = true
           elsif le != nil
-            if le.url != d.url or !manifest.mf_hex_eq_ci(le.sha256, final_sha)
-              lf.upsert(d.name, d.url, final_sha)
+            if le.url != d.url or !manifest.mf_hex_eq_ci(le.sha256, final_sha) or le.subdir != d.subdir
+              lf.upsert_ex(d.name, d.url, final_sha, d.subdir)
               lock_dirty = true
             end
           end
         end
+      end
+
+      if existing_idx >= 0
+        prev_origin = out_urls[existing_idx.to_usize]
+        prev_canon = pk_canon_path(out_dirs[existing_idx.to_usize])
+        res_canon = pk_canon_path(resolved_dir)
+        if prev_canon != res_canon
+          err.fail("conflicting dependency sources for '#{d.name}': '#{prev_origin}' vs '#{dep_origin}'")
+          return false
+        end
+        queue.push(resolved_dir)
+        di += 1
+        next
       end
 
       out_names.push(d.name)
@@ -470,23 +580,65 @@ def cmd_seed(args: Array[String]) -> I32
   0
 end
 
-def pk_resolve_hllib_repo(raw_name: String) -> String
-  if raw_name == "hlev"
-    return "buntatoes/hlev"
-  elsif raw_name == "hlgraphics"
-    return "buntatoes/hlgraphics"
-  elsif raw_name == "hlgui"
-    return "buntatoes/hlgui"
-  elsif raw_name == "hlshaders"
-    return "buntatoes/hlshaders"
-  elsif raw_name == "hltensor"
-    return "buntatoes/hltensor"
+class PkHllibSpec
+  github: String
+  subdir: String
+
+  def initialize(@github: String, @subdir: String)
+  end
+end
+
+def pk_resolve_hllib_spec(raw_name: String) -> PkHllibSpec?
+  if raw_name == "hllibs"
+    return PkHllibSpec.new("buntatoes/hllibs", "")
+  elsif raw_name == "hlev"
+    return PkHllibSpec.new("buntatoes/hllibs", "hlev")
   elsif raw_name == "hlwin"
-    return "buntatoes/hlwin"
+    return PkHllibSpec.new("buntatoes/hllibs", "hlwin")
+  elsif raw_name == "hlgraphics"
+    return PkHllibSpec.new("buntatoes/hllibs", "hlgraphics")
+  elsif raw_name == "hlgui"
+    return PkHllibSpec.new("buntatoes/hllibs", "hlgui")
+  elsif raw_name == "hlshaders"
+    return PkHllibSpec.new("buntatoes/hllibs", "hlshaders")
+  elsif raw_name == "hltensor"
+    return PkHllibSpec.new("buntatoes/hllibs", "hltensor")
   elsif raw_name == "hl-zip" or raw_name == "hl_zip"
-    return "buntatoes/hl-zip"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_zip")
   elsif raw_name == "hl-zbench" or raw_name == "hl_zbench"
-    return "buntatoes/hl-zbench"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_zbench")
+  elsif raw_name == "hl-crypto" or raw_name == "hl_crypto"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_crypto")
+  elsif raw_name == "hl-cli" or raw_name == "hl_cli"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_cli")
+  elsif raw_name == "hl-datetime" or raw_name == "hl_datetime"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_datetime")
+  elsif raw_name == "hl-yaml" or raw_name == "hl_yaml"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_yaml")
+  elsif raw_name == "hl-image" or raw_name == "hl_image"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_image")
+  elsif raw_name == "hl-sqlite" or raw_name == "hl_sqlite"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_sqlite")
+  elsif raw_name == "hl-ws" or raw_name == "hl_ws"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_ws")
+  elsif raw_name == "hl-linalg" or raw_name == "hl_linalg"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_linalg")
+  end
+  nil
+end
+
+def pk_resolve_hllib_repo(raw_name: String) -> String
+  sp = pk_resolve_hllib_spec(raw_name)
+  if sp != nil
+    return sp.github
+  end
+  ""
+end
+
+def pk_resolve_hllib_subdir(raw_name: String) -> String
+  sp = pk_resolve_hllib_spec(raw_name)
+  if sp != nil
+    return sp.subdir
   end
   ""
 end
@@ -871,7 +1023,7 @@ def parse_add_spec_ex(spec: String, alias_override: String, allow_network: Bool,
     if nm.len == 0
       nm = pk_infer_name_from_url(spec)
     end
-    return DepSpec.new(nm, 1, "", "", spec, "", "", "")
+    return DepSpec.new(nm, 1, "", "", spec, "", "", "", "")
   end
 
   # 2. Local path (starts with ./, ../, /, \, drive C:, or exists locally without '@')
@@ -894,7 +1046,7 @@ def parse_add_spec_ex(spec: String, alias_override: String, allow_network: Bool,
         nm = pk_sanitize_ident(base_p)
       end
     end
-    return DepSpec.new(nm, 0, clean_p, clean_p, "", "", "", "")
+    return DepSpec.new(nm, 0, clean_p, clean_p, "", "", "", "", "")
   end
 
   # 3. GitHub or bare official hllibs shorthand:
@@ -921,6 +1073,7 @@ def parse_add_spec_ex(spec: String, alias_override: String, allow_network: Bool,
 
   gh_part = ""
   repo_part = ""
+  sub_part = ""
   sl_idx = pkg_archive.pa_str_index_of(left, '/')
   if sl_idx > 0 and sl_idx.to_usize + 1 < left.len
     if !pk_is_safe_github_slug(left)
@@ -930,13 +1083,16 @@ def parse_add_spec_ex(spec: String, alias_override: String, allow_network: Bool,
     gh_part = left
     repo_part = left.slice(sl_idx.to_usize + 1, left.len).to_string
   elsif sl_idx < 0
-    resolved_hllib = pk_resolve_hllib_repo(left)
-    if resolved_hllib.len == 0
+    hspec = pk_resolve_hllib_spec(left)
+    if hspec == nil
       err.fail("invalid package spec '#{spec}' (expected <hllib>, owner/repo[@tag], ../local_dir, or https://.../pkg.tar.gz)")
       return nil
     end
-    gh_part = resolved_hllib
-    repo_part = left
+    if hspec != nil
+      gh_part = hspec.github
+      sub_part = hspec.subdir
+      repo_part = left
+    end
   else
     err.fail("invalid package spec '#{spec}' (expected <hllib>, owner/repo[@tag], ../local_dir, or https://.../pkg.tar.gz)")
     return nil
@@ -950,14 +1106,14 @@ def parse_add_spec_ex(spec: String, alias_override: String, allow_network: Bool,
   if has_at and ref_part != "latest"
     if pk_is_hex40(ref_part)
       u = manifest.github_archive_url(gh_part, "", ref_part)
-      return DepSpec.new(nm, 1, "", "", u, gh_part, "", ref_part)
+      return DepSpec.new(nm, 1, "", "", u, gh_part, "", ref_part, sub_part)
     end
     if !pk_is_safe_git_ref(ref_part)
       err.fail("invalid version tag or revision '#{ref_part}' for '#{gh_part}'")
       return nil
     end
     u = manifest.github_archive_url(gh_part, ref_part, "")
-    return DepSpec.new(nm, 1, "", "", u, gh_part, ref_part, "")
+    return DepSpec.new(nm, 1, "", "", u, gh_part, ref_part, "", sub_part)
   end
 
   if !allow_network or (os.getenv("HL_PKG_OFFLINE") ?? "") == "1"
@@ -973,12 +1129,12 @@ def parse_add_spec_ex(spec: String, alias_override: String, allow_network: Bool,
   if out_tags.len > 0
     rt = out_tags[0]
     u = manifest.github_archive_url(gh_part, rt, "")
-    return DepSpec.new(nm, 1, "", "", u, gh_part, rt, "")
+    return DepSpec.new(nm, 1, "", "", u, gh_part, rt, "", sub_part)
   end
   if out_revs.len > 0
     rr = out_revs[0]
     u = manifest.github_archive_url(gh_part, "", rr)
-    return DepSpec.new(nm, 1, "", "", u, gh_part, "", rr)
+    return DepSpec.new(nm, 1, "", "", u, gh_part, "", rr, sub_part)
   end
   nil
 end
@@ -1098,7 +1254,7 @@ def cmd_pin(args: Array[String]) -> I32
       if lf_prev.found
         le = lf_prev.find_by_name(d.name)
         if le != nil
-          if le.url != d.url
+          if le.url != d.url or le.subdir != d.subdir
             lf_prev.remove_name(d.name)
             if lf_prev.entries.len == 0
               _ = os.remove_file("h.lock")
@@ -1118,7 +1274,7 @@ def cmd_pin(args: Array[String]) -> I32
 
     names = Array[String].new()
     dirs = Array[String].new()
-    if !resolve_project_dependencies_ex(".", false, false, pin_dev, true, names, dirs, err)
+    if !resolve_project_dependencies_ex(".", false, offline, pin_dev, true, names, dirs, err)
       pk_rollback_manifest(prev_toml, prev_lock_raw)
       emsg = err.msg ?? "failed resolving dependencies"
       os.eputs("hlpkg pin: #{emsg}")
@@ -1672,6 +1828,10 @@ def print_dep_tree_rec(
     if patch != nil
       resolved_dir = patch.local_path
       desc = "patched: #{patch.raw_local_path}"
+      if patch.subdir.len > 0
+        resolved_dir = manifest.mf_join_dir(resolved_dir, patch.subdir)
+        desc = desc + ", subdir: #{patch.subdir}"
+      end
       le_p = lf.find_by_name(d.name)
       if le_p != nil and le_p.sha256.len > 0
         sh = le_p.sha256
@@ -1683,6 +1843,10 @@ def print_dep_tree_rec(
     elsif d.kind == 0
       resolved_dir = d.local_path
       desc = "path: #{d.raw_local_path}"
+      if d.subdir.len > 0
+        resolved_dir = manifest.mf_join_dir(resolved_dir, d.subdir)
+        desc = desc + ", subdir: #{d.subdir}"
+      end
     else
       ri_live: I64 = -1
       ri: Usize = 0
@@ -1694,10 +1858,18 @@ def print_dep_tree_rec(
         ri += 1
       end
       le = lf.find_by_name(d.name)
+      sub_desc = ""
+      if d.subdir.len > 0
+        sub_desc = ", subdir: #{d.subdir}"
+      end
       if ri_live >= 0
         resolved_dir = resolved_dirs[ri_live.to_usize]
         live_sha = ""
-        ok_raw = os.read_file(manifest.mf_join_dir(resolved_dir, ".hl_ok"))
+        ok_dir = resolved_dir
+        if d.subdir.len > 0 and le != nil and le.url == d.url
+          ok_dir = pk_existing_cached_dir(cache_root, d.name, d.url, d.subdir, le.sha256)
+        end
+        ok_raw = os.read_file(manifest.mf_join_dir(ok_dir, ".hl_ok"))
         if ok_raw != nil
           live_sha = manifest.mf_trim(ok_raw)
         elsif le != nil and le.url == d.url
@@ -1708,19 +1880,23 @@ def print_dep_tree_rec(
           if sh.len > 16
             sh = sh.slice(0, 16).to_string
           end
-          desc = "sha256: #{sh}, #{d.url}"
+          desc = "sha256: #{sh}, #{d.url}#{sub_desc}"
         else
-          desc = "#{d.url}"
+          desc = "#{d.url}#{sub_desc}"
         end
       elsif le != nil and le.url == d.url
-        resolved_dir = manifest.cached_pkg_dir(cache_root, d.name, le.sha256)
+        base_cdir = pk_existing_cached_dir(cache_root, d.name, d.url, d.subdir, le.sha256)
+        resolved_dir = base_cdir
+        if d.subdir.len > 0
+          resolved_dir = manifest.mf_join_dir(base_cdir, d.subdir)
+        end
         sh = le.sha256
         if sh.len > 16
           sh = sh.slice(0, 16).to_string
         end
-        desc = "sha256: #{sh}, #{d.url}"
+        desc = "sha256: #{sh}, #{d.url}#{sub_desc}"
       else
-        desc = "unlocked, #{d.url}"
+        desc = "unlocked, #{d.url}#{sub_desc}"
       end
     end
 
@@ -1854,6 +2030,7 @@ def cmd_verify(args: Array[String]) -> I32
   seen_dirs = Array[String].new()
   seen_names = Array[String].new()
   seen_origins = Array[String].new()
+  seen_res_dirs = Array[String].new()
   verified_count: Usize = 0
   queue.push(dclean)
 
@@ -1916,21 +2093,44 @@ def cmd_verify(args: Array[String]) -> I32
       end
 
       if patch != nil
-        if !os.is_dir(patch.local_path)
-          os.eputs("hlpkg verify: [patch] local path missing for '#{d.name}': '#{patch.local_path}'")
+        eff_p = patch.local_path
+        if patch.subdir.len > 0
+          if !manifest.mf_is_safe_subdir(patch.subdir)
+            os.eputs("hlpkg verify: unsafe [patch] subdir for '#{d.name}': '#{patch.subdir}'")
+            return 1
+          end
+          eff_p = manifest.mf_join_dir(eff_p, patch.subdir)
+        end
+        if !os.is_dir(eff_p)
+          os.eputs("hlpkg verify: [patch] local path missing for '#{d.name}': '#{eff_p}'")
           return 1
         end
-        resolved_dir = patch.local_path
+        resolved_dir = eff_p
         dep_origin = "patch:" + pk_canon_path(resolved_dir)
       elsif d.kind == 0
-        if !os.is_dir(d.local_path)
-          os.eputs("hlpkg verify: local path dependency missing for '#{d.name}': '#{d.local_path}'")
+        eff_l = d.local_path
+        if d.subdir.len > 0
+          if !manifest.mf_is_safe_subdir(d.subdir)
+            os.eputs("hlpkg verify: unsafe subdir for '#{d.name}': '#{d.subdir}'")
+            return 1
+          end
+          eff_l = manifest.mf_join_dir(eff_l, d.subdir)
+        end
+        if !os.is_dir(eff_l)
+          os.eputs("hlpkg verify: local path dependency missing for '#{d.name}': '#{eff_l}'")
           return 1
         end
-        resolved_dir = d.local_path
+        resolved_dir = eff_l
         dep_origin = "path:" + pk_canon_path(resolved_dir)
       else
+        if d.subdir.len > 0 and !manifest.mf_is_safe_subdir(d.subdir)
+          os.eputs("hlpkg verify: unsafe subdir for '#{d.name}': '#{d.subdir}'")
+          return 1
+        end
         dep_origin = "url:" + d.url
+        if d.subdir.len > 0
+          dep_origin = dep_origin + "#subdir=" + d.subdir
+        end
         le = lf.find_by_name(d.name)
         if le == nil
           os.eputs("hlpkg verify: h.lock is missing entry for remote dependency '#{d.name}'")
@@ -1941,11 +2141,15 @@ def cmd_verify(args: Array[String]) -> I32
             os.eputs("hlpkg verify: h.lock URL mismatch for '#{d.name}': lockfile has '#{le.url}', h.toml has '#{d.url}'")
             return 1
           end
+          if le.subdir != d.subdir
+            os.eputs("hlpkg verify: h.lock subdir mismatch for '#{d.name}': lockfile has '#{le.subdir}', h.toml has '#{d.subdir}'")
+            return 1
+          end
           if !pk_is_hex64(le.sha256)
             os.eputs("hlpkg verify: invalid SHA-256 digest in h.lock for '#{d.name}': '#{le.sha256}'")
             return 1
           end
-          cdir = manifest.cached_pkg_dir(cache_root, d.name, le.sha256)
+          cdir = pk_existing_cached_dir(cache_root, d.name, d.url, d.subdir, le.sha256)
           if !os.is_dir(cdir)
             os.eputs("hlpkg verify: cached directory missing for '#{d.name}': '#{cdir}'")
             return 1
@@ -1954,7 +2158,15 @@ def cmd_verify(args: Array[String]) -> I32
             os.eputs("hlpkg verify: missing or invalid .hl_ok cache marker for '#{d.name}' in '#{cdir}'")
             return 1
           end
-          resolved_dir = cdir
+          eff_c = cdir
+          if d.subdir.len > 0
+            eff_c = manifest.mf_join_dir(cdir, d.subdir)
+            if !os.is_dir(eff_c)
+              os.eputs("hlpkg verify: cached subdirectory missing for '#{d.name}': '#{eff_c}'")
+              return 1
+            end
+          end
+          resolved_dir = eff_c
         end
       end
 
@@ -1969,12 +2181,15 @@ def cmd_verify(args: Array[String]) -> I32
       end
       if prev_idx >= 0
         if seen_origins[prev_idx.to_usize] != dep_origin
-          os.eputs("hlpkg verify: conflicting dependency sources for '#{d.name}': '#{seen_origins[prev_idx.to_usize]}' vs '#{dep_origin}'")
-          return 1
+          if pk_canon_path(seen_res_dirs[prev_idx.to_usize]) != pk_canon_path(resolved_dir)
+            os.eputs("hlpkg verify: conflicting dependency sources for '#{d.name}': '#{seen_origins[prev_idx.to_usize]}' vs '#{dep_origin}'")
+            return 1
+          end
         end
       else
         seen_names.push(d.name)
         seen_origins.push(dep_origin)
+        seen_res_dirs.push(resolved_dir)
         verified_count += 1
       end
       if resolved_dir.len > 0
@@ -1994,7 +2209,10 @@ def cmd_verify(args: Array[String]) -> I32
       pname = root_mf.patches[pi].name
       le_p = lf.find_by_name(pname)
       if le_p != nil and pk_is_hex64(le_p.sha256)
-        pdir = manifest.cached_pkg_dir(cache_root, pname, le_p.sha256)
+        pdir = pk_existing_cached_dir(cache_root, pname, le_p.url, le_p.subdir, le_p.sha256)
+        if le_p.subdir.len > 0 and manifest.mf_is_safe_subdir(le_p.subdir)
+          pdir = manifest.mf_join_dir(pdir, le_p.subdir)
+        end
         if os.is_dir(pdir)
           mqueue.push(pdir)
         end
@@ -2021,13 +2239,22 @@ def cmd_verify(args: Array[String]) -> I32
           if md.kind == 1
             mle = lf.find_by_name(md.name)
             if mle != nil and pk_is_hex64(mle.sha256)
-              mcdir = manifest.cached_pkg_dir(cache_root, md.name, mle.sha256)
+              mcdir = pk_existing_cached_dir(cache_root, md.name, mle.url, md.subdir, mle.sha256)
+              if md.subdir.len > 0 and manifest.mf_is_safe_subdir(md.subdir)
+                mcdir = manifest.mf_join_dir(mcdir, md.subdir)
+              end
               if os.is_dir(mcdir)
                 mqueue.push(mcdir)
               end
             end
-          elsif os.is_dir(md.local_path)
-            mqueue.push(md.local_path)
+          else
+            ml_dir = md.local_path
+            if md.subdir.len > 0 and manifest.mf_is_safe_subdir(md.subdir)
+              ml_dir = manifest.mf_join_dir(ml_dir, md.subdir)
+            end
+            if os.is_dir(ml_dir)
+              mqueue.push(ml_dir)
+            end
           end
           mdi += 1
         end
@@ -2043,16 +2270,27 @@ def cmd_verify(args: Array[String]) -> I32
       os.eputs("hlpkg verify: invalid SHA-256 digest in h.lock for '#{le.name}': '#{le.sha256}'")
       return 1
     end
+    if le.subdir.len > 0 and !manifest.mf_is_safe_subdir(le.subdir)
+      os.eputs("hlpkg verify: unsafe subdir in h.lock for '#{le.name}': '#{le.subdir}'")
+      return 1
+    end
     is_patched = (root_mf.find_patch(le.name) != nil) or pk_str_in_list(masked_names, le.name)
     if !is_patched and !pk_str_in_list(seen_names, le.name)
       os.eputs("hlpkg verify: orphaned h.lock entry '#{le.name}' is not referenced by h.toml")
       return 1
     end
-    cdir = manifest.cached_pkg_dir(cache_root, le.name, le.sha256)
+    cdir = pk_existing_cached_dir(cache_root, le.name, le.url, le.subdir, le.sha256)
     if !is_patched or os.is_dir(cdir)
       if !pk_is_cached_marker_valid(cdir, le.sha256)
         os.eputs("hlpkg verify: missing or invalid .hl_ok cache marker for h.lock entry '#{le.name}' in '#{cdir}'")
         return 1
+      end
+      if le.subdir.len > 0
+        sdir = manifest.mf_join_dir(cdir, le.subdir)
+        if !os.is_dir(sdir)
+          os.eputs("hlpkg verify: missing cached subdir '#{le.subdir}' for h.lock entry '#{le.name}' in '#{cdir}'")
+          return 1
+        end
       end
     end
     li += 1
@@ -2271,15 +2509,22 @@ def cmd_install(args: Array[String]) -> I32
     d = d_opt
     src_dir = ""
     if d.kind == 0
-      if !os.is_dir(d.local_path)
-        os.eputs("hlpkg install: local package directory not found: '#{d.local_path}'")
+      src_dir = d.local_path
+      if d.subdir.len > 0
+        if !manifest.mf_is_safe_subdir(d.subdir)
+          os.eputs("hlpkg install: unsafe subdirectory '#{d.subdir}'")
+          return 1
+        end
+        src_dir = manifest.mf_join_dir(src_dir, d.subdir)
+      end
+      if !os.is_dir(src_dir)
+        os.eputs("hlpkg install: local package directory not found: '#{src_dir}'")
         return 1
       end
-      src_dir = d.local_path
     else
       cache_root = manifest.detect_pkg_cache_dir()
       got_shas = Array[String].new()
-      cdir = ensure_cached_remote_pkg(cache_root, d.name, d.url, "", offline, got_shas, err)
+      cdir = ensure_cached_remote_pkg_ex(cache_root, d.name, d.url, d.subdir, "", offline, got_shas, err)
       if cdir == nil
         emsg = err.msg ?? "failed fetching remote package '#{spec}'"
         os.eputs("hlpkg install: #{emsg}")
@@ -2287,6 +2532,17 @@ def cmd_install(args: Array[String]) -> I32
       end
       if cdir != nil
         src_dir = cdir
+        if d.subdir.len > 0
+          if !manifest.mf_is_safe_subdir(d.subdir)
+            os.eputs("hlpkg install: unsafe subdirectory '#{d.subdir}'")
+            return 1
+          end
+          src_dir = manifest.mf_join_dir(cdir, d.subdir)
+          if !os.is_dir(src_dir)
+            os.eputs("hlpkg install: subdirectory '#{d.subdir}' not found in '#{cdir}'")
+            return 1
+          end
+        end
       end
     end
 

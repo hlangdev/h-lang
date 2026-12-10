@@ -104,6 +104,7 @@ Key responsibilities:
   - Type inference, literal adaptation, explicit numeric casts, and call/default-argument arity validation
   - Compile-time nil safety, strict `Bool?` rejection on branch/logical ops, `??` and `&.` typing, and flow-sensitive narrowing across `if`/`else`/`unless`/`while`/`and`/`or` and post-early-exit statements
   - `@[nogc]` call-graph and allocation verification
+  - Lexical `with_arena` region lifetime verification (`compiler/region.hln`, interprocedural escape & GC/global boundary checks)
   - `const` immutability and `mut def` lvalue checks
   - `for ... in` range and collection typing, plus operator overloading resolution (including auto-derived `!=` from `==` and `[]`/`[]=` indexing)
   - Exhaustive and non-duplicate `enum` `match` verification

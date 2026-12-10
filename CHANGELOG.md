@@ -2,9 +2,14 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 
-## [Unreleased]
+## [0.4.0-pre] - 2026-12-10
+
+> **Pre-Release on `testing`:** Compiler and tool banners report `0.4.0` (`hlc 0.4.0`, `hlpkg 0.4.0`).
 
 ### Added
+- **Lexical Arena / Region Lifetimes & GC-Boundary Safety (`compiler/region.hln`, `compiler/typecheck.hln`, `SPEC.md`, `tests/arena_region_test.hln`, `scripts/test-all.sh`):**
+  - Added pure-H lexical lifetime checking (`check_regions`) for `with_arena` allocations, derived slices, `StaticArray.as_slice`, struct/enum wrappers, `@ivar` fields, indirect `@[nogc] Fn` calls, globals, and `while`/`for` loop convergence across both GC and `@[nogc]` / `--no-gc` builds without full Rust-style borrow annotations.
+  - Enforces lexical containment and strict GC/global isolation at compile time: rejects returning arena values or handles across `with_arena` boundaries, propagating arena values via `?`, escaping arena references into `class` instances, `Array[T]`, closures, or module globals, storing inner-arena references into outer slots (`Ptr`, fields, or `mut` methods), passing arena pointers to `Heap.free` / `Heap.free_slice`, and escaping loaded pointers from arena-allocated pointer slots.
 - **CPU Topology & SIMD Probing (`std/cpu.hln`, `runtime/hl_runtime.h`, `runtime/hl_os.c`, `runtime/hl_os_win32.c`, `runtime/hl_nogc_rt.c`):**
   - Added `std/cpu` (`CpuVendor`, `CpuidRegs`, `CpuInfo`, `probe`, `logical_count`, `arch`, `os`, `ptr_bits`, `vendor_name`, `vendor_cstr`, `vendor_id`, `simd_width`, and `has_*` helpers; core probing and query functions are `@[nogc]`).
   - Added x86 / x86_64 inline-assembly `cpuid`, `xgetbv`, `rdtsc`, and `pause` probes with `OSXSAVE` + `XCR0` OS-state gating for SSE/AVX/AVX-512 features, alongside `hl_cpu_count` and `hl_cpu_arm_caps` C runtime shims using `getauxval` / `elf_aux_info` on Linux and FreeBSD ARM, `sysctlbyname` on Apple Silicon, `IsProcessorFeaturePresent` on Windows ARM/ARM64, and `sysconf` / `GetActiveProcessorCount` + `GetSystemInfo` for logical processor counts.
@@ -17,8 +22,26 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Added bare `hllibs` package shorthands in `hlpkg pin` and `hlpkg install` for `hlev`, `hlgraphics`, `hlgui`, `hlshaders`, `hltensor`, `hlwin`, `hl-zip` / `hl_zip`, and `hl-zbench` / `hl_zbench` (`buntatoes/<repo>`).
   - Added omitted `@tag` and `@latest` resolution for `hlpkg pin` and `hlpkg install` via GitHub `/releases/latest` redirect header inspection (`pkg_fetch_once_url`) with Git smart HTTP `info/refs?service=git-upload-pack` pkt-line parsing (semver tag ordering and `HEAD` commit SHA fallback) and GitHub slug/ref validation.
   - Added `--offline` to `hlpkg pin` (rejecting omitted `@tag` / `@latest` specs when offline) and `--latest` to `hlpkg update` (updating one or all unpatched GitHub dependencies in `h.toml` and `h.lock` with rollback on failure).
-- **Tests & Bootstrap Snapshots (`tests/cpu_unicode_test.hln`, `tests/pkg_manifest_test.hln`, `.github/workflows/ci.yml`, `scripts/build-win.sh`, `bootstrap/`):**
-  - Added unit tests for `std/cpu`, `std/unicode`, `std/math`, and `hlpkg` shorthand/ref resolution (wiring `tests/cpu_unicode_test.hln` into Windows CI and `scripts/build-win.sh`) and regenerated `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`.
+- **Additional Standard Library Modules (`std/{base64,csv,log,regex,toml,uuid}.hln`, `tests/stdlib_ext_test.hln`):**
+  - Added `std/base64` (`encode`, `encode_url`, `decode`, `decode_url` with `@[nogc]` buffer helpers), `std/csv` (RFC 4180 streaming/slice parsing and encoding), `std/log` (text and JSON logger), `std/uuid` (UUID v4/v7 generation, formatting, and parsing), `std/toml` (TOML parser and serializer), and `std/regex` (NFA/UTF-8 regular expression matcher, search/capture/replace/split with bounded recursion/step guards), expanding `std/` to 42 modules.
+- **`hllibs` Monorepo Subdirectory Resolution (`compiler/{main,manifest,pkg}.hln`, `tools/hl_lsp.hln`, `tests/pkg_manifest_test.hln`):**
+  - Added optional `subdir` metadata and shared archive caching for `hlpkg` dependencies and `hl-lsp` import resolution across the 16-package `hllibs` monorepo shorthands (`hlev`, `hlwin`, `hlgraphics`, `hlgui`, `hlshaders`, `hltensor`, `hl_zip`/`hl-zip`, `hl_zbench`/`hl-zbench`, `hl_crypto`, `hl_cli`, `hl_datetime`, `hl_yaml`, `hl_image`, `hl_sqlite`, `hl_ws`, `hl_linalg`), alongside `--subdir` safety checks and lockfile roundtrip tests.
+- **Documentation, Manual Pages & Website (`wiki/`, `man/`, `site/`):**
+  - Updated `wiki/` guides (`Home.md`, `Getting-Started.md`, `Memory-Model.md`, `Standard-Library.md`, `Compiler-Architecture.md`) and `man/man{1,3,7}/*` manual pages for 42 `std/` modules, the 16-package `hllibs` monorepo, and lexical arena lifetimes.
+  - Ported all 10 `wiki/` guides into static, searchable pages under `site/wiki/`, updated `site/hllib/` catalog data and internal `Docs`/`Wiki` links, and added `site/robots.txt`, `site/sitemap.xml`, `site/site.webmanifest`, multi-size favicons (`>=48x48` PNGs and multi-resolution `favicon.ico`), and `Organization` JSON-LD logo metadata.
+- **Tests, Benchmarks & Bootstrap Snapshots (`tests/cpu_unicode_test.hln`, `tests/pkg_manifest_test.hln`, `tests/arena_region_test.hln`, `tests/stdlib_ext_test.hln`, `BENCHMARKS.md`, `wiki/Benchmarks.md`, `.github/workflows/ci.yml`, `scripts/build-win.sh`, `bootstrap/`):**
+  - Added unit and negative soundness suites covering `std/cpu`, `std/unicode`, `std/math`, `std/{base64,csv,log,uuid,toml,regex}`, `hlpkg` `subdir`/shorthand/latest-ref parsing, and arena lifetimes (87 negative SPEC/soundness cases in `scripts/test-all.sh`), and regenerated `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`.
+  - Updated `BENCHMARKS.md`, `wiki/Benchmarks.md`, `site/index.html`, and `site/wiki/benchmarks/` with `0.4.0` pre-release `hbench` runtime medians (2 passes x 5 runs across 20 workloads) and 10–1,000 unit compile-time scaling measurements on Linux `x86_64` (`AMD Ryzen 9 7950X 16-Core Processor`).
+  - Updated `compiler/main.hln` and `tools/hlpkg.hln` `--version` banners, man pages, packaging scripts, and release workflow defaults to `0.4.0`.
+
+### Changed & Optimized
+- **Arena Runtime Small-Buffer Backing & Geometric Growth (`runtime/{hl_runtime.h,hl_runtime.hln,hl_runtime.c}`, `compiler/{codegen,c_emit}.hln`, `wiki/Memory-Model.md`):**
+  - Added 512-byte stack inline backing (`inline_blk` in `HlArena`) for `with_arena(n)` scopes with `n <= 512` across both LLVM (`--backend llvm`, `--no-gc`) and C (`--backend c`, `--emit-c`) codegen, alongside inline cleanup checks (`__hl_fast_arena_destroy` / C guard) that skip calling `hl_arena_destroy` when no heap spill occurred.
+  - Updated arena overflow allocation across `hl_arena_alloc` and `__hl_nogc_arena_grow` to double block capacity (`2x`, capped at `1 MiB` slabs unless a larger single allocation is requested) instead of repeating fixed `default_block_size` blocks.
+
+### Fixed
+- **V Interop Wrapper Stack Allocation (`tools/hl_bindgen_v.hln`):**
+  - Replaced temporary `with_arena` scratch blocks in generated `?T` and `!T` wrappers with stack zero-initialized locals (`&_hl_val` / `&_hl_err`), avoiding unnecessary arena allocation and satisfying arena return checks for `?voidptr`.
 
 ## [0.3.4] - 2026-12-09
 

@@ -582,47 +582,9 @@ class LspLoader
     if !str.ends_with(imp_path, ".hln")
       w = "#{imp_path}.hln"
     end
-    di: Usize = 0
-    while di < @dep_names.len
-      dn = @dep_names[di]
-      dd = @dep_dirs[di]
-      if imp_path == dn
-        c_lib = "#{dd}/lib.hln"
-        if fs.exists(c_lib)
-          return c_lib
-        end
-        c_slib = "#{dd}/src/lib.hln"
-        if fs.exists(c_slib)
-          return c_slib
-        end
-        c_mod = "#{dd}/#{dn}.hln"
-        if fs.exists(c_mod)
-          return c_mod
-        end
-        c_smod = "#{dd}/src/#{dn}.hln"
-        if fs.exists(c_smod)
-          return c_smod
-        end
-        c_main = "#{dd}/main.hln"
-        if fs.exists(c_main)
-          return c_main
-        end
-        c_smain = "#{dd}/src/main.hln"
-        if fs.exists(c_smain)
-          return c_smain
-        end
-      elsif str.starts_with(imp_path, "#{dn}/")
-        sub = w.slice(dn.len + 1, w.len).to_string
-        c_sub = "#{dd}/#{sub}"
-        if fs.exists(c_sub)
-          return c_sub
-        end
-        c_ssub = "#{dd}/src/#{sub}"
-        if fs.exists(c_ssub)
-          return c_ssub
-        end
-      end
-      di += 1
+    dep_hit = manifest.mf_resolve_dep_import_path(@dep_names, @dep_dirs, imp_path)
+    if dep_hit != nil
+      return dep_hit
     end
     if parent_dir != "."
       c1 = "#{parent_dir}/#{w}"

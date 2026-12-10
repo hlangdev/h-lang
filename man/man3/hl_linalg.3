@@ -1,0 +1,37 @@
+.TH HL_LINALG 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hl_linalg \- @[nogc] C-ABI 2D/3D/4D vectors, matrices, quaternions, and AABB geometry for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIhl_linalg\fR | \fIhllibs\fR
+.PP
+\fBimport "hl_linalg" as la\fR
+.br
+\fBimport "hllibs/hl_linalg" as la\fR
+.SH DESCRIPTION
+.B hl_linalg
+provides \fB@[nogc]\fR \fB@[repr(C)]\fR single-precision (\fBF32\fR) vectors, column-major 4x4 matrices (\fBStaticArray[F32, 16]\fR matching \fBhlgraphics\fR and \fBhlshaders\fR layouts), quaternions, and axis-aligned bounding boxes, alongside double-precision (\fBF64\fR) counterparts in \fBhl_linalg/f64\fR (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). Includes operator overloads (\fB+\fR, \fB\-\fR, \fB*\fR, \fB/\fR, \fB==\fR), OpenGL (\fBmat4_perspective\fR) and Vulkan (\fBmat4_perspective_vk\fR, Y-down clip space with Z in \fI[0, 1]\fR) projections, matrix \fBdeterminant\fR and \fBinverse\fR, quaternion \fBslerp\fR, and \fBAabb\fR intersection/transform helpers.
+.SH MODULES
+.TP
+.B hl_linalg
+Single-precision (\fBF32\fR) \fBVec2\fR, \fBVec3\fR, \fBVec4\fR, \fBMat4\fR, \fBQuat\fR, \fBAabb\fR, constructors (\fBvec2\fR, \fBvec3\fR, \fBvec4\fR, \fBmat4_*\fR, \fBquat_*\fR, \fBaabb_*\fR), and \fB.to_f64()\fR conversions (\fIsrc/lib.hln\fR).
+.TP
+.B hl_linalg/f64
+Double-precision (\fBF64\fR) \fBVec2d\fR, \fBVec3d\fR, \fBVec4d\fR, \fBMat4d\fR, \fBQuatd\fR, \fBAabbd\fR, and constructors (\fBmat4d_*\fR, \fBquatd_from_axis_angle\fR) (\fIsrc/f64.hln\fR).
+.SH INSTALL
+Pin as a dependency inside an H project (accepts \fBhl_linalg\fR or \fBhl\-linalg\fR):
+.PP
+.RS
+hlpkg pin hl_linalg
+.br
+hlpkg sync \-\-locked
+.RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_linalg"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_linalg\fR).
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlgraphics (3),
+.BR hlshaders (3),
+.BR hlpkg (1)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

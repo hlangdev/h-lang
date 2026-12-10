@@ -3,12 +3,14 @@
 hlgraphics \- 2D rendering, typography, and GPU graphics library for H
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hlgraphics@v0.1.0\fR
+\fIhlgraphics\fR | \fIhllibs\fR
 .PP
-.B import "hlgraphics/canvas"
+\fBimport "hlgraphics/canvas"\fR
+.br
+\fBimport "hllibs/hlgraphics/canvas"\fR
 .SH DESCRIPTION
 .B hlgraphics
-provides an \fB@[nogc]\fR ARGB8888 software canvas with SDF shapes, gradients, shadows, FreeType text rasterization (plus a built-in 8x8 fallback bitmap font), 3D projection helpers, and dynamic Vulkan WSI/device capability probing with AMD, NVIDIA, and Intel quirk profiles (MIT license).
+provides an \fB@[nogc]\fR ARGB8888 software canvas with SDF shapes, gradients, shadows, FreeType text rasterization (plus a built-in 8x8 fallback bitmap font), 3D projection helpers, and dynamic Vulkan WSI/device capability probing with AMD, NVIDIA, and Intel quirk profiles (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). Software canvas rendering works standalone; optional font and GPU backends dynamically load \fIlibfreetype.so.6\fR and \fIlibvulkan.so.1\fR at runtime.
 .SH MODULES
 .TP
 .B hlgraphics
@@ -35,10 +37,12 @@ Dynamic \fIlibvulkan.so.1\fR probe and AMD / NVIDIA / Intel WSI quirk classifica
 In a project initialized with \fBhlpkg seed\fR:
 .PP
 .RS
-hlpkg pin buntatoes/hlgraphics@v0.1.0
+hlpkg pin hlgraphics
 .br
 hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hlgraphics/canvas"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hlgraphics\fR).
 .SH SEE ALSO
 .BR hllibs (3),
 .BR hlwin (3),

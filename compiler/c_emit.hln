@@ -1060,7 +1060,7 @@ class CEmitter
         break
       end
       if ci.is_arena
-        self.emit_line("hl_arena_destroy(#{ci.arena_var});")
+        self.emit_line("if (#{ci.arena_var} && (!#{ci.arena_var}->inline_blk || #{ci.arena_var}->current != #{ci.arena_var}->inline_blk)) hl_arena_destroy(#{ci.arena_var});")
       else
         dex = ci.defer_expr
         if dex != nil
@@ -1086,7 +1086,7 @@ class CEmitter
       _ = @cleanups.pop
       if !was_term
         if ci.is_arena
-          self.emit_line("hl_arena_destroy(#{ci.arena_var});")
+          self.emit_line("if (#{ci.arena_var} && (!#{ci.arena_var}->inline_blk || #{ci.arena_var}->current != #{ci.arena_var}->inline_blk)) hl_arena_destroy(#{ci.arena_var});")
         else
           dex = ci.defer_expr
           if dex != nil
@@ -1742,7 +1742,21 @@ class CEmitter
         sc = self.coerce_cval(sv, ast.type_simple(TypeKind.usize_t), st.line)
         aname = self.fresh("_arena_")
         self.emit_line("{")
-        self.emit_line("HlArena *#{aname} = hl_arena_create(#{sc.expr});")
+        self.emit_line("size_t #{aname}_sz = #{sc.expr};")
+        self.emit_line("HlArena #{aname}_stk;")
+        self.emit_line("HlArenaInline512 #{aname}_buf;")
+        self.emit_line("HlArena *#{aname};")
+        self.emit_line("if (#{aname}_sz <= 512) {")
+        self.emit_line("  #{aname}_buf.blk.prev = NULL;")
+        self.emit_line("  #{aname}_buf.blk.cap = 512;")
+        self.emit_line("  #{aname}_buf.blk.used = 0;")
+        self.emit_line("  #{aname}_stk.current = &#{aname}_buf.blk;")
+        self.emit_line("  #{aname}_stk.default_block_size = 2048;")
+        self.emit_line("  #{aname}_stk.inline_blk = &#{aname}_buf.blk;")
+        self.emit_line("  #{aname} = &#{aname}_stk;")
+        self.emit_line("} else {")
+        self.emit_line("  #{aname} = hl_arena_create(#{aname}_sz);")
+        self.emit_line("}")
         saved_len = @locals.len
         @scope_depth += 1
         @locals.push(CLocal.new(st.name, aname, ast.type_simple(TypeKind.arena_t), nil))
@@ -3875,12 +3889,16 @@ class CEmitter
       hdr.push("static inline bool hl_str_eq_len(uint8_t *a_ptr, size_t a_len, uint8_t *b_ptr, size_t b_len) { if (a_len != b_len) return false; size_t i = 0; while (i < a_len) { if (a_ptr[i] != b_ptr[i]) return false; i++; } return true; }\n")
       hdr.push("static inline int32_t hl_puts(uint8_t *cstr) { if (!cstr) return 0; return (int32_t)puts((const char *)cstr); }\n")
       hdr.push("static inline int32_t hl_puts_len(uint8_t *ptr, size_t len) { if (ptr && len > 0) fwrite(ptr, 1, len, stdout); fputc('\\n', stdout); return 0; }\n")
-      hdr.push("typedef struct HlArenaBlk { struct HlArenaBlk *prev; size_t cap; size_t used; } HlArenaBlk;\n")
-      hdr.push("struct HlArena { HlArenaBlk *cur; };\n")
-      hdr.push("static inline HlArena *hl_arena_create(size_t initial_cap) { size_t cap = initial_cap < 256 ? 256 : initial_cap; if (cap > SIZE_MAX - sizeof(HlArenaBlk)) abort(); HlArena *a = (HlArena *)malloc(sizeof(HlArena)); if (!a) abort(); HlArenaBlk *b = (HlArenaBlk *)malloc(sizeof(HlArenaBlk) + cap); if (!b) abort(); b->prev = NULL; b->cap = cap; b->used = 0; a->cur = b; return a; }\n")
-      hdr.push("static inline void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) { size_t sz = size == 0 ? 1 : size; size_t al = align == 0 ? 1 : align; HlArenaBlk *b = arena->cur; size_t base = (size_t)((uint8_t *)b + sizeof(HlArenaBlk)); size_t cur = base + b->used; size_t rem_al = cur & (al - 1); size_t pad = rem_al == 0 ? 0 : (al - rem_al); size_t avail = b->used <= b->cap ? (b->cap - b->used) : 0; if (pad <= avail && sz <= avail - pad) { size_t aligned = cur + pad; b->used = b->used + pad + sz; memset((void *)aligned, 0, sz); return (void *)aligned; } if (sz > SIZE_MAX - al) abort(); size_t need = sz + al; size_t cap = need > 4096 ? need : 4096; if (cap > SIZE_MAX - sizeof(HlArenaBlk)) abort(); HlArenaBlk *nb = (HlArenaBlk *)malloc(sizeof(HlArenaBlk) + cap); if (!nb) abort(); nb->prev = b; nb->cap = cap; nb->used = 0; arena->cur = nb; base = (size_t)((uint8_t *)nb + sizeof(HlArenaBlk)); size_t rem2 = base & (al - 1); size_t pad2 = rem2 == 0 ? 0 : (al - rem2); if (pad2 > cap || sz > cap - pad2) abort(); size_t aligned = base + pad2; nb->used = pad2 + sz; memset((void *)aligned, 0, sz); return (void *)aligned; }\n")
-      hdr.push("static inline void hl_arena_destroy(HlArena *arena) { if (!arena) return; HlArenaBlk *b = arena->cur; while (b) { HlArenaBlk *p = b->prev; free(b); b = p; } free(arena); }\n\n")
+      hdr.push("typedef struct HlArenaBlock { struct HlArenaBlock *prev; size_t cap; size_t used; } HlArenaBlock;\n")
+      hdr.push("struct HlArena { HlArenaBlock *current; size_t default_block_size; HlArenaBlock *inline_blk; };\n")
+      hdr.push("typedef struct HlArenaInline512 { HlArenaBlock blk; size_t data[512 / sizeof(size_t)]; } HlArenaInline512;\n")
+      hdr.push("static inline HlArena *hl_arena_create(size_t initial_cap) { size_t cap = initial_cap < 256 ? 4096 : initial_cap; if (cap > SIZE_MAX - sizeof(HlArenaBlock)) abort(); HlArena *a = (HlArena *)malloc(sizeof(HlArena)); if (!a) abort(); HlArenaBlock *b = (HlArenaBlock *)malloc(sizeof(HlArenaBlock) + cap); if (!b) abort(); b->prev = NULL; b->cap = cap; b->used = 0; a->current = b; a->default_block_size = cap; a->inline_blk = NULL; return a; }\n")
+      hdr.push("static inline void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) { size_t sz = size == 0 ? 1 : size; size_t al = align == 0 ? 8 : align; HlArenaBlock *b = arena->current; size_t base = (size_t)((uint8_t *)b + sizeof(HlArenaBlock)); size_t cur = base + b->used; size_t rem_al = cur & (al - 1); size_t pad = rem_al == 0 ? 0 : (al - rem_al); size_t avail = b->used <= b->cap ? (b->cap - b->used) : 0; if (pad <= avail && sz <= avail - pad) { size_t aligned = cur + pad; b->used = b->used + pad + sz; memset((void *)aligned, 0, sz); return (void *)aligned; } if (sz > SIZE_MAX - al) abort(); size_t need = sz + al; size_t def_cap = arena->default_block_size < 256 ? 256 : arena->default_block_size; size_t next_cap = need > def_cap ? need : def_cap; if (def_cap <= 524288) { arena->default_block_size = def_cap * 2; } else if (def_cap < 1048576) { arena->default_block_size = 1048576; } if (next_cap > SIZE_MAX - sizeof(HlArenaBlock)) abort(); HlArenaBlock *nb = (HlArenaBlock *)malloc(sizeof(HlArenaBlock) + next_cap); if (!nb) abort(); nb->prev = b; nb->cap = next_cap; nb->used = 0; arena->current = nb; base = (size_t)((uint8_t *)nb + sizeof(HlArenaBlock)); size_t rem2 = base & (al - 1); size_t pad2 = rem2 == 0 ? 0 : (al - rem2); if (pad2 > next_cap || sz > next_cap - pad2) abort(); size_t aligned = base + pad2; nb->used = pad2 + sz; memset((void *)aligned, 0, sz); return (void *)aligned; }\n")
+      hdr.push("static inline void hl_arena_destroy(HlArena *arena) { if (!arena) return; HlArenaBlock *inl = arena->inline_blk; HlArenaBlock *b = arena->current; while (b) { HlArenaBlock *p = b->prev; if (b != inl) free(b); b = p; } if (!inl) free(arena); }\n\n")
     else
+      hdr.push("typedef struct HlArenaBlock { struct HlArenaBlock *prev; size_t cap; size_t used; } HlArenaBlock;\n")
+      hdr.push("struct HlArena { HlArenaBlock *current; size_t default_block_size; HlArenaBlock *inline_blk; };\n")
+      hdr.push("typedef struct HlArenaInline512 { HlArenaBlock blk; size_t data[512 / sizeof(size_t)]; } HlArenaInline512;\n")
       hdr.push("extern void hl_init_args(int32_t argc, char **argv);\n")
       hdr.push("extern void *hl_gc_alloc(size_t size);\n")
       hdr.push("extern void *hl_gc_alloc_atomic(size_t size);\n")

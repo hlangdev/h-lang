@@ -1976,7 +1976,7 @@ class Codegen
     sz = llvm_c.get_param(fn_v, 1)
     al = llvm_c.get_param(fn_v, 2)
 
-    ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty].as_slice.ptr, 2, 0)
+    ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
     blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 3, 0)
     blk_hdr_sz = self.ll_size_of_usize(blk_st)
     cur_p = llvm_c.build_struct_gep2(@builder, ar_st, ar, 0, "curp")
@@ -1984,10 +1984,12 @@ class Codegen
     old_blk = llvm_c.build_load2(@builder, @ptr_ty, cur_p, "oblk")
     def_cap = llvm_c.build_load2(@builder, @usize_ll_ty, def_p, "dcap")
 
+    is_tiny_def = llvm_c.build_icmp(@builder, 36, def_cap, llvm_c.const_int(@usize_ll_ty, 256, 0), "tdc")
+    eff_def = llvm_c.build_select(@builder, is_tiny_def, llvm_c.const_int(@usize_ll_ty, 256, 0), def_cap, "edef")
     need_cap = llvm_c.build_add(@builder, sz, al, "ncap")
     ov1 = llvm_c.build_icmp(@builder, 36, need_cap, sz, "ov1")
-    use_need = llvm_c.build_icmp(@builder, 34, need_cap, def_cap, "und")
-    next_cap = llvm_c.build_select(@builder, use_need, need_cap, def_cap, "nxcap")
+    use_need = llvm_c.build_icmp(@builder, 34, need_cap, eff_def, "und")
+    next_cap = llvm_c.build_select(@builder, use_need, need_cap, eff_def, "nxcap")
     alloc_bytes = llvm_c.build_add(@builder, blk_hdr_sz, next_cap, "ab")
     ov2 = llvm_c.build_icmp(@builder, 36, alloc_bytes, next_cap, "ov2")
     any_ov = llvm_c.build_or(@builder, ov1, ov2, "aov")
@@ -1996,6 +1998,12 @@ class Codegen
     _ = llvm_c.build_cond_br(@builder, any_ov, tb, chk_ok_b)
 
     llvm_c.position_at_end(@builder, chk_ok_b)
+    can_dbl = llvm_c.build_icmp(@builder, 37, eff_def, llvm_c.const_int(@usize_ll_ty, 524288, 0), "cdbl")
+    dbl_cap = llvm_c.build_shl(@builder, eff_def, llvm_c.const_int(@usize_ll_ty, 1, 0), "dblc")
+    lt_max = llvm_c.build_icmp(@builder, 36, eff_def, llvm_c.const_int(@usize_ll_ty, 1048576, 0), "ltmx")
+    cap_sel = llvm_c.build_select(@builder, lt_max, llvm_c.const_int(@usize_ll_ty, 1048576, 0), eff_def, "csel")
+    grown_def = llvm_c.build_select(@builder, can_dbl, dbl_cap, cap_sel, "gdef")
+    _ = llvm_c.build_store(@builder, grown_def, def_p)
     ma_fn = self.declare_c_helper("malloc", [@usize_ll_ty], @ptr_ty, 0)
     ma_ty = mk_fn_ty(@ptr_ty, [@usize_ll_ty], 0)
     nblk = mk_call(@builder, ma_ty, ma_fn, [alloc_bytes], "nblk")
@@ -2027,6 +2035,72 @@ class Codegen
     _ = mk_call(@builder, ms_ty, ms_fn, [out_p, llvm_c.const_int(@i32_ty, 0, 0), sz], "")
     _ = llvm_c.build_ret(@builder, out_p)
 
+    llvm_c.position_at_end(@builder, saved_bb)
+    fn_v
+  end
+
+  def ensure_nogc_arena_destroy_fn() -> Ptr[Void]
+    ex = llvm_c.get_named_function(@mod, "__hl_nogc_arena_destroy")
+    if ex != nil
+      return ex
+    end
+    saved_bb = llvm_c.get_insert_block(@builder)
+    self.clear_debug_loc()
+    ft = mk_fn_ty(@void_ty, [@ptr_ty], 0)
+    fn_v = llvm_c.add_function(@mod, "__hl_nogc_arena_destroy", ft)
+    llvm_c.set_linkage(fn_v, 8)
+    self.add_fn_attr(fn_v, "noinline")
+    self.add_fn_attr(fn_v, "cold")
+
+    eb = llvm_c.append_bb(@ctx, fn_v, "entry")
+    init_b = llvm_c.append_bb(@ctx, fn_v, "init")
+    lb = llvm_c.append_bb(@ctx, fn_v, "loop")
+    bb_body = llvm_c.append_bb(@ctx, fn_v, "body")
+    free_blk_b = llvm_c.append_bb(@ctx, fn_v, "freeblk")
+    after_b = llvm_c.append_bb(@ctx, fn_v, "after")
+    free_ar_b = llvm_c.append_bb(@ctx, fn_v, "freear")
+    db = llvm_c.append_bb(@ctx, fn_v, "done")
+
+    llvm_c.position_at_end(@builder, eb)
+    ar = llvm_c.get_param(fn_v, 0)
+    is_null_ar = llvm_c.build_is_null(@builder, ar, "nular")
+    _ = llvm_c.build_cond_br(@builder, is_null_ar, db, init_b)
+
+    llvm_c.position_at_end(@builder, init_b)
+    ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
+    cur_slot = llvm_c.build_alloca(@builder, @ptr_ty, "cur")
+    h0 = llvm_c.build_load2(@builder, @ptr_ty, llvm_c.build_struct_gep2(@builder, ar_st, ar, 0, "cp"), "h0")
+    inl = llvm_c.build_load2(@builder, @ptr_ty, llvm_c.build_struct_gep2(@builder, ar_st, ar, 2, "ip"), "inl")
+    _ = llvm_c.build_store(@builder, h0, cur_slot)
+    _ = llvm_c.build_br(@builder, lb)
+
+    llvm_c.position_at_end(@builder, lb)
+    cv = llvm_c.build_load2(@builder, @ptr_ty, cur_slot, "cv")
+    has_b = llvm_c.build_is_not_null(@builder, cv, "hb")
+    _ = llvm_c.build_cond_br(@builder, has_b, bb_body, after_b)
+
+    llvm_c.position_at_end(@builder, bb_body)
+    prv = llvm_c.build_load2(@builder, @ptr_ty, cv, "prv")
+    _ = llvm_c.build_store(@builder, prv, cur_slot)
+    is_inl = llvm_c.build_icmp(@builder, 32, cv, inl, "isinl")
+    _ = llvm_c.build_cond_br(@builder, is_inl, lb, free_blk_b)
+
+    fr_fn = self.declare_c_helper("free", [@ptr_ty], @void_ty, 0)
+    fr_ty = mk_fn_ty(@void_ty, [@ptr_ty], 0)
+    llvm_c.position_at_end(@builder, free_blk_b)
+    _ = mk_call(@builder, fr_ty, fr_fn, [cv], "")
+    _ = llvm_c.build_br(@builder, lb)
+
+    llvm_c.position_at_end(@builder, after_b)
+    inl_null = llvm_c.build_is_null(@builder, inl, "inln")
+    _ = llvm_c.build_cond_br(@builder, inl_null, free_ar_b, db)
+
+    llvm_c.position_at_end(@builder, free_ar_b)
+    _ = mk_call(@builder, fr_ty, fr_fn, [ar], "")
+    _ = llvm_c.build_br(@builder, db)
+
+    llvm_c.position_at_end(@builder, db)
+    _ = llvm_c.build_ret_void(@builder)
     llvm_c.position_at_end(@builder, saved_bb)
     fn_v
   end
@@ -2188,6 +2262,55 @@ class Codegen
 
       llvm_c.position_at_end(@builder, saved_bb2)
       fe = FnEntry.new(-1, name, "__hl_fast_arena_alloc", fn_v, ft, Array[TypeRef].new(), pv_t, true, false, false, true, false, nil, nil)
+      @rt_fns.push(fe)
+      return fe
+    end
+
+    if name == "hl_arena_destroy"
+      slow_fn = @void_ty
+      if @no_gc_mode
+        slow_fn = self.ensure_nogc_arena_destroy_fn()
+      else
+        slow_fn = self.declare_c_helper("hl_arena_destroy", [@ptr_ty], @void_ty, 0)
+      end
+      saved_bb3 = llvm_c.get_insert_block(@builder)
+      self.clear_debug_loc()
+      ft = mk_fn_ty(@void_ty, [@ptr_ty], 0)
+      fn_v = llvm_c.add_function(@mod, "__hl_fast_arena_destroy", ft)
+      llvm_c.set_linkage(fn_v, 8)
+      self.add_fn_attr(fn_v, "alwaysinline")
+
+      eb = llvm_c.append_bb(@ctx, fn_v, "entry")
+      chk_inl_b = llvm_c.append_bb(@ctx, fn_v, "chkinl")
+      chk_cur_b = llvm_c.append_bb(@ctx, fn_v, "chkcur")
+      fast_b = llvm_c.append_bb(@ctx, fn_v, "fast")
+      slow_b = llvm_c.append_bb(@ctx, fn_v, "slow")
+
+      llvm_c.position_at_end(@builder, eb)
+      ar = llvm_c.get_param(fn_v, 0)
+      is_nul = llvm_c.build_is_null(@builder, ar, "nul")
+      _ = llvm_c.build_cond_br(@builder, is_nul, fast_b, chk_inl_b)
+
+      llvm_c.position_at_end(@builder, chk_inl_b)
+      ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
+      inl = llvm_c.build_load2(@builder, @ptr_ty, llvm_c.build_struct_gep2(@builder, ar_st, ar, 2, "ip"), "inl")
+      has_inl = llvm_c.build_is_not_null(@builder, inl, "hinl")
+      _ = llvm_c.build_cond_br(@builder, has_inl, chk_cur_b, slow_b)
+
+      llvm_c.position_at_end(@builder, chk_cur_b)
+      cur = llvm_c.build_load2(@builder, @ptr_ty, llvm_c.build_struct_gep2(@builder, ar_st, ar, 0, "cp"), "cur")
+      same = llvm_c.build_icmp(@builder, 32, cur, inl, "same")
+      _ = llvm_c.build_cond_br(@builder, same, fast_b, slow_b)
+
+      llvm_c.position_at_end(@builder, fast_b)
+      _ = llvm_c.build_ret_void(@builder)
+
+      llvm_c.position_at_end(@builder, slow_b)
+      _ = mk_call(@builder, ft, slow_fn, [ar], "")
+      _ = llvm_c.build_ret_void(@builder)
+
+      llvm_c.position_at_end(@builder, saved_bb3)
+      fe = FnEntry.new(-1, name, "__hl_fast_arena_destroy", fn_v, ft, Array[TypeRef].new(), v_t, true, false, false, true, false, nil, nil)
       @rt_fns.push(fe)
       return fe
     end
@@ -2383,7 +2506,7 @@ class Codegen
     end
 
     if name == "hl_arena_create"
-      # HlArena: { ptr current_block, usize default_block_size }, HlArenaBlock: { ptr prev, usize cap, usize used } + payload
+      # HlArena: { ptr current_block, usize default_block_size, ptr inline_blk }, HlArenaBlock: { ptr prev, usize cap, usize used } + payload
       ft = mk_fn_ty(@ptr_ty, [@usize_ll_ty], 0)
       fn_v = llvm_c.add_function(@mod, "__hl_nogc_arena_create", ft)
       llvm_c.set_linkage(fn_v, 8)
@@ -2395,7 +2518,7 @@ class Codegen
       ge256 = llvm_c.build_icmp(@builder, 35, init_cap, llvm_c.const_int(@usize_ll_ty, 256, 0), "ge256")
       cap = llvm_c.build_select(@builder, ge256, init_cap, llvm_c.const_int(@usize_ll_ty, 4096, 0), "cap")
 
-      ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty].as_slice.ptr, 2, 0)
+      ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
       blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 3, 0)
       ar_hdr_sz = self.ll_size_of_usize(ar_st)
       blk_hdr_sz = self.ll_size_of_usize(blk_st)
@@ -2423,6 +2546,7 @@ class Codegen
 
       _ = llvm_c.build_store(@builder, blk, llvm_c.build_struct_gep2(@builder, ar_st, ar, 0, "ac"))
       _ = llvm_c.build_store(@builder, cap, llvm_c.build_struct_gep2(@builder, ar_st, ar, 1, "ad"))
+      _ = llvm_c.build_store(@builder, llvm_c.const_null(@ptr_ty), llvm_c.build_struct_gep2(@builder, ar_st, ar, 2, "ai"))
       _ = llvm_c.build_ret(@builder, ar)
       llvm_c.position_at_end(@builder, saved_bb)
       fe = FnEntry.new(-1, name, "__hl_nogc_arena_create", fn_v, ft, Array[TypeRef].new(), ast.type_simple(TypeKind.arena_t), true, false, false, true, false, nil, nil)
@@ -2431,33 +2555,8 @@ class Codegen
     end
 
     if name == "hl_arena_destroy"
+      fn_v = self.ensure_nogc_arena_destroy_fn()
       ft = mk_fn_ty(@void_ty, [@ptr_ty], 0)
-      fn_v = llvm_c.add_function(@mod, "__hl_nogc_arena_destroy", ft)
-      llvm_c.set_linkage(fn_v, 8)
-      eb = llvm_c.append_bb(@ctx, fn_v, "entry")
-      lb = llvm_c.append_bb(@ctx, fn_v, "loop")
-      bb_body = llvm_c.append_bb(@ctx, fn_v, "body")
-      db = llvm_c.append_bb(@ctx, fn_v, "done")
-      llvm_c.position_at_end(@builder, eb)
-      ar = llvm_c.get_param(fn_v, 0)
-      cur_slot = llvm_c.build_alloca(@builder, @ptr_ty, "cur")
-      h0 = llvm_c.build_load2(@builder, @ptr_ty, ar, "h0")
-      _ = llvm_c.build_store(@builder, h0, cur_slot)
-      _ = llvm_c.build_br(@builder, lb)
-      llvm_c.position_at_end(@builder, lb)
-      cv = llvm_c.build_load2(@builder, @ptr_ty, cur_slot, "cv")
-      has_b = llvm_c.build_is_not_null(@builder, cv, "hb")
-      _ = llvm_c.build_cond_br(@builder, has_b, bb_body, db)
-      llvm_c.position_at_end(@builder, bb_body)
-      prv = llvm_c.build_load2(@builder, @ptr_ty, cv, "prv")
-      _ = llvm_c.build_store(@builder, prv, cur_slot)
-      fr_fn = self.declare_c_helper("free", [@ptr_ty], @void_ty, 0)
-      fr_ty = mk_fn_ty(@void_ty, [@ptr_ty], 0)
-      _ = mk_call(@builder, fr_ty, fr_fn, [cv], "")
-      _ = llvm_c.build_br(@builder, lb)
-      llvm_c.position_at_end(@builder, db)
-      _ = mk_call(@builder, fr_ty, fr_fn, [ar], "")
-      _ = llvm_c.build_ret_void(@builder)
       llvm_c.position_at_end(@builder, saved_bb)
       fe = FnEntry.new(-1, name, "__hl_nogc_arena_destroy", fn_v, ft, Array[TypeRef].new(), v_t, true, false, false, true, false, nil, nil)
       @rt_fns.push(fe)
@@ -3498,7 +3597,6 @@ class Codegen
     self.declare_rt("hl_array_push_slot_atomic", [@ptr_ty, @usize_ll_ty], @ptr_ty, pv_t)
     self.declare_rt("hl_array_pop_slot", [@ptr_ty, @usize_ll_ty], @ptr_ty, pv_t)
     self.declare_rt("hl_arena_create", [@usize_ll_ty], @ptr_ty, ast.type_simple(TypeKind.arena_t))
-    self.declare_rt("hl_arena_destroy", [@ptr_ty], @void_ty, v_t)
     self.declare_rt("hl_puts", [@ptr_ty], @i32_ty, i32_t)
     self.declare_rt("hl_puts_len", [@ptr_ty, @usize_ll_ty], @i32_ty, i32_t)
     self.declare_rt("hl_str_concat_len", [@ptr_ty, @usize_ll_ty, @ptr_ty, @usize_ll_ty, @ptr_ty], @ptr_ty, pu8_t)
@@ -6326,24 +6424,58 @@ class Codegen
       if sz_ex != nil
         sv = self.emit_expr_expected(sz_ex, ast.type_simple(TypeKind.usize_t))
         sz_ll = self.coerce_to_usize(sv)
+        ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
+        blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 3, 0)
+        inline_words: U64 = 64
+        if @target_info.ptr_bits == 32
+          inline_words = 128
+        end
+        stk_blk_st = llvm_c.struct_type(@ctx, [blk_st, llvm_c.array_type2(@usize_ll_ty, inline_words)].as_slice.ptr, 2, 0)
+        ar_stk = self.emit_alloca(ar_st, "#{st.name}_stk")
+        blk_stk = self.emit_alloca(stk_blk_st, "#{st.name}_buf")
+        llvm_c.set_alignment(blk_stk, 16)
+        aslot = self.emit_alloca(@ptr_ty, st.name)
+
+        is_small = llvm_c.build_icmp(@builder, 37, sz_ll, llvm_c.const_int(@usize_ll_ty, 512, 0), "asmall")
+        stk_bb = llvm_c.append_bb(@ctx, @cur_fn, "arena.stk")
+        heap_bb = llvm_c.append_bb(@ctx, @cur_fn, "arena.heap")
+        cont_bb = llvm_c.append_bb(@ctx, @cur_fn, "arena.body")
+        _ = llvm_c.build_cond_br(@builder, is_small, stk_bb, heap_bb)
+
+        llvm_c.position_at_end(@builder, stk_bb)
+        blk_p = llvm_c.build_struct_gep2(@builder, stk_blk_st, blk_stk, 0, "blkp")
+        _ = llvm_c.build_store(@builder, llvm_c.const_null(@ptr_ty), llvm_c.build_struct_gep2(@builder, blk_st, blk_p, 0, "bp"))
+        _ = llvm_c.build_store(@builder, llvm_c.const_int(@usize_ll_ty, 512, 0), llvm_c.build_struct_gep2(@builder, blk_st, blk_p, 1, "bc"))
+        _ = llvm_c.build_store(@builder, llvm_c.const_int(@usize_ll_ty, 0, 0), llvm_c.build_struct_gep2(@builder, blk_st, blk_p, 2, "bu"))
+        _ = llvm_c.build_store(@builder, blk_p, llvm_c.build_struct_gep2(@builder, ar_st, ar_stk, 0, "ac"))
+        _ = llvm_c.build_store(@builder, llvm_c.const_int(@usize_ll_ty, 2048, 0), llvm_c.build_struct_gep2(@builder, ar_st, ar_stk, 1, "ad"))
+        _ = llvm_c.build_store(@builder, blk_p, llvm_c.build_struct_gep2(@builder, ar_st, ar_stk, 2, "ai"))
+        _ = llvm_c.build_store(@builder, ar_stk, aslot)
+        _ = llvm_c.build_br(@builder, cont_bb)
+
+        llvm_c.position_at_end(@builder, heap_bb)
         fc = self.find_rt_fn("hl_arena_create")
         if fc != nil
           ap = mk_call(@builder, fc.ll_ty, fc.ll_fn, [sz_ll], "arena")
-          aslot = self.emit_alloca(@ptr_ty, st.name)
           _ = llvm_c.build_store(@builder, ap, aslot)
-          saved_len = @locals.len
-          @scope_depth += 1
-          my_depth = @scope_depth
-          @locals.push(LocalVar.new(st.name, ast.type_simple(TypeKind.arena_t), aslot, true, nil))
-          @cleanups.push(CleanupItem.new(true, aslot, nil, my_depth))
+        else
+          _ = llvm_c.build_store(@builder, llvm_c.const_null(@ptr_ty), aslot)
+        end
+        _ = llvm_c.build_br(@builder, cont_bb)
 
-          self.emit_stmt_list(st.then_body, false)
+        llvm_c.position_at_end(@builder, cont_bb)
+        saved_len = @locals.len
+        @scope_depth += 1
+        my_depth = @scope_depth
+        @locals.push(LocalVar.new(st.name, ast.type_simple(TypeKind.arena_t), aslot, true, nil))
+        @cleanups.push(CleanupItem.new(true, aslot, nil, my_depth))
 
-          self.pop_and_emit_cleanups(my_depth)
-          @scope_depth -= 1
-          while @locals.len > saved_len
-            _ = @locals.pop
-          end
+        self.emit_stmt_list(st.then_body, false)
+
+        self.pop_and_emit_cleanups(my_depth)
+        @scope_depth -= 1
+        while @locals.len > saved_len
+          _ = @locals.pop
         end
       end
 

@@ -1,0 +1,258 @@
+# Base64 encoding and decoding (RFC 4648 standard and base64url).
+
+import result
+
+@[nogc]
+def encode_sextet(v: U8, url_safe: Bool) -> U8
+  x = v & 0x3F
+  if x < 26
+    return 'A' + x
+  elsif x < 52
+    return 'a' + (x - 26)
+  elsif x < 62
+    return '0' + (x - 52)
+  elsif x == 62
+    if url_safe
+      return '-'
+    end
+    return '+'
+  end
+  if url_safe
+    return '_'
+  end
+  '/'
+end
+
+@[nogc]
+def decode_sextet(c: U8, url_safe: Bool) -> I32
+  if c >= 'A' and c <= 'Z'
+    return (c - 'A').to_i32
+  end
+  if c >= 'a' and c <= 'z'
+    return (c - 'a').to_i32 + 26
+  end
+  if c >= '0' and c <= '9'
+    return (c - '0').to_i32 + 52
+  end
+  if url_safe
+    if c == '-'
+      return 62
+    end
+    if c == '_'
+      return 63
+    end
+    return -1
+  end
+  if c == '+'
+    return 62
+  end
+  if c == '/'
+    return 63
+  end
+  -1
+end
+
+@[nogc]
+def encoded_len(raw_len: Usize, padded: Bool = true) -> Usize
+  if raw_len == 0
+    return 0
+  end
+  full = raw_len / 3
+  rem = raw_len % 3
+  if rem == 0
+    return full * 4
+  end
+  if padded
+    return (full + 1) * 4
+  end
+  full * 4 + rem + 1
+end
+
+@[nogc]
+def decoded_max_len(enc_len: Usize) -> Usize
+  ((enc_len + 3) / 4) * 3
+end
+
+@[nogc]
+def encode_buf(data: Slice[U8], out: Slice[U8], url_safe: Bool = false, padded: Bool = true) -> Result[Usize, String]
+  need = encoded_len(data.len, padded)
+  if out.len < need
+    return Result[Usize, String].err("base64 destination buffer too small")
+  end
+  if data.len == 0
+    return Result[Usize, String].ok(0)
+  end
+  i: Usize = 0
+  o: Usize = 0
+  while i + 3 <= data.len
+    b0 = data[i]
+    b1 = data[i + 1]
+    b2 = data[i + 2]
+    out[o] = encode_sextet(b0 >> 2, url_safe)
+    out[o + 1] = encode_sextet(((b0 & 0x03) << 4) | (b1 >> 4), url_safe)
+    out[o + 2] = encode_sextet(((b1 & 0x0F) << 2) | (b2 >> 6), url_safe)
+    out[o + 3] = encode_sextet(b2 & 0x3F, url_safe)
+    i += 3
+    o += 4
+  end
+  rem = data.len - i
+  if rem == 1
+    b0 = data[i]
+    out[o] = encode_sextet(b0 >> 2, url_safe)
+    out[o + 1] = encode_sextet((b0 & 0x03) << 4, url_safe)
+    o += 2
+    if padded
+      out[o] = '='
+      out[o + 1] = '='
+      o += 2
+    end
+  elsif rem == 2
+    b0 = data[i]
+    b1 = data[i + 1]
+    out[o] = encode_sextet(b0 >> 2, url_safe)
+    out[o + 1] = encode_sextet(((b0 & 0x03) << 4) | (b1 >> 4), url_safe)
+    out[o + 2] = encode_sextet((b1 & 0x0F) << 2, url_safe)
+    o += 3
+    if padded
+      out[o] = '='
+      o += 1
+    end
+  end
+  Result[Usize, String].ok(o)
+end
+
+@[nogc]
+def decode_slice_buf(src: Slice[U8], out: Slice[U8], url_safe: Bool = false, require_pad: Bool = true) -> Result[Usize, String]
+  n = src.len
+  if n == 0
+    return Result[Usize, String].ok(0)
+  end
+  pad: Usize = 0
+  if src[n - 1] == '='
+    pad = 1
+    if n >= 2 and src[n - 2] == '='
+      pad = 2
+    end
+  end
+  if (require_pad or pad > 0) and (n & 3) != 0
+    return Result[Usize, String].err("invalid base64 length")
+  end
+  data_len = n - pad
+  rem = data_len & 3
+  if rem == 1
+    return Result[Usize, String].err("invalid base64 quantum")
+  end
+  need = (data_len / 4) * 3
+  if rem == 2
+    need += 1
+  elsif rem == 3
+    need += 2
+  end
+  if out.len < need
+    return Result[Usize, String].err("base64 destination buffer too small")
+  end
+  i: Usize = 0
+  o: Usize = 0
+  while i + 4 <= data_len
+    v0 = decode_sextet(src[i], url_safe)
+    v1 = decode_sextet(src[i + 1], url_safe)
+    v2 = decode_sextet(src[i + 2], url_safe)
+    v3 = decode_sextet(src[i + 3], url_safe)
+    if v0 < 0 or v1 < 0 or v2 < 0 or v3 < 0
+      return Result[Usize, String].err("invalid base64 character")
+    end
+    out[o] = ((v0 << 2) | (v1 >> 4)).to_u8
+    out[o + 1] = (((v1 & 0x0F) << 4) | (v2 >> 2)).to_u8
+    out[o + 2] = (((v2 & 0x03) << 6) | v3).to_u8
+    i += 4
+    o += 3
+  end
+  if rem == 2
+    v0 = decode_sextet(src[i], url_safe)
+    v1 = decode_sextet(src[i + 1], url_safe)
+    if v0 < 0 or v1 < 0
+      return Result[Usize, String].err("invalid base64 character")
+    end
+    if (v1 & 0x0F) != 0
+      return Result[Usize, String].err("non-zero base64 padding bits")
+    end
+    out[o] = ((v0 << 2) | (v1 >> 4)).to_u8
+    o += 1
+  elsif rem == 3
+    v0 = decode_sextet(src[i], url_safe)
+    v1 = decode_sextet(src[i + 1], url_safe)
+    v2 = decode_sextet(src[i + 2], url_safe)
+    if v0 < 0 or v1 < 0 or v2 < 0
+      return Result[Usize, String].err("invalid base64 character")
+    end
+    if (v2 & 0x03) != 0
+      return Result[Usize, String].err("non-zero base64 padding bits")
+    end
+    out[o] = ((v0 << 2) | (v1 >> 4)).to_u8
+    out[o + 1] = (((v1 & 0x0F) << 4) | (v2 >> 2)).to_u8
+    o += 2
+  end
+  Result[Usize, String].ok(o)
+end
+
+@[nogc]
+def decode_buf(s: String, out: Slice[U8], url_safe: Bool = false) -> Result[Usize, String]
+  decode_slice_buf(s.slice(0, s.len), out, url_safe, !url_safe)
+end
+
+def encode_with(data: Slice[U8], url_safe: Bool, padded: Bool) -> String
+  if data.len == 0
+    return ""
+  end
+  need = encoded_len(data.len, padded)
+  buf = Heap.alloc_slice[U8](need)
+  defer Heap.free_slice(buf)
+  _ = encode_buf(data, buf, url_safe, padded)
+  String.from_bytes(buf.ptr, need)
+end
+
+def encode(data: Slice[U8]) -> String
+  encode_with(data, false, true)
+end
+
+def encode_url(data: Slice[U8]) -> String
+  encode_with(data, true, true)
+end
+
+def encode_url_nopad(data: Slice[U8]) -> String
+  encode_with(data, true, false)
+end
+
+def encode_str(s: String) -> String
+  encode(s.slice(0, s.len))
+end
+
+def decode_with(s: String, url_safe: Bool, require_pad: Bool) -> Result[Array[U8], String]
+  out = Array[U8].new()
+  if s.len == 0
+    return Result[Array[U8], String].ok(out)
+  end
+  cap = decoded_max_len(s.len)
+  buf = Heap.alloc_slice[U8](cap)
+  defer Heap.free_slice(buf)
+  n = decode_slice_buf(s.slice(0, s.len), buf, url_safe, require_pad)?
+  i: Usize = 0
+  while i < n
+    out.push(buf[i])
+    i += 1
+  end
+  Result[Array[U8], String].ok(out)
+end
+
+def decode(s: String) -> Result[Array[U8], String]
+  decode_with(s, false, true)
+end
+
+def decode_url(s: String) -> Result[Array[U8], String]
+  decode_with(s, true, false)
+end
+
+def decode_to_str(s: String) -> Result[String, String]
+  bytes = decode(s)?
+  Result[String, String].ok(bytes.as_slice.to_string)
+end

@@ -1,4 +1,4 @@
-.TH H-LANG 7 "December 2026" "H 0.3.4" "H Programmer's Manual"
+.TH H-LANG 7 "December 2026" "H 0.4.0" "H Programmer's Manual"
 .SH NAME
 h-lang \- the H programming language, toolchain, and standard library
 .SH DESCRIPTION
@@ -11,7 +11,7 @@ Key language and runtime capabilities include:
 Static typing with compile-time non-nullable defaults (\fIT?\fR opts in to \fBnil\fR), flow narrowing, \fB??\fR, \fB&.\fR, exhaustive \fBmatch\fR, and \fBResult[T, E]\fR with postfix \fB?\fR error propagation.
 .TP
 .B Memory models
-Collected \fBclass\fR instances and \fBArray[T]\fR managed by a stop-the-world BIBOP/TLAB mark-and-sweep collector written in H (\fIruntime/hl_gc.hln\fR, with thin C OS/TLS/FFI shims) alongside value \fBstruct\fR and \fBunion\fR types, \fBStaticArray[T, N]\fR, scoped bump arenas (\fBwith_arena\fR), manual \fBHeap\fR allocation, per-function \fB@[nogc]\fR checks, collector-free \fB\-\-no\-gc\fR builds, and zero-libc \fB\-\-freestanding\fR builds.
+Collected \fBclass\fR instances and \fBArray[T]\fR managed by a stop-the-world BIBOP/TLAB mark-and-sweep collector written in H (\fIruntime/hl_gc.hln\fR, with thin C OS/TLS/FFI shims) alongside value \fBstruct\fR and \fBunion\fR types, \fBStaticArray[T, N]\fR, compile-time region-checked scoped bump arenas (\fBwith_arena\fR, preventing escape outside the arena block or into GC/global storage), manual \fBHeap\fR allocation, per-function \fB@[nogc]\fR checks, collector-free \fB\-\-no\-gc\fR builds, and zero-libc \fB\-\-freestanding\fR builds.
 .TP
 .B Systems and foreign interop
 Direct \fBextern "C"\fR bindings and variadics (\fBVaList\fR), \fB@[export]\fR, cross-ABI \fB@[callconv]\fR, \fB@[packed]\fR, \fB@[align(N)]\fR, inline/module LLVM assembly, atomics, \fBstd/ffi\fR dynamic loading, and C++ / V binding generators (\fBhl-bindgen-cpp\fR, \fBhl-bindgen-v\fR).
@@ -41,7 +41,7 @@ Static text and workspace consistency checker.
 .BR hlrun (1)
 Directory launcher and \fItasks.json\fR runner.
 .SH STANDARD LIBRARY
-Standard modules live under \fI$H_HOME/std/\fR and include \fIstd/math\fR, \fIstd/str\fR, \fIstd/unicode\fR, \fIstd/cpu\fR, \fIstd/path\fR, \fIstd/fs\fR, \fIstd/io\fR, \fIstd/binary\fR, \fIstd/hex\fR, \fIstd/utf16\fR, \fIstd/rand\fR, \fIstd/hash/*\fR, \fIstd/compress/*\fR, \fIstd/archive/tar\fR, \fIstd/ffi\fR, \fIstd/sync\fR, \fIstd/process\fR, \fIstd/map\fR, \fIstd/result\fR, \fIstd/test\fR, \fIstd/env\fR, \fIstd/time\fR, \fIstd/args\fR, \fIstd/json\fR, \fIstd/net\fR, \fIstd/tls\fR, \fIstd/url\fR, \fIstd/http\fR, \fIstd/thread\fR, and \fIstd/interop/v\fR.
+Standard modules live under \fI$H_HOME/std/\fR and include \fIstd/math\fR, \fIstd/str\fR, \fIstd/unicode\fR, \fIstd/cpu\fR, \fIstd/path\fR, \fIstd/fs\fR, \fIstd/io\fR, \fIstd/binary\fR, \fIstd/hex\fR, \fIstd/base64\fR, \fIstd/utf16\fR, \fIstd/rand\fR, \fIstd/hash/*\fR, \fIstd/compress/*\fR, \fIstd/archive/tar\fR, \fIstd/ffi\fR, \fIstd/sync\fR, \fIstd/process\fR, \fIstd/map\fR, \fIstd/result\fR, \fIstd/test\fR, \fIstd/env\fR, \fIstd/time\fR, \fIstd/args\fR, \fIstd/log\fR, \fIstd/uuid\fR, \fIstd/csv\fR, \fIstd/json\fR, \fIstd/toml\fR, \fIstd/regex\fR, \fIstd/net\fR, \fIstd/tls\fR, \fIstd/url\fR, \fIstd/http\fR, \fIstd/thread\fR, and \fIstd/interop/v\fR.
 .SH ECOSYSTEM LIBRARIES
 External H libraries (\fBhllibs\fR) are documented in
 .BR hllibs (3)

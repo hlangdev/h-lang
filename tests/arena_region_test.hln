@@ -1,0 +1,226 @@
+import test
+import result
+
+struct ArPair
+  a: I64
+  b: Ptr[I64]
+end
+
+struct ArBox
+  p: Ptr[I64]?
+  mut def set_p(val: Ptr[I64]) -> Void
+    @p = val
+  end
+end
+
+struct ArIvarReader
+  p: Ptr[I64]
+  def read_val() -> I64
+    @p.*
+  end
+end
+
+struct ArSlotPtrBox
+  pp: Ptr[Ptr[I64]?]
+  mut def write_ptr(v: Ptr[I64]) -> Void
+    @pp.* = v
+  end
+end
+
+def ar_box_set(b: Ptr[ArBox], val: Ptr[I64]) -> Void
+  b.p = val
+end
+
+class ArHolder
+  p: Ptr[I64]?
+  def initialize(@p: Ptr[I64]?)
+  end
+end
+
+class ArReader
+  buf: Slice[U8]
+  def initialize(@buf: Slice[U8])
+  end
+  def total() -> I64
+    sum: I64 = 0
+    i: Usize = 0
+    while i < @buf.len
+      sum += @buf[i].to_i64
+      i += 1
+    end
+    sum
+  end
+end
+
+enum ArMaybePtr
+  none
+  some(Ptr[I64])
+end
+
+def ar_helper_alloc_pair(a: Arena, n: I64) -> ArPair
+  p = a.alloc[I64]()
+  p.* = n * 2
+  ArPair.new(n, p)
+end
+
+@[nogc]
+def ar_nogc_sum_slice(a: Arena) -> I64
+  sl = a.alloc_slice[I64](4)
+  i: Usize = 0
+  while i < 4
+    sl[i] = (i + 1).to_i64
+    i += 1
+  end
+  sl[0] + sl[1] + sl[2] + sl[3]
+end
+
+def ar_yield_outer(sl: Slice[I64]) -> Void
+  i: Usize = 0
+  while i < sl.len
+    yield sl[i]
+    i += 1
+  end
+end
+
+def ar_leak_gc_helper(p: Ptr[I64]) -> ArHolder
+  ArHolder.new(p)
+end
+
+def test_arena_valid_patterns() -> Void
+  # 1. Helper taking Arena param composes across calls & nested arenas
+  got: I64 = 0
+  with_arena(1024) do |outer|
+    pair = ar_helper_alloc_pair(outer, 21)
+    got = pair.b.* + pair.a
+
+    res_in_outer: Ptr[I64]? = nil
+    with_arena(256) do |inner|
+      ip = inner.alloc[I64]()
+      ip.* = 5
+      got += ip.*
+      # Storing from outer into a variable declared in outer stays valid inside inner
+      res_in_outer = outer.alloc[I64]()
+      ro = res_in_outer
+      if ro != nil
+        ro.* = 7
+      end
+    end
+    ro2 = res_in_outer
+    if ro2 != nil
+      got += ro2.*
+    end
+  end
+  test.assert_eq(got, 75, "arena helper and outer->inner assignment succeed")
+
+  # 2. Mut method & pointer helper on value struct & GC String copy out of with_arena
+  out_s = ""
+  with_arena(512) do |a|
+    box = ArBox.new(nil)
+    xp = a.alloc[I64]()
+    xp.* = 99
+    box.set_p(xp)
+    ar_box_set(&box, xp)
+    bp = box.p
+    test.assert(bp != nil, "mut method and helper store arena ptr into local struct in same arena")
+    if bp != nil
+      test.assert_eq(bp.*, 99, "mutated struct reads back value")
+    end
+
+    bytes = a.alloc_slice[U8](3)
+    bytes[0] = 'o'
+    bytes[1] = 'k'
+    bytes[2] = '!'
+    out_s = bytes.to_string
+  end
+  test.assert_eq_str(out_s, "ok!", "Slice[U8].to_string copies bytes onto GC heap safely")
+
+  # 3. Yield over outer arena slice + non-arena slice in GC class + enum payload inside arena
+  sum_y: I64 = 0
+  with_arena(256) do |a|
+    sl = a.alloc_slice[I64](3)
+    sl[0] = 10
+    sl[1] = 20
+    sl[2] = 30
+    ar_yield_outer(sl) do |v|
+      sum_y += v
+    end
+
+    v = a.alloc[I64]()
+    v.* = 123
+    ev = ArMaybePtr.some(v)
+    match ev
+    when .some(ep)
+      sum_y += ep.*
+    when .none
+      sum_y += 0
+    end
+  end
+  test.assert_eq(sum_y, 183, "yield and match bindings preserve same-arena lifetimes")
+
+  # 4. Non-arena Heap / StaticArray slices still work inside GC classes & helpers
+  hp = Heap.alloc[I64]()
+  hp.* = 42
+  hobj = ar_leak_gc_helper(hp)
+  hp_read = hobj.p
+  test.assert(hp_read != nil, "Heap ptr allowed in GC helper")
+  if hp_read != nil
+    test.assert_eq(hp_read.*, 42, "Heap ptr value intact via GC holder")
+  end
+  Heap.free(hp)
+
+  sa: StaticArray[U8, 4] = [1, 2, 3, 4]
+  rdr = ArReader.new(sa.as_slice)
+  test.assert_eq(rdr.total(), 10, "non-arena slice works in GC class")
+
+  # 5. @[nogc] arena usage, struct @ivar read, mut def @pp.* write, and 2-hop arena pointer chain
+  nogc_total: I64 = 0
+  with_arena(256) do |na|
+    nogc_total = ar_nogc_sum_slice(na)
+    pv = na.alloc[I64]()
+    pv.* = 55
+    iv = ArIvarReader.new(pv)
+    nogc_total += iv.read_val()
+
+    slot = na.alloc[Ptr[I64]?]()
+    sb = ArSlotPtrBox.new(slot)
+    sb.write_ptr(pv)
+    sr = slot.*
+    if sr != nil
+      nogc_total += sr.*
+    end
+
+    pp2 = na.alloc[Ptr[Ptr[I64]]]()
+    pp2.* = na.alloc[Ptr[I64]]()
+    pp2.*.* = na.alloc[I64]()
+    pp2.*.*.* = 12
+    nogc_total += pp2.*.*.*
+  end
+  test.assert_eq(nogc_total, 132, "@[nogc], @ivar struct reads, mut @pp.* writes, and 2-hop arena pointers succeed")
+
+  # 6. Stack-backed small arena loop (zero spill) + stack-to-heap spill + 2x multi-block growth
+  loop_sum: I64 = 0
+  li: I64 = 0
+  while li < 2000
+    with_arena(128) do |sa|
+      arr = sa.alloc_slice[I64](8)
+      arr[0] = li
+      arr[7] = li + 1
+      loop_sum += arr[0] + arr[7]
+    end
+    li += 1
+  end
+  test.assert_eq(loop_sum, 4000000, "stack small-buffer arena inside hot loop produces exact sum")
+
+  spill_sum: I64 = 0
+  with_arena(64) do |sp|
+    ci: I64 = 0
+    while ci < 40
+      chunk = sp.alloc_slice[I64](64)
+      chunk[0] = ci + 1
+      chunk[63] = 2
+      spill_sum += chunk[0] + chunk[63]
+      ci += 1
+    end
+  end
+  test.assert_eq(spill_sum, 900, "small inline arena spills into 2x heap blocks and destroys safely")
+end

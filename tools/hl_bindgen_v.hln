@@ -1155,6 +1155,37 @@ def emit_v_shim_source(input_path: String, info: VModuleInfo, shim_prefix: Strin
   str.join(out, "")
 end
 
+def h_zero_init_expr(ht: String, info: VModuleInfo) -> String
+  t = str.trim(ht)
+  if str.ends_with(t, "?")
+    return "nil"
+  end
+  if t == "Bool"
+    return "false"
+  end
+  if t == "F32" or t == "F64"
+    return "0.0"
+  end
+  if t == "I8" or t == "I16" or t == "I32" or t == "I64" or t == "Isize" or t == "U8" or t == "U16" or t == "U32" or t == "U64" or t == "Usize"
+    return "0"
+  end
+  if str.starts_with(t, "Ptr[") or str.starts_with(t, "@[nogc] Fn")
+    return "bitcast[#{t}](0.to_usize)"
+  end
+  ei: Usize = 0
+  while ei < info.enums.len
+    en = info.enums[ei]
+    if to_upper_ident(en.name) == t
+      if en.variants.len > 0
+        return "#{t}.#{sanitize_h_ident(en.variants[0].name)}"
+      end
+      return "#{t}.from_raw(0)"
+    end
+    ei += 1
+  end
+  "#{t}.zero()"
+end
+
 def emit_h_bindings(
   input_path: String,
   info: VModuleInfo,
@@ -1329,18 +1360,17 @@ def emit_h_bindings(
           c_call_args.push(call_args[ci])
           ci += 1
         end
-        c_call_args.push("_hl_val")
+        c_call_args.push("&_hl_val")
         opt_ret = ret_h
         if !str.ends_with(opt_ret, "?")
           opt_ret = "#{ret_h}?"
         end
+        z_expr = h_zero_init_expr(ret_h, info)
         out.push("extern \"C\" def c_#{sym}(#{str.join(c_parts, ", ")}) -> Bool = \"#{sym}\"\n")
         out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> #{opt_ret}\n")
-        out.push("  with_arena(sizeof[#{ret_h}]() + 64) do |_hl_arena|\n")
-        out.push("    _hl_val = _hl_arena.alloc[#{ret_h}]()\n")
-        out.push("    if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
-        out.push("      return _hl_val.*\n")
-        out.push("    end\n")
+        out.push("  _hl_val: #{ret_h} = #{z_expr}\n")
+        out.push("  if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
+        out.push("    return _hl_val\n")
         out.push("  end\n")
         out.push("  nil\n")
         out.push("end\n\n")
@@ -1361,17 +1391,14 @@ def emit_h_bindings(
           c_call_args.push(call_args[ci])
           ci += 1
         end
-        c_call_args.push("_hl_err")
+        c_call_args.push("&_hl_err")
         out.push("extern \"C\" def c_#{sym}(#{str.join(c_parts, ", ")}) -> Bool = \"#{sym}\"\n")
         out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> Result[Bool, String]\n")
-        out.push("  with_arena(128) do |_hl_arena|\n")
-        out.push("    _hl_err = _hl_arena.alloc[VString]()\n")
-        out.push("    if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
-        out.push("      return Result[Bool, String].ok(true)\n")
-        out.push("    end\n")
-        out.push("    return Result[Bool, String].err(v_rt.string_to_h(_hl_err.*))\n")
+        out.push("  _hl_err = VString.zero()\n")
+        out.push("  if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
+        out.push("    return Result[Bool, String].ok(true)\n")
         out.push("  end\n")
-        out.push("  Result[Bool, String].err(\"v call failed\")\n")
+        out.push("  Result[Bool, String].err(v_rt.string_to_h(_hl_err))\n")
         out.push("end\n\n")
       else
         c_parts = Array[String].new()
@@ -1388,19 +1415,17 @@ def emit_h_bindings(
           c_call_args.push(call_args[ci])
           ci += 1
         end
-        c_call_args.push("_hl_val")
-        c_call_args.push("_hl_err")
+        c_call_args.push("&_hl_val")
+        c_call_args.push("&_hl_err")
+        z_expr = h_zero_init_expr(ret_h, info)
         out.push("extern \"C\" def c_#{sym}(#{str.join(c_parts, ", ")}) -> Bool = \"#{sym}\"\n")
         out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> Result[#{ret_h}, String]\n")
-        out.push("  with_arena(sizeof[#{ret_h}]() + 128) do |_hl_arena|\n")
-        out.push("    _hl_val = _hl_arena.alloc[#{ret_h}]()\n")
-        out.push("    _hl_err = _hl_arena.alloc[VString]()\n")
-        out.push("    if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
-        out.push("      return Result[#{ret_h}, String].ok(_hl_val.*)\n")
-        out.push("    end\n")
-        out.push("    return Result[#{ret_h}, String].err(v_rt.string_to_h(_hl_err.*))\n")
+        out.push("  _hl_val: #{ret_h} = #{z_expr}\n")
+        out.push("  _hl_err = VString.zero()\n")
+        out.push("  if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
+        out.push("    return Result[#{ret_h}, String].ok(_hl_val)\n")
         out.push("  end\n")
-        out.push("  Result[#{ret_h}, String].err(\"v call failed\")\n")
+        out.push("  Result[#{ret_h}, String].err(v_rt.string_to_h(_hl_err))\n")
         out.push("end\n\n")
       end
     end

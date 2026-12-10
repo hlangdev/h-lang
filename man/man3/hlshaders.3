@@ -3,12 +3,14 @@
 hlshaders \- SPIR-V shaders, PBR materials, ocean geometry, and Verlet cloth library for H
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hlshaders@v0.1.0\fR
+\fIhlshaders\fR | \fIhllibs\fR
 .PP
-.B import "hlshaders/spv_pack"
+\fBimport "hlshaders/spv_pack"\fR
+.br
+\fBimport "hllibs/hlshaders/spv_pack"\fR
 .SH DESCRIPTION
 .B hlshaders
-provides \fIspirv\-val\fR\-verified SPIR-V 1.0 shader packs, a pure-H SPIR-V assembler, typed geometry and push-constant contracts, PBR material presets, indexed and parameterized ocean mesh generators, and \fB@[nogc]\fR Verlet cloth physics written in H (Boost Software License 1.0).
+provides \fIspirv\-val\fR\-verified SPIR-V 1.0 shader packs, a pure-H SPIR-V assembler, typed geometry and push-constant contracts, PBR material presets, indexed and parameterized ocean mesh generators, and \fB@[nogc]\fR Verlet cloth physics written in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). No external C libraries are required at compile or link time.
 .SH MODULES
 .TP
 .B hlshaders
@@ -38,11 +40,16 @@ Parameterized (\fBocean_build_grid_ex\fR) and shared-vertex indexed (\fBocean_bu
 In a project initialized with \fBhlpkg seed\fR:
 .PP
 .RS
-hlpkg pin buntatoes/hlshaders@v0.1.0
+hlpkg pin hlshaders
+.br
+hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hlshaders/spv_pack"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hlshaders\fR).
 .SH SEE ALSO
 .BR hllibs (3),
 .BR hlgraphics (3),
+.BR hlgui (3),
 .BR hlpkg (1)
 .SH BUGS
 For bugs, please email dev@h-lang.dev

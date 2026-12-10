@@ -15,6 +15,7 @@ typedef struct HlArenaBlock {
 typedef struct HlArena {
     HlArenaBlock *current;
     size_t default_block_size;
+    HlArenaBlock *inline_blk;
 } HlArena;
 
 typedef struct HlArray {

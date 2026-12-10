@@ -3,15 +3,17 @@
 hl-zip, hlz \- lossless parallel HLZ1 compression library and CLI in H
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hl\-zip@v0.1.0\fR \fB\-\-name\fR \fIhl_zip\fR
+\fIhl_zip\fR | \fIhllibs\fR
 .PP
-.B import "hl_zip"
+\fBimport "hl_zip"\fR
+.br
+\fBimport "hllibs/hl_zip"\fR
 .br
 .B hlz
 [\fI\-1..9|\-\-ultra\fR] [\fB\-T\fR \fIthreads\fR] [\fB\-d\fR|\fB\-t\fR|\fB\-l\fR|\fB\-\-bench\fR] \fIfile\fR
 .SH DESCRIPTION
-.B hl-zip
-provides a lossless parallel block compression library (\fIhl_zip\fR) and standalone CLI binary (\fBhlz\fR) written in H (MIT license). It combines reversible pre-filters (x86 BCJ, \fIdelta1\fR, \fIdelta4\fR), multi-level LZ77 parsing, 4-way interleaved 11-bit tANS entropy coding, and per-block CRC-32 checksums in the \fBHLZ1\fR format.
+.B hl_zip
+provides a lossless parallel block compression library (\fIhl_zip\fR) and standalone CLI binary (\fBhlz\fR) written in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It combines reversible pre-filters (x86 BCJ, \fIdelta1\fR, \fIdelta4\fR), multi-level LZ77 parsing, 4-way interleaved 11-bit tANS entropy coding, and per-block CRC-32 checksums in the \fBHLZ1\fR format.
 .SH MODULES
 .TP
 .B hl_zip
@@ -23,16 +25,20 @@ Top-level helpers: \fBdefault_config\fR, \fBcompress_bytes\fR, \fBdecompress_byt
 .B hl_zip/lz\fR, \fBhl_zip/tans\fR, \fBhl_zip/filter
 \fB@[nogc]\fR LZ77 parsers, 4-way interleaved tANS coder, and reversible BCJ/delta pre-filters.
 .SH INSTALL
-Pin as a dependency inside an H project:
+Pin as a dependency inside an H project (accepts \fBhl_zip\fR or \fBhl\-zip\fR):
 .PP
 .RS
-hlpkg pin buntatoes/hl\-zip@v0.1.0 \-\-name hl_zip
+hlpkg pin hl_zip
+.br
+hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_zip"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_zip\fR).
 .PP
 Install the standalone \fBhlz\fR executable:
 .PP
 .RS
-hlpkg install buntatoes/hl\-zip@v0.1.0 \-\-name hlz
+hlpkg install hl_zip \-\-name hlz
 .RE
 .SH SEE ALSO
 .BR hllibs (3),

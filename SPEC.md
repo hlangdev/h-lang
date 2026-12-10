@@ -153,6 +153,12 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
 - **Optional LLVM & Backends CLI:**
   - `--backend <llvm|c>`, `--emit-llvm`, `--emit-c`, and `--emit-c-header <path>`. Building `hlc` with `NO_LLVM=1` (`--cfg no_llvm`) produces a zero-`libLLVM`, zero-`libgc` self-hosted compiler using the C backend.
 
+### 3.11 Lexical Arena Lifetimes (`with_arena`)
+Data allocated from a scoped bump arena (`with_arena(size) do |a| ... end` via `a.alloc[T]()` or `a.alloc_slice[T](n)`) is statically tracked so pointers, slices, `Arena` handles, and value structs/unions/enums containing them cannot outlive their enclosing `with_arena` block or escape into GC-managed storage:
+1. **Lexical Scope Containment:** Values tied to an arena cannot be returned from `with_arena`, assigned to variables declared outside that `with_arena`, or stored into outer pointers/structs (including across nested `with_arena` blocks, `yield` blocks, loop back-edges, and postfix `?` `Result` error propagation). Returning scalar values or heap-copied strings (`Slice[U8].to_string`, `String.from_bytes`, `String.from_cstr`) remains valid.
+2. **GC & Global Isolation:** `Arena` handles cannot appear in `class` fields or module globals. Arena-derived pointers, slices, and aggregates cannot be stored in `class` instances, `Array[T]` elements/literals, module globals, capturing `fn(...)` closures, or `Heap.free` / `Heap.free_slice` calls.
+3. **Interprocedural Propagation & C FFI Boundary:** Helper functions taking an `Arena` parameter (or returning/mutating parameters tied to caller arenas) propagate region summaries across direct, generic, and method calls. Opaque `extern "C"` return values are not treated as arena-owned pointers unless written directly inside H.
+
 ---
 
 ## 4. Short `.hln` Example Programs

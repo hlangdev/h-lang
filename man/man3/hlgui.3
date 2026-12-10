@@ -3,17 +3,25 @@
 hlgui \- immediate-mode GUI toolkit for H
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hlgui@v0.2.0\fR
+\fIhlgui\fR | \fIhllibs\fR
 .PP
-.B import "hlgui/ui"
+\fBimport "hlgui"\fR
+.br
+\fBimport "hlgui/ui"\fR
+.br
+\fBimport "hllibs/hlgui"\fR
 .SH DESCRIPTION
 .B hlgui
-is an immediate-mode graphical user interface library written in H (MIT license). It builds atop
-.BR hlgraphics (3)
+is an immediate-mode graphical user interface library written in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It builds atop
+.BR hlgraphics (3),
+.BR hlwin (3),
 and
-.BR hlwin (3)
-to provide structured layout stacks (\fBvstack\fR, \fBhstack\fR, \fBcolumns\fR, \fBpanel\fR) and immediate-mode widgets (\fBheader_bar\fR, \fBtabs\fR, \fBbutton\fR, \fBtoggle\fR, \fBcheckbox\fR, \fBslider\fR, \fBprogress_bar\fR, \fBlabel\fR, \fBbadge\fR).
+.BR hlshaders (3)
+to provide structured layout containers (\fBvstack\fR, \fBhstack\fR, \fBcolumns\fR, \fBpanel\fR, \fBpanel_w\fR) and immediate-mode widgets (\fBheader_bar\fR, \fBtabs\fR, \fBbutton\fR, \fBcompact_button\fR, \fBaccent_button\fR, \fBtoggle\fR, \fBcheckbox\fR, \fBslider\fR, \fBprogress_bar\fR, \fBlabel\fR, \fBmuted_label\fR, \fBheading\fR, \fBsubheading\fR, \fBkv_row\fR, \fBbadge\fR, \fBseparator\fR, \fBgradient_preview\fR, \fBviewport_box\fR, \fBtext_input\fR).
 .SH MODULES
+.TP
+.B hlgui
+Package root re-exporting \fBhlgui/ui\fR (\fIsrc/lib.hln\fR).
 .TP
 .B hlgui/ui
 Core \fBLayoutFrame\fR, \fBInputState\fR, and \fBUi\fR immediate-mode widget renderer (\fIsrc/ui.hln\fR).
@@ -21,14 +29,17 @@ Core \fBLayoutFrame\fR, \fBInputState\fR, and \fBUi\fR immediate-mode widget ren
 Pin as a project dependency in \fIh.toml\fR or with \fBhlpkg\fR:
 .PP
 .RS
-hlpkg pin buntatoes/hlgui@v0.2.0
+hlpkg pin hlgui
 .br
-hlpkg sync
+hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hlgui"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hlgui\fR).
 .SH SEE ALSO
 .BR hllibs (3),
 .BR hlgraphics (3),
 .BR hlwin (3),
+.BR hlshaders (3),
 .BR hlpkg (1)
 .SH BUGS
 For bugs, please email dev@h-lang.dev

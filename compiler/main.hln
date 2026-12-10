@@ -529,48 +529,10 @@ class ModuleLoader
     if !has_suffix(imp_path, ".hln")
       with_ext = "#{imp_path}.hln"
     end
-    # 1. Explicit [dependencies] from h.toml
-    di: Usize = 0
-    while di < @dep_names.len
-      dn = @dep_names[di]
-      dd = @dep_dirs[di]
-      if imp_path == dn
-        cand_lib = "#{dd}/lib.hln"
-        if os.file_exists(cand_lib)
-          return cand_lib
-        end
-        cand_src_lib = "#{dd}/src/lib.hln"
-        if os.file_exists(cand_src_lib)
-          return cand_src_lib
-        end
-        cand_mod = "#{dd}/#{dn}.hln"
-        if os.file_exists(cand_mod)
-          return cand_mod
-        end
-        cand_src_mod = "#{dd}/src/#{dn}.hln"
-        if os.file_exists(cand_src_mod)
-          return cand_src_mod
-        end
-        cand_main = "#{dd}/main.hln"
-        if os.file_exists(cand_main)
-          return cand_main
-        end
-        cand_src_main = "#{dd}/src/main.hln"
-        if os.file_exists(cand_src_main)
-          return cand_src_main
-        end
-      elsif has_prefix(imp_path, "#{dn}/")
-        sub = with_ext.slice(dn.len + 1, with_ext.len).to_string
-        cand_sub = "#{dd}/#{sub}"
-        if os.file_exists(cand_sub)
-          return cand_sub
-        end
-        cand_src_sub = "#{dd}/src/#{sub}"
-        if os.file_exists(cand_src_sub)
-          return cand_src_sub
-        end
-      end
-      di += 1
+    # 1. Explicit [dependencies] from h.toml (including monorepo subpackage roots)
+    dep_hit = manifest.mf_resolve_dep_import_path(@dep_names, @dep_dirs, imp_path)
+    if dep_hit != nil
+      return dep_hit
     end
     # 2. Relative to importing file's directory
     if parent_dir != "."
@@ -1808,7 +1770,7 @@ def main() -> I32
     elsif arg == "build"
       # default build mode
     elsif arg == "-V" or arg == "--version"
-      puts("hlc 0.3.4")
+      puts("hlc 0.4.0")
       return 0
     elsif arg == "--locked"
       locked_mode = true

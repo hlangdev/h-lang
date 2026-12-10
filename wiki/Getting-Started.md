@@ -85,7 +85,7 @@ By default `PREFIX` is `$HOME/.local`. Unless `--no-build` is passed, `scripts/i
 - `$PREFIX/bin/hlc`, `hlfmt`, `hl-lsp`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`
 - `$PREFIX/share/h/libhl_runtime_h.o`
 - `$PREFIX/share/h/libhl_runtime_nogc.a` (when built)
-- `$PREFIX/share/h/std/` (all 36 `std/` modules across `std/`, `std/hash/`, `std/compress/`, `std/archive/`, and `std/interop/`)
+- `$PREFIX/share/h/std/` (all 42 `std/` modules across `std/`, `std/hash/`, `std/compress/`, `std/archive/`, and `std/interop/`)
 
 Ensure `$PREFIX/bin` is on your `PATH`.
 

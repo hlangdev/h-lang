@@ -30,7 +30,10 @@
     scope: "all",
     query: "",
     expandedGroups: new Set(["archive", "compress", "hash", "interop"]),
-    expandedPkgs: new Set(["hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor", "hl-zip", "hl-zbench", "hlev"])
+    expandedPkgs: new Set([
+      "hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor", "hl_zip", "hl_zbench", "hlev",
+      "hl_crypto", "hl_cli", "hl_datetime", "hl_yaml", "hl_image", "hl_sqlite", "hl_ws", "hl_linalg"
+    ])
   };
 
   const SYMBOL_INDEX = [];
@@ -322,13 +325,13 @@
     html += '<p class="lede">Reference documentation extracted directly from H\'s built-in <code>std/*</code> modules and external <code>hllibs</code> packages. Search by module name, type, or function on the left, or browse below.</p>';
     html += '<div class="hllib-intro-split">';
     html += renderCodeCard("Standard Library (built in)", 'import "std/json" as json\nimport fs   # top-level shorthand works too', false);
-    html += renderCodeCard("hllibs (external via hlpkg)", 'hlpkg pin buntatoes/hltensor@v0.2.0\n# then import "hltensor" in your .hln source', true);
+    html += renderCodeCard("hllibs (external via hlpkg)", 'hlpkg pin hllibs\n# or pin one package: hlpkg pin hl_crypto\n# then import "hl_crypto" (or "hllibs/hl_crypto") in .hln', true);
     html += "</div>";
     html += "</header>";
 
     if (showHl) {
       html += '<section class="hllib-dir-section" id="dir-hllibs">';
-      html += '<div class="hllib-dir-head"><h2><code>hllibs</code> &mdash; Ecosystem Packages (' + CAT.packages.length + ')</h2><p>Standalone H libraries installed with <code>hlpkg</code> or <code>h.toml</code> dependencies.</p></div>';
+      html += '<div class="hllib-dir-head"><h2><code>hllibs</code> &mdash; Ecosystem Packages (' + CAT.packages.length + ')</h2><p>Official Apache-2.0 library collection in <a href="https://github.com/buntatoes/hllibs" target="_blank" rel="noopener">buntatoes/hllibs</a>, installed with <code>hlpkg pin</code> or declared in <code>h.toml</code>.</p></div>';
       html += '<div class="hllib-pkg-grid">';
       CAT.packages.forEach(function (p) {
         const subLinks = p.moduleIds.map(function (id) {
@@ -341,7 +344,9 @@
         html += '<div class="hllib-card-top"><a class="hllib-card-title" href="#' + esc(p.rootId) + '">' + esc(p.pkg) + '</a><span class="hllib-badge">' + esc(p.version) + '</span><span class="hllib-badge is-soft">' + esc(p.license) + "</span></div>";
         html += "<p>" + esc(p.tagline) + "</p>";
         html += '<div class="hllib-sub-pills">' + subLinks + "</div>";
-        html += '<div class="hllib-card-foot"><code>' + esc(p.pinCmd) + '</code><a class="hllib-open-link" href="#' + esc(p.rootId) + '">Docs &rarr;</a></div>';
+        html += '<div class="hllib-card-foot"><code>' + esc(p.pinCmd) + '</code><span class="hllib-card-links">' +
+          (p.repoUrl ? '<a class="hllib-open-link is-muted" href="' + esc(p.repoUrl) + '" target="_blank" rel="noopener">Repo</a>' : "") +
+          '<a class="hllib-open-link" href="#' + esc(p.rootId) + '">Docs &rarr;</a></span></div>';
         html += "</article>";
       });
       html += "</div></section>";
@@ -354,7 +359,7 @@
         grouped.get(m.group).push(m);
       });
       html += '<section class="hllib-dir-section" id="dir-std">';
-      html += '<div class="hllib-dir-head"><h2><code>std/*</code> &mdash; Standard Library (' + stdMods.length + ' modules)</h2><p>Ships with <code>hlc</code> under Apache-2.0. Covers files, text, JSON, compression, atomics, threads, sockets, HTTP/1.1, and client TLS.</p></div>';
+      html += '<div class="hllib-dir-head"><h2><code>std/*</code> &mdash; Standard Library (' + stdMods.length + ' modules)</h2><p>Ships with <code>hlc</code> under Apache-2.0. Covers files, text, regex, JSON, TOML, CSV, Base64, UUID, logging, compression, atomics, threads, sockets, HTTP/1.1, and client TLS.</p></div>';
       grouped.forEach(function (items, groupName) {
         html += '<h3 class="hllib-group-heading">' + esc(groupName) + "</h3>";
         html += '<div class="hllib-std-grid">';
@@ -413,6 +418,9 @@
     html += '<span class="hllib-badge">' + esc(m.version) + "</span>";
     html += '<span class="hllib-badge is-soft">' + esc(m.license) + "</span>";
     if (m.nogcModule) html += '<span class="hllib-attr-pill">@[nogc]</span>';
+    if (isHl && pkgMeta && pkgMeta.repoUrl) {
+      html += '<a class="hllib-source-link is-muted" href="' + esc(pkgMeta.repoUrl) + '" target="_blank" rel="noopener">' + esc(pkgMeta.repo) + "/" + esc(pkgMeta.pkg) + "</a>";
+    }
     html += '<a class="hllib-source-link" href="' + esc(m.sourceUrl) + '" target="_blank" rel="noopener">Source on GitHub &rarr;</a>';
     html += "</div></div>";
     html += '<p class="hllib-mod-summary">' + esc(m.summary) + "</p>";

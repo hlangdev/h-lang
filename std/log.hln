@@ -1,0 +1,251 @@
+# Lightweight leveled structured logger (text and JSON modes).
+
+import json
+import time
+
+extern "C" def c_write_stderr(buf: Ptr[U8]?, n: Usize) -> Void = "hl_os_write_stderr"
+extern "C" def c_write_stdout_line(buf: Ptr[U8]?, n: Usize) -> Void = "hl_os_write_stdout_line"
+
+@[repr(U8)]
+enum LogLevel
+  debug = 0
+  info = 1
+  warn = 2
+  error = 3
+end
+
+struct LogField
+  key: String
+  val: String
+end
+
+def field(key: String, val: String) -> LogField
+  LogField.new(key, val)
+end
+
+@[nogc]
+def level_name(level: LogLevel) -> String
+  match level
+  when .debug
+    "DEBUG"
+  when .info
+    "INFO"
+  when .warn
+    "WARN"
+  when .error
+    "ERROR"
+  end
+end
+
+def push_bytes(out: Array[U8], s: String) -> Void
+  i: Usize = 0
+  while i < s.len
+    out.push(s[i])
+    i += 1
+  end
+end
+
+def push_pad_digits(out: Array[U8], val: I32, width: Usize) -> Void
+  v: U64 = 0
+  if val >= 0
+    v = val.to_u64
+  end
+  tmp = StaticArray[U8, 16].zero()
+  n: Usize = 0
+  if v == 0
+    tmp[0] = '0'
+    n = 1
+  else
+    while v > 0 and n < 16
+      tmp[n] = '0' + (v % 10).to_u8
+      v /= 10
+      n += 1
+    end
+  end
+  dlen = n
+  while n < width
+    out.push('0')
+    n += 1
+  end
+  while dlen > 0
+    dlen -= 1
+    out.push(tmp[dlen])
+  end
+end
+
+def format_timestamp_ms(ts_ms: I64) -> String
+  sec = ts_ms / 1000
+  ms = ts_ms % 1000
+  if ms < 0
+    ms += 1000
+    sec -= 1
+  end
+  dt = time.utc_from_unix_sec(sec)
+  out = Array[U8].new()
+  if dt.year < 0
+    out.push('-')
+    push_pad_digits(out, -dt.year, 4)
+  else
+    push_pad_digits(out, dt.year, 4)
+  end
+  out.push('-')
+  push_pad_digits(out, dt.month, 2)
+  out.push('-')
+  push_pad_digits(out, dt.day, 2)
+  out.push('T')
+  push_pad_digits(out, dt.hour, 2)
+  out.push(':')
+  push_pad_digits(out, dt.minute, 2)
+  out.push(':')
+  push_pad_digits(out, dt.second, 2)
+  out.push('.')
+  push_pad_digits(out, ms.to_i32, 3)
+  out.push('Z')
+  out.as_slice.to_string
+end
+
+def text_val_needs_quotes(s: String) -> Bool
+  if s.len == 0
+    return true
+  end
+  i: Usize = 0
+  while i < s.len
+    c = s[i]
+    if c <= ' ' or c == '"' or c == '=' or c == '\\' or c == 127
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+class Logger
+  min_level: LogLevel
+  json_mode: Bool
+  tag: String
+
+  def initialize(min_level: LogLevel = LogLevel.info, json_mode: Bool = false, tag: String = "")
+    @min_level = min_level
+    @json_mode = json_mode
+    @tag = tag
+  end
+
+  def should_log(level: LogLevel) -> Bool
+    level.to_u8 >= @min_level.to_u8
+  end
+
+  def format_entry_at(ts_ms: I64, level: LogLevel, msg: String, fields: Array[LogField]) -> String
+    ts = format_timestamp_ms(ts_ms)
+    lvl = level_name(level)
+    out = Array[U8].new()
+    if @json_mode
+      out.push(123)
+      push_bytes(out, "\"ts\":")
+      push_bytes(out, json.escape_json_str(ts))
+      push_bytes(out, ",\"level\":")
+      push_bytes(out, json.escape_json_str(lvl))
+      if @tag.len > 0
+        push_bytes(out, ",\"tag\":")
+        push_bytes(out, json.escape_json_str(@tag))
+      end
+      push_bytes(out, ",\"msg\":")
+      push_bytes(out, json.escape_json_str(msg))
+      if fields.len > 0
+        push_bytes(out, ",\"fields\":")
+        out.push(123)
+        fi: Usize = 0
+        while fi < fields.len
+          if fi > 0
+            out.push(',')
+          end
+          push_bytes(out, json.escape_json_str(fields[fi].key))
+          out.push(':')
+          push_bytes(out, json.escape_json_str(fields[fi].val))
+          fi += 1
+        end
+        out.push(125)
+      end
+      out.push(125)
+      return out.as_slice.to_string
+    end
+
+    push_bytes(out, ts)
+    push_bytes(out, " [")
+    push_bytes(out, lvl)
+    out.push(']')
+    if @tag.len > 0
+      push_bytes(out, " [")
+      push_bytes(out, @tag)
+      out.push(']')
+    end
+    out.push(' ')
+    push_bytes(out, msg)
+    fi: Usize = 0
+    while fi < fields.len
+      out.push(' ')
+      push_bytes(out, fields[fi].key)
+      out.push('=')
+      fv = fields[fi].val
+      if text_val_needs_quotes(fv)
+        push_bytes(out, json.escape_json_str(fv))
+      else
+        push_bytes(out, fv)
+      end
+      fi += 1
+    end
+    out.as_slice.to_string
+  end
+
+  def format_entry(level: LogLevel, msg: String, fields: Array[LogField]) -> String
+    self.format_entry_at(time.now_ms(), level, msg, fields)
+  end
+
+  def log_with(level: LogLevel, msg: String, fields: Array[LogField]) -> Void
+    if !self.should_log(level)
+      return
+    end
+    line = self.format_entry(level, msg, fields)
+    if level == LogLevel.warn or level == LogLevel.error
+      out = line + "\n"
+      c_write_stderr(out.cstr, out.len)
+    else
+      c_write_stdout_line(line.cstr, line.len)
+    end
+  end
+
+  def log(level: LogLevel, msg: String) -> Void
+    self.log_with(level, msg, Array[LogField].new())
+  end
+
+  def debug(msg: String) -> Void
+    self.log(LogLevel.debug, msg)
+  end
+
+  def info(msg: String) -> Void
+    self.log(LogLevel.info, msg)
+  end
+
+  def warn(msg: String) -> Void
+    self.log(LogLevel.warn, msg)
+  end
+
+  def error(msg: String) -> Void
+    self.log(LogLevel.error, msg)
+  end
+
+  def debug_with(msg: String, fields: Array[LogField]) -> Void
+    self.log_with(LogLevel.debug, msg, fields)
+  end
+
+  def info_with(msg: String, fields: Array[LogField]) -> Void
+    self.log_with(LogLevel.info, msg, fields)
+  end
+
+  def warn_with(msg: String, fields: Array[LogField]) -> Void
+    self.log_with(LogLevel.warn, msg, fields)
+  end
+
+  def error_with(msg: String, fields: Array[LogField]) -> Void
+    self.log_with(LogLevel.error, msg, fields)
+  end
+end

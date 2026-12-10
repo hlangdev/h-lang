@@ -1,59 +1,94 @@
-.TH HLLIBS 3 "December 2026" "H 0.3.4" "H Library Manual"
+.TH HLLIBS 3 "December 2026" "H 0.4.0" "H Library Manual"
 .SH NAME
 hllibs \- official external libraries for the H programming language
 .SH SYNOPSIS
 .B hlpkg pin
-\fI<library>\fR | \fIbuntatoes/<library>\fR[\fI@<tag>\fR]
+\fIhllibs\fR | \fI<package>\fR[\fI@<tag>\fR]
 .SH DESCRIPTION
-The \fBhllibs\fR ecosystem provides standalone H libraries hosted as independent repositories under \fIhttps://github.com/buntatoes/\fR and managed per project with
+The \fBhllibs\fR collection provides 16 H libraries hosted in the unified repository \fIhttps://github.com/buntatoes/hllibs\fR under the Apache-2.0 license (\fICopyright (c) 2026 buntatoes\fR) and managed per project with
 .BR hlpkg (1)
 and \fIh.toml\fR.
+.PP
+You can pin the entire monorepo (\fBhlpkg pin hllibs\fR) to import packages as \fBimport "hllibs/<pkg>"\fR, or pin an individual package shorthand (\fBhlpkg pin <pkg>\fR), which records \fBsubdir = "<pkg>"\fR in \fB[dependencies]\fR and \fIh.lock\fR so you can write \fBimport "<pkg>"\fR.
 .SH LIBRARIES
 .TP
+.BR hlev (3)
+Cross-platform event loop (\fIepoll\fR on Linux, IOCP on Windows) with H and freestanding C11 APIs.
+.TP
 .BR hlwin (3)
-Linux Wayland and X11/XWayland windowing and input events (MIT).
+Linux Wayland wire client and dynamic X11 / XWayland windowing and input events.
 .TP
 .BR hlgraphics (3)
-2D \fB@[nogc]\fR software canvas, FreeType text rasterizer, 3D helpers, and dynamic Vulkan probing (MIT).
+2D \fB@[nogc]\fR software canvas, FreeType text rasterizer, 3D helpers, and dynamic Vulkan probing.
 .TP
 .BR hlgui (3)
-Immediate-mode GUI toolkit built on \fBhlgraphics\fR and \fBhlwin\fR (MIT).
+Immediate-mode GUI toolkit built on \fBhlwin\fR, \fBhlgraphics\fR, and \fBhlshaders\fR.
 .TP
 .BR hlshaders (3)
-Validated SPIR-V 1.0 shader packs, PBR materials, ocean geometry, and Verlet cloth physics (BSL-1.0).
+Validated SPIR-V 1.0 shader packs, pure-H SPIR-V assembler, PBR materials, ocean geometry, and Verlet cloth physics.
 .TP
 .BR hltensor (3)
-Tensor plane transforms (\fBHLT1\fR), quantization (\fBQ8_0\fR/\fBQ4_0\fR/\fBQ8_K\fR/\fBQ4_K\fR), thread-pool GEMV/GEMM kernels, streaming \fI.safetensors\fR, BPE tokenizer, and Transformer decode helpers (MIT).
+Tensor plane transforms (\fBHLT1\fR), quantization (\fBQ8_0\fR/\fBQ4_0\fR/\fBQ8_K\fR/\fBQ4_K\fR), thread-pool GEMV/GEMM kernels, streaming \fI.safetensors\fR, BPE tokenizer, and Transformer decode helpers.
 .TP
 .BR hl-zip (3)
-Parallel \fBHLZ1\fR lossless compression library (\fIhl_zip\fR) and \fBhlz\fR CLI (MIT).
+Parallel \fBHLZ1\fR lossless compression library (\fIhl_zip\fR) and \fBhlz\fR CLI.
 .TP
 .BR hl-zbench (3)
-Benchmark library (\fIhl_zbench\fR) and CLI comparing \fBhl-zip\fR and \fBhltensor\fR workloads (MIT-CMU).
+Benchmark library (\fIhl_zbench\fR) and \fBhl-zbench\fR CLI comparing \fBhl_zip\fR and \fBhltensor\fR workloads.
 .TP
-.BR hlev (3)
-Cross-platform event loop (\fIepoll\fR on Linux, IOCP on Windows) with H and freestanding C11 APIs (BSD-3-Clause-Open-MPI).
+.BR hl_crypto (3)
+SHA-512, HMAC-SHA256/512, HKDF-SHA256, BLAKE3, ChaCha20-Poly1305 AEAD, and CSPRNG helpers.
+.TP
+.BR hl_cli (3)
+Declarative CLI flags, options, positionals, nested subcommands, and \fB\-\-help\fR / \fB\-\-version\fR generation.
+.TP
+.BR hl_datetime (3)
+Proleptic Gregorian calendar dates, fixed-offset datetimes, durations, RFC 3339, and HTTP-date formatting.
+.TP
+.BR hl_yaml (3)
+YAML subset parser, typed value tree, and emitter.
+.TP
+.BR hl_image (3)
+RGBA8 image buffer, crop/resize transforms, and pure-H PPM (\fBP6\fR), QOI, and PNG codecs.
+.TP
+.BR hl_sqlite (3)
+Dynamic SQLite3 driver (\fIlibsqlite3\fR / \fIsqlite3.dll\fR) loaded via \fIstd/ffi\fR.
+.TP
+.BR hl_ws (3)
+RFC 6455 WebSocket frame codec, HTTP/1.1 Upgrade handshake, and \fBws://\fR TCP client/server connection.
+.TP
+.BR hl_linalg (3)
+\fB@[nogc]\fR C-ABI 2D/3D/4D vectors, column-major matrices, quaternions, and AABB geometry (\fBF32\fR and \fBF64\fR).
 .SH INSTALLATION
-Pin any library inside an H project containing \fIh.toml\fR:
+Pin an individual package (records \fBsubdir\fR in \fIh.toml\fR and \fIh.lock\fR):
 .PP
 .RS
 hlpkg pin hlwin
 .br
-hlpkg pin hl\-zip
+hlpkg pin hl_crypto
 .br
-hlpkg pin buntatoes/hlwin@v0.1.0
+hlpkg pin hl_zip
 .RE
 .PP
-Then import its module or submodule in H source code:
+Or pin the full \fBhllibs\fR monorepo:
+.PP
+.RS
+hlpkg pin hllibs
+.RE
+.PP
+Then import in H source code:
 .PP
 .RS
 import "hlwin/window"
 .br
-import "hl_zip"
+import "hl_crypto" as crypto
+.br
+import "hllibs/hl_zip"
 .RE
 .SH SEE ALSO
 .BR h-lang (7),
 .BR hlpkg (1),
+.BR hlev (3),
 .BR hlwin (3),
 .BR hlgraphics (3),
 .BR hlgui (3),
@@ -61,6 +96,13 @@ import "hl_zip"
 .BR hltensor (3),
 .BR hl-zip (3),
 .BR hl-zbench (3),
-.BR hlev (3)
+.BR hl_crypto (3),
+.BR hl_cli (3),
+.BR hl_datetime (3),
+.BR hl_yaml (3),
+.BR hl_image (3),
+.BR hl_sqlite (3),
+.BR hl_ws (3),
+.BR hl_linalg (3)
 .SH BUGS
 For bugs, please email dev@h-lang.dev

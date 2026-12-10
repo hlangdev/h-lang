@@ -1,0 +1,33 @@
+.TH HL_SQLITE 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hl_sqlite \- dynamic SQLite3 database driver for H via std/ffi
+.SH SYNOPSIS
+.B hlpkg pin
+\fIhl_sqlite\fR | \fIhllibs\fR
+.PP
+\fBimport "hl_sqlite" as sqlite\fR
+.br
+\fBimport "hllibs/hl_sqlite" as sqlite\fR
+.SH DESCRIPTION
+.B hl_sqlite
+provides a safe SQLite3 driver written in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It loads the system SQLite shared library dynamically at runtime via \fIstd/ffi\fR (\fIlibsqlite3.so.0\fR or \fIlibsqlite3.so\fR on Linux, \fIlibsqlite3.dylib\fR on macOS, \fIsqlite3.dll\fR or \fIwinsqlite3.dll\fR on Windows) without requiring \fB\-lsqlite3\fR at link time. Prepared statement bind parameter indices are 1-based while result column indices are 0-based.
+.SH MODULES
+.TP
+.B hl_sqlite
+Package module (\fIsrc/lib.hln\fR) exporting \fBopen\fR, \fBopen_flags\fR, status/open/column constants (\fBsqlite_ok\fR, \fBsqlite_row\fR, \fBsqlite_done\fR, \fBsqlite_open_readonly\fR, \fBsqlite_open_readwrite\fR, \fBsqlite_open_create\fR, \fBsqlite_integer\fR, \fBsqlite_float\fR, \fBsqlite_text\fR, \fBsqlite_blob\fR, \fBsqlite_null\fR), \fBSqliteDb\fR (\fBexec\fR, \fBprepare\fR, \fBbegin\fR, \fBcommit\fR, \fBrollback\fR, \fBlast_insert_rowid\fR, \fBchanges\fR, \fBerrmsg\fR, \fBis_open\fR, \fBclose\fR), and \fBSqliteStmt\fR (\fBbind_i64\fR, \fBbind_f64\fR, \fBbind_text\fR, \fBbind_blob\fR, \fBbind_null\fR, \fBclear_bindings\fR, \fBstep\fR, \fBreset\fR, \fBcol_count\fR, \fBcol_type\fR, \fBcol_name\fR, \fBcol_i64\fR, \fBcol_f64\fR, \fBcol_text\fR, \fBcol_blob\fR, \fBcol_is_null\fR, \fBis_valid\fR, \fBfinalize\fR).
+.SH INSTALL
+Pin as a dependency inside an H project (accepts \fBhl_sqlite\fR or \fBhl\-sqlite\fR):
+.PP
+.RS
+hlpkg pin hl_sqlite
+.br
+hlpkg sync \-\-locked
+.RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_sqlite"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_sqlite\fR).
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlpkg (1),
+.BR h-lang (7)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

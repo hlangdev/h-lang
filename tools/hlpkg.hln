@@ -35,7 +35,7 @@ def main() -> I32
 
   cmd = os.argv(1)
   if cmd == "-V" or cmd == "--version"
-    puts("hlpkg 0.3.4")
+    puts("hlpkg 0.4.0")
     return 0
   end
   if cmd == "-h" or cmd == "--help" or cmd == "help"

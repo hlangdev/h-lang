@@ -3,7 +3,7 @@
 # Set LLVM_STATIC=1 (recommended on Ubuntu/Debian CI) to link LLVM statically into hlc.
 set -eu
 
-VERSION="${1:-0.3.4}"
+VERSION="${1:-0.4.0}"
 OUT_DIR="${2:-dist}"
 LLVM_STATIC="${LLVM_STATIC:-0}"
 HOST_ARCH="$(uname -m)"

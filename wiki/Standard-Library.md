@@ -1,6 +1,6 @@
 # Standard Library
 
-The **H** standard library lives in `std/` (`36` modules: `35` general modules plus `std/interop/v`, installed to `$PREFIX/share/h/std/` via `scripts/install.sh`) and is written in H on top of the portable C-ABI OS/TLS/FFI shims (`runtime/hl_os.c` on POSIX, `runtime/hl_os_win32.c` on Win32, `runtime/hl_tls.c`, `runtime/hl_ffi.c`). Because the module loader searches `std/<name>.hln` and `$H_HOME/std/<name>.hln` automatically, standard modules can be imported concisely or with explicit paths:
+The **H** standard library lives in `std/` (`42` modules: `41` general modules plus `std/interop/v`, installed to `$PREFIX/share/h/std/` via `scripts/install.sh`) and is written in H on top of the portable C-ABI OS/TLS/FFI shims (`runtime/hl_os.c` on POSIX, `runtime/hl_os_win32.c` on Win32, `runtime/hl_tls.c`, `runtime/hl_ffi.c`). Because the module loader searches `std/<name>.hln` and `$H_HOME/std/<name>.hln` automatically, standard modules can be imported concisely or with explicit paths:
 
 ```ruby
 import math
@@ -30,6 +30,7 @@ For foreign interop (`std/interop/v`, `hl-bindgen-cpp`, and `hl-bindgen-v`), see
 | `std/io` | Growable `ByteBuf`, cursor-based `SliceReader`, buffered `BufReader` (with `read_line`), and `copy_chunked` |
 | `std/binary` | `@[nogc]` little-endian and big-endian `U16`/`U32`/`U64` readers and writers over `Slice[U8]` and `Ptr[U8]` |
 | `std/hex` | Hexadecimal encoding (lower/upper) and strict `Result`-returning decoding |
+| `std/base64` | RFC 4648 standard and URL-safe Base64 encoding and decoding (buffered and allocating) |
 | `std/utf16` | UTF-8 to/from UTF-16LE, UTF-16BE, and `U16` code-unit arrays with surrogate-pair support |
 | `std/rand` | OS CSPRNG (`getrandom` on Linux, `arc4random_buf` on macOS/FreeBSD, `BCryptGenRandom` on Windows): `fill_bytes`, `bytes`, `u64`, `hex_token` |
 | `std/process` | CLI args, shell-free `spawn_argv`/`run_argv`/`capture`, piped streaming `spawn_piped`, `exe_path`, `look_path`, `print`/`flush_stdout`, `exit`, and interrupt signal watching |
@@ -39,7 +40,12 @@ For foreign interop (`std/interop/v`, `hl-bindgen-cpp`, and `hl-bindgen-v`), see
 | `std/env` | Environment variables (`get`, `get_or`, `set`, `unset`), `cwd`, `args`, `os_name`, `arch_name`, and `home_dir` |
 | `std/time` | `@[nogc]` wall-clock and monotonic timers, `sleep_ms`, `Stopwatch`, and UTC calendar `DateTime` |
 | `std/args` | Command-line flag, option, strict unknown-arg, and positional argument parser (`ArgParser`) |
+| `std/log` | Structured text and JSON logger (`LogLevel`, `LogField`, `Logger`) |
+| `std/uuid` | RFC 4122 / 9562 UUID v4 and v7 (`Uuid`, `v4`, `v7`, `parse`) |
+| `std/csv` | RFC 4180 CSV parser and serializer (`CsvDoc`, custom delimiters, quoted escaping) |
 | `std/json` | Recursive-descent JSON parser (`JsonValue`, `parse`, `\uXXXX` + UTF-16 surrogates) and serializer (`stringify`) |
+| `std/toml` | TOML parser and serializer (`TomlValue`, dotted tables, inline tables, arrays of tables) |
+| `std/regex` | Linear-time Thompson NFA regular expressions (`compile`, `Regex`, `RegexMatch`, captures, replacement, splitting) |
 | `std/net` | Dual-stack IPv4/IPv6 TCP, UDP, DNS `resolve()`, connect/socket timeouts, and POSIX/Winsock2 I/O (no TLS; see `std/tls`) |
 | `std/tls` | Client-only TLS 1.2/1.3 over `TcpStream` (OpenSSL `dlopen` on POSIX, Schannel on Windows; no server TLS) |
 | `std/url` | HTTP/HTTPS URL parser (`Url`), IPv6 bracket formatting, and redirect resolver |
@@ -651,6 +657,17 @@ Unicode 16.0.0 UTF-8 codec, General Category lookup, decimal digit queries, and 
 - `arch() -> String`, `os() -> String`, `ptr_bits() -> Usize`, `logical_count() -> U32`, `vendor_name(info: CpuInfo) -> String`, `vendor_cstr(info: CpuInfo, buf: Ptr[U8], cap: Usize) -> Usize`, `vendor_id(info: CpuInfo) -> String` (GC `String`)
 - `has_cpuid() -> Bool`, `cpuid(leaf: U32, subleaf: U32) -> CpuidRegs`, `xgetbv(index: U32) -> U64`, `rdtsc() -> U64`, `pause() -> Void`
 - `has_sse2()`, `has_sse4_2()`, `has_avx()`, `has_avx2()`, `has_avx512f()`, `has_fma()`, `has_aes()`, `has_crc32()`, `has_neon()`, `has_sve()`, `simd_width() -> U32`
+
+---
+
+## `std/base64`, `std/csv`, `std/log`, `std/uuid`, `std/toml`, & `std/regex`
+
+- **`std/base64`:** `@[nogc]` buffer APIs `encoded_len`, `decoded_max_len`, `encode_buf`, `decode_slice_buf`, `decode_buf` alongside allocating `encode`, `encode_url`, `encode_url_nopad`, `encode_str`, `decode`, `decode_url`, and `decode_to_str`.
+- **`std/csv`:** `struct CsvDoc { headers, rows }` with `col_index`, `row_get`, `parse`, `parse_with_delim`, `parse_with_headers`, `parse_with_headers_delim`, `stringify`, `stringify_with_delim`, `stringify_row`, and `stringify_doc`.
+- **`std/log`:** `enum LogLevel`, `struct LogField`, `field(key, val)`, and `class Logger` (`should_log`, `log`, `log_with`, `debug`, `info`, `warn`, `error`, `*_with`).
+- **`std/uuid`:** `@[nogc]` `struct Uuid` (`to_buf`, `is_nil`, `version`, `variant`, `==`), `nil_uuid()`, `from_bytes`, `v4()`, `v7()`, `v7_at(unix_ms)`, `parse`, `.to_string`, and `.to_hex`.
+- **`std/toml`:** `enum TomlValue`, `class TomlEntry`, `parse`, `stringify`, typed extractors (`as_bool`, `as_i64`, `as_f64`, `as_str`, `as_arr`, `as_table`), and table lookups (`get`, `get_path`, `get_str`, `get_i64`, `get_f64`, `get_bool`, `get_arr`, `get_table`).
+- **`std/regex`:** Linear-time UTF-8 Thompson NFA engine (no catastrophic backtracking; bounded nesting depth): `compile(pattern) -> Result[Regex, String]`, `Regex` (`is_match`, `find`, `find_all`, `replace`, `replace_all`, `split`), and `class RegexMatch` (`start`, `end_idx`, `text`, `groups`, `group`, `group_count`).
 
 ---
 

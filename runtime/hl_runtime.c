@@ -266,6 +266,7 @@ HlArena *hl_arena_create(size_t initial_cap) {
     HlArena *arena = (HlArena *)malloc(sizeof(HlArena));
     if (!arena) hl_panic("out of arena header memory");
     arena->default_block_size = cap;
+    arena->inline_blk = NULL;
     arena->current = arena_new_block(NULL, cap);
     return arena;
 }
@@ -286,9 +287,15 @@ void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) {
     uintptr_t aligned_addr = (cur_addr + (a - 1)) & ~(uintptr_t)(a - 1);
     size_t aligned = (size_t)(aligned_addr - base_addr);
     if (aligned > blk->cap || sz > blk->cap - aligned) {
-        size_t next_cap = arena->default_block_size;
+        size_t def_cap = arena->default_block_size < 256 ? 256 : arena->default_block_size;
         if (sz > SIZE_MAX - a) hl_panic("arena allocation size overflow");
-        if (sz + a > next_cap) next_cap = sz + a;
+        size_t need = sz + a;
+        size_t next_cap = need > def_cap ? need : def_cap;
+        if (def_cap <= 524288) {
+            arena->default_block_size = def_cap * 2;
+        } else if (def_cap < 1048576) {
+            arena->default_block_size = 1048576;
+        }
         blk = arena_new_block(blk, next_cap);
         arena->current = blk;
         base_addr = (uintptr_t)blk->data;
@@ -304,13 +311,18 @@ void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) {
 
 void hl_arena_destroy(HlArena *arena) {
     if (!arena) return;
+    HlArenaBlock *inl = arena->inline_blk;
     HlArenaBlock *blk = arena->current;
     while (blk) {
         HlArenaBlock *prev = blk->prev;
-        free(blk);
+        if (blk != inl) {
+            free(blk);
+        }
         blk = prev;
     }
-    free(arena);
+    if (!inl) {
+        free(arena);
+    }
 }
 
 const char *hl_str_concat_len(

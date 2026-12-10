@@ -683,7 +683,432 @@ check_reject "requires Ptr[T]" "def main() -> I32
   end
   0
 end"
-echo "  52 negative SPEC & soundness cases passed"
+check_reject "cannot return value allocated in arena" "def bad_ret() -> Ptr[I32]
+  with_arena(64) do |a|
+    return a.alloc[I32]()
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ret()
+  0
+end"
+check_reject "cannot return value allocated in arena" "def bad_slice() -> Ptr[U8]
+  with_arena(64) do |a|
+    sl = a.alloc_slice[U8](16)
+    sub = sl.slice(2, 8)
+    return sub.ptr.offset(1)
+  end
+  Heap.alloc[U8]()
+end
+def main() -> I32
+  _ = bad_slice()
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArBadPair
+  p: Ptr[I32]
+end
+def mk_pair(a: Arena) -> ArBadPair
+  ArBadPair.new(a.alloc[I32]())
+end
+def leak_pair() -> ArBadPair
+  with_arena(128) do |ar|
+    return mk_pair(ar)
+  end
+  ArBadPair.new(Heap.alloc[I32]())
+end
+def main() -> I32
+  _ = leak_pair()
+  0
+end"
+check_reject "cannot outlive its 'with_arena' block" "def main() -> I32
+  out: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    out = a.alloc[I32]()
+  end
+  0
+end"
+check_reject "cannot outlive outer storage" "def main() -> I32
+  with_arena(128) do |outer|
+    slot = outer.alloc[Ptr[I32]]()
+    with_arena(64) do |inner|
+      slot.* = inner.alloc[I32]()
+    end
+  end
+  0
+end"
+check_reject "cannot outlive 'outer_var'" "def main() -> I32
+  outer_var: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    px = &outer_var
+    px.* = a.alloc[I32]()
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "def sneak_alias() -> Ptr[I32]
+  with_arena(128) do |a|
+    p = a.alloc[Ptr[I32]]()
+    q = p
+    q.* = a.alloc[I32]()
+    return p.*
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = sneak_alias()
+  0
+end"
+check_reject "cannot propagate value allocated in arena" "import result
+def bad_try() -> Result[I32, Ptr[U8]]
+  with_arena(64) do |a|
+    r = Result[I32, Ptr[U8]].err(a.alloc[U8]())
+    v = r?
+    return Result[I32, Ptr[U8]].ok(v)
+  end
+  Result[I32, Ptr[U8]].ok(0)
+end
+def main() -> I32
+  _ = bad_try()
+  0
+end"
+check_reject "cannot outlive its 'with_arena' block" "def with_temp_y() -> Void
+  with_arena(64) do |inner|
+    yield inner.alloc[I32]()
+  end
+end
+def main() -> I32
+  outer_p: Ptr[I32]? = nil
+  with_temp_y() do |p|
+    outer_p = p
+  end
+  0
+end"
+check_reject "cannot outlive 'box'" "struct ArMutBox
+  p: Ptr[I32]?
+  mut def set_p(v: Ptr[I32]) -> Void
+    @p = v
+  end
+end
+def main() -> I32
+  box = ArMutBox.new(nil)
+  with_arena(64) do |a|
+    box.set_p(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot escape into ArCls.new" "class ArCls
+  p: Ptr[I32]
+  def initialize(@p: Ptr[I32])
+  end
+end
+def main() -> I32
+  with_arena(64) do |a|
+    _ = ArCls.new(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot contain 'Arena' field" "class ArBadCls
+  a: Arena
+end
+def main() -> I32
+  0
+end"
+check_reject "cannot escape into array literal" "def main() -> I32
+  with_arena(64) do |a|
+    _ = [a.alloc[I32]()]
+  end
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(64) do |a|
+    arr.push(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot escape into global 'g_ar_p'" "g_ar_p: Ptr[I32]? = nil
+def main() -> I32
+  with_arena(64) do |a|
+    g_ar_p = a.alloc[I32]()
+  end
+  0
+end"
+check_reject "cannot escape into captured variable 'p' in closure" "def main() -> I32
+  with_arena(64) do |a|
+    p = a.alloc[I32]()
+    cb = fn() -> I32 do
+      p.*
+    end
+    _ = cb()
+  end
+  0
+end"
+check_reject "cannot escape into call to 'wrap_box'" "class ArBox2
+  p: Ptr[I32]
+  def initialize(@p: Ptr[I32])
+  end
+end
+def wrap_box(p: Ptr[I32]) -> ArBox2
+  ArBox2.new(p)
+end
+def main() -> I32
+  with_arena(64) do |a|
+    _ = wrap_box(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "@[nogc]
+def id_ar_ptr(p: Ptr[I32]) -> Ptr[I32]
+  p
+end
+def call_cb(f: @[nogc] Fn(Ptr[I32]) -> Ptr[I32]) -> Ptr[I32]
+  with_arena(64) do |a|
+    return f(a.alloc[I32]())
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = call_cb(&id_ar_ptr)
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(128) do |a|
+    p: Ptr[I32]? = nil
+    i: I64 = 0
+    while i < 2
+      if p != nil
+        arr.push(p)
+      end
+      p = a.alloc[I32]()
+      i += 1
+    end
+  end
+  0
+end"
+check_reject "cannot pass value allocated in arena" "def main() -> I32
+  with_arena(64) do |a|
+    p = a.alloc[I32]()
+    Heap.free(p)
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArIvarBox
+  p: Ptr[I32]
+  def get_p() -> Ptr[I32]
+    @p
+  end
+end
+def bad_ivar_ret() -> Ptr[I32]
+  with_arena(64) do |a|
+    b = ArIvarBox.new(a.alloc[I32]())
+    return b.get_p()
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ivar_ret()
+  0
+end"
+check_reject "cannot escape into call to 'ArIvarLeak__leak'" "g_ivar_leak: Ptr[I32]? = nil
+struct ArIvarLeak
+  p: Ptr[I32]
+  def leak() -> Void
+    g_ivar_leak = @p
+  end
+end
+def main() -> I32
+  with_arena(64) do |a|
+    b = ArIvarLeak.new(a.alloc[I32]())
+    b.leak()
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArWrapField
+  a: Arena
+  def mk() -> Ptr[I32]
+    @a.alloc[I32]()
+  end
+end
+def bad_wrap_mk() -> Ptr[I32]
+  with_arena(64) do |a|
+    return ArWrapField.new(a).mk()
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_wrap_mk()
+  0
+end"
+check_reject "cannot outlive 'out'" "struct ArIvarCopy
+  p: Ptr[I32]
+  def copy_to(dst: Ptr[Ptr[I32]?]) -> Void
+    dst.* = @p
+  end
+end
+def main() -> I32
+  out: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    b = ArIvarCopy.new(a.alloc[I32]())
+    b.copy_to(&out)
+  end
+  0
+end"
+check_reject "cannot outlive 'x'" "@[nogc]
+def fn_write_slot(dst: Ptr[Ptr[I32]?], v: Ptr[I32]) -> Void
+  dst.* = v
+end
+def main() -> I32
+  x: Ptr[I32]? = nil
+  cb = &fn_write_slot
+  with_arena(128) do |a|
+    p = a.alloc[I32]()
+    cb(&x, p)
+  end
+  0
+end"
+check_reject "cannot escape into @[nogc] Fn callback" "g_cl_leak: Ptr[I32]? = nil
+def invoke_cb(cb: @[nogc] Fn(Ptr[I32]) -> Void) -> Void
+  with_arena(64) do |a|
+    cb(a.alloc[I32]())
+  end
+end
+def main() -> I32
+  cb = fn(p: Ptr[I32]) -> Void do
+    g_cl_leak = p
+  end
+  invoke_cb(cb)
+  0
+end"
+check_reject "cannot return value allocated in arena" "def invoke_ret_cb(cb: @[nogc] Fn(Ptr[I32]) -> Ptr[I32]) -> Ptr[I32]
+  with_arena(64) do |a|
+    return cb(a.alloc[I32]())
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  cb = fn(p: Ptr[I32]) -> Ptr[I32] do
+    p
+  end
+  _ = invoke_ret_cb(cb)
+  0
+end"
+check_reject "cannot return value allocated in arena" "def bad_sa_slice() -> Slice[I32]
+  with_arena(128) do |a|
+    return a.alloc[StaticArray[I32, 4]]().*.as_slice
+  end
+  Heap.alloc_slice[I32](1)
+end
+def main() -> I32
+  _ = bad_sa_slice()
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArBoxSA
+  arr: StaticArray[I32, 4]
+end
+def bad_box_sa() -> Slice[I32]
+  with_arena(128) do |a|
+    box = a.alloc[ArBoxSA]()
+    return box.arr.as_slice
+  end
+  Heap.alloc_slice[I32](1)
+end
+def main() -> I32
+  _ = bad_box_sa()
+  0
+end"
+check_reject "cannot outlive 'x'" "def main() -> I32
+  x: Ptr[I32]? = nil
+  with_arena(256) do |outer|
+    dummy = outer.alloc[Ptr[I32]?]()
+    dummy.* = outer.alloc[I32]()
+    slot = outer.alloc[Ptr[Ptr[I32]?]]()
+    slot.* = &x
+    p = outer.alloc[I32]()
+    slot.*.* = p
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "def load_ro_deref(pp: Ptr[Ptr[I32]]) -> Ptr[I32]
+  pp.*
+end
+def bad_ro_deref() -> Ptr[I32]
+  with_arena(64) do |a|
+    pp = a.alloc[Ptr[I32]]()
+    return load_ro_deref(pp)
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ro_deref()
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArRoBox
+  p: Ptr[I32]
+end
+def load_ro_field(b: Ptr[ArRoBox]) -> Ptr[I32]
+  b.p
+end
+def bad_ro_field() -> Ptr[I32]
+  with_arena(64) do |a|
+    b = a.alloc[ArRoBox]()
+    return load_ro_field(b)
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ro_field()
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(256) do |a|
+    p0: Ptr[I32]? = nil
+    p1: Ptr[I32]? = nil
+    p2: Ptr[I32]? = nil
+    p3: Ptr[I32]? = nil
+    p4: Ptr[I32]? = nil
+    p5: Ptr[I32]? = nil
+    i: I64 = 0
+    while i < 8
+      if p5 != nil
+        arr.push(p5)
+      end
+      p5 = p4
+      p4 = p3
+      p3 = p2
+      p2 = p1
+      p1 = p0
+      p0 = a.alloc[I32]()
+      i += 1
+    end
+  end
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(128) do |a|
+    p: Ptr[I32]? = nil
+    for i in 0..3
+      if i == 0
+        p = a.alloc[I32]()
+        next
+      end
+      if p != nil
+        arr.push(p)
+      end
+    end
+  end
+  0
+end"
+check_reject "cannot escape into global 'g_asfn'" "g_asfn: (@[nogc] Fn() -> I32)? = nil
+def main() -> I32
+  with_arena(64) do |a|
+    g_asfn = a.alloc[I32]().as_fn[@[nogc] Fn() -> I32]()
+  end
+  0
+end"
+echo "  87 negative SPEC & soundness cases passed"
 
 # CLI flag & tool regression checks (--emit-llvm -o, --emit-c-header, hlcheck/hlrun strict flags)
 cat << 'EOF' > "$TMP_DIR/cli_emit_test.hln"
@@ -1133,8 +1558,8 @@ fi
 
 echo "=== 9. Systems ABI, --no-gc libraries, inline/external asm, and negative typecheck gates ==="
 ver_out="$("$HLC" --version)"
-if [ "$ver_out" != "hlc 0.3.4" ]; then
-  echo "FAIL: expected 'hlc 0.3.4' from --version, got '$ver_out'" >&2
+if [ "$ver_out" != "hlc 0.4.0" ]; then
+  echo "FAIL: expected 'hlc 0.4.0' from --version, got '$ver_out'" >&2
   exit 1
 fi
 
@@ -1404,8 +1829,8 @@ echo "  --no-gc static-lib (.a), shared (.so), .rodata COM vtable, win64 ABI, na
 echo "=== 10. Verified TLS 1.3 client & SHA-256 package manager (hlpkg seed/pin/sync/drop + hl-lsp) ==="
 HLPKG="$BUILD_DIR/bin/hlpkg"
 pkg_ver="$("$HLPKG" --version)"
-if [ "$pkg_ver" != "hlpkg 0.3.4" ]; then
-  echo "FAIL: expected 'hlpkg 0.3.4' from --version, got '$pkg_ver'" >&2
+if [ "$pkg_ver" != "hlpkg 0.4.0" ]; then
+  echo "FAIL: expected 'hlpkg 0.4.0' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
 if command -v openssl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
@@ -2631,7 +3056,17 @@ def main() -> I32
     sl[1] = 23
     sum = sl[0] + sl[1]
   end
-  if c_has_nogc and sum == 42 and "a" == "a"
+  spill: I64 = 0
+  with_arena(64) do |sp|
+    i: I64 = 0
+    while i < 20
+      b = sp.alloc_slice[I64](64)
+      b[0] = i + 1
+      spill += b[0]
+      i += 1
+    end
+  end
+  if c_has_nogc and sum == 42 and spill == 210 and "a" == "a"
     puts("c_nogc_ok")
     return 0
   end
@@ -2641,6 +3076,11 @@ EOF
 c_nogc_out="$("$NOLLVM_HLC" --backend c --no-gc --run "$TMP_DIR/c_nogc_chk.hln")"
 if [ "$c_nogc_out" != "c_nogc_ok" ]; then
   echo "FAIL: C backend --no-gc got '$c_nogc_out'" >&2
+  exit 1
+fi
+ll_nogc_out="$("$HLC" --no-gc --run "$TMP_DIR/c_nogc_chk.hln")"
+if [ "$ll_nogc_out" != "c_nogc_ok" ]; then
+  echo "FAIL: LLVM backend --no-gc arena spill got '$ll_nogc_out'" >&2
   exit 1
 fi
 

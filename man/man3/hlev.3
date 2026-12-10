@@ -3,37 +3,41 @@
 hlev \- cross-platform non-blocking I/O event loop for H and C11
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hlev@v0.1.0\fR
+\fIhlev\fR | \fIhllibs\fR
 .PP
-.B import "hlev"
+\fBimport "hlev"\fR
 .br
-.B #include "hlev.h"
+\fBimport "hllibs/hlev"\fR
+.br
+\fB#include "hlev.h"\fR
 .SH DESCRIPTION
 .B hlev
-is a cross-platform asynchronous I/O event loop written in H (BSD-3-Clause-Open-MPI license). It wraps Linux \fIepoll\fR, \fIeventfd\fR, \fItimerfd\fR, and \fIsignalfd\fR alongside Windows IOCP, exposing both an \fB@[nogc]\fR core and H closure API as well as a freestanding C11/C++ shared and static library ABI (\fIinclude/hlev.h\fR).
+is a cross-platform asynchronous I/O event loop written in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It wraps Linux \fIepoll\fR, \fIeventfd\fR, and \fIclock_gettime(CLOCK_MONOTONIC)\fR timers alongside Windows IOCP wakeups, \fIWSAPoll\fR socket readiness, and \fIQueryPerformanceCounter\fR timers, exposing both an \fB@[nogc]\fR core and H closure API as well as a freestanding C11/C++ shared and static library ABI (\fIinclude/hlev.h\fR).
 .PP
-Supported handle kinds include timers, async wakeups, descriptor polling, idle handles, prepare handles, and check handles, executed with default, run-once, or no-wait loop modes.
+Supported handle and socket kinds include timers, async wakeups, descriptor polling, idle/prepare/check hooks, and non-blocking IPv4 \fBTcpListener\fR, \fBTcpStream\fR, and \fBUdpSocket\fR primitives, executed with default, run-once, or no-wait loop modes.
 .SH MODULES
 .TP
 .B hlev\fR, \fBhlev/h_api
-Package root (\fIsrc/lib.hln\fR) and ergonomic H wrapper API (\fIsrc/h_api.hln\fR).
+Package root (\fIsrc/lib.hln\fR) and H wrapper API (\fIsrc/h_api.hln\fR) providing \fBEventLoop\fR, \fBTimer\fR, \fBAsyncHandle\fR, \fBPollHandle\fR, \fBHookHandle\fR, \fBTcpListener\fR, \fBTcpStream\fR, and \fBUdpSocket\fR.
 .TP
 .B hlev/core\fR, \fBhlev/types\fR, \fBhlev/os
-\fB@[nogc]\fR core event loop implementation and OS abstractions.
+\fB@[nogc]\fR core event loop scheduler, ABI constants/structs, and OS socket/clock abstractions.
 .TP
 .B hlev/backend_linux\fR, \fBhlev/backend_win
-Platform-specific \fIepoll\fR and Windows IOCP event backends.
+Platform-specific Linux \fIepoll\fR/\fIeventfd\fR and Windows IOCP/\fIWSAPoll\fR backends.
 .TP
 .B hlev/capi
-Freestanding C11 ABI exports matching \fIinclude/hlev.h\fR.
+Freestanding \fB@[nogc]\fR C11 ABI exports matching \fIinclude/hlev.h\fR.
 .SH INSTALL
 Pin inside an H project:
 .PP
 .RS
-hlpkg pin buntatoes/hlev@v0.1.0
+hlpkg pin hlev
 .br
 hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hlev"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hlev\fR).
 .PP
 Build native C libraries from a source checkout:
 .PP

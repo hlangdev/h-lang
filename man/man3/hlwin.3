@@ -3,12 +3,14 @@
 hlwin \- Linux Wayland and X11/XWayland windowing library for H
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hlwin@v0.1.0\fR
+\fIhlwin\fR | \fIhllibs\fR
 .PP
-.B import "hlwin/window"
+\fBimport "hlwin/window"\fR
+.br
+\fBimport "hllibs/hlwin/window"\fR
 .SH DESCRIPTION
 .B hlwin
-provides a lightweight Linux windowing and input library written in H (MIT license). It implements an \fB@[nogc]\fR native Wayland client speaking the binary Wayland protocol directly over AF_UNIX (\fIwl_shm\fR double buffering, \fIxdg\-shell\fR, cursor shapes, fractional scaling, and DRM syncobj detection) together with a dynamically loaded X11 / XWayland backend (\fIlibX11.so.6\fR).
+provides a lightweight Linux windowing and input library written in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It implements an \fB@[nogc]\fR native Wayland client speaking the binary Wayland protocol directly over AF_UNIX (\fIwl_shm\fR double buffering, \fIxdg\-shell\fR, cursor shapes, fractional scaling, and DRM syncobj detection) together with a dynamically loaded X11 / XWayland backend (\fIlibX11.so.6\fR).
 .SH MODULES
 .TP
 .B hlwin
@@ -29,10 +31,12 @@ Unified \fBWindow\fR interface selecting Wayland or XWayland at runtime.
 In a project initialized with \fBhlpkg seed\fR:
 .PP
 .RS
-hlpkg pin buntatoes/hlwin@v0.1.0
+hlpkg pin hlwin
 .br
 hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hlwin/window"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hlwin\fR).
 .SH SEE ALSO
 .BR hllibs (3),
 .BR hlgraphics (3),
