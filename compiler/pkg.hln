@@ -623,6 +623,8 @@ def pk_resolve_hllib_spec(raw_name: String) -> PkHllibSpec?
     return PkHllibSpec.new("buntatoes/hllibs", "hl_ws")
   elsif raw_name == "hl-linalg" or raw_name == "hl_linalg"
     return PkHllibSpec.new("buntatoes/hllibs", "hl_linalg")
+  elsif raw_name == "hlinfer"
+    return PkHllibSpec.new("buntatoes/hlinfer", "")
   end
   nil
 end

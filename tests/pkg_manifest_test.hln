@@ -270,6 +270,15 @@ def test_pkg_shorthand_and_latest_ref_parsers() -> Void
     t.assert_eq_str(dm.subdir, "", "hllibs root has empty subdir")
   end
 
+  ei = pa.PkgErrBox.new()
+  di = pk.parse_add_spec_ex("hlinfer@v0.1.0", "", false, ei)
+  t.assert(di != nil and ei.msg == nil, "hlinfer@v0.1.0 parses cleanly")
+  if di != nil
+    t.assert_eq_str(di.name, "hlinfer", "hlinfer package name")
+    t.assert_eq_str(di.github, "buntatoes/hlinfer", "hlinfer github slug")
+    t.assert_eq_str(di.subdir, "", "hlinfer has empty subdir")
+  end
+
   shorts = [
     "hlev", "hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor",
     "hl-zip", "hl_zip", "hl-zbench", "hl_zbench",
