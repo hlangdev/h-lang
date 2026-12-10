@@ -32,7 +32,7 @@
 
 ### 2.2 Attributes (`@[...]`) vs. Instance Fields (`@field`)
 - **Attributes (`@[...]`)** use brackets before declarations: `@[nogc]`, `@[repr(C)]`, `@[repr(U8..Isize)]`, `@[packed]`, `@[align(N)]`, `@[export]` / `@[export("sym")]`, `@[callconv("...")]`, `@[cfg(...)]`, `@[section("...")]`, `@[used]`, `@[weak]`, `@[visibility("hidden" | "default" | "protected")]`, and `@[thread_local]`.
-- **Visibility (`priv`) & Type Aliases (`type`):** Contextual `priv` before top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `type`, `const`, globals, `extern`) and aggregate fields/methods restricts access to the declaring module (and omits top-level `priv` items from `--emit-c-header`). Top-level contextual `type Name = Target` (and `type Name[T] = Target`) defines compile-time type aliases with cycle detection while keeping `priv` and `type` valid as local variable or parameter identifiers.
+- **Visibility (`priv`) & Type Aliases (`type`):** Contextual `priv` before top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `type`, `const`, globals, `extern`) and aggregate fields/methods restricts access to the declaring module (and omits top-level `priv` items from `--emit-c-header`). Top-level contextual `type Name = Target` (and `type Name[T] = Target`, with optional `[T: Bound]` constraints, `priv`, and `@[cfg(...)]`) defines compile-time type aliases with cycle detection while keeping `priv` and `type` valid as local variable or parameter identifiers.
 - **Instance Fields** inside `struct` or `class` methods use `@` followed immediately by a lowercase identifier: `@x`, `@y`, `@score`.
 
 ### 2.3 Generics (`[...]`) vs. Indexing & Array Literals

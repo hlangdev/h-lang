@@ -14,7 +14,7 @@ Technical documentation for **H** (`.hln`), an ahead-of-time compiled language t
 | [Foreign Interop](Foreign-Interop.md) | `extern "C"` functions & globals, C variadic `def`s & `VaList` (`va_start`/`va_arg`/`va_copy`/`va_end`), `@[export]`, cross-ABI `@[callconv]`, constant COM vtables, `--symbol-prefix`, `--emit-c-header`, freestanding Windows `_fltused`, `std/ffi` (`dlopen`/`LoadLibraryW`), `hl-bindgen-cpp` (Itanium & MSVC ABI), and bidirectional V interop (`std/interop/v`, `hl-bindgen-v`, `--from-h`) |
 | [Tooling and LSP](Tooling-and-LSP.md) | `hlc` CLI flags (`--backend`, `--shared`, `--static-lib`, `--no-gc`, `--freestanding`, `--cfg`, `--locked`, `--offline`, `--target`, `--cpu`, `--pic`/`--reloc`, `--visibility`, `--symbol-prefix`, `--emit-c`, `--emit-c-header`, `--version`), `-g` DWARF debugging, `hlc test`, `hlpkg`, `hlfmt`, zero-`libLLVM` `hl-lsp`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`, standalone install, editor setup, and `Makefile` |
 | [Compiler Architecture](Compiler-Architecture.md) | C snapshots (`hlc_seed.c`, `hlc_seed_nollvm.c`) vs the H compiler, `typecheck.hln` & `region.hln`, `codegen.hln` (ABI lowering & passes), `c_emit.hln` (`--backend c` & `--emit-c-header`), `runtime/hl_gc.hln`, and fixed-point verification |
-| [Benchmarks](Benchmarks.md) | Compile-time scaling (`hbench`), link to the 15-benchmark runtime suite (`BENCHMARKS.md`), and the three in-repository smoke scripts |
+| [Benchmarks](Benchmarks.md) | Compile-time scaling (`hbench`), link to the 20-benchmark runtime suite (`BENCHMARKS.md`), and the three in-repository smoke scripts |
 
 ## Key Design Characteristics
 

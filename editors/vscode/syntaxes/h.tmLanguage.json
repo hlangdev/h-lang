@@ -48,8 +48,20 @@
       "match": "'(?:\\\\.|[^'\\\\])'"
     },
     "keywords": {
-      "name": "keyword.control.h",
-      "match": "\\b(def|mut|end|struct|union|class|enum|interface|const|if|elsif|else|unless|while|for|in|match|when|break|next|return|extern|import|and|or|not|do|with_arena|defer|fn|yield)\\b"
+      "patterns": [
+        {
+          "name": "keyword.control.h",
+          "match": "\\b(def|mut|end|struct|union|class|enum|interface|const|if|elsif|else|unless|while|for|in|match|when|break|next|return|extern|import|and|or|not|do|with_arena|defer|fn|yield)\\b"
+        },
+        {
+          "name": "storage.modifier.h",
+          "match": "(?:^|\\s)\\Kpriv(?=[\\t ]+(?:def|mut|struct|union|class|enum|interface|const|extern|type|@\\[|[a-z_][a-zA-Z0-9_]*[\\t ]*:))"
+        },
+        {
+          "name": "keyword.declaration.type.h",
+          "match": "^\\s*(?:priv\\s+)?\\Ktype(?=[\\t ]+[A-Z])"
+        }
+      ]
     },
     "constants": {
       "name": "constant.language.h",

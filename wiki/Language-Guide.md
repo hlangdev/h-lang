@@ -145,9 +145,9 @@ const max_items = 64
 | :--- | :--- |
 | Arithmetic | `+`, `-`, `*`, `/`, `%`, unary `-` |
 | Compound assignment | `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `\|=`, `^=`, `<<=`, `>>=` |
-| Bitwise | `&`, `|`, `^`, `~`, `<<`, `>>` |
+| Bitwise | `&`, `\|`, `^`, `~`, `<<`, `>>` |
 | Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
-| Logical (short-circuiting, strict `Bool`) | `and` / `&&`, `or` / `||`, `!` / `not` |
+| Logical (short-circuiting, strict `Bool`) | `and` / `&&`, `or` / `\|\|`, `!` / `not` |
 | Ranges (in `for ... in`) | `..` (exclusive upper bound), `..=` (inclusive upper bound) |
 | Nil handling & propagation | `??` (nil-coalescing), `&.` (safe navigation), `?` (postfix try/unwrap) |
 | Pointer dereference & function ref | `.*` (explicit deref), `&fn_name` (function value) |

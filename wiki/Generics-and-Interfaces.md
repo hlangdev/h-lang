@@ -50,6 +50,7 @@ When a generic declaration is instantiated with concrete type arguments, the com
 - Generic `struct` and `enum` instantiations preserve their exact inline value layout (unboxed structs and `{ i32, [W x i64] }` tagged unions).
 - Non-entry module generic types and functions include their module prefix (`mod__Name__Args`) to avoid link-time symbol collisions.
 - Concrete generic function and method monomorphizations are queued in `TypeChecker`'s `@pending_monos` queue and drained iteratively until all transitive generic instantiations are resolved before backend emission.
+- Generic type aliases (`type Alias[T] = Target`, with optional `[T: Bound]` constraints) resolve transparently during typechecking without separate wrapper types.
 
 ---
 

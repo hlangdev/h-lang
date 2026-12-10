@@ -156,10 +156,10 @@ Diagnostics run the full multi-module typechecker (`TypeChecker.check_modules`) 
 | :--- | :--- |
 | `initialize` | Advertises `textDocumentSync: 1` (full sync), `documentSymbolProvider`, `definitionProvider`, `hoverProvider`, `completionProvider` (trigger character `.`), and server info `hl-lsp 0.1.0` |
 | `textDocument/didOpen`, `didChange`, `didClose` | Maintains a canonical-path unsaved overlay map, loads imported modules via `LspLoader` (supporting relative paths, `src/`, `[patch]` paths, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors alongside lexer/parser errors and import-line cross-file failures via `textDocument/publishDiagnostics` |
-| `textDocument/documentSymbol` | Returns outline symbols for `interface`, `enum`, `struct`, `union`, `class`, `Type.method`, `const`, module globals, `extern` declarations, and top-level `def` declarations in the open file |
-| `textDocument/definition` | Jumps to declarations across the open document and loaded imported modules (including dot-qualified `alias.sym` and `Type.member` targets) |
-| `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, generic type parameters & bounds, parameter/field/global/extern types, return types, variants) across the open document and loaded imports |
-| `textDocument/completion` | Suggests H keywords, built-in types, local/imported declarations, and dot-qualified `alias.` / `Type.` members with prefix filtering |
+| `textDocument/documentSymbol` | Returns outline symbols for `interface`, `type` aliases, `enum`, `struct`, `union`, `class`, `Type.method`, `const`, module globals, `extern` declarations, and top-level `def` declarations in the open file |
+| `textDocument/definition` | Jumps to declarations (including `type` aliases) across the open document and loaded imported modules (including dot-qualified `alias.sym` and `Type.member` targets) |
+| `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, `type` aliases, generic type parameters & bounds, parameter/field/global/extern types, return types, variants) across the open document and loaded imports |
+| `textDocument/completion` | Suggests H keywords, built-in types, `type` aliases, local/imported declarations, and dot-qualified `alias.` / `Type.` members with prefix filtering |
 | `shutdown`, `exit` | Clean protocol shutdown (`exit` returns `0` after `shutdown`, `1` otherwise) |
 
 ---

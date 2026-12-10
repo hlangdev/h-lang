@@ -2,9 +2,9 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 
-## [0.4.0-pre] - 2026-12-10
+## [0.4.0-RC] - 2026-12-10
 
-> **Pre-Release on `testing`:** Compiler and tool banners report `0.4.0` (`hlc 0.4.0`, `hlpkg 0.4.0`).
+> **Release Candidate (`0.4.0RC`) on `testing`:** Compiler and tool banners report `0.4.0` (`hlc 0.4.0`, `hlpkg 0.4.0`).
 
 ### Added
 - **Compile-Time Constant Expressions (`compiler/{ast,parser,typecheck,codegen,c_emit}.hln`, `tests/pre_freeze_features_test.hln`):**
@@ -49,11 +49,10 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 - **`hllibs` Monorepo Subdirectory Resolution (`compiler/{main,manifest,pkg}.hln`, `tools/hl_lsp.hln`, `tests/pkg_manifest_test.hln`):**
   - Added optional `subdir` metadata and shared archive caching for `hlpkg` dependencies and `hl-lsp` import resolution across the 16-package `hllibs` monorepo shorthands (`hlev`, `hlwin`, `hlgraphics`, `hlgui`, `hlshaders`, `hltensor`, `hl_zip`/`hl-zip`, `hl_zbench`/`hl-zbench`, `hl_crypto`, `hl_cli`, `hl_datetime`, `hl_yaml`, `hl_image`, `hl_sqlite`, `hl_ws`, `hl_linalg`), alongside `--subdir` safety checks and lockfile roundtrip tests.
 - **Documentation, Manual Pages & Website (`wiki/`, `man/`, `site/`):**
-  - Updated `wiki/` guides (`Home.md`, `Getting-Started.md`, `Memory-Model.md`, `Standard-Library.md`, `Compiler-Architecture.md`) and `man/man{1,3,7}/*` manual pages for 42 `std/` modules, the 16-package `hllibs` monorepo, and lexical arena lifetimes.
-  - Ported all 10 `wiki/` guides into static, searchable pages under `site/wiki/`, updated `site/hllib/` catalog data and internal `Docs`/`Wiki` links, and added `site/robots.txt`, `site/sitemap.xml`, `site/site.webmanifest`, multi-size favicons (`>=48x48` PNGs and multi-resolution `favicon.ico`), and `Organization` JSON-LD logo metadata.
-- **Tests, Benchmarks & Bootstrap Snapshots (`tests/cpu_unicode_test.hln`, `tests/pkg_manifest_test.hln`, `tests/arena_region_test.hln`, `tests/stdlib_ext_test.hln`, `BENCHMARKS.md`, `wiki/Benchmarks.md`, `.github/workflows/ci.yml`, `scripts/build-win.sh`, `bootstrap/`):**
-  - Added unit and negative soundness suites covering `std/cpu`, `std/unicode`, `std/math`, `std/{base64,csv,log,uuid,toml,regex}`, `hlpkg` `subdir`/shorthand/latest-ref parsing, and arena lifetimes (87 negative SPEC/soundness cases in `scripts/test-all.sh`), and regenerated `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`.
-  - Updated `BENCHMARKS.md`, `wiki/Benchmarks.md`, `site/index.html`, and `site/wiki/benchmarks/` with `0.4.0` pre-release `hbench` runtime medians (2 passes x 5 runs across 20 workloads) and 10–1,000 unit compile-time scaling measurements on Linux `x86_64` (`AMD Ryzen 9 7950X 16-Core Processor`).
+  - Updated `wiki/`, `man/man{1,3,7}/*`, `editors/vscode/syntaxes/h.tmLanguage.json`, `site/wiki/`, `site/hllib/`, and `site/` docs for 42 `std/` modules, the 16-package `hllibs` monorepo, lexical arena lifetimes, `type` aliases, `@[weak]` linkage, unary/bitwise operator overloading, `Simd[T, N]`, C/C++ bitfields, and runtime `Interface` dispatch (including escaped GFM table pipes in `Language-Guide.md` / `Memory-Model.md`, rebuilt `site/wiki/wiki-index.js`, multi-size favicons, `robots.txt`, `sitemap.xml`, `site.webmanifest`, and `Organization` JSON-LD logo metadata).
+- **Tests, Benchmarks & Bootstrap Snapshots (`tests/cpu_unicode_test.hln`, `tests/pkg_manifest_test.hln`, `tests/arena_region_test.hln`, `tests/stdlib_ext_test.hln`, `tests/pre_freeze_features_test.hln`, `BENCHMARKS.md`, `wiki/Benchmarks.md`, `.github/workflows/ci.yml`, `scripts/build-win.sh`, `bootstrap/`):**
+  - Added unit and negative soundness suites covering `std/cpu`, `std/unicode`, `std/math`, `std/{base64,csv,log,uuid,toml,regex}`, `hlpkg` `subdir`/shorthand/latest-ref parsing, arena lifetimes, `@[weak]` linkage, unary/bitwise operator overloading, contextual `type` aliases, and pre-freeze language checks in `scripts/test-all.sh`, and regenerated `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`.
+  - Updated `BENCHMARKS.md` and `site/index.html` with `0.4.0-RC` `hbench` runtime medians (2 passes × 5 runs across 20 workloads) and `wiki/Benchmarks.md` / `site/wiki/benchmarks/` with 10–1,000 unit compile-time scaling measurements on Linux `x86_64` (`AMD Ryzen 9 7950X 16-Core Processor`).
   - Updated `compiler/main.hln` and `tools/hlpkg.hln` `--version` banners, man pages, packaging scripts, and release workflow defaults to `0.4.0`.
 
 ### Changed & Optimized

@@ -28,7 +28,7 @@ The following table documents the LLVM IR representation emitted by `hlc` on 64-
 | `union U` | `%U = type { [M x iN] }` | Largest field aligned to max field align | Unboxed C-ABI untagged overlay (all fields start at offset `0`; supports `: width` bitfields) |
 | `Interface` | `{ ptr, ptr }` | 16 bytes | Runtime dispatch fat pointer `{ data_ptr, vtable_ptr }` (`class` or `&val` zero-alloc; value `struct`/`union`/`enum` GC-boxed outside `@[nogc]`) |
 | `class C` | `ptr` | 8 bytes | Pointer to a `%C = type { ... }` object from `hl_gc_alloc_atomic` (scalar fields), `hl_gc_alloc_typed` (<= 64-word bitmask), or `hl_gc_alloc` (rejected under `--no-gc`) |
-| Simple `enum` | `i32` (default) | 4 bytes (or `@[repr(...)]` width) | 0-based variant tag (or explicit integer values under `@[repr(U8..Usize|I8..Isize)]`) |
+| Simple `enum` | `i32` (default) | 4 bytes (or `@[repr(...)]` width) | 0-based variant tag (or explicit integer values under `@[repr(U8..Usize\|I8..Isize)]`) |
 | Payload `enum` | `{ i32, ... }` | Tag + aligned payload | `i32` tag plus payload storage sized and aligned to the largest payload variant |
 | `@[nogc] Fn(...) -> R` | `ptr` | 8 bytes | Direct C-ABI function pointer (optionally variadic with `...`) |
 | `VaList` | Target ABI (`ptr`, `[1 x __va_list_tag]`, or `struct.__va_list`) | 8 / 24 / 32 bytes | `ptr` (8B/4B) on Windows/macOS/32-bit; 24B `[1 x { i32, i32, ptr, ptr }]` with param pointer decay on `x86_64` SysV64; 32B `{ ptr, ptr, ptr, i32, i32 }` on Linux `aarch64` |

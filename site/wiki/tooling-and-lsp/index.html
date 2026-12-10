@@ -399,19 +399,19 @@ hlfmt --check compiler/*.hln std/*.hln</code></pre></figure>
 </tr>
 <tr>
 <td style="text-align:left"><code>textDocument/documentSymbol</code></td>
-<td style="text-align:left">Returns outline symbols for <code>interface</code>, <code>enum</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>Type.method</code>, <code>const</code>, module globals, <code>extern</code> declarations, and top-level <code>def</code> declarations in the open file</td>
+<td style="text-align:left">Returns outline symbols for <code>interface</code>, <code>type</code> aliases, <code>enum</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>Type.method</code>, <code>const</code>, module globals, <code>extern</code> declarations, and top-level <code>def</code> declarations in the open file</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>textDocument/definition</code></td>
-<td style="text-align:left">Jumps to declarations across the open document and loaded imported modules (including dot-qualified <code>alias.sym</code> and <code>Type.member</code> targets)</td>
+<td style="text-align:left">Jumps to declarations (including <code>type</code> aliases) across the open document and loaded imported modules (including dot-qualified <code>alias.sym</code> and <code>Type.member</code> targets)</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>textDocument/hover</code></td>
-<td style="text-align:left">Displays formatted Markdown signatures (<code>@[nogc]</code>, <code>mut def</code>, generic type parameters &amp; bounds, parameter/field/global/extern types, return types, variants) across the open document and loaded imports</td>
+<td style="text-align:left">Displays formatted Markdown signatures (<code>@[nogc]</code>, <code>mut def</code>, <code>type</code> aliases, generic type parameters &amp; bounds, parameter/field/global/extern types, return types, variants) across the open document and loaded imports</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>textDocument/completion</code></td>
-<td style="text-align:left">Suggests H keywords, built-in types, local/imported declarations, and dot-qualified <code>alias.</code> / <code>Type.</code> members with prefix filtering</td>
+<td style="text-align:left">Suggests H keywords, built-in types, <code>type</code> aliases, local/imported declarations, and dot-qualified <code>alias.</code> / <code>Type.</code> members with prefix filtering</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>shutdown</code>, <code>exit</code></td>

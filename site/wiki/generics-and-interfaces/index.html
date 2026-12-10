@@ -143,7 +143,7 @@
             <a class="hllib-source-link" href="https://github.com/buntatoes/h-lang/blob/main/wiki/Generics-and-Interfaces.md" target="_blank" rel="noopener">Source on GitHub &rarr;</a>
           </div>
 <h1>Generics and Interfaces</h1>
-<p><strong>H</strong> supports compile-time monomorphized generics on <code>struct</code>, <code>class</code>, <code>enum</code>, and <code>def</code> declarations, static <code>interface</code> contracts with explicit conformance (<code>&lt;</code>), constrained type parameters (<code>[T: Bound]</code>), and ergonomic error propagation via <code>Result[T, E]</code> and the postfix <code>?</code> operator.</p>
+<p><strong>H</strong> supports compile-time monomorphized generics on <code>struct</code>, <code>class</code>, <code>enum</code>, <code>type</code> alias, and <code>def</code> declarations, <code>[T: Bound]</code> static bounds, dynamic runtime <code>Interface</code> dispatch (<code>{ data_ptr, vtable_ptr }</code>), explicit conformance (<code>&lt;</code>), structural UFCS conformance, and ergonomic error conversion/propagation via <code>Result[T, E]</code>, <code>T?</code>, and postfix <code>?</code>.</p>
 <hr>
 <h2 id="1-monomorphized-generics">1. Monomorphized Generics<a class="wiki-h-anchor" href="#1-monomorphized-generics" aria-label="Section link: 1. Monomorphized Generics">#</a></h2>
 <p>Generic type parameters are uppercase identifiers listed inside <code>[...]</code>:</p>
@@ -186,6 +186,7 @@ end</code></pre></figure>
 <li>Generic <code>struct</code> and <code>enum</code> instantiations preserve their exact inline value layout (unboxed structs and <code>{ i32, [W x i64] }</code> tagged unions).</li>
 <li>Non-entry module generic types and functions include their module prefix (<code>mod__Name__Args</code>) to avoid link-time symbol collisions.</li>
 <li>Concrete generic function and method monomorphizations are queued in <code>TypeChecker</code>'s <code>@pending_monos</code> queue and drained iteratively until all transitive generic instantiations are resolved before backend emission.</li>
+<li>Generic type aliases (<code>type Alias[T] = Target</code>, with optional <code>[T: Bound]</code> constraints) resolve transparently during typechecking without separate wrapper types.</li>
 </ul>
 <hr>
 <h2 id="2-type-argument-inference--generic-ufcs">2. Type Argument Inference &amp; Generic UFCS<a class="wiki-h-anchor" href="#2-type-argument-inference--generic-ufcs" aria-label="Section link: 2. Type Argument Inference &amp; Generic UFCS">#</a></h2>
