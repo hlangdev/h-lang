@@ -4,7 +4,7 @@
 set -eu
 
 MODE="both"
-VERSION="0.4.0~RC1"
+VERSION="0.4.0~RC2"
 SERIES="noble"
 PPA_REV="1"
 OUT_DIR="dist-deb"
@@ -43,7 +43,7 @@ Usage: ./scripts/build-deb.sh [options]
 
 Options:
   --mode <source|binary|both>  Package artifacts to build (default: both)
-  --version <ver>              Upstream version (default: 0.4.0~RC1)
+  --version <ver>              Upstream version (default: 0.4.0~RC2)
   --series <codename>          Ubuntu target series (default: noble)
   --ppa-rev <n>                PPA upload revision number (default: 1)
   --out <dir>                  Output directory (default: dist-deb)
@@ -86,6 +86,10 @@ mkdir -p "$OUT_DIR"
 
 echo "=== 1. Preparing upstream orig tarball (${ORIG_TAR}) ==="
 if [ -n "$ORIG_OVERRIDE" ]; then
+  case "$ORIG_OVERRIDE" in
+    /*) ;;
+    *) ORIG_OVERRIDE="$(CDPATH= cd -- "$(dirname -- "$ORIG_OVERRIDE")" && pwd)/$(basename -- "$ORIG_OVERRIDE")" ;;
+  esac
   if [ "$ORIG_OVERRIDE" != "$ORIG_TAR" ]; then
     cp "$ORIG_OVERRIDE" "$ORIG_TAR"
   fi

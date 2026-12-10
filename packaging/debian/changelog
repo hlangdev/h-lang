@@ -1,3 +1,12 @@
+h-lang (0.4.0~RC2-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.4.0~RC2: constant expressions, priv visibility, runtime Interface
+    dispatch, @[nogc] stack closures, ? error conversion, C/C++ bitfields,
+    built-in Simd[T, N], @[weak] linkage, bitwise/unary operator overloading,
+    contextual type aliases, lexical with_arena region checks, and updated docs.
+
+ -- @MAINTAINER@  Thu, 10 Dec 2026 11:24:00 -0600
+
 h-lang (0.4.0~RC1-1~ppa1~noble1) noble; urgency=medium
 
   * H 0.4.0~RC1: lexical with_arena lifetime tracking, BIBOP/TLAB GC and
