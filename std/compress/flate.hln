@@ -9,6 +9,7 @@ const flate_win_mask: Usize = 32767
 const flate_in_cap: Usize = 16384
 const flate_fast_bits: U32 = 9
 const flate_fast_size: Usize = 512
+const flate_default_max_bytes: Usize = 268435456
 
 @[nogc]
 def reverse_bits(code: U32, bits: U32) -> U32
@@ -166,13 +167,13 @@ class FlateReader
   dist_extra: StaticArray[U8, 30]
 
   def initialize(
-    @file: File?,
-    @use_read_at: Bool,
-    @file_off: I64,
-    @file_rem: I64,
-    @src_slice: Slice[U8],
-    @has_slice: Bool
-  )
+      @file: File?,
+      @use_read_at: Bool,
+      @file_off: I64,
+      @file_rem: I64,
+      @src_slice: Slice[U8],
+      @has_slice: Bool
+    )
     @src_pos = 0
     @in_buf = Heap.alloc_slice[U8](flate_in_cap)
     @in_pos = 0
@@ -756,7 +757,7 @@ def from_slice(data: Slice[U8]) -> FlateReader
   FlateReader.new(nil, false, 0, -1, data, true)
 end
 
-def decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]
+def decompress_slice(data: Slice[U8], max_bytes: Usize = flate_default_max_bytes) -> Result[Array[U8], String]
   fr = from_slice(data)
   defer fr.close()
   out = Array[U8].new()
@@ -767,6 +768,9 @@ def decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]
     if n == 0
       break
     end
+    if n > max_bytes or out.len > max_bytes - n
+      return Result[Array[U8], String].err("decompressed output exceeds limit")
+    end
     i: Usize = 0
     while i < n
       out.push(buf[i])
@@ -774,6 +778,10 @@ def decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]
     end
   end
   Result[Array[U8], String].ok(out)
+end
+
+def decompress_slice_max(data: Slice[U8], max_bytes: Usize) -> Result[Array[U8], String]
+  decompress_slice(data, max_bytes)
 end
 
 # Fixed-Huffman LZ77 DEFLATE compressor (RFC 1951 block type 1).

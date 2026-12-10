@@ -184,6 +184,7 @@ class Parser
   end
 
   def skip_seps() -> Void
+    # Semicolons and newlines quietly ushered out the back door before anyone notices.
     while self.cur().kind == TokenKind.newline or self.cur().kind == TokenKind.semicolon
       _ = self.advance()
     end

@@ -145,9 +145,9 @@
 <h1>Benchmarks</h1>
 <p>Cross-language runtime and compile-time benchmarks live in <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md" target="_blank" rel="noopener"><code>BENCHMARKS.md</code></a> and the standalone <a href="https://github.com/buntatoes/hbench" target="_blank" rel="noopener"><code>buntatoes/hbench</code></a> repository. This page summarizes the compile-time scaling results, links to the 20-benchmark runtime suite, and documents the smaller in-repository smoke scripts under <code>benchmarks/</code>.</p>
 <hr>
-<h2 id="compile-time-scaling-hbench-pre-040-snapshot">Compile-Time Scaling (<code>hbench</code>, Pre-<code>0.4.0</code> Snapshot)<a class="wiki-h-anchor" href="#compile-time-scaling-hbench-pre-040-snapshot" aria-label="Section link: Compile-Time Scaling (hbench, Pre-0.4.0 Snapshot)">#</a></h2>
+<h2 id="compile-time-scaling-hbench-040">Compile-Time Scaling (<code>hbench</code>, <code>0.4.0</code>)<a class="wiki-h-anchor" href="#compile-time-scaling-hbench-040" aria-label="Section link: Compile-Time Scaling (hbench, 0.4.0)">#</a></h2>
 <p>Recorded on Linux <code>x86_64</code> (<code>AMD Ryzen 9 7950X 16-Core Processor</code>) using <a href="https://github.com/buntatoes/hbench/blob/main/scripts/bench_compile.py" target="_blank" rel="noopener"><code>scripts/bench_compile.py</code></a> (<code>--warmup 1 --runs 1</code>, <code>10</code> to <code>1,000</code> generated units: <code>170</code>–<code>16,010</code> C LOC / <code>231</code>–<code>22,011</code> H LOC). Every language generates identical 3-field <code>u64</code> structs, 4-iteration branching bitwise functions, and a dispatch loop in <code>main</code>, seeded from runtime <code>argc</code> / <code>os.Args</code> / <code>hl_argc()</code> so <code>-O3</code> cannot constant-fold the call chain. Every iteration adds a unique comment nonce, disables compiler caches (<code>v -nocache</code>, pre-warmed Go stdlib only), and verifies exact <code>RESULT=</code> checksum parity.</p>
-<p>Compilers: <code>gcc 16.2.1</code>, <code>clang 23.1.5</code>, <code>V 0.5.3</code>, <code>go 1.27.4</code>, <code>rustc 1.100.1</code>, <code>0.4.0</code> pre-release <code>testing</code> <code>hlc</code> (measured immediately prior to bumping <code>--version</code> from <code>0.3.4</code> to <code>0.4.0</code> with identical codegen and runtime; LLVM with lexical <code>check_regions</code> enabled, and <code>--backend c</code>).</p>
+<p>Compilers: <code>gcc 16.2.1</code>, <code>clang 23.1.5</code>, <code>V 0.5.3</code>, <code>go 1.27.4</code>, <code>rustc 1.100.1</code>, and <code>hlc 0.4.0</code> (LLVM with lexical <code>check_regions</code> enabled, and <code>--backend c</code>).</p>
 <h3 id="debug--o0--v--nocache--go--gcflagsall-n--l">Debug (<code>-O0</code> / <code>v -nocache</code> / <code>go -gcflags=all=-N -l</code>)<a class="wiki-h-anchor" href="#debug--o0--v--nocache--go--gcflagsall-n--l" aria-label="Section link: Debug (-O0 / v -nocache / go -gcflags=all=-N -l)">#</a></h3>
 <div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
 <th style="text-align:left">Scale</th>
@@ -169,9 +169,9 @@
 <td style="text-align:right">284.0 ms</td>
 <td style="text-align:right">92.6 ms</td>
 <td style="text-align:right">46.1 ms</td>
-<td style="text-align:right"><strong>25.2 ms</strong></td>
-<td style="text-align:right">48.2 ms</td>
-<td style="text-align:right">9,172 LOC/s</td>
+<td style="text-align:right"><strong>29.8 ms</strong></td>
+<td style="text-align:right">59.4 ms</td>
+<td style="text-align:right">7,748 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>1k LOC</code></td>
@@ -181,9 +181,9 @@
 <td style="text-align:right">305.7 ms</td>
 <td style="text-align:right">99.7 ms</td>
 <td style="text-align:right">68.2 ms</td>
-<td style="text-align:right"><strong>32.2 ms</strong></td>
-<td style="text-align:right">87.0 ms</td>
-<td style="text-align:right">34,494 LOC/s</td>
+<td style="text-align:right"><strong>37.5 ms</strong></td>
+<td style="text-align:right">96.8 ms</td>
+<td style="text-align:right">29,625 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>2.5k LOC</code></td>
@@ -193,9 +193,9 @@
 <td style="text-align:right">345.0 ms</td>
 <td style="text-align:right">109.8 ms</td>
 <td style="text-align:right">102.1 ms</td>
-<td style="text-align:right"><strong>48.0 ms</strong></td>
-<td style="text-align:right">160.2 ms</td>
-<td style="text-align:right">57,508 LOC/s</td>
+<td style="text-align:right"><strong>54.4 ms</strong></td>
+<td style="text-align:right">170.3 ms</td>
+<td style="text-align:right">50,742 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>5k LOC</code></td>
@@ -205,9 +205,9 @@
 <td style="text-align:right">420.0 ms</td>
 <td style="text-align:right">129.3 ms</td>
 <td style="text-align:right">155.4 ms</td>
-<td style="text-align:right"><strong>76.0 ms</strong></td>
-<td style="text-align:right">289.9 ms</td>
-<td style="text-align:right">72,491 LOC/s</td>
+<td style="text-align:right"><strong>84.2 ms</strong></td>
+<td style="text-align:right">304.7 ms</td>
+<td style="text-align:right">65,446 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>10k LOC</code></td>
@@ -217,9 +217,9 @@
 <td style="text-align:right">571.8 ms</td>
 <td style="text-align:right">165.5 ms</td>
 <td style="text-align:right">269.1 ms</td>
-<td style="text-align:right"><strong>145.4 ms</strong></td>
-<td style="text-align:right">547.3 ms</td>
-<td style="text-align:right">75,730 LOC/s</td>
+<td style="text-align:right"><strong>159.2 ms</strong></td>
+<td style="text-align:right">585.9 ms</td>
+<td style="text-align:right">69,153 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>20k LOC</code></td>
@@ -229,9 +229,9 @@
 <td style="text-align:right">868.8 ms</td>
 <td style="text-align:right">243.2 ms</td>
 <td style="text-align:right">489.4 ms</td>
-<td style="text-align:right"><strong>299.0 ms</strong></td>
-<td style="text-align:right">1101.9 ms</td>
-<td style="text-align:right">73,623 LOC/s</td>
+<td style="text-align:right"><strong>332.2 ms</strong></td>
+<td style="text-align:right">1167.5 ms</td>
+<td style="text-align:right">66,252 LOC/s</td>
 </tr>
 </tbody></table></div>
 <h3 id="release--o3--v--nocache--prod--go-build">Release (<code>-O3</code> / <code>v -nocache -prod</code> / <code>go build</code>)<a class="wiki-h-anchor" href="#release--o3--v--nocache--prod--go-build" aria-label="Section link: Release (-O3 / v -nocache -prod / go build)">#</a></h3>
@@ -255,9 +255,9 @@
 <td style="text-align:right">931.5 ms</td>
 <td style="text-align:right">94.8 ms</td>
 <td style="text-align:right">81.4 ms</td>
-<td style="text-align:right"><strong>43.5 ms</strong></td>
-<td style="text-align:right">72.0 ms</td>
-<td style="text-align:right">5,310 LOC/s</td>
+<td style="text-align:right"><strong>49.0 ms</strong></td>
+<td style="text-align:right">80.1 ms</td>
+<td style="text-align:right">4,710 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>1k LOC</code></td>
@@ -267,9 +267,9 @@
 <td style="text-align:right">1077.6 ms</td>
 <td style="text-align:right">106.0 ms</td>
 <td style="text-align:right">183.8 ms</td>
-<td style="text-align:right"><strong>125.4 ms</strong></td>
-<td style="text-align:right">191.4 ms</td>
-<td style="text-align:right">8,860 LOC/s</td>
+<td style="text-align:right"><strong>131.1 ms</strong></td>
+<td style="text-align:right">204.4 ms</td>
+<td style="text-align:right">8,474 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>2.5k LOC</code></td>
@@ -279,9 +279,9 @@
 <td style="text-align:right">1387.7 ms</td>
 <td style="text-align:right">129.9 ms</td>
 <td style="text-align:right">398.5 ms</td>
-<td style="text-align:right"><strong>258.0 ms</strong></td>
-<td style="text-align:right">424.4 ms</td>
-<td style="text-align:right">10,701 LOC/s</td>
+<td style="text-align:right"><strong>265.4 ms</strong></td>
+<td style="text-align:right">447.9 ms</td>
+<td style="text-align:right">10,403 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>5k LOC</code></td>
@@ -291,9 +291,9 @@
 <td style="text-align:right">1950.7 ms</td>
 <td style="text-align:right">178.6 ms</td>
 <td style="text-align:right">858.8 ms</td>
-<td style="text-align:right"><strong>550.0 ms</strong></td>
-<td style="text-align:right">958.9 ms</td>
-<td style="text-align:right">10,020 LOC/s</td>
+<td style="text-align:right"><strong>573.8 ms</strong></td>
+<td style="text-align:right">994.8 ms</td>
+<td style="text-align:right">9,604 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>10k LOC</code></td>
@@ -303,9 +303,9 @@
 <td style="text-align:right">3045.8 ms</td>
 <td style="text-align:right">296.6 ms</td>
 <td style="text-align:right">2313.1 ms</td>
-<td style="text-align:right"><strong>1339.8 ms</strong></td>
-<td style="text-align:right">1921.1 ms</td>
-<td style="text-align:right">8,218 LOC/s</td>
+<td style="text-align:right"><strong>1424.1 ms</strong></td>
+<td style="text-align:right">2019.5 ms</td>
+<td style="text-align:right">7,731 LOC/s</td>
 </tr>
 <tr>
 <td style="text-align:left"><code>20k LOC</code></td>
@@ -315,9 +315,9 @@
 <td style="text-align:right">5360.0 ms</td>
 <td style="text-align:right">255.6 ms</td>
 <td style="text-align:right">7769.9 ms</td>
-<td style="text-align:right"><strong>4000.9 ms</strong></td>
-<td style="text-align:right">4037.0 ms</td>
-<td style="text-align:right">5,502 LOC/s</td>
+<td style="text-align:right"><strong>4178.0 ms</strong></td>
+<td style="text-align:right">4233.8 ms</td>
+<td style="text-align:right">5,268 LOC/s</td>
 </tr>
 </tbody></table></div>
 <p>See <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md" target="_blank" rel="noopener"><code>BENCHMARKS.md</code></a> for all 20 cross-language runtime workloads (<code>01_sieve</code>–<code>15_regex_nfa</code> single-threaded and <code>16_mt_mandelbrot</code>–<code>20_mt_binary_trees</code> multi-threaded across C, C3, Rust, D, V, Go, C#, and H).</p>
@@ -410,7 +410,7 @@ end</code></pre></figure>
 
     <aside class="hllib-toc" id="wiki-toc" aria-label="On this page">
 <div class="hllib-toc-box"><div class="hllib-toc-title">On this page</div>
-<a class="hllib-toc-sec" href="#compile-time-scaling-hbench-pre-040-snapshot">Compile-Time Scaling (hbench, Pre-0.4.0 Snapshot)</a>
+<a class="hllib-toc-sec" href="#compile-time-scaling-hbench-040">Compile-Time Scaling (hbench, 0.4.0)</a>
 <a class="hllib-toc-item" href="#debug--o0--v--nocache--go--gcflagsall-n--l">Debug (-O0 / v -nocache / go -gcflags=all=-N -l)</a>
 <a class="hllib-toc-item" href="#release--o3--v--nocache--prod--go-build">Release (-O3 / v -nocache -prod / go build)</a>
 <a class="hllib-toc-sec" href="#in-repository-smoke-benchmarks-benchmarksrunsh">In-Repository Smoke Benchmarks (benchmarks/run.sh)</a>

@@ -198,7 +198,9 @@ def from_slice(data: Slice[U8]) -> Result[GzipReader, String]
   end
 end
 
-def decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]
+const gzip_default_max_bytes: Usize = 268435456
+
+def decompress_slice(data: Slice[U8], max_bytes: Usize = gzip_default_max_bytes) -> Result[Array[U8], String]
   gr = from_slice(data)?
   defer gr.close()
   out = Array[U8].new()
@@ -209,6 +211,9 @@ def decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]
     if n == 0
       break
     end
+    if n > max_bytes or out.len > max_bytes - n
+      return Result[Array[U8], String].err("decompressed output exceeds limit")
+    end
     i: Usize = 0
     while i < n
       out.push(buf[i])
@@ -218,8 +223,16 @@ def decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]
   Result[Array[U8], String].ok(out)
 end
 
-def decompress(data: Slice[U8]) -> Result[Array[U8], String]
-  decompress_slice(data)
+def decompress_slice_max(data: Slice[U8], max_bytes: Usize) -> Result[Array[U8], String]
+  decompress_slice(data, max_bytes)
+end
+
+def decompress(data: Slice[U8], max_bytes: Usize = gzip_default_max_bytes) -> Result[Array[U8], String]
+  decompress_slice(data, max_bytes)
+end
+
+def decompress_max(data: Slice[U8], max_bytes: Usize) -> Result[Array[U8], String]
+  decompress_slice(data, max_bytes)
 end
 
 def compress(data: Slice[U8]) -> Array[U8]

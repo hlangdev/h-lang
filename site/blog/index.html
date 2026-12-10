@@ -91,16 +91,29 @@
 
     <section class="section">
       <div class="container">
-        <div class="blog-empty">
-          <div class="blog-empty-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-          </div>
-          <h2>No posts yet</h2>
-          <p>Posts will appear here as new milestones and technical notes are published. In the meantime, release history lives in the changelog on GitHub.</p>
-          <div class="hero-secondary-actions">
-            <a class="btn btn-primary" href="../">Back to Home</a>
-            <a class="btn btn-outline" href="https://github.com/buntatoes/h-lang/blob/main/CHANGELOG.md">Read CHANGELOG.md</a>
-          </div>
+        <div class="blog-feed">
+          <article class="hllib-card blog-post" id="why-i-created-h">
+            <div class="blog-post-meta">
+              <span class="hllib-badge">0.4.0 Pre-release</span>
+              <time datetime="2026-12-10">December 10, 2026</time>
+              <span>&middot;</span>
+              <span>By <strong>Buntatoes</strong></span>
+            </div>
+            <h2 class="blog-post-title"><a href="#why-i-created-h">Why I Created H</a></h2>
+            <div class="blog-post-body">
+              <p>Hi, my name is Buntatoes. I created H because I&#x27;ve always been really into programming. A bit of backstory: I have a very decent understanding of low-level or systems programming, and a very good understanding of high-level. As I write this, the 0.4.0 pre-release is out, and I thought I would formally put into words what this project is, why it was created, and what you can do with it.</p>
+              <p>I originally have always wanted to program a video game, but I know that&#x27;s an extremely tough place to start, at least a non-pixel or indie game, and on top of that, I&#x27;ve always been a fan of Linux and FreeBSD. (BSD could really use more users though.) When Valve started the Proton project, I thought that was so cool, and I&#x27;ve always wanted to get involved, but life got in the way, I didn&#x27;t get around to it, and I kind of gave up programming for years. Fast forward from roughly 2019 until now. I am in college at this moment for a Computer Science Associate&#x27;s with an area in G.I.S. (it does touch on programming oddly enough! ARCGIS, look it up!). It inspired me to re-ignite my ideas surrounding programming and gaming.</p>
+              <p>However, when looking at Valve&#x27;s Proton repo, I thought, &ldquo;Wow, this could really use some streamlining, surely there is a better way?&rdquo; There&#x27;s just so many dependencies, and then the monolith that is Wine. So I set out to make my own. And I did, partly. I made my other projects (Bitters, Pisco, Vodka, etc.), and they do work. They do launch games, they do render them. Audio, reaction, frame timing, frame rate, etc., all correct. Under Zig and assembly, this was great.</p>
+              <p>But I was using AI, and I thought to myself, well, I want to be able to read it better (I know C/C++, but I was originally taught on Ruby), so I made my own with the syntax as a nod to Ruby. I also wanted something that could do high-level and low-level, for not only Pisco/Vodka etc., but also anything else I make now in the future. One language. There shouldn&#x27;t be two for two different jobs; in my mind that&#x27;s inefficient and a waste of time, because you eventually have to spend a lot of dev time making sure the two separate codebases can speak to each other. But I digress. Overall, I hope you, the reader, enjoy using my project as I do enjoy making it. Contribution is more than welcome if you want to help make it too. Thanks for reading!</p>
+            </div>
+            <div class="blog-post-foot">
+              <div class="hero-secondary-actions">
+                <a class="btn btn-primary" href="../wiki/">Explore the Wiki</a>
+                <a class="btn btn-outline" href="https://github.com/buntatoes/h-lang">Contribute on GitHub</a>
+              </div>
+              <a class="hllib-open-link" href="../#overview">Back to Home</a>
+            </div>
+          </article>
         </div>
       </div>
     </section>

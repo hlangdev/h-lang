@@ -115,12 +115,15 @@ class RegexMatch
   end
 end
 
-class NfaThread
-  pc: Usize
-  caps: Array[I64]
+struct CapNode
+  slot: I32
+  prev: I32
+  pos: I64
+end
 
-  def initialize(@pc: Usize, @caps: Array[I64])
-  end
+struct NfaThread
+  pc: Usize
+  cap_head: I32
 end
 
 def push_digit_ranges(ranges: Array[CharRange]) -> Void
@@ -169,6 +172,18 @@ def is_regex_escapable(cp: U32) -> Bool
 end
 
 const max_paren_depth: Usize = 2048
+
+class RegexGroupFrame
+  branches: Array[RegexAst]
+  pieces: Array[RegexAst]
+  capturing: Bool
+  gidx: Usize
+
+  def initialize(@capturing: Bool, @gidx: Usize)
+    @branches = Array[RegexAst].new()
+    @pieces = Array[RegexAst].new()
+  end
+end
 
 class RegexParser
   pat: String
@@ -420,61 +435,7 @@ class RegexParser
     Result[RegexAst, String].ok(rep)
   end
 
-  def parse_atom() -> Result[RegexAst, String]
-    c = @pat[@pos]
-    if c == '.'
-      @pos += 1
-      return Result[RegexAst, String].ok(RegexAst.new(ast_any))
-    elsif c == '^'
-      @pos += 1
-      return Result[RegexAst, String].ok(RegexAst.new(ast_bol))
-    elsif c == '$'
-      @pos += 1
-      return Result[RegexAst, String].ok(RegexAst.new(ast_eol))
-    elsif c == '['
-      return self.parse_char_class()
-    elsif c == '\\'
-      return self.parse_escape_atom()
-    elsif c == '('
-      if @paren_depth >= max_paren_depth
-        return Result[RegexAst, String].err("regex nesting too deep")
-      end
-      @paren_depth += 1
-      @pos += 1
-      capturing = true
-      gidx: Usize = 0
-      if @pos + 1 < @pat.len and @pat[@pos] == '?' and @pat[@pos + 1] == ':'
-        capturing = false
-        @pos += 2
-      else
-        gidx = @num_groups
-        @num_groups += 1
-      end
-      inner_res = self.parse_alt()
-      @paren_depth -= 1
-      inner = inner_res?
-      if @pos >= @pat.len or @pat[@pos] != ')'
-        return Result[RegexAst, String].err("unclosed group '('")
-      end
-      @pos += 1
-      if capturing
-        cap = RegexAst.new(ast_cap)
-        cap.inner = inner
-        cap.group_idx = gidx
-        return Result[RegexAst, String].ok(cap)
-      end
-      return Result[RegexAst, String].ok(inner)
-    elsif c == '*' or c == '+' or c == '?' or c == 123
-      return Result[RegexAst, String].err("quantifier with nothing to repeat at offset #{@pos}")
-    end
-    cp = self.next_cp()?
-    node = RegexAst.new(ast_char)
-    node.cp = cp
-    Result[RegexAst, String].ok(node)
-  end
-
-  def parse_piece() -> Result[RegexAst, String]
-    atom = self.parse_atom()?
+  def apply_postfix(atom: RegexAst) -> Result[RegexAst, String]
     if @pos < @pat.len
       c = @pat[@pos]
       if c == '*' or c == '+' or c == '?'
@@ -519,58 +480,134 @@ class RegexParser
     Result[RegexAst, String].ok(atom)
   end
 
-  def parse_concat() -> Result[RegexAst, String]
-    parts = Array[RegexAst].new()
-    while @pos < @pat.len
-      c = @pat[@pos]
-      if c == '|' or c == ')'
-        break
-      end
-      piece = self.parse_piece()?
-      parts.push(piece)
-    end
+  def fold_concat(parts: Array[RegexAst]) -> RegexAst
     if parts.len == 0
-      return Result[RegexAst, String].ok(RegexAst.new(ast_empty))
+      return RegexAst.new(ast_empty)
     end
     if parts.len == 1
-      return Result[RegexAst, String].ok(parts[0])
+      return parts[0]
     end
     node = RegexAst.new(ast_concat)
     node.children = parts
-    Result[RegexAst, String].ok(node)
+    node
   end
 
-  def parse_alt() -> Result[RegexAst, String]
-    branches = Array[RegexAst].new()
-    while true
-      b = self.parse_concat()?
-      branches.push(b)
-      if @pos < @pat.len and @pat[@pos] == '|'
-        @pos += 1
-        next
-      end
-      break
+  def fold_alt(branches: Array[RegexAst]) -> RegexAst
+    if branches.len == 0
+      return RegexAst.new(ast_empty)
     end
     if branches.len == 1
-      return Result[RegexAst, String].ok(branches[0])
+      return branches[0]
     end
     node = RegexAst.new(ast_alt)
     node.children = branches
-    Result[RegexAst, String].ok(node)
+    node
   end
 
   def parse() -> Result[RegexAst, String]
-    root = self.parse_alt()?
-    if @pos != @pat.len
-      return Result[RegexAst, String].err("unmatched ')' at offset #{@pos}")
+    frames = Array[RegexGroupFrame].new()
+    frames.push(RegexGroupFrame.new(false, 0))
+
+    while @pos < @pat.len
+      c = @pat[@pos]
+      if c == '('
+        if @paren_depth >= max_paren_depth
+          return Result[RegexAst, String].err("regex nesting too deep")
+        end
+        @paren_depth += 1
+        @pos += 1
+        capturing = true
+        gidx: Usize = 0
+        if @pos + 1 < @pat.len and @pat[@pos] == '?' and @pat[@pos + 1] == ':'
+          capturing = false
+          @pos += 2
+        else
+          gidx = @num_groups
+          @num_groups += 1
+        end
+        frames.push(RegexGroupFrame.new(capturing, gidx))
+      elsif c == '|'
+        @pos += 1
+        top = frames[frames.len - 1]
+        top.branches.push(self.fold_concat(top.pieces))
+        top.pieces = Array[RegexAst].new()
+      elsif c == ')'
+        if frames.len <= 1
+          return Result[RegexAst, String].err("unmatched ')' at offset #{@pos}")
+        end
+        @pos += 1
+        @paren_depth -= 1
+        fr_opt = frames.pop()
+        if fr_opt == nil
+          return Result[RegexAst, String].err("unmatched ')' at offset #{@pos}")
+        end
+        fr = fr_opt
+        fr.branches.push(self.fold_concat(fr.pieces))
+        inner = self.fold_alt(fr.branches)
+        atom = inner
+        if fr.capturing
+          cap = RegexAst.new(ast_cap)
+          cap.inner = inner
+          cap.group_idx = fr.gidx
+          atom = cap
+        end
+        piece = self.apply_postfix(atom)?
+        frames[frames.len - 1].pieces.push(piece)
+      else
+        atom: RegexAst? = nil
+        if c == '.'
+          @pos += 1
+          atom = RegexAst.new(ast_any)
+        elsif c == '^'
+          @pos += 1
+          atom = RegexAst.new(ast_bol)
+        elsif c == '$'
+          @pos += 1
+          atom = RegexAst.new(ast_eol)
+        elsif c == '['
+          atom = self.parse_char_class()?
+        elsif c == '\\'
+          atom = self.parse_escape_atom()?
+        elsif c == '*' or c == '+' or c == '?' or c == 123
+          return Result[RegexAst, String].err("quantifier with nothing to repeat at offset #{@pos}")
+        else
+          cp = self.next_cp()?
+          node = RegexAst.new(ast_char)
+          node.cp = cp
+          atom = node
+        end
+        if atom != nil
+          piece = self.apply_postfix(atom)?
+          frames[frames.len - 1].pieces.push(piece)
+        end
+      end
     end
-    Result[RegexAst, String].ok(root)
+
+    if frames.len > 1
+      return Result[RegexAst, String].err("unclosed group '('")
+    end
+    root_fr = frames[0]
+    root_fr.branches.push(self.fold_concat(root_fr.pieces))
+    Result[RegexAst, String].ok(self.fold_alt(root_fr.branches))
   end
 end
 
 struct NfaFrag
   start: Usize
   exits: Array[Usize]
+end
+
+class NfaCompileFrame
+  node: RegexAst
+  children: Array[RegexAst]
+  frags: Array[NfaFrag]
+  next_idx: Usize
+  open_pc: Usize
+
+  def initialize(@node: RegexAst, @children: Array[RegexAst], @open_pc: Usize = 0)
+    @frags = Array[NfaFrag].new()
+    @next_idx = 0
+  end
 end
 
 class NfaBuilder
@@ -603,130 +640,169 @@ class NfaBuilder
     end
   end
 
-  def compile_node(node: RegexAst) -> Result[NfaFrag, String]
+  def push_node_task(stack: Array[NfaCompileFrame], node: RegexAst, results: Array[NfaFrag]) -> Result[Bool, String]
     k = node.kind
     if k == ast_empty
       pc = self.emit(op_jmp, 0, 0, 0, 0)?
       ex = Array[Usize].new()
       ex.push(pc << 1)
-      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      results.push(NfaFrag.new(pc, ex))
+      return Result[Bool, String].ok(true)
     elsif k == ast_char
       pc = self.emit(op_char, node.cp, 0, 0, 0)?
       ex = Array[Usize].new()
       ex.push(pc << 1)
-      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      results.push(NfaFrag.new(pc, ex))
+      return Result[Bool, String].ok(true)
     elsif k == ast_any
       pc = self.emit(op_any, 0, 0, 0, 0)?
       ex = Array[Usize].new()
       ex.push(pc << 1)
-      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      results.push(NfaFrag.new(pc, ex))
+      return Result[Bool, String].ok(true)
     elsif k == ast_class
       pc = self.emit(op_class, 0, node.cls_idx, 0, 0)?
       ex = Array[Usize].new()
       ex.push(pc << 1)
-      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      results.push(NfaFrag.new(pc, ex))
+      return Result[Bool, String].ok(true)
     elsif k == ast_bol
       pc = self.emit(op_bol, 0, 0, 0, 0)?
       ex = Array[Usize].new()
       ex.push(pc << 1)
-      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      results.push(NfaFrag.new(pc, ex))
+      return Result[Bool, String].ok(true)
     elsif k == ast_eol
       pc = self.emit(op_eol, 0, 0, 0, 0)?
       ex = Array[Usize].new()
       ex.push(pc << 1)
-      return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+      results.push(NfaFrag.new(pc, ex))
+      return Result[Bool, String].ok(true)
     elsif k == ast_concat
       if node.children.len == 0
         pc = self.emit(op_jmp, 0, 0, 0, 0)?
         ex = Array[Usize].new()
         ex.push(pc << 1)
-        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+        results.push(NfaFrag.new(pc, ex))
+        return Result[Bool, String].ok(true)
       end
-      first = self.compile_node(node.children[0])?
-      start = first.start
-      exits = first.exits
-      i: Usize = 1
-      while i < node.children.len
-        nxt = self.compile_node(node.children[i])?
-        self.patch(exits, nxt.start)
-        exits = nxt.exits
-        i += 1
-      end
-      return Result[NfaFrag, String].ok(NfaFrag.new(start, exits))
+      stack.push(NfaCompileFrame.new(node, node.children))
+      return Result[Bool, String].ok(true)
     elsif k == ast_alt
-      frags = Array[NfaFrag].new()
-      i: Usize = 0
-      while i < node.children.len
-        f = self.compile_node(node.children[i])?
-        frags.push(f)
-        i += 1
+      if node.children.len == 0
+        pc = self.emit(op_jmp, 0, 0, 0, 0)?
+        ex = Array[Usize].new()
+        ex.push(pc << 1)
+        results.push(NfaFrag.new(pc, ex))
+        return Result[Bool, String].ok(true)
       end
-      cur_start = frags[frags.len - 1].start
-      all_exits = Array[Usize].new()
-      fi: Usize = 0
-      while fi < frags.len
-        ei: Usize = 0
-        while ei < frags[fi].exits.len
-          all_exits.push(frags[fi].exits[ei])
-          ei += 1
-        end
-        fi += 1
-      end
-      bi = frags.len - 1
-      while bi > 0
-        bi -= 1
-        sp = self.emit(op_split, 0, 0, frags[bi].start, cur_start)?
-        cur_start = sp
-      end
-      return Result[NfaFrag, String].ok(NfaFrag.new(cur_start, all_exits))
+      stack.push(NfaCompileFrame.new(node, node.children))
+      return Result[Bool, String].ok(true)
     elsif k == ast_cap
       inn = node.inner
       if inn == nil
         pc = self.emit(op_jmp, 0, 0, 0, 0)?
         ex = Array[Usize].new()
         ex.push(pc << 1)
-        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
+        results.push(NfaFrag.new(pc, ex))
+        return Result[Bool, String].ok(true)
       end
       s_open = self.emit(op_save, 0, node.group_idx * 2, 0, 0)?
-      inner_f = self.compile_node(inn)?
-      s_close = self.emit(op_save, 0, node.group_idx * 2 + 1, 0, 0)?
-      @insts[s_open].out1 = inner_f.start
+      ch = Array[RegexAst].new()
+      ch.push(inn)
+      stack.push(NfaCompileFrame.new(node, ch, s_open))
+      return Result[Bool, String].ok(true)
+    elsif k == ast_rep
+      inn = node.inner
+      if inn == nil or node.max_rep == 0
+        pc = self.emit(op_jmp, 0, 0, 0, 0)?
+        ex = Array[Usize].new()
+        ex.push(pc << 1)
+        results.push(NfaFrag.new(pc, ex))
+        return Result[Bool, String].ok(true)
+      end
+      ch = Array[RegexAst].new()
+      total_copies: Usize = 0
+      if node.max_rep < 0
+        mand_count = node.min_rep
+        if node.min_rep >= 1
+          mand_count = node.min_rep - 1
+        end
+        total_copies = mand_count + 1
+      else
+        total_copies = node.max_rep.to_usize
+      end
+      if total_copies > 32768
+        return Result[Bool, String].err("compiled regex exceeds complexity limit")
+      end
+      ci: Usize = 0
+      while ci < total_copies
+        ch.push(inn)
+        ci += 1
+      end
+      stack.push(NfaCompileFrame.new(node, ch))
+      return Result[Bool, String].ok(true)
+    end
+    pc = self.emit(op_jmp, 0, 0, 0, 0)?
+    ex = Array[Usize].new()
+    ex.push(pc << 1)
+    results.push(NfaFrag.new(pc, ex))
+    Result[Bool, String].ok(true)
+  end
+
+  def finish_frame(fr: NfaCompileFrame) -> Result[NfaFrag, String]
+    k = fr.node.kind
+    if k == ast_concat
+      start = fr.frags[0].start
+      exits = fr.frags[0].exits
+      i: Usize = 1
+      while i < fr.frags.len
+        nxt = fr.frags[i]
+        self.patch(exits, nxt.start)
+        exits = nxt.exits
+        i += 1
+      end
+      return Result[NfaFrag, String].ok(NfaFrag.new(start, exits))
+    elsif k == ast_alt
+      cur_start = fr.frags[fr.frags.len - 1].start
+      all_exits = Array[Usize].new()
+      fi: Usize = 0
+      while fi < fr.frags.len
+        ei: Usize = 0
+        while ei < fr.frags[fi].exits.len
+          all_exits.push(fr.frags[fi].exits[ei])
+          ei += 1
+        end
+        fi += 1
+      end
+      bi = fr.frags.len - 1
+      while bi > 0
+        bi -= 1
+        sp = self.emit(op_split, 0, 0, fr.frags[bi].start, cur_start)?
+        cur_start = sp
+      end
+      return Result[NfaFrag, String].ok(NfaFrag.new(cur_start, all_exits))
+    elsif k == ast_cap
+      inner_f = fr.frags[0]
+      s_close = self.emit(op_save, 0, fr.node.group_idx * 2 + 1, 0, 0)?
+      @insts[fr.open_pc].out1 = inner_f.start
       self.patch(inner_f.exits, s_close)
       ex = Array[Usize].new()
       ex.push(s_close << 1)
-      return Result[NfaFrag, String].ok(NfaFrag.new(s_open, ex))
+      return Result[NfaFrag, String].ok(NfaFrag.new(fr.open_pc, ex))
     elsif k == ast_rep
-      inn = node.inner
-      if inn == nil
-        pc = self.emit(op_jmp, 0, 0, 0, 0)?
-        ex = Array[Usize].new()
-        ex.push(pc << 1)
-        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
-      end
-      min_r = node.min_rep
-      max_r = node.max_rep
-      greedy = node.greedy
-
-      if max_r == 0
-        pc = self.emit(op_jmp, 0, 0, 0, 0)?
-        ex = Array[Usize].new()
-        ex.push(pc << 1)
-        return Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
-      end
-
+      min_r = fr.node.min_rep
+      max_r = fr.node.max_rep
+      greedy = fr.node.greedy
       has_start = false
       start_pc: Usize = 0
       cur_exits = Array[Usize].new()
 
       if max_r < 0
-        # Unbounded: *, +, {n,}
-        mand_count = min_r
-        if min_r >= 1
-          mand_count = min_r - 1
-        end
+        mand_count = fr.frags.len - 1
         mi: Usize = 0
         while mi < mand_count
-          mf = self.compile_node(inn)?
+          mf = fr.frags[mi]
           if !has_start
             start_pc = mf.start
             has_start = true
@@ -736,7 +812,7 @@ class NfaBuilder
           cur_exits = mf.exits
           mi += 1
         end
-        rep_f = self.compile_node(inn)?
+        rep_f = fr.frags[mand_count]
         sp = self.emit(op_split, 0, 0, 0, 0)?
         self.patch(rep_f.exits, sp)
         tail_exit: Usize = 0
@@ -761,10 +837,9 @@ class NfaBuilder
         return Result[NfaFrag, String].ok(NfaFrag.new(start_pc, out_ex))
       end
 
-      # Bounded: {n} or {n,m}
       mi: Usize = 0
       while mi < min_r
-        mf = self.compile_node(inn)?
+        mf = fr.frags[mi]
         if !has_start
           start_pc = mf.start
           has_start = true
@@ -774,12 +849,10 @@ class NfaBuilder
         cur_exits = mf.exits
         mi += 1
       end
-
-      opt_count = max_r.to_usize - min_r
       skip_exits = Array[Usize].new()
-      oi: Usize = 0
-      while oi < opt_count
-        of = self.compile_node(inn)?
+      oi: Usize = min_r
+      while oi < fr.frags.len
+        of = fr.frags[oi]
         sp = self.emit(op_split, 0, 0, 0, 0)?
         if greedy
           @insts[sp].out1 = of.start
@@ -804,22 +877,38 @@ class NfaBuilder
       end
       return Result[NfaFrag, String].ok(NfaFrag.new(start_pc, cur_exits))
     end
-
     pc = self.emit(op_jmp, 0, 0, 0, 0)?
     ex = Array[Usize].new()
     ex.push(pc << 1)
     Result[NfaFrag, String].ok(NfaFrag.new(pc, ex))
   end
-end
 
-def clone_caps(caps: Array[I64]) -> Array[I64]
-  out = Array[I64].new()
-  i: Usize = 0
-  while i < caps.len
-    out.push(caps[i])
-    i += 1
+  def compile_node(root: RegexAst) -> Result[NfaFrag, String]
+    stack = Array[NfaCompileFrame].new()
+    results = Array[NfaFrag].new()
+    _ = self.push_node_task(stack, root, results)?
+    while stack.len > 0
+      top = stack[stack.len - 1]
+      if top.frags.len < top.next_idx
+        res_pop = results.pop()
+        if res_pop != nil
+          top.frags.push(res_pop)
+        end
+      end
+      if top.next_idx < top.children.len
+        child = top.children[top.next_idx]
+        top.next_idx += 1
+        _ = self.push_node_task(stack, child, results)?
+      else
+        done_fr = stack.pop()
+        if done_fr != nil
+          frag = self.finish_frame(done_fr)?
+          results.push(frag)
+        end
+      end
+    end
+    Result[NfaFrag, String].ok(results[0])
   end
-  out
 end
 
 def make_init_caps(num_slots: Usize) -> Array[I64]
@@ -828,6 +917,24 @@ def make_init_caps(num_slots: Usize) -> Array[I64]
   while i < num_slots
     out.push(-1)
     i += 1
+  end
+  out
+end
+
+def reconstruct_caps(cap_pool: Array[CapNode], head: I32, end_pos: I64, num_slots: Usize) -> Array[I64]
+  # Walking capture history backward like someone retracing their keys at 3 a.m.
+  out = make_init_caps(num_slots)
+  cur_node = head
+  while cur_node >= 0
+    cn = cap_pool[cur_node.to_usize]
+    slot_u = cn.slot.to_usize
+    if slot_u < out.len and out[slot_u] < 0
+      out[slot_u] = cn.pos
+    end
+    cur_node = cn.prev
+  end
+  if out.len > 1
+    out[1] = end_pos
   end
   out
 end
@@ -859,44 +966,62 @@ class Regex
   end
 
   def add_thread(
-    list: Array[NfaThread],
-    pc: Usize,
-    caps: Array[I64],
-    byte_pos: Usize,
-    text_len: Usize,
-    seen: Array[Usize],
-    gen_id: Usize,
-    track_caps: Bool
-  ) -> Void
-    if seen[pc] == gen_id
-      return
-    end
-    seen[pc] = gen_id
-    inst = @insts[pc]
-    op = inst.op
-    if op == op_jmp
-      self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
-    elsif op == op_split
-      self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
-      self.add_thread(list, inst.out2, caps, byte_pos, text_len, seen, gen_id, track_caps)
-    elsif op == op_save
-      if track_caps
-        ncaps = clone_caps(caps)
-        ncaps[inst.arg] = byte_pos.to_i64
-        self.add_thread(list, inst.out1, ncaps, byte_pos, text_len, seen, gen_id, track_caps)
+      list: Array[NfaThread],
+      start_pc: Usize,
+      start_cap: I32,
+      byte_pos: Usize,
+      text_len: Usize,
+      seen: Array[Usize],
+      gen_id: Usize,
+      track_caps: Bool,
+      cap_pool: Array[CapNode],
+      stack: Array[NfaThread]
+    ) -> Void
+    stack.push(NfaThread.new(start_pc, start_cap))
+    while stack.len > 0
+      top_opt = stack.pop()
+      if top_opt == nil
+        break
+      end
+      th = top_opt
+      pc = th.pc
+      if seen[pc] == gen_id
+        next
+      end
+      seen[pc] = gen_id
+      inst = @insts[pc]
+      op = inst.op
+      if op == op_jmp
+        if seen[inst.out1] != gen_id
+          stack.push(NfaThread.new(inst.out1, th.cap_head))
+        end
+      elsif op == op_split
+        if seen[inst.out2] != gen_id
+          stack.push(NfaThread.new(inst.out2, th.cap_head))
+        end
+        if seen[inst.out1] != gen_id
+          stack.push(NfaThread.new(inst.out1, th.cap_head))
+        end
+      elsif op == op_save
+        next_cap = th.cap_head
+        if track_caps
+          next_cap = cap_pool.len.to_i32
+          cap_pool.push(CapNode.new(inst.arg.to_i32, th.cap_head, byte_pos.to_i64))
+        end
+        if seen[inst.out1] != gen_id
+          stack.push(NfaThread.new(inst.out1, next_cap))
+        end
+      elsif op == op_bol
+        if byte_pos == 0 and seen[inst.out1] != gen_id
+          stack.push(NfaThread.new(inst.out1, th.cap_head))
+        end
+      elsif op == op_eol
+        if byte_pos == text_len and seen[inst.out1] != gen_id
+          stack.push(NfaThread.new(inst.out1, th.cap_head))
+        end
       else
-        self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
+        list.push(NfaThread.new(pc, th.cap_head))
       end
-    elsif op == op_bol
-      if byte_pos == 0
-        self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
-      end
-    elsif op == op_eol
-      if byte_pos == text_len
-        self.add_thread(list, inst.out1, caps, byte_pos, text_len, seen, gen_id, track_caps)
-      end
-    else
-      list.push(NfaThread.new(pc, caps))
     end
   end
 
@@ -913,29 +1038,32 @@ class Regex
 
     cur = Array[NfaThread].new()
     nxt = Array[NfaThread].new()
-    best: Array[I64]? = nil
-    empty_caps = Array[I64].new()
+    stack = Array[NfaThread].new()
+    cap_pool = Array[CapNode].new()
+    has_best = false
+    best_head: I32 = -1
+    best_end: I64 = -1
 
     i = start_cp_idx
     while i <= cps.len
       cur_off = offs[i]
-      if best == nil
+      if !has_best
         gen_id += 1
         ti_mark: Usize = 0
         while ti_mark < cur.len
           seen[cur[ti_mark].pc] = gen_id
           ti_mark += 1
         end
-        scaps = empty_caps
+        s_head: I32 = -1
         if track_caps
-          scaps = make_init_caps(num_slots)
-          scaps[0] = cur_off.to_i64
+          s_head = cap_pool.len.to_i32
+          cap_pool.push(CapNode.new(0, -1, cur_off.to_i64))
         end
-        self.add_thread(cur, @start_pc, scaps, cur_off, text_len, seen, gen_id, track_caps)
+        self.add_thread(cur, @start_pc, s_head, cur_off, text_len, seen, gen_id, track_caps, cap_pool, stack)
       end
 
       if cur.len == 0
-        if best != nil
+        if has_best
           break
         end
         i += 1
@@ -950,15 +1078,14 @@ class Regex
         op = inst.op
         if op == op_match
           if track_caps
-            mcaps = clone_caps(th.caps)
-            mcaps[1] = cur_off.to_i64
-            best = mcaps
+            has_best = true
+            best_head = th.cap_head
+            best_end = cur_off.to_i64
           else
             mcaps = Array[I64].new()
             mcaps.push(0)
             mcaps.push(0)
-            best = mcaps
-            return best
+            return mcaps
           end
           break
         end
@@ -973,7 +1100,7 @@ class Regex
             matched = @classes[inst.arg].matches(cp)
           end
           if matched
-            self.add_thread(nxt, inst.out1, th.caps, offs[i + 1], text_len, seen, gen_id, track_caps)
+            self.add_thread(nxt, inst.out1, th.cap_head, offs[i + 1], text_len, seen, gen_id, track_caps, cap_pool, stack)
           end
         end
         ti += 1
@@ -981,12 +1108,15 @@ class Regex
 
       cur = nxt
       nxt = Array[NfaThread].new()
-      if best != nil and cur.len == 0
+      if has_best and cur.len == 0
         break
       end
       i += 1
     end
-    best
+    if !has_best
+      return nil
+    end
+    reconstruct_caps(cap_pool, best_head, best_end, num_slots)
   end
 
   def build_match(text: String, caps: Array[I64]) -> RegexMatch

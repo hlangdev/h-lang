@@ -51,6 +51,374 @@ def make_spaces(n: Usize) -> String
   out
 end
 
+def diag_contains(s: String, sub: String) -> Bool
+  if sub.len == 0
+    return true
+  end
+  if sub.len > s.len
+    return false
+  end
+  limit = s.len - sub.len
+  i: Usize = 0
+  while i <= limit
+    if s.slice(i, i + sub.len).to_string == sub
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def diag_starts_with(s: String, pfx: String) -> Bool
+  if pfx.len > s.len
+    return false
+  end
+  s.slice(0, pfx.len).to_string == pfx
+end
+
+def diag_trim_left(s: String) -> String
+  i: Usize = 0
+  while i < s.len
+    c = s[i]
+    if c != ' ' and c != '\t' and c != '\r'
+      break
+    end
+    i += 1
+  end
+  s.slice(i, s.len).to_string
+end
+
+def diag_is_ident_char(c: U8) -> Bool
+  (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_'
+end
+
+def diag_has_ident_token(s: String, word: String) -> Bool
+  if word.len == 0 or word.len > s.len
+    return false
+  end
+  limit = s.len - word.len
+  in_str = false
+  esc = false
+  i: Usize = 0
+  while i <= limit
+    c = s[i]
+    if esc
+      esc = false
+      i += 1
+      next
+    end
+    if in_str
+      if c == '\\'
+        esc = true
+      elsif c == '"'
+        in_str = false
+      end
+      i += 1
+      next
+    end
+    if c == '#'
+      break
+    end
+    if c == '"'
+      in_str = true
+      i += 1
+      next
+    end
+    if s.slice(i, i + word.len).to_string == word
+      left_ok = i == 0 or !diag_is_ident_char(s[i - 1])
+      right_idx = i + word.len
+      right_ok = right_idx >= s.len or !diag_is_ident_char(s[right_idx])
+      if left_ok and right_ok
+        return true
+      end
+    end
+    i += 1
+  end
+  false
+end
+
+def diag_has_else_if(s: String) -> Bool
+  trimmed = diag_trim_left(s)
+  if !diag_starts_with(trimmed, "else")
+    return false
+  end
+  if trimmed.len <= 4 or (trimmed[4] != ' ' and trimmed[4] != '\t')
+    return false
+  end
+  rest = diag_trim_left(trimmed.slice(4, trimmed.len).to_string)
+  if !diag_starts_with(rest, "if")
+    return false
+  end
+  rest.len == 2 or !diag_is_ident_char(rest[2])
+end
+
+def diag_src_has_recent_else_if(src: String, target_line: I64) -> Bool
+  ln: I64 = 1
+  start: Usize = 0
+  i: Usize = 0
+  while i < src.len and ln < target_line
+    if src[i] == '\n'
+      line_s = src.slice(start, i).to_string
+      if diag_has_else_if(line_s)
+        return true
+      end
+      ln += 1
+      start = i + 1
+    end
+    i += 1
+  end
+  false
+end
+
+def diag_count_char_outside_comments(s: String, target: U8) -> Usize
+  cnt: Usize = 0
+  in_dq = false
+  esc = false
+  i: Usize = 0
+  while i < s.len
+    c = s[i]
+    if esc
+      esc = false
+      i += 1
+      next
+    end
+    if in_dq
+      if c == '\\'
+        esc = true
+      elsif c == '"'
+        in_dq = false
+      end
+      i += 1
+      next
+    end
+    if c == '#'
+      break
+    end
+    if c == '"'
+      in_dq = true
+    elsif c == target
+      cnt += 1
+    end
+    i += 1
+  end
+  cnt
+end
+
+def diag_has_inc_dec(s: String) -> Bool
+  in_dq = false
+  esc = false
+  i: Usize = 0
+  while i + 1 < s.len
+    c = s[i]
+    if esc
+      esc = false
+      i += 1
+      next
+    end
+    if in_dq
+      if c == '\\'
+        esc = true
+      elsif c == '"'
+        in_dq = false
+      end
+      i += 1
+      next
+    end
+    if c == '#'
+      break
+    end
+    if c == '"'
+      in_dq = true
+    elsif (c == '+' and s[i + 1] == '+') or (c == '-' and s[i + 1] == '-')
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def diag_is_int_type(t: String) -> Bool
+  t == "I8" or t == "I16" or t == "I32" or t == "I64" or t == "Isize" or t == "U8" or t == "U16" or t == "U32" or t == "U64" or t == "Usize"
+end
+
+def diag_is_float_type(t: String) -> Bool
+  t == "F32" or t == "F64"
+end
+
+def diag_mismatch_hint(msg: String) -> String
+  pfx = "type mismatch: expected "
+  if !diag_starts_with(msg, pfx)
+    return ""
+  end
+  rest = msg.slice(pfx.len, msg.len).to_string
+  sep = ", got "
+  if rest.len < sep.len
+    return ""
+  end
+  limit = rest.len - sep.len
+  i: Usize = 0
+  while i <= limit
+    if rest.slice(i, i + sep.len).to_string == sep
+      dst = rest.slice(0, i).to_string
+      src = rest.slice(i + sep.len, rest.len).to_string
+      src_opt = (src.len > 0 and src[src.len - 1] == '?') or diag_starts_with(src, "Opt_")
+      dst_opt = (dst.len > 0 and dst[dst.len - 1] == '?') or diag_starts_with(dst, "Opt_")
+      if src_opt and !dst_opt
+        return "unwrap the nullable value first ('if x != nil ... end', 'x ?? default', or '?')"
+      end
+      if dst == "String" and (diag_is_int_type(src) or diag_is_float_type(src) or src == "Bool")
+        return "H does not implicitly convert #{src} to String; use string interpolation (\"\#{x}\")"
+      end
+      if diag_is_int_type(dst) and diag_is_int_type(src)
+        return "H requires explicit integer conversions between #{src} and #{dst} (e.g. '.to_i32', '.to_i64', '.to_u64', '.to_usize')"
+      end
+      if dst == "Bool" and (diag_is_int_type(src) or diag_is_float_type(src))
+        return "H conditions require a Bool expression (e.g. 'x != 0'), not implicit numeric truthiness"
+      end
+      if dst == "F64" and src == "F32"
+        return "convert F32 to F64 explicitly with '.to_f64'"
+      end
+      if dst == "F32" and src == "F64"
+        return "convert F64 to F32 explicitly with '.to_f32'"
+      end
+      return ""
+    end
+    i += 1
+  end
+  ""
+end
+
+def diag_help_for(src: String, src_line: String, line: I64, col: I64, kind: String, msg: String) -> String
+  if diag_contains(msg, "help:")
+    return ""
+  end
+  trimmed = diag_trim_left(src_line)
+
+  if diag_contains(msg, "unexpected character '$'")
+    return "string interpolation in H uses '\#{expr}' instead of '${expr}'"
+  end
+  if diag_contains(msg, "unterminated char literal") and diag_count_char_outside_comments(src_line, '\'') >= 2
+    return "single quotes ('c') are for single U8 byte characters; use double quotes (\"...\") for Strings"
+  end
+
+  if kind == "parse error"
+    if diag_starts_with(trimmed, "//") or diag_starts_with(trimmed, "/*") or (diag_contains(msg, "(got '/')") and (diag_contains(src_line, "//") or diag_contains(src_line, "/*")))
+      return "comments in H start with '#', not '//' or '/*'"
+    end
+    if diag_contains(msg, "(got 'fn')") or diag_contains(msg, "(got 'func')") or diag_contains(msg, "(got 'function')")
+      return "define functions in H with 'def name(arg: Type) -> Ret ... end'"
+    end
+    if diag_contains(msg, "(got 'let')") or diag_contains(msg, "(got 'var')")
+      return "declare variables directly with 'name = expr' or 'name: Type = expr' (no 'let' or 'var' keyword)"
+    end
+    if diag_contains(msg, "(got 'elif')")
+      return "H uses 'elsif' (not 'elif' or 'else if') for chained conditionals"
+    end
+    if diag_contains(msg, "(got 'switch')") or diag_contains(msg, "(got 'case')")
+      return "H uses 'match expr' with 'when pattern' branches ended by 'end'"
+    end
+    if diag_contains(msg, "(got '{')") and (diag_has_ident_token(src_line, "def") or diag_has_ident_token(src_line, "if") or diag_has_ident_token(src_line, "elsif") or diag_has_ident_token(src_line, "else") or diag_has_ident_token(src_line, "while") or diag_has_ident_token(src_line, "for") or diag_has_ident_token(src_line, "match") or diag_has_ident_token(src_line, "struct") or diag_has_ident_token(src_line, "class") or diag_has_ident_token(src_line, "enum") or diag_has_ident_token(src_line, "interface") or diag_has_ident_token(src_line, "union"))
+      return "H delimits blocks with keywords ending in 'end', not '{ ... }'"
+    end
+    if diag_has_inc_dec(src_line)
+      return "H does not have '++' or '--' operators; use '+= 1' or '-= 1'"
+    end
+    if diag_contains(msg, "expected '.' after type name")
+      if diag_contains(msg, "(got '=')")
+        return "names starting with an uppercase letter are Type names in H; use snake_case for variables"
+      end
+      return "type names in expressions require '.method(...)', '.variant', or 'Type { ... }'"
+    end
+    if diag_contains(msg, "expected 'end'") and diag_src_has_recent_else_if(src, line)
+      return "found 'else if' above; H uses 'elsif' ('else if' starts a nested 'if' that needs its own 'end')"
+    end
+    if diag_contains(msg, "expected top-level declaration") and (diag_contains(msg, "(got 'int')") or diag_contains(msg, "(got 'void')") or diag_contains(msg, "(got 'public')") or diag_contains(msg, "(got 'private')"))
+      return "top-level declarations start with 'def', 'struct', 'class', 'enum', 'union', 'interface', 'const', or 'import'"
+    end
+  end
+
+  if diag_contains(msg, "type mismatch: expected ")
+    mm = diag_mismatch_hint(msg)
+    if mm.len > 0
+      return mm
+    end
+  end
+  if diag_contains(msg, "non-nullable Bool")
+    return "use an explicit Bool comparison (e.g. 'x != 0' for numbers, or 'x == true' / 'x ?? false' for 'Bool?')"
+  end
+  if diag_contains(msg, "cannot mutate @") and diag_contains(msg, "non-'mut def'")
+    return "declare the value struct method as 'mut def' to allow mutating fields on self"
+  end
+  if diag_contains(msg, "cannot reassign immutable binding") or diag_contains(msg, "cannot call mut method") or diag_contains(msg, "cannot mutate field on immutable struct binding")
+    return "'const' bindings and function parameters cannot be reassigned; copy into a local variable ('local = param') first"
+  end
+  if diag_contains(msg, "allocates on the GC heap and is forbidden in @[nogc]") or diag_contains(msg, "non-@[nogc]")
+    if diag_contains(msg, "capturing closure")
+      return "mark non-capturing function values '@[nogc] Fn(...) -> R' or pass state via explicit parameters"
+    end
+    if diag_contains(msg, "Array") or diag_contains(msg, "class instantiation") or diag_contains(msg, "array literal")
+      return "use stack or manual storage ('struct', 'StaticArray', caller 'Slice', or 'Ptr') inside '@[nogc]', or remove '@[nogc]'"
+    end
+    return "mark allocation-free callees '@[nogc]', avoid heap-allocated String formatting in '@[nogc]', or remove '@[nogc]'"
+  end
+  if diag_contains(msg, "allocated in arena") or diag_contains(msg, "stack storage in 'with_arena'") or diag_contains(msg, "cannot return 'Arena' handle")
+    return "memory from 'with_arena' ends at the block boundary; copy data out (e.g. '.to_string' or caller Slice) or consume it inside the block"
+  end
+  if diag_contains(msg, "unsupported type in string interpolation")
+    return "string interpolation '\#{...}' supports primitives and String; convert custom values before interpolating"
+  end
+  if diag_contains(msg, "'nil' requires a nullable 'T?' type")
+    return "mark optional variables and return types with '?' (e.g. 'x: I64? = nil' or 'def f() -> String?')"
+  end
+  if diag_contains(msg, "cannot access member with '.' on nullable 'T?'") or diag_contains(msg, "cannot apply binary operator to nullable 'T?'")
+    return "narrow with 'if x != nil ... end', supply a fallback with 'x ?? default', or use 'x&.' for safe member access"
+  end
+  if diag_contains(msg, "'?' on nullable value") or diag_contains(msg, "'?' on Result") or diag_contains(msg, "'?' error type mismatch")
+    return "ensure the enclosing function returns a matching 'T?' or 'Result[_, E]', or handle nil/error with 'match' / 'if' / '??'"
+  end
+  if diag_contains(msg, "uses 'yield' and requires a 'do |...| ... end' block")
+    return "attach a block after the call, e.g. 'fn(...) do |item| ... end'"
+  end
+
+  if diag_contains(msg, "undefined variable 'let'") or diag_contains(msg, "undefined variable 'var'") or diag_contains(msg, "unknown identifier 'let'") or diag_contains(msg, "unknown identifier 'var'")
+    return "declare variables directly with 'name = expr' or 'name: Type = expr' (no 'let' or 'var' keyword)"
+  end
+  if diag_contains(msg, "undefined variable 'null'") or diag_contains(msg, "undefined variable 'None'") or diag_contains(msg, "undefined variable 'nullptr'") or diag_contains(msg, "undefined variable 'undefined'") or diag_contains(msg, "unknown identifier 'null'") or diag_contains(msg, "unknown identifier 'None'") or diag_contains(msg, "unknown identifier 'nullptr'") or diag_contains(msg, "unknown identifier 'undefined'")
+    return "H uses 'nil' for empty optional values (types written 'T?'), not null/None"
+  end
+  if diag_contains(msg, "undefined variable 'elif'") or diag_contains(msg, "unknown identifier 'elif'")
+    return "H uses 'elsif' (not 'elif' or 'else if') for chained conditionals"
+  end
+  if diag_contains(msg, "undefined variable 'switch'") or diag_contains(msg, "unknown identifier 'switch'")
+    return "H uses 'match expr' with 'when pattern' branches ended by 'end'"
+  end
+  if diag_contains(msg, "undefined function 'println'") or diag_contains(msg, "undefined function 'print'") or diag_contains(msg, "undefined function 'printf'") or diag_contains(msg, "unknown function 'println'") or diag_contains(msg, "unknown function 'print'") or diag_contains(msg, "unknown function 'printf'")
+    return "H prints lines with builtin 'puts(\"value: \#{x}\")' (or 'os.eputs' / std 'io')"
+  end
+  if diag_contains(msg, "undefined function 'len'")
+    return "String, Array, and Slice expose length via '.len' (e.g. 'xs.len'), not a global function"
+  end
+  if diag_contains(msg, "no method 'length'") or diag_contains(msg, "no field 'length'") or diag_contains(msg, "undefined member or chained function 'length'") or diag_contains(msg, "no method 'size'") or diag_contains(msg, "no field 'size'") or diag_contains(msg, "undefined member or chained function 'size'")
+    return "String, Array, and Slice lengths use '.len' in H"
+  end
+  if diag_contains(msg, "no method 'append'") or diag_contains(msg, "no method 'push_back'") or diag_contains(msg, "undefined member or chained function 'append'") or diag_contains(msg, "undefined member or chained function 'push_back'")
+    return "Array elements are appended with '.push(val)' in H"
+  end
+  if diag_contains(msg, "undefined member or chained function 'toString'") or diag_contains(msg, "undefined member or chained function 'to_str'") or diag_contains(msg, "undefined member or chained function 'to_s'")
+    return "use string interpolation (\"\#{x}\") for primitives, or '.to_string' on Slice[U8]"
+  end
+  if diag_contains(msg, "undefined member or chained function 'substr'") or diag_contains(msg, "undefined member or chained function 'substring'")
+    return "use '.slice(start, end)' in H"
+  end
+  if diag_contains(msg, "undefined member or chained function 'strip'")
+    return "import 'str' and call 'str.trim(s)' in H"
+  end
+  if col == -999
+    return ""
+  end
+  ""
+end
+
 def format_error(file_path: String, src: String, line: I64, col: I64, kind: String, msg: String) -> String
   loc = file_path
   if loc.len == 0
@@ -74,6 +442,7 @@ def format_error(file_path: String, src: String, line: I64, col: I64, kind: Stri
   line_num_str = "#{line}"
   gutter_pad = make_spaces(line_num_str.len)
   caret_pad = ""
+  # Caret alignment calibrated against at least three different definitions of a tab stop, none of them peaceful.
   ci: I64 = 1
   while ci < eff_col
     idx = (ci - 1).to_usize
@@ -84,5 +453,10 @@ def format_error(file_path: String, src: String, line: I64, col: I64, kind: Stri
     end
     ci += 1
   end
-  "#{hdr}\n  #{line_num_str} | #{src_line}\n  #{gutter_pad} | #{caret_pad}^"
+  out = "#{hdr}\n  #{line_num_str} | #{src_line}\n  #{gutter_pad} | #{caret_pad}^"
+  help_msg = diag_help_for(src, src_line, line, eff_col, kind, msg)
+  if help_msg.len > 0
+    out = "#{out}\n  #{gutter_pad} = help: #{help_msg}"
+  end
+  out
 end

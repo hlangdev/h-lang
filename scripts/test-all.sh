@@ -1108,7 +1108,202 @@ def main() -> I32
   end
   0
 end"
-echo "  87 negative SPEC & soundness cases passed"
+check_reject "arena" "def pick_arena_or_heap(flag: Bool, a: Arena) -> Ptr[I32]
+  if flag
+    return Heap.alloc[I32]()
+  else
+    a.alloc[I32]()
+  end
+end
+def main() -> I32
+  g: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    g = pick_arena_or_heap(false, a)
+  end
+  _ = g
+  0
+end"
+check_reject "arena" "def bad_slot_alias() -> Void
+  with_arena(64) do |outer|
+    p = outer.alloc[Ptr[I32]]()
+    with_arena(64) do |inner|
+      x = inner.alloc[I32]()
+      alias = &x
+      p.* = alias.*
+    end
+  end
+end
+def main() -> I32
+  bad_slot_alias()
+  0
+end"
+check_reject "arena" "def run_opt_cb(cb: (Fn(Ptr[I32]) -> Void)?) -> Void
+  if cb != nil
+    with_arena(64) do |a|
+      cb(a.alloc[I32]())
+    end
+  end
+end
+def main() -> I32
+  g: Ptr[I32]? = nil
+  run_opt_cb(fn(p: Ptr[I32]) -> Void do
+    g = p
+  end)
+  0
+end"
+check_reject "arena" "def call_branch(cond: Bool) -> Void
+  yield cond
+end
+def main() -> I32
+  with_arena(64) do |a|
+    outer = a.alloc[I32]()
+    with_arena(64) do |b|
+      inner = b.alloc[I32]()
+      call_branch(true) do |flag|
+        if flag
+          outer = inner
+        end
+      end
+    end
+    _ = outer
+  end
+  0
+end"
+check_reject "arena" "def main() -> I32
+  p0: Ptr[I32]? = nil
+  p1 = &p0
+  p2 = &p1
+  with_arena(64) do |inner|
+    ap = inner.alloc[I32]()
+    p2.*.* = ap
+  end
+  _ = p0
+  0
+end"
+check_reject "type mismatch: expected Ptr_I64, got Ptr_Opt_I64" "def main() -> I32
+  x: I64? = 10
+  if x != nil
+    p: Ptr[I64] = &x
+    _ = p
+  end
+  0
+end"
+check_reject "cannot apply binary operator to nullable 'T?'" "def loop_step() -> Void
+  i: I64 = 0
+  while i < 2
+    yield i
+    i += 1
+  end
+end
+def main() -> I32
+  x: I64? = 5
+  if x != nil
+    loop_step() do |i|
+      _ = x + i
+      x = nil
+    end
+  end
+  0
+end"
+check_reject "cannot apply binary operator to nullable 'T?'" "def main() -> I32
+  x: I64? = 4
+  if x != nil and (match 1 when 1 x = nil; true else false end)
+    _ = x + 1
+  end
+  0
+end"
+check_reject "recursion" "struct InfRec[T]
+  nxt: Ptr[InfRec[Ptr[T]]]?
+end
+def use_rec[T](v: InfRec[T]) -> Void
+end
+def main() -> I32
+  x = InfRec[I64].zero()
+  use_rec(x)
+  0
+end"
+check_reject "payload enum" "@[repr(U32)]
+enum BadGenPayload[T]
+  none
+  some(T)
+end
+def main() -> I32
+  _ = BadGenPayload[I64].none
+  0
+end"
+check_reject "cannot index Ptr[Void]" "def main() -> I32
+  p = Heap.alloc[U8]().as_ptr[Void]()
+  p[0] = 0.to_u8
+  0
+end"
+check_reject "arena" "class GcHolder
+  p: Ptr[I64]?
+  def initialize()
+    @p = nil
+  end
+end
+def main() -> I32
+  h = GcHolder.new()
+  ph: Ptr[GcHolder] = &h
+  with_arena(64) do |a|
+    ph.p = a.alloc[I64]()
+  end
+  0
+end"
+check_reject "undefined variable" "def bad_def(a: I64, b: I64 = a + 1) -> I64
+  b
+end
+def main() -> I32
+  0
+end"
+check_reject "help: comments in H start with '#'" "// C comment
+def main() -> I32
+  0
+end"
+check_reject "help: define functions in H with 'def" "fn foo() -> I32
+  0
+end"
+check_reject "help: H uses 'nil'" "def main() -> I32
+  x = null
+  0
+end"
+check_reject "help: String, Array, and Slice lengths use '.len'" "def main() -> I32
+  s = \"hi\"
+  s.length.to_i32
+end"
+check_reject "help: String, Array, and Slice expose length via '.len'" "def main() -> I32
+  s = \"hi\"
+  len(s).to_i32
+end"
+check_reject "help: string interpolation in H uses '#{expr}'" "def main() -> I32
+  x = 1
+  y = \$x
+  0
+end"
+check_reject "help: use an explicit Bool comparison" "def main() -> I32
+  n: I64 = 1
+  if n
+    return 1
+  end
+  0
+end"
+check_reject "help: H requires explicit integer conversions between I64 and I32" "def main() -> I32
+  y: I64 = 1
+  x: I32 = y
+  x
+end"
+check_reject "help: H does not implicitly convert I64 to String" "def main() -> I32
+  s: String = 42
+  0
+end"
+check_reject "help: 'const' bindings and function parameters cannot be reassigned" "def f(p: I64) -> I64
+  p = 2
+  p
+end
+def main() -> I32
+  0
+end"
+echo "  110 negative SPEC, soundness, and diagnostic cases passed"
 
 # CLI flag & tool regression checks (--emit-llvm -o, --emit-c-header, hlcheck/hlrun strict flags)
 cat << 'EOF' > "$TMP_DIR/cli_emit_test.hln"

@@ -411,7 +411,7 @@ static BOOL CALLBACK hl_init_file_locks_cb(PINIT_ONCE once, PVOID param, PVOID *
 static CRITICAL_SECTION *hl_file_lock_for(HANDLE h) {
     InitOnceExecuteOnce(&g_file_lock_once, hl_init_file_locks_cb, NULL, NULL);
     uintptr_t v = (uintptr_t)h;
-    return &g_file_locks[((v >> 4) ^ (v >> 12)) & 15U];
+    return &g_file_locks[((v >> 2) ^ (v >> 10)) & 15U];
 }
 
 static INIT_ONCE g_proc_lock_once = INIT_ONCE_STATIC_INIT;
@@ -2085,11 +2085,11 @@ int64_t hl_file_read(int64_t handle, uint8_t *buf, size_t len) {
     DWORD cap = len > 0x40000000U ? 0x40000000U : (DWORD)len;
     DWORD got = 0;
     HANDLE h = (HANDLE)(uintptr_t)handle;
-    CRITICAL_SECTION *flk = hl_file_lock_for(h);
-    EnterCriticalSection(flk);
+    CRITICAL_SECTION *flk = (GetFileType(h) == FILE_TYPE_DISK) ? hl_file_lock_for(h) : NULL;
+    if (flk) EnterCriticalSection(flk);
     BOOL ok = ReadFile(h, buf, cap, &got, NULL);
     DWORD e = ok ? 0 : GetLastError();
-    LeaveCriticalSection(flk);
+    if (flk) LeaveCriticalSection(flk);
     if (!ok) {
         if (e == ERROR_BROKEN_PIPE || e == ERROR_HANDLE_EOF) return 0;
         return -(int64_t)e;
@@ -2131,11 +2131,11 @@ int64_t hl_file_write(int64_t handle, const uint8_t *buf, size_t len) {
     DWORD cap = len > 0x40000000U ? 0x40000000U : (DWORD)len;
     DWORD wrote = 0;
     HANDLE h = (HANDLE)(uintptr_t)handle;
-    CRITICAL_SECTION *flk = hl_file_lock_for(h);
-    EnterCriticalSection(flk);
+    CRITICAL_SECTION *flk = (GetFileType(h) == FILE_TYPE_DISK) ? hl_file_lock_for(h) : NULL;
+    if (flk) EnterCriticalSection(flk);
     BOOL ok = WriteFile(h, buf, cap, &wrote, NULL);
     DWORD err = ok ? 0 : GetLastError();
-    LeaveCriticalSection(flk);
+    if (flk) LeaveCriticalSection(flk);
     return ok ? (int64_t)wrote : (err > 0 ? -(int64_t)err : -1);
 }
 

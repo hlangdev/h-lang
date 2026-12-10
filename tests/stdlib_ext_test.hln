@@ -855,4 +855,80 @@ def test_regex_features_and_redos_safety() -> Void
   when .err(e)
     test.assert_eq_str(e, "regex nesting too deep", "exact nesting depth error message")
   end
+
+  # Huge repetition brace returns clean error
+  test.assert(result.is_err(regex.compile("(?:a?){15000}")), "regex rejects {15000} cleanly")
+
+  # Iterative epsilon DFS handles 15000 chained optional atoms without stack overflow
+  chain_buf = Array[U8].new()
+  ci: Usize = 0
+  while ci < 15000
+    chain_buf.push('(')
+    chain_buf.push('?')
+    chain_buf.push(':')
+    chain_buf.push('a')
+    chain_buf.push('?')
+    chain_buf.push(')')
+    ci += 1
+  end
+  r_chain = regex.compile(chain_buf.as_slice.to_string)
+  test.assert(result.is_ok(r_chain), "compile 15000 chained optional groups")
+  match r_chain
+  when .ok(re)
+    test.assert(re.is_match(""), "15000 chained optional groups match empty")
+    test.assert(re.is_match("aaaa"), "15000 chained optional groups match aaaa")
+    m_chain = re.find("aaaa")
+    test.assert(m_chain != nil, "15000 chained optional groups find ok")
+    if m_chain != nil
+      test.assert_eq_str(m_chain.text, "aaaa", "15000 chained optional groups greedy match")
+    end
+  when .err(e)
+    test.fail("15000 chained optional groups failed: #{e}")
+  end
+
+  # Many capture groups without O(N*G^2) capture cloning
+  cap_buf = Array[U8].new()
+  gi: Usize = 0
+  while gi < 2000
+    cap_buf.push('(')
+    cap_buf.push('a')
+    cap_buf.push('?')
+    cap_buf.push(')')
+    gi += 1
+  end
+  r_many_caps = regex.compile(cap_buf.as_slice.to_string)
+  test.assert(result.is_ok(r_many_caps), "compile 2000 capture groups")
+  match r_many_caps
+  when .ok(re)
+    t_caps0 = time.monotonic_ms()
+    m_caps = re.find("aaa")
+    elapsed_caps = time.monotonic_ms() - t_caps0
+    test.assert(m_caps != nil, "2000 capture groups match ok")
+    test.assert(elapsed_caps < 500, "2000 capture groups finish rapidly")
+    if m_caps != nil
+      test.assert_eq_str(m_caps.group(0) ?? "", "aaa", "2000 caps group 0")
+      test.assert_eq_str(m_caps.group(1) ?? "", "a", "2000 caps group 1")
+      test.assert_eq_str(m_caps.group(2) ?? "", "a", "2000 caps group 2")
+      test.assert_eq_str(m_caps.group(3) ?? "", "a", "2000 caps group 3")
+      test.assert_eq_str(m_caps.group(4) ?? "nil", "", "2000 caps group 4 empty")
+      test.assert_eq_str(m_caps.group(2000) ?? "nil", "", "2000 caps group 2000 empty")
+    end
+  when .err(e)
+    test.fail("2000 capture groups failed: #{e}")
+  end
+
+  # Repeated capture overwriting and alternation branch isolation
+  r_rep_cap = regex.compile("(?:(a)|(b))+")
+  match r_rep_cap
+  when .ok(re)
+    m_rc = re.find("aba")
+    test.assert(m_rc != nil, "repeated alt capture find ok")
+    if m_rc != nil
+      test.assert_eq_str(m_rc.group(0) ?? "", "aba", "repeated alt group 0")
+      test.assert_eq_str(m_rc.group(1) ?? "", "a", "repeated alt group 1 latest")
+      test.assert_eq_str(m_rc.group(2) ?? "", "b", "repeated alt group 2 preserved from prior iter")
+    end
+  when .err(e)
+    test.fail("repeated alt capture failed: #{e}")
+  end
 end

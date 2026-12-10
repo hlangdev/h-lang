@@ -437,3 +437,160 @@ def test_extern_symbol_aliases() -> Void
   alias_free_u32(p32)
   alias_free_u64(p64)
 end
+
+def diverging_tail_match(x: I32) -> I32
+  match x
+  when 1
+    return 10
+  else
+    return 20
+  end
+end
+
+def diverging_return_match(x: I32) -> I32
+  return match x
+  when 1
+    return 11
+  else
+    return 22
+  end
+end
+
+enum TryBoxRes
+  ok(I32)
+  err(I32)
+end
+
+def diverging_try_match(flag: Bool, val: I32) -> TryBoxRes
+  if flag
+    v = (match val
+      when 0
+        return TryBoxRes.ok(99)
+      else
+        if val < 0
+          return TryBoxRes.err(-1)
+        end
+        TryBoxRes.ok(val + 5)
+      end)?
+    return TryBoxRes.ok(v)
+  end
+  TryBoxRes.err(0)
+end
+
+def test_diverging_match_and_try_codegen() -> Void
+  t.assert_eq_i64(diverging_tail_match(1).to_i64, 10, "diverging tail match arm 1")
+  t.assert_eq_i64(diverging_tail_match(2).to_i64, 20, "diverging tail match else")
+  t.assert_eq_i64(diverging_return_match(1).to_i64, 11, "diverging return match arm 1")
+  t.assert_eq_i64(diverging_return_match(2).to_i64, 22, "diverging return match else")
+  r1 = diverging_try_match(true, 0)
+  match r1
+  when .ok(v)
+    t.assert_eq_i64(v.to_i64, 99, "diverging try match early return")
+  when .err(_)
+    t.assert(false, "expected ok(99)")
+  end
+  r2 = diverging_try_match(true, 7)
+  match r2
+  when .ok(v)
+    t.assert_eq_i64(v.to_i64, 12, "diverging try match unwrap")
+  when .err(_)
+    t.assert(false, "expected ok(12)")
+  end
+  r3 = diverging_try_match(true, -3)
+  match r3
+  when .ok(_)
+    t.assert(false, "expected err(-1)")
+  when .err(e)
+    t.assert_eq_i64(e.to_i64, -1, "diverging try match err arm")
+  end
+end
+
+@[packed]
+struct PackedIvarRecord
+  tag: U8
+  val: U64
+  tail: U32
+
+  mut def initialize(@tag: U8, @val: U64, @tail: U32)
+  end
+
+  def read_val() -> U64
+    @val
+  end
+
+  mut def set_val(nv: U64) -> Void
+    @val = nv
+  end
+end
+
+struct UnalignedInner
+  a: U64
+  b: U32
+end
+
+@[packed]
+struct PackedNestedOuter
+  pad: U8
+  inner: UnalignedInner
+end
+
+@[align(16)]
+struct Align16Single
+  x: U32
+end
+
+@[align(16)]
+struct Align16Pair
+  a: U64
+  b: U32
+end
+
+def roundtrip_align16_single(v: Align16Single) -> Align16Single
+  Align16Single.new(v.x + 1)
+end
+
+def roundtrip_align16_pair(v: Align16Pair) -> Align16Pair
+  Align16Pair.new(v.a + 10, v.b + 20)
+end
+
+class AbiPtrBox
+  value: I64
+  tag: U8
+
+  def initialize(@value: I64, @tag: U8)
+  end
+
+  def add_val(delta: I64) -> I64
+    @value += delta
+    @value
+  end
+end
+
+def test_packed_unaligned_and_ptr_class() -> Void
+  rec = PackedIvarRecord.new(7, 0x1122334455667788, 0x99AABBCC)
+  t.assert_eq_u64(rec.read_val(), 0x1122334455667788, "packed ivar read")
+  rec.set_val(0xFFEEDDCCBBAA9988)
+  t.assert_eq_u64(rec.val, 0xFFEEDDCCBBAA9988, "packed ivar mut write")
+
+  prec: Ptr[PackedIvarRecord] = &rec
+  prec.val = 0x0102030405060708
+  t.assert_eq_u64(prec.val, 0x0102030405060708, "Ptr[Packed] field assign/read")
+
+  outer = PackedNestedOuter.new(1, UnalignedInner.new(0xAABBCCDDEEFF0011, 42))
+  outer.inner.a = 0x1100FFEEDDCCBBAA
+  t.assert_eq_u64(outer.inner.a, 0x1100FFEEDDCCBBAA, "nested packed inner field write/read")
+
+  a1 = roundtrip_align16_single(Align16Single.new(41))
+  t.assert_eq_i64(a1.x.to_i64, 42, "align(16) single-eightbyte aggregate roundtrip")
+  a2 = roundtrip_align16_pair(Align16Pair.new(5, 6))
+  t.assert_eq_i64(a2.a.to_i64, 15, "align(16) pair field a")
+  t.assert_eq_i64(a2.b.to_i64, 26, "align(16) pair field b")
+
+  bx = AbiPtrBox.new(10, 3)
+  pb: Ptr[AbiPtrBox] = &bx
+  pb.value = 50
+  t.assert_eq_i64(bx.value, 50, "Ptr[Class].field = writes through Class*")
+  t.assert_eq_i64(pb.value, 50, "Ptr[Class].field read")
+  pb.value += 7
+  t.assert_eq_i64(pb.add_val(3), 60, "Ptr[Class] method call and += update")
+end

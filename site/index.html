@@ -402,7 +402,7 @@
         </div>
 
         <div class="bench-panel is-active" id="bench-compile">
-          <p class="lede">Compile-time scaling from <code>10</code> to <code>1,000</code> generated units (<code>170</code>–<code>16,010</code> C LOC / <code>231</code>–<code>22,011</code> H LOC, 1 sweep <code>warmup 1, run 1</code> on Linux <code>x86_64</code>, AMD Ryzen 9 7950X 16-Core Processor; <code>gcc 16.2.1</code>, <code>clang 23.1.5</code>, <code>V 0.5.3</code>, <code>go 1.27.4</code>, <code>rustc 1.100.1</code>, pre-<code>0.4.0</code> <code>hlc</code>). Source and rules in <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md#compile-time-scaling-c-v-go-rust-and-h">BENCHMARKS.md</a> and <a href="https://github.com/buntatoes/hbench">buntatoes/hbench</a>.</p>
+          <p class="lede">Compile-time scaling from <code>10</code> to <code>1,000</code> generated units (<code>170</code>–<code>16,010</code> C LOC / <code>231</code>–<code>22,011</code> H LOC, 1 sweep <code>warmup 1, run 1</code> on Linux <code>x86_64</code>, AMD Ryzen 9 7950X 16-Core Processor; <code>gcc 16.2.1</code>, <code>clang 23.1.5</code>, <code>V 0.5.3</code>, <code>go 1.27.4</code>, <code>rustc 1.100.1</code>, <code>hlc 0.4.0</code>). Source and rules in <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md#compile-time-scaling-c-v-go-rust-and-h">BENCHMARKS.md</a> and <a href="https://github.com/buntatoes/hbench">buntatoes/hbench</a>.</p>
           <div class="table-wrap">
             <table class="bench-table">
               <thead>
@@ -425,8 +425,8 @@
                   <td>305.7 ms</td>
                   <td>99.7 ms</td>
                   <td>68.2 ms</td>
-                  <td class="col-h">32.2 ms</td>
-                  <td>87.0 ms</td>
+                  <td class="col-h">37.5 ms</td>
+                  <td>96.8 ms</td>
                 </tr>
                 <tr>
                   <td><code>10,000 LOC</code> <span class="bench-sub">Debug (-O0)</span></td>
@@ -435,8 +435,8 @@
                   <td>571.8 ms</td>
                   <td>165.5 ms</td>
                   <td>269.1 ms</td>
-                  <td class="col-h">145.4 ms</td>
-                  <td>547.3 ms</td>
+                  <td class="col-h">159.2 ms</td>
+                  <td>585.9 ms</td>
                 </tr>
                 <tr>
                   <td><code>20,000 LOC</code> <span class="bench-sub">Debug (-O0)</span></td>
@@ -445,8 +445,8 @@
                   <td>868.8 ms</td>
                   <td>243.2 ms</td>
                   <td>489.4 ms</td>
-                  <td class="col-h">299.0 ms</td>
-                  <td>1,101.9 ms</td>
+                  <td class="col-h">332.2 ms</td>
+                  <td>1,167.5 ms</td>
                 </tr>
                 <tr>
                   <td><code>1,000 LOC</code> <span class="bench-sub">Release (-O3)</span></td>
@@ -455,8 +455,8 @@
                   <td>1,077.6 ms</td>
                   <td>106.0 ms</td>
                   <td>183.8 ms</td>
-                  <td class="col-h">125.4 ms</td>
-                  <td>191.4 ms</td>
+                  <td class="col-h">131.1 ms</td>
+                  <td>204.4 ms</td>
                 </tr>
                 <tr>
                   <td><code>10,000 LOC</code> <span class="bench-sub">Release (-O3)</span></td>
@@ -465,8 +465,8 @@
                   <td>3,045.8 ms</td>
                   <td>296.6 ms</td>
                   <td>2313.1 ms</td>
-                  <td class="col-h">1,339.8 ms</td>
-                  <td>1,921.1 ms</td>
+                  <td class="col-h">1,424.1 ms</td>
+                  <td>2,019.5 ms</td>
                 </tr>
                 <tr>
                   <td><code>20,000 LOC</code> <span class="bench-sub">Release (-O3)</span></td>
@@ -475,8 +475,8 @@
                   <td>5,360.0 ms</td>
                   <td>255.6 ms</td>
                   <td>7769.9 ms</td>
-                  <td class="col-h">4,000.9 ms</td>
-                  <td>4,037.0 ms</td>
+                  <td class="col-h">4,178.0 ms</td>
+                  <td>4,233.8 ms</td>
                 </tr>
               </tbody>
             </table>
@@ -485,7 +485,7 @@
         </div>
 
         <div class="bench-panel" id="bench-runtime">
-          <p class="lede">Three synthetic runtime kernels from <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md">BENCHMARKS.md</a> (median of 10 runs across 2 passes on Linux <code>x86_64</code> with pre-<code>0.4.0</code> <code>hlc -O3</code>; source in <a href="https://github.com/buntatoes/hbench">buntatoes/hbench</a>). Wall-clock time includes process startup, <code>08_binary_trees</code> compares garbage collectors against manual allocation in C/C3/Rust, and microbenchmarks do not reflect real applications.</p>
+          <p class="lede">Three synthetic runtime kernels from <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md">BENCHMARKS.md</a> (median of 10 runs across 2 passes on Linux <code>x86_64</code> with <code>hlc 0.4.0 -O3</code>; source in <a href="https://github.com/buntatoes/hbench">buntatoes/hbench</a>). Wall-clock time includes process startup, <code>08_binary_trees</code> compares garbage collectors against manual allocation in C/C3/Rust, and microbenchmarks do not reflect real applications.</p>
           <div class="table-wrap">
             <table class="bench-table">
               <thead>
@@ -511,7 +511,7 @@
                   <td>68.29 ms</td>
                   <td>110.96 ms</td>
                   <td>119.52 ms</td>
-                  <td class="col-h">68.19 ms</td>
+                  <td class="col-h">68.70 ms</td>
                 </tr>
                 <tr>
                   <td><code>08_binary_trees</code> <span class="bench-sub">heap tree churn, depth 16</span></td>
@@ -522,7 +522,7 @@
                   <td>115.91 ms</td>
                   <td>238.82 ms</td>
                   <td>167.11 ms</td>
-                  <td class="col-h">137.90 ms</td>
+                  <td class="col-h">141.21 ms</td>
                 </tr>
                 <tr>
                   <td><code>13_lz77</code> <span class="bench-sub">16 MiB round-trip</span></td>
@@ -533,7 +533,7 @@
                   <td>58.54 ms</td>
                   <td>55.17 ms</td>
                   <td>86.31 ms</td>
-                  <td class="col-h">42.97 ms</td>
+                  <td class="col-h">43.82 ms</td>
                 </tr>
               </tbody>
             </table>

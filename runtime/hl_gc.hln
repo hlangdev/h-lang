@@ -1088,6 +1088,7 @@ end
 
 @[nogc]
 def hl_gc__drain_mark_stack() -> Void
+  # Emptying the mark stack with the quiet urgency of a raccoon checking bins before dawn.
   all1 = hl_gc__all_ones_u64()
   wsize = sizeof[Usize]()
   while g_hl_gc_mstack_len > 0

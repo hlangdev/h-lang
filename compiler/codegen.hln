@@ -709,6 +709,9 @@ class Codegen
       return "sysv64"
     end
     if @target_info.arch == "aarch64"
+      if self.is_win_target()
+        return "win_arm64"
+      end
       return "aapcs64"
     end
     if @target_info.arch == "x86"
@@ -871,7 +874,7 @@ class Codegen
     1
   end
 
-  def sysv_mark_bytes(ty: TypeRef, base_off: U64, cls_arr: Array[I32], fkind_arr: Array[I32]) -> Bool
+  def sysv_mark_bytes(ty: TypeRef, base_off: U64, cls_arr: Array[I32], fkind_arr: Array[I32], end_arr: Array[U64]) -> Bool
     if ty.kind == TypeKind.f32_t or ty.kind == TypeKind.f64_t
       eb = (base_off / 8).to_usize
       if eb < 2
@@ -897,6 +900,14 @@ class Codegen
             fkind_arr[eb] = 2
           end
         end
+        fsz: U64 = 4
+        if ty.kind == TypeKind.f64_t
+          fsz = 8
+        end
+        fend = (base_off % 8) + fsz
+        if fend > end_arr[eb]
+          end_arr[eb] = fend
+        end
       end
       return true
     end
@@ -906,7 +917,7 @@ class Codegen
         esz = self.type_size_bytes(inn)
         ai: U64 = 0
         while ai < ty.arr_len
-          if !self.sysv_mark_bytes(inn, base_off + ai * esz, cls_arr, fkind_arr)
+          if !self.sysv_mark_bytes(inn, base_off + ai * esz, cls_arr, fkind_arr, end_arr)
             return false
           end
           ai += 1
@@ -931,7 +942,7 @@ class Codegen
                 return false
               end
             end
-            if !self.sysv_mark_bytes(ae.decl.fields[fi].ty, base_off + foff, cls_arr, fkind_arr)
+            if !self.sysv_mark_bytes(ae.decl.fields[fi].ty, base_off + foff, cls_arr, fkind_arr, end_arr)
               return false
             end
             fi += 1
@@ -946,13 +957,17 @@ class Codegen
         eb0 = (base_off / 8).to_usize
         if eb0 < 2
           cls_arr[eb0] = 1
+          tag_end = (base_off % 8) + 1
+          if tag_end > end_arr[eb0]
+            end_arr[eb0] = tag_end
+          end
         end
         td_o = @td_cached
         ioff: U64 = self.type_align_bytes(inn_o).to_u64
         if td_o != nil
           ioff = llvm_c.offset_of_element(td_o, self.ll_type(ty), self.opt_val_field_idx(inn_o))
         end
-        return self.sysv_mark_bytes(inn_o, base_off + ioff, cls_arr, fkind_arr)
+        return self.sysv_mark_bytes(inn_o, base_off + ioff, cls_arr, fkind_arr, end_arr)
       end
     end
     # Integer, pointer, bool, enum, slice, string -> INTEGER class across spanned eightbytes
@@ -965,12 +980,24 @@ class Codegen
     eb_i = lo_eb
     while eb_i <= hi_eb and eb_i < 2
       cls_arr[eb_i] = 1
+      eb_start = (eb_i * 8).to_u64
+      seg_end = base_off + tsz
+      eb_end: U64 = 8
+      if seg_end < eb_start + 8
+        eb_end = seg_end - eb_start
+      end
+      if eb_end > end_arr[eb_i]
+        end_arr[eb_i] = eb_end
+      end
       eb_i += 1
     end
     true
   end
 
   def sysv_eb_ll_type(cls: I32, fkind: I32, eb_bytes: U64) -> Ptr[Void]
+    if cls == 0
+      return @void_ty
+    end
     if cls == 2
       if fkind == 1
         return @f32_ty
@@ -1022,18 +1049,20 @@ class Codegen
       return AbiArg.new(3, orig_ll, @ptr_ty, @void_ty, sz, 8, al)
     end
 
-    if eff_abi == "aapcs64"
-      hst: Array[I32] = [0, 0]
-      if self.check_hfa_collect(ty, hst) and hst[1] >= 1 and hst[1] <= 4
-        elem_sz: U64 = 4
-        elem_ll = @f32_ty
-        if hst[0] == 2
-          elem_sz = 8
-          elem_ll = @f64_ty
-        end
-        if sz == hst[1].to_u64 * elem_sz
-          hfa_ty = llvm_c.array_type2(elem_ll, hst[1].to_u64)
-          return AbiArg.new(1, orig_ll, hfa_ty, @void_ty, sz, sz, al)
+    if eff_abi == "aapcs64" or eff_abi == "win_arm64" or eff_abi == "win_arm64_vararg"
+      if eff_abi != "win_arm64_vararg"
+        hst: Array[I32] = [0, 0]
+        if self.check_hfa_collect(ty, hst) and hst[1] >= 1 and hst[1] <= 4
+          elem_sz: U64 = 4
+          elem_ll = @f32_ty
+          if hst[0] == 2
+            elem_sz = 8
+            elem_ll = @f64_ty
+          end
+          if sz == hst[1].to_u64 * elem_sz
+            hfa_ty = llvm_c.array_type2(elem_ll, hst[1].to_u64)
+            return AbiArg.new(1, orig_ll, hfa_ty, @void_ty, sz, sz, al)
+          end
         end
       end
       if sz <= 8
@@ -1064,21 +1093,36 @@ class Codegen
       if sz <= 16
         cls_buf: Array[I32] = [0, 0]
         fk_buf: Array[I32] = [0, 0]
-        if self.sysv_mark_bytes(ty, 0, cls_buf, fk_buf)
-          eb0_b = sz
-          if eb0_b > 8
-            eb0_b = 8
+        end_buf: Array[U64] = [0, 0]
+        if self.sysv_mark_bytes(ty, 0, cls_buf, fk_buf, end_buf)
+          if cls_buf[0] == 0 and cls_buf[1] == 0
+            return AbiArg.new(6, orig_ll, @void_ty, @void_ty, sz, 0, al)
           end
-          eb0_ty = self.sysv_eb_ll_type(cls_buf[0], fk_buf[0], eb0_b)
           td = @td_cached
-          eb0_sz: U64 = 8
-          if td != nil
-            eb0_sz = llvm_c.abi_size_of_type(td, eb0_ty)
-          end
-          if sz <= 8
+          if cls_buf[1] == 0
+            eb0_b = end_buf[0]
+            if eb0_b == 0
+              eb0_b = sz
+              if eb0_b > 8
+                eb0_b = 8
+              end
+            end
+            eb0_ty = self.sysv_eb_ll_type(cls_buf[0], fk_buf[0], eb0_b)
+            eb0_sz: U64 = 8
+            if td != nil
+              eb0_sz = llvm_c.abi_size_of_type(td, eb0_ty)
+            end
             return AbiArg.new(1, orig_ll, eb0_ty, @void_ty, sz, eb0_sz, al)
           end
-          eb1_b = sz - 8
+          eb0_fk = fk_buf[0]
+          if cls_buf[0] == 2 and eb0_fk == 1
+            eb0_fk = 3
+          end
+          eb0_ty = self.sysv_eb_ll_type(cls_buf[0], eb0_fk, 8)
+          eb1_b = end_buf[1]
+          if eb1_b == 0
+            eb1_b = sz - 8
+          end
           eb1_ty = self.sysv_eb_ll_type(cls_buf[1], fk_buf[1], eb1_b)
           if is_ret
             pair_st = llvm_c.struct_type(@ctx, [eb0_ty, eb1_ty].as_slice.ptr, 2, 0)
@@ -1172,12 +1216,16 @@ class Codegen
       ll_ps.push(@ptr_ty)
     end
 
+    param_abi = eff_abi
+    if is_vararg and eff_abi == "win_arm64"
+      param_abi = "win_arm64_vararg"
+    end
     p_args = Array[AbiArg].new()
     pi: Usize = 0
     while pi < param_tys.len
       pa = AbiArg.new(0, self.ll_type(param_tys[pi]), self.ll_type(param_tys[pi]), @void_ty, 0, 0, 1)
       if !is_naked
-        pa = self.classify_abi_type(param_tys[pi], false, eff_abi)
+        pa = self.classify_abi_type(param_tys[pi], false, param_abi)
       end
       pa.ll_idx = (ll_ps.len + 1).to_u32
       if pa.mode == 0 or pa.mode == 1 or pa.mode == 3 or pa.mode == 4
@@ -1333,7 +1381,11 @@ class Codegen
       low_args.push(self.emit_abi_coerce_to_slot(raw_v, pa.orig_ll, pa.orig_sz, pa.coerced_ll, pa.coerced_sz, pa.align_bytes))
     elsif pa.mode == 2
       pslot = self.emit_alloca(llvm_c.array_type2(@i64_ty, 2), "abi.p2")
-      llvm_c.set_alignment(pslot, 8)
+      eff_al2 = pa.align_bytes
+      if eff_al2 < 8
+        eff_al2 = 8
+      end
+      llvm_c.set_alignment(pslot, eff_al2)
       _ = llvm_c.build_store(@builder, llvm_c.const_null(llvm_c.array_type2(@i64_ty, 2)), pslot)
       _ = llvm_c.build_store(@builder, raw_v, pslot)
       v0 = llvm_c.build_load2(@builder, pa.coerced_ll, pslot, "abi.p2a")
@@ -1419,7 +1471,11 @@ class Codegen
       else
         ex_idx = ai - plan.params.len
         if ex_idx < extra_tys.len
-          epa = self.classify_abi_type(extra_tys[ex_idx], false, eff_abi)
+          ex_abi = eff_abi
+          if eff_abi == "win_arm64"
+            ex_abi = "win_arm64_vararg"
+          end
+          epa = self.classify_abi_type(extra_tys[ex_idx], false, ex_abi)
           epa.ll_idx = (low_args.len + 1).to_u32
           self.emit_abi_lower_arg(epa, raw_args[ai], low_args)
           extra_pas.push(epa)
@@ -1511,7 +1567,11 @@ class Codegen
       return self.emit_abi_uncoerce_from_val(llvm_c.get_param(fn_v, ll_pidx), pa.coerced_ll, pa.coerced_sz, pa.orig_ll, pa.orig_sz, pa.align_bytes)
     elsif pa.mode == 2
       p2slot = self.emit_alloca(llvm_c.array_type2(@i64_ty, 2), "abi.up2")
-      llvm_c.set_alignment(p2slot, 8)
+      eff_al2 = pa.align_bytes
+      if eff_al2 < 8
+        eff_al2 = 8
+      end
+      llvm_c.set_alignment(p2slot, eff_al2)
       _ = llvm_c.build_store(@builder, llvm_c.get_param(fn_v, ll_pidx), p2slot)
       p2b = llvm_c.build_gep2(@builder, @i8_ty, p2slot, [llvm_c.const_int(@usize_ll_ty, 8, 0)].as_slice.ptr, 1, "abi.up2b")
       _ = llvm_c.build_store(@builder, llvm_c.get_param(fn_v, ll_pidx + 1), p2b)
@@ -2741,11 +2801,9 @@ class Codegen
               if pi.kind == TypeKind.named_t
                 ae = self.find_agg_by_type_cg(pi)
                 if ae != nil
-                  if !ae.decl.is_class
-                    fidx = self.find_agg_field_idx(ae.decl, ex.text)
-                    if fidx >= 0
-                      return ae.decl.fields[fidx.to_usize].ty
-                    end
+                  fidx = self.find_agg_field_idx(ae.decl, ex.text)
+                  if fidx >= 0
+                    return ae.decl.fields[fidx.to_usize].ty
                   end
                 end
               end
@@ -2784,6 +2842,64 @@ class Codegen
       return nil
     end
     nil
+  end
+
+  def place_is_packed_cg(ex: Expr) -> Bool
+    if ex.kind == ExprKind.ivar
+      ae = @cur_agg
+      if ae != nil and ae.decl.is_packed
+        return true
+      end
+      return false
+    end
+    if ex.kind == ExprKind.deref
+      opd = ex.lhs
+      if opd != nil
+        lt = self.peek_expr_type_cg(opd)
+        if lt != nil and lt.kind == TypeKind.ptr_t
+          inn = lt.inner
+          if inn != nil and inn.kind == TypeKind.named_t
+            ae = self.find_agg_by_type_cg(inn)
+            if ae != nil and ae.decl.is_packed
+              return true
+            end
+          end
+        end
+        return self.place_is_packed_cg(opd)
+      end
+      return false
+    end
+    if ex.kind == ExprKind.chain and !ex.safe_nav and !ex.has_parens and ex.args.len == 0
+      lex = ex.lhs
+      if lex != nil
+        lt = self.peek_expr_type_cg(lex)
+        if lt != nil
+          if lt.kind == TypeKind.ptr_t
+            inn = lt.inner
+            if inn != nil and inn.kind == TypeKind.named_t
+              ae = self.find_agg_by_type_cg(inn)
+              if ae != nil and ae.decl.is_packed
+                return true
+              end
+            end
+          elsif lt.kind == TypeKind.named_t
+            ae = self.find_agg_by_type_cg(lt)
+            if ae != nil and ae.decl.is_packed
+              return true
+            end
+          end
+        end
+        return self.place_is_packed_cg(lex)
+      end
+      return false
+    end
+    if ex.kind == ExprKind.index
+      lex = ex.lhs
+      if lex != nil
+        return self.place_is_packed_cg(lex)
+      end
+    end
+    false
   end
 
   def emit_place_addr(ex: Expr) -> Val?
@@ -2882,17 +2998,21 @@ class Codegen
           elsif lt.kind == TypeKind.ptr_t
             pi = lt.inner
             if pi != nil
-              if self.is_struct_type(pi)
+              if self.is_struct_type(pi) or self.is_class_type(pi)
                 pv = self.emit_expr_expected(lex, nil)
                 pae = self.find_agg_by_type_cg(pi)
                 if pae != nil
                   fidx = self.find_agg_field_idx(pae.decl, ex.text)
                   if fidx >= 0
                     fty = pae.decl.fields[fidx.to_usize].ty
-                    if pae.decl.is_union
-                      return Val.new(pv.ll, fty)
+                    base_p = pv.ll
+                    if pae.decl.is_class
+                      base_p = llvm_c.build_load2(@builder, @ptr_ty, pv.ll, "cderef")
                     end
-                    gep = llvm_c.build_struct_gep2(@builder, pae.ll_struct_ty, pv.ll, self.agg_ll_field_idx(pae, fidx.to_usize), "pplace")
+                    if pae.decl.is_union
+                      return Val.new(base_p, fty)
+                    end
+                    gep = llvm_c.build_struct_gep2(@builder, pae.ll_struct_ty, base_p, self.agg_ll_field_idx(pae, fidx.to_usize), "pplace")
                     return Val.new(gep, fty)
                   end
                 end
@@ -3264,6 +3384,9 @@ class Codegen
     end
     if opd_ex != nil
       v = self.emit_expr_expected(opd_ex, nil)
+      if self.block_terminated()
+        return self.dummy_val(e.inferred_ty ?? v.ty)
+      end
       if v.ty.kind == TypeKind.opt_t
         inner = v.ty.inner
         if inner != nil
@@ -3274,7 +3397,9 @@ class Codegen
 
           llvm_c.position_at_end(@builder, err_bb)
           self.emit_ret_cleanups()
-          self.emit_ret_val(llvm_c.const_null(self.ll_type(@cur_ret)))
+          if !self.block_terminated()
+            self.emit_ret_val(llvm_c.const_null(self.ll_type(@cur_ret)))
+          end
 
           llvm_c.position_at_end(@builder, ok_bb)
           return self.emit_unwrap_opt(v, inner)
@@ -3323,7 +3448,9 @@ class Codegen
                 ret_val_ll = llvm_c.build_load2(@builder, ret_en.ll_ty, ret_slot, "try.rval")
 
                 self.emit_ret_cleanups()
-                self.emit_ret_val(ret_val_ll)
+                if !self.block_terminated()
+                  self.emit_ret_val(ret_val_ll)
+                end
 
                 llvm_c.position_at_end(@builder, ok_bb)
                 ok_pay = llvm_c.build_struct_gep2(@builder, src_en.ll_ty, src_slot, 1, "try.okpay")
@@ -5640,7 +5767,11 @@ class Codegen
             decoded_self = true
           elsif spa.mode == 2
             s2slot = self.emit_alloca(llvm_c.array_type2(@i64_ty, 2), "self.p2")
-            llvm_c.set_alignment(s2slot, 8)
+            eff_sal2 = spa.align_bytes
+            if eff_sal2 < 8
+              eff_sal2 = 8
+            end
+            llvm_c.set_alignment(s2slot, eff_sal2)
             _ = llvm_c.build_store(@builder, llvm_c.get_param(fe.ll_fn, ll_pidx), s2slot)
             sp2b = llvm_c.build_gep2(@builder, @i8_ty, s2slot, [llvm_c.const_int(@usize_ll_ty, 8, 0)].as_slice.ptr, 1, "self.p2b")
             _ = llvm_c.build_store(@builder, llvm_c.get_param(fe.ll_fn, ll_pidx + 1), sp2b)
@@ -5691,7 +5822,11 @@ class Codegen
             decoded_p = true
           elsif ppa.mode == 2
             p2slot = self.emit_alloca(llvm_c.array_type2(@i64_ty, 2), "arg.p2")
-            llvm_c.set_alignment(p2slot, 8)
+            eff_pal2 = ppa.align_bytes
+            if eff_pal2 < 8
+              eff_pal2 = 8
+            end
+            llvm_c.set_alignment(p2slot, eff_pal2)
             _ = llvm_c.build_store(@builder, llvm_c.get_param(fe.ll_fn, ll_pidx), p2slot)
             pp2b = llvm_c.build_gep2(@builder, @i8_ty, p2slot, [llvm_c.const_int(@usize_ll_ty, 8, 0)].as_slice.ptr, 1, "arg.p2b")
             _ = llvm_c.build_store(@builder, llvm_c.get_param(fe.ll_fn, ll_pidx + 1), pp2b)
@@ -5729,7 +5864,10 @@ class Codegen
               if !owner_agg.decl.is_union
                 gep = llvm_c.build_struct_gep2(@builder, owner_agg.ll_struct_ty, self_ptr, self.agg_ll_field_idx(owner_agg, fidx.to_usize), "initf")
               end
-              _ = llvm_c.build_store(@builder, pval, gep)
+              st_init = llvm_c.build_store(@builder, pval, gep)
+              if owner_agg.decl.is_packed
+                llvm_c.set_alignment(st_init, 1)
+              end
             end
           end
         end
@@ -5774,10 +5912,12 @@ class Codegen
           ex = st.expr
           if ex != nil
             v = self.emit_expr_expected(ex, @cur_ret)
-            cv = self.coerce_val(v, @cur_ret, st.line)
             if !self.block_terminated()
-              self.emit_ret_cleanups()
-              self.emit_ret_val(cv.ll)
+              cv = self.coerce_val(v, @cur_ret, st.line)
+              if !self.block_terminated()
+                self.emit_ret_cleanups()
+                self.emit_ret_val(cv.ll)
+              end
             end
           end
         elsif st.kind == StmtKind.if_s and st.else_body.len > 0
@@ -6049,16 +6189,17 @@ class Codegen
                     fty = se.decl.fields[idx.to_usize].ty
                     v = self.emit_expr_expected(ex, fty)
                     cv = self.coerce_val(v, fty, st.line)
+                    pk_fa = se.decl.is_packed or self.place_is_packed_cg(tgt)
                     if se.decl.is_union
                       st_u1 = llvm_c.build_store(@builder, cv.ll, p_addr.ll)
-                      if se.decl.is_packed
+                      if pk_fa
                         llvm_c.set_alignment(st_u1, 1)
                       end
                       return
                     end
                     gep = llvm_c.build_struct_gep2(@builder, se.ll_struct_ty, p_addr.ll, self.agg_ll_field_idx(se, idx.to_usize), "fgep")
                     st_f1 = llvm_c.build_store(@builder, cv.ll, gep)
-                    if se.decl.is_packed
+                    if pk_fa
                       llvm_c.set_alignment(st_f1, 1)
                     end
                     return
@@ -6070,6 +6211,7 @@ class Codegen
 
           recv = self.emit_expr_expected(tgt, nil)
           agg_ty_r: TypeRef? = nil
+          is_ptr_cls_fa = false
           if self.is_class_type(recv.ty)
             agg_ty_r = recv.ty
           elsif recv.ty.kind == TypeKind.ptr_t
@@ -6077,6 +6219,9 @@ class Codegen
             if pi != nil
               if self.is_struct_type(pi)
                 agg_ty_r = pi
+              elsif self.is_class_type(pi)
+                agg_ty_r = pi
+                is_ptr_cls_fa = true
               end
             end
           end
@@ -6085,19 +6230,24 @@ class Codegen
             if ae != nil
               idx = self.find_agg_field_idx(ae.decl, st.name)
               if idx >= 0
+                base_r = recv.ll
+                if is_ptr_cls_fa
+                  base_r = llvm_c.build_load2(@builder, @ptr_ty, recv.ll, "cderef")
+                end
                 fty = ae.decl.fields[idx.to_usize].ty
                 v = self.emit_expr_expected(ex, fty)
                 cv = self.coerce_val(v, fty, st.line)
+                pk_fa2 = ae.decl.is_packed or self.place_is_packed_cg(tgt)
                 if ae.decl.is_union
-                  st_u2 = llvm_c.build_store(@builder, cv.ll, recv.ll)
-                  if ae.decl.is_packed
+                  st_u2 = llvm_c.build_store(@builder, cv.ll, base_r)
+                  if pk_fa2
                     llvm_c.set_alignment(st_u2, 1)
                   end
                   return
                 end
-                gep = llvm_c.build_struct_gep2(@builder, ae.ll_struct_ty, recv.ll, self.agg_ll_field_idx(ae, idx.to_usize), "fgep")
+                gep = llvm_c.build_struct_gep2(@builder, ae.ll_struct_ty, base_r, self.agg_ll_field_idx(ae, idx.to_usize), "fgep")
                 st_f2 = llvm_c.build_store(@builder, cv.ll, gep)
-                if ae.decl.is_packed
+                if pk_fa2
                   llvm_c.set_alignment(st_f2, 1)
                 end
                 return
@@ -6121,7 +6271,13 @@ class Codegen
               else
                 v = self.emit_expr_expected(val_ex, inner)
                 cv = self.coerce_val(v, inner, st.line)
-                _ = llvm_c.build_store(@builder, cv.ll, pv.ll)
+                st_da = llvm_c.build_store(@builder, cv.ll, pv.ll)
+                if inner.kind == TypeKind.named_t
+                  ae_da = self.find_agg_by_type_cg(inner)
+                  if ae_da != nil and ae_da.decl.is_packed
+                    llvm_c.set_alignment(st_da, 1)
+                  end
+                end
               end
             end
           end
@@ -6563,12 +6719,18 @@ class Codegen
       ex = st.expr
       if ex != nil
         v = self.emit_expr_expected(ex, @cur_ret)
-        cv = self.coerce_val(v, @cur_ret, st.line)
-        self.emit_ret_cleanups()
-        self.emit_ret_val(cv.ll)
+        if !self.block_terminated()
+          cv = self.coerce_val(v, @cur_ret, st.line)
+          if !self.block_terminated()
+            self.emit_ret_cleanups()
+            self.emit_ret_val(cv.ll)
+          end
+        end
       else
-        self.emit_ret_cleanups()
-        self.emit_ret_void()
+        if !self.block_terminated()
+          self.emit_ret_cleanups()
+          self.emit_ret_void()
+        end
       end
 
     when .expr_s
@@ -7220,6 +7382,9 @@ class Codegen
               gep = llvm_c.build_struct_gep2(@builder, ae.ll_struct_ty, base_ptr, self.agg_ll_field_idx(ae, idx.to_usize), "fgep")
             end
             ld = llvm_c.build_load2(@builder, self.ll_type(fty), gep, e.text.cstr)
+            if ae.decl.is_packed
+              llvm_c.set_alignment(ld, 1)
+            end
             return Val.new(ld, fty)
           end
         end
@@ -7278,6 +7443,12 @@ class Codegen
               return self.box_raw_fn(fe.ll_fn, ast.type_fn_full(fe.param_tys, fe.ret_ty, false, "", fe.is_variadic), fe.callconv_str)
             end
           else
+            if opd_ex.kind == ExprKind.ident
+              lv_addr = self.find_local(opd_ex.text)
+              if lv_addr != nil
+                return Val.new(lv_addr.alloca, ast.type_ptr(lv_addr.ty))
+              end
+            end
             pa = self.emit_place_addr(opd_ex)
             if pa != nil
               return Val.new(pa.ll, ast.type_ptr(pa.ty))
@@ -8415,7 +8586,8 @@ class Codegen
 
     cls_buf: Array[I32] = [0, 0]
     fk_buf: Array[I32] = [0, 0]
-    _ = self.sysv_mark_bytes(targ, 0, cls_buf, fk_buf)
+    end_buf: Array[U64] = [0, 0]
+    _ = self.sysv_mark_bytes(targ, 0, cls_buf, fk_buf, end_buf)
     n_eb: Usize = 1
     if sz > 8
       n_eb = 2
@@ -8426,7 +8598,7 @@ class Codegen
     while eb_k < n_eb
       if cls_buf[eb_k] == 2
         n_sse += 1
-      else
+      elsif cls_buf[eb_k] == 1
         n_gp += 1
       end
       eb_k += 1
@@ -8471,17 +8643,19 @@ class Codegen
     cur_f = llvm_c.build_zext(@builder, fp_offs, @i64_ty, "va.cf")
     eb_c: Usize = 0
     while eb_c < n_eb
-      src_p = @void_ty
-      if cls_buf[eb_c] == 2
-        src_p = llvm_c.build_gep2(@builder, @i8_ty, rtop, [cur_f].as_slice.ptr, 1, "va.fs")
-        cur_f = llvm_c.build_add(@builder, cur_f, llvm_c.const_int(@i64_ty, 16, 0), "va.cfn")
-      else
-        src_p = llvm_c.build_gep2(@builder, @i8_ty, rtop, [cur_g].as_slice.ptr, 1, "va.gs")
-        cur_g = llvm_c.build_add(@builder, cur_g, llvm_c.const_int(@i64_ty, 8, 0), "va.cgn")
+      if cls_buf[eb_c] != 0
+        src_p = @void_ty
+        if cls_buf[eb_c] == 2
+          src_p = llvm_c.build_gep2(@builder, @i8_ty, rtop, [cur_f].as_slice.ptr, 1, "va.fs")
+          cur_f = llvm_c.build_add(@builder, cur_f, llvm_c.const_int(@i64_ty, 16, 0), "va.cfn")
+        else
+          src_p = llvm_c.build_gep2(@builder, @i8_ty, rtop, [cur_g].as_slice.ptr, 1, "va.gs")
+          cur_g = llvm_c.build_add(@builder, cur_g, llvm_c.const_int(@i64_ty, 8, 0), "va.cgn")
+        end
+        dst_p = llvm_c.build_gep2(@builder, @i8_ty, tmp16, [llvm_c.const_int(@i64_ty, (eb_c * 8).to_u64, 0)].as_slice.ptr, 1, "va.d")
+        w64 = llvm_c.build_load2(@builder, @i64_ty, src_p, "va.w64")
+        _ = llvm_c.build_store(@builder, w64, dst_p)
       end
-      dst_p = llvm_c.build_gep2(@builder, @i8_ty, tmp16, [llvm_c.const_int(@i64_ty, (eb_c * 8).to_u64, 0)].as_slice.ptr, 1, "va.d")
-      w64 = llvm_c.build_load2(@builder, @i64_ty, src_p, "va.w64")
-      _ = llvm_c.build_store(@builder, w64, dst_p)
       eb_c += 1
     end
     reg_v = llvm_c.build_load2(@builder, tll, tmp16, "va.rv")
@@ -8641,13 +8815,22 @@ class Codegen
     va_st = self.ll_va_list_ty()
     tll = self.ll_type(targ)
     hst: Array[I32] = [0, 0]
-    is_hfa = self.check_hfa_collect(targ, hst) and hst[1] >= 1 and hst[1] <= 4
+    sz = self.type_size_bytes(targ)
+    is_hfa = false
+    if self.check_hfa_collect(targ, hst) and hst[1] >= 1 and hst[1] <= 4
+      hfa_esz: U64 = 4
+      if hst[0] == 2
+        hfa_esz = 8
+      end
+      if sz == hst[1].to_u64 * hfa_esz
+        is_hfa = true
+      end
+    end
     is_fp = ast.type_is_float(targ) or is_hfa
     n_hfa: U64 = 1
     if is_hfa
       n_hfa = hst[1].to_u64
     end
-    sz = self.type_size_bytes(targ)
     if sz < 8
       sz = 8
     end
@@ -10170,7 +10353,7 @@ class Codegen
               fld_ptr = llvm_c.build_struct_gep2(@builder, ae_u.ll_struct_ty, p_addr_u.ll, self.agg_ll_field_idx(ae_u, idx_u.to_usize), "fgep")
             end
             fval_u_ld = llvm_c.build_load2(@builder, self.ll_type(fty_u), fld_ptr, e.text.cstr)
-            if ae_u.decl.is_packed
+            if ae_u.decl.is_packed or self.place_is_packed_cg(recv_ex)
               llvm_c.set_alignment(fval_u_ld, 1)
             end
             fval_u = Val.new(fval_u_ld, fty_u)
@@ -10714,7 +10897,11 @@ class Codegen
                   fval = Val.new(ld_u1, fty)
                 end
               elsif ae.decl.is_class or agg_is_ptr
-                gep = llvm_c.build_struct_gep2(@builder, ae.ll_struct_ty, recv.ll, self.agg_ll_field_idx(ae, idx.to_usize), "fgep")
+                fld_base = recv.ll
+                if ae.decl.is_class and agg_is_ptr
+                  fld_base = llvm_c.build_load2(@builder, @ptr_ty, recv.ll, "cderef")
+                end
+                gep = llvm_c.build_struct_gep2(@builder, ae.ll_struct_ty, fld_base, self.agg_ll_field_idx(ae, idx.to_usize), "fgep")
                 ld_f = llvm_c.build_load2(@builder, self.ll_type(fty), gep, e.text.cstr)
                 if ae.decl.is_packed
                   llvm_c.set_alignment(ld_f, 1)
@@ -10735,9 +10922,18 @@ class Codegen
             if mfe != nil
               self_val = recv.ll
               self_ty = recv.ty
-              if agg_is_ptr and !ae.decl.is_class and !mfe.is_mut
-                self_val = llvm_c.build_load2(@builder, ae.ll_struct_ty, recv.ll, "sderef")
-                self_ty = agg_ty
+              if agg_is_ptr
+                if ae.decl.is_class
+                  self_val = llvm_c.build_load2(@builder, @ptr_ty, recv.ll, "cderef")
+                  self_ty = agg_ty
+                elsif !mfe.is_mut
+                  ld_sd = llvm_c.build_load2(@builder, ae.ll_struct_ty, recv.ll, "sderef")
+                  if ae.decl.is_packed
+                    llvm_c.set_alignment(ld_sd, 1)
+                  end
+                  self_val = ld_sd
+                  self_ty = agg_ty
+                end
               end
               if mfe.uses_yield
                 if blk != nil

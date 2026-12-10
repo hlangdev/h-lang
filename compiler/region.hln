@@ -77,6 +77,7 @@ def reg_empty() -> RegVal
   RegVal.new()
 end
 
+# Up to 63 tracked parameters plus bit 63, which is where optimism goes to saturate.
 def reg_param_bit(idx: Usize) -> U64
   if idx >= 63
     return (1.to_u64 << 63)
@@ -87,6 +88,17 @@ end
 def reg_has_mask_bit(mask: U64, idx: Usize) -> Bool
   b = reg_param_bit(idx)
   (mask & b) != 0
+end
+
+def reg_has_i64(arr: Array[I64], v: I64) -> Bool
+  i: Usize = 0
+  while i < arr.len
+    if arr[i] == v
+      return true
+    end
+    i += 1
+  end
+  false
 end
 
 def reg_push_unique_i64(dst: Array[I64], v: I64) -> Void
@@ -198,14 +210,14 @@ def reg_keep_ref_only(v: RegVal) -> RegVal
   r.local_name = v.local_name
   r.param_mask = v.param_mask
   r.is_arena = v.is_arena
-  if v.local_depth > 0
-    r.slot_depth = v.local_depth
-  elsif v.param_mask != 0
-    r.slot_depth = -1
-  else
-    r.slot_depth = 0
+  r.slot_depth = v.slot_depth
+  r.slot_param_mask = v.param_mask | v.slot_param_mask
+  i: Usize = 0
+  while i < v.slot_locals.len
+    r.slot_locals.push(v.slot_locals[i])
+    i += 1
   end
-  r.slot_param_mask = v.param_mask
+  r.slot_dirty_ref = v.slot_dirty_ref
   r.fn_gc_mask = v.fn_gc_mask
   r.fn_ret_mask = v.fn_ret_mask
   r.fn_store_any = v.fn_store_any
@@ -214,6 +226,14 @@ end
 
 def reg_has_origin(v: RegVal) -> Bool
   v.local_depth > 0 or v.param_mask != 0 or v.is_arena
+end
+
+def reg_has_fn_info(v: RegVal) -> Bool
+  v.fn_gc_mask != 0 or v.fn_ret_mask != 0 or v.fn_store_any
+end
+
+def reg_has_ref_info(v: RegVal) -> Bool
+  reg_has_origin(v) or v.slot_depth != 0 or v.slot_locals.len > 0 or v.slot_param_mask != 0 or reg_has_fn_info(v)
 end
 
 def reg_eql(a: RegVal, b: RegVal) -> Bool

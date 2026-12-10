@@ -129,6 +129,40 @@ def mf_is_safe_pkg_name(name: String) -> Bool
   true
 end
 
+def mf_is_safe_entry(p: String) -> Bool
+  if p.len == 0 or mf_is_abs(p)
+    return false
+  end
+  if p[0] == '/' or p[0] == '\\' or p[p.len - 1] == '/' or p[p.len - 1] == '\\'
+    return false
+  end
+  i: Usize = 0
+  while i < p.len
+    b = p[i]
+    if b == 0 or b == ':'
+      return false
+    end
+    i += 1
+  end
+  start: Usize = 0
+  j: Usize = 0
+  while j <= p.len
+    is_end = (j == p.len)
+    if is_end or p[j] == '/' or p[j] == '\\'
+      if j == start
+        return false
+      end
+      seg = p.slice(start, j).to_string
+      if seg == "." or seg == ".."
+        return false
+      end
+      start = j + 1
+    end
+    j += 1
+  end
+  true
+end
+
 def mf_is_safe_subdir(sub: String) -> Bool
   if sub.len == 0
     return false
@@ -851,25 +885,14 @@ def load_manifest_data(dir_path: String) -> ManifestData
             elsif k == "entry"
               if mf_is_abs(v)
                 cfg.err_msg = "absolute 'entry' path '#{v}' is not allowed in #{mpath}"
+              elsif !mf_is_safe_entry(v)
+                cfg.err_msg = "unsafe 'entry' path '#{v}' in #{mpath}"
               else
-                has_nul = false
-                ei_v: Usize = 0
-                while ei_v < v.len
-                  if v[ei_v] == 0
-                    has_nul = true
-                    break
-                  end
-                  ei_v += 1
-                end
-                if has_nul or v == ".." or mf_starts_with(v, "../") or mf_starts_with(v, "..\\")
-                  cfg.err_msg = "unsafe 'entry' path '#{v}' in #{mpath}"
+                cfg.raw_entry = v
+                if dclean != "."
+                  cfg.entry = mf_join_dir(dclean, v)
                 else
-                  cfg.raw_entry = v
-                  if dclean != "."
-                    cfg.entry = mf_join_dir(dclean, v)
-                  else
-                    cfg.entry = v
-                  end
+                  cfg.entry = v
                 end
               end
             elsif k == "opt"

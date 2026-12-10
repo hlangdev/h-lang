@@ -1,3 +1,4 @@
+# Twenty-five flavors of type kind, because primitives refused to share an apartment.
 enum TypeKind
   void_t
   bool_t

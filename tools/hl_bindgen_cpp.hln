@@ -509,8 +509,12 @@ def cpp_prim_to_h(raw: String, is_msvc: Bool) -> String
     return "U64"
   elsif t == "int64_t" or t == "std::int64_t" or t == "long long" or t == "signed long long" or t == "__int64"
     return "I64"
-  elsif t == "uint64_t" or t == "std::uint64_t" or t == "unsigned long long" or t == "unsigned __int64" or t == "size_t" or t == "std::size_t"
+  elsif t == "uint64_t" or t == "std::uint64_t" or t == "unsigned long long" or t == "unsigned __int64"
     return "U64"
+  elsif t == "size_t" or t == "std::size_t"
+    return "Usize"
+  elsif t == "ssize_t" or t == "std::ssize_t" or t == "ptrdiff_t" or t == "std::ptrdiff_t"
+    return "Isize"
   elsif t == "float"
     return "F32"
   elsif t == "double"
@@ -701,14 +705,54 @@ def cpp_type_suffix(raw: String, is_msvc: Bool) -> String
     return "u64"
   elsif t == "int64_t" or t == "std::int64_t" or t == "long long" or t == "signed long long" or t == "__int64"
     return "i64"
-  elsif t == "uint64_t" or t == "std::uint64_t" or t == "unsigned long long" or t == "unsigned __int64" or t == "size_t" or t == "std::size_t"
+  elsif t == "uint64_t" or t == "std::uint64_t" or t == "unsigned long long" or t == "unsigned __int64"
     return "u64"
+  elsif t == "size_t" or t == "std::size_t"
+    return "usize"
+  elsif t == "ssize_t" or t == "std::ssize_t" or t == "ptrdiff_t" or t == "std::ptrdiff_t"
+    return "isize"
   elsif t == "float"
     return "f32"
   elsif t == "double"
     return "f64"
   elsif t == "bool"
     return "bool"
+  elsif is_cpp_string_type(raw)
+    return "str"
+  end
+  san = strip_const_ref(raw)
+  out_b = Array[U8].new()
+  si: Usize = 0
+  prev_us = false
+  while si < san.len
+    b = san[si]
+    if b == '*'
+      if !prev_us and out_b.len > 0
+        out_b.push('_')
+      end
+      out_b.push('p')
+      out_b.push('t')
+      out_b.push('r')
+      prev_us = false
+    elsif (b >= 'a' and b <= 'z') or (b >= '0' and b <= '9')
+      out_b.push(b)
+      prev_us = false
+    elsif b >= 'A' and b <= 'Z'
+      out_b.push((b.to_i32 + 32).to_u8)
+      prev_us = false
+    else
+      if !prev_us and out_b.len > 0
+        out_b.push('_')
+        prev_us = true
+      end
+    end
+    si += 1
+  end
+  while out_b.len > 0 and out_b[out_b.len - 1] == '_'
+    _ = out_b.pop
+  end
+  if out_b.len > 0
+    return String.from_bytes(out_b.as_slice.ptr, out_b.len)
   end
   "ptr"
 end
@@ -1992,6 +2036,28 @@ def cpp_type_to_c_abi_cpp_ex(raw: String, classes: Array[CppClass], enums: Array
   raw
 end
 
+def qualify_cpp_inst_arg(raw_ty: String, classes: Array[CppClass], enums: Array[CppEnum], cur_ns: String) -> String
+  if cur_ns.len == 0 or str.contains(raw_ty, "::")
+    return raw_ty
+  end
+  en = find_enum(enums, raw_ty, cur_ns)
+  if en != nil and str.trim(raw_ty) == en.name
+    return en.cpp_qual
+  end
+  vc = find_class_by_raw(classes, raw_ty, cur_ns, false)
+  if vc != nil and str.trim(raw_ty) == vc.name
+    return vc.cpp_qual
+  end
+  pc = find_class_by_raw(classes, raw_ty, cur_ns, true)
+  if pc != nil
+    t = str.trim(raw_ty)
+    if str.starts_with(t, pc.name)
+      return "#{pc.cpp_qual}#{t.slice(pc.name.len, t.len).to_string}"
+    end
+  end
+  raw_ty
+end
+
 def emit_cpp_fn_body(
   ret_ty: String,
   call_expr: String,
@@ -2163,22 +2229,25 @@ def generate_cpp_shim(
         if !has_str_in_arr(seen_inst_c, c_sym)
           seen_inst_c.push(c_sym)
           rty = subst_type(tf.ret_ty, tf.tparam, ins.cpp_ty)
-          p_sig = ""
-          p_call = ""
+          inst_params = Array[CppParam].new()
           pi: Usize = 0
           while pi < tf.params.len
             p = tf.params[pi]
             pty = subst_type(p.cpp_ty, tf.tparam, ins.cpp_ty)
-            if pi > 0
-              p_sig = p_sig + ", "
-              p_call = p_call + ", "
-            end
-            p_sig = p_sig + "#{pty} #{p.name}"
-            p_call = p_call + p.name
+            inst_params.push(CppParam.new(pty, p.name))
             pi += 1
           end
-          out = out + "HL_CPP_API #{rty} #{c_sym}(#{p_sig}) {\n"
-          out = out + emit_cpp_fn_body(rty, "#{tf.cpp_qual}<#{ins.cpp_ty}>(#{p_call})", classes, enums, tf.ns)
+          ret_is_str = is_cpp_string_type(rty)
+          sigs = Array[String].new()
+          calls = Array[String].new()
+          build_c_params_and_call(inst_params, classes, enums, tf.ns, ret_is_str, false, sigs, calls)
+          c_ret = cpp_type_to_c_abi_cpp_ex(rty, classes, enums, tf.ns)
+          if ret_is_str
+            c_ret = "const char*"
+          end
+          out = out + "HL_CPP_API #{c_ret} #{c_sym}(#{sigs[0]}) {\n"
+          inst_arg_cpp = qualify_cpp_inst_arg(ins.cpp_ty, classes, enums, tf.ns)
+          out = out + emit_cpp_fn_body(rty, "#{tf.cpp_qual}<#{inst_arg_cpp}>(#{calls[0]})", classes, enums, tf.ns)
         end
       end
       ti += 1
@@ -2348,6 +2417,27 @@ def generate_hl_bindings(
   out = out + "  c_clear_error()\n"
   out = out + "end\n\n"
 
+  all_ret_fns = Array[CppFreeFn].new()
+  rfi: Usize = 0
+  while rfi < free_fns.len
+    all_ret_fns.push(free_fns[rfi])
+    rfi += 1
+  end
+  rii: Usize = 0
+  while rii < insts.len
+    r_ins = insts[rii]
+    rti: Usize = 0
+    while rti < templates.len
+      r_tf = templates[rti]
+      if r_tf.name == r_ins.fn_name or r_tf.cpp_qual == r_ins.fn_name
+        r_sub_ret = subst_type(r_tf.ret_ty, r_tf.tparam, r_ins.cpp_ty)
+        all_ret_fns.push(CppFreeFn.new(r_tf.ns, r_tf.name, r_tf.cpp_qual, "", "", r_sub_ret, Array[CppParam].new()))
+      end
+      rti += 1
+    end
+    rii += 1
+  end
+
   # Emit H enums and raw-integer mappers for C++ enums / enum classes
   ei: Usize = 0
   while ei < enums.len
@@ -2395,7 +2485,7 @@ def generate_hl_bindings(
   while ci < classes.len
     cls = classes[ci]
     ctor_count = class_ctor_count(cls)
-    use_raw_init = class_uses_raw_init(cls, classes, free_fns)
+    use_raw_init = class_uses_raw_init(cls, classes, all_ret_fns)
 
     out = out + "extern \"C\" def c_#{cls.c_prefix}_delete(self_ptr: Ptr[Void]) -> Void = \"#{cls.c_prefix}_delete\"\n"
     mi: Usize = 0
@@ -2435,17 +2525,17 @@ def generate_hl_bindings(
       m = cls.methods[mi]
       if m.is_ctor
         if !use_raw_init
-          w_p = build_h_wrapper_params(m.params, classes, enums, free_fns, cls.ns, is_msvc)
+          w_p = build_h_wrapper_params(m.params, classes, enums, all_ret_fns, cls.ns, is_msvc)
           c_args = build_h_call_args(m.params, classes, enums, cls.ns, "", "")
           out = out + "  def initialize(#{w_p})\n"
           out = out + "    @raw = c_#{cls.c_prefix}_#{m.c_name}(#{c_args})\n"
           out = out + "  end\n\n"
         end
       elsif !m.is_static
-        w_p = build_h_wrapper_params(m.params, classes, enums, free_fns, cls.ns, is_msvc)
-        w_ret = cpp_type_to_h_ex(m.ret_ty, is_msvc, classes, enums, free_fns, cls.ns, true)
+        w_p = build_h_wrapper_params(m.params, classes, enums, all_ret_fns, cls.ns, is_msvc)
+        w_ret = cpp_type_to_h_ex(m.ret_ty, is_msvc, classes, enums, all_ret_fns, cls.ns, true)
         out = out + "  def #{m.h_name}(#{w_p}) -> #{w_ret}\n"
-        out = out + emit_h_call_body("    ", "c_#{cls.c_prefix}_#{m.c_name}", m.ret_ty, m.params, classes, enums, free_fns, cls.ns, "@raw")
+        out = out + emit_h_call_body("    ", "c_#{cls.c_prefix}_#{m.c_name}", m.ret_ty, m.params, classes, enums, all_ret_fns, cls.ns, "@raw")
         out = out + "  end\n\n"
       end
       mi += 1
@@ -2462,7 +2552,7 @@ def generate_hl_bindings(
       while mi < cls.methods.len
         m = cls.methods[mi]
         if m.is_ctor
-          w_p = build_h_wrapper_params(m.params, classes, enums, free_fns, cls.ns, is_msvc)
+          w_p = build_h_wrapper_params(m.params, classes, enums, all_ret_fns, cls.ns, is_msvc)
           c_args = build_h_call_args(m.params, classes, enums, cls.ns, "", "")
           out = out + "def #{cls_snake}_#{m.h_name}(#{w_p}) -> #{cls.h_name}\n"
           out = out + "  #{cls.h_name}.new(c_#{cls.c_prefix}_#{m.c_name}(#{c_args}))\n"
@@ -2477,10 +2567,10 @@ def generate_hl_bindings(
     while mi < cls.methods.len
       m = cls.methods[mi]
       if m.is_static
-        w_p = build_h_wrapper_params(m.params, classes, enums, free_fns, cls.ns, is_msvc)
-        w_ret = cpp_type_to_h_ex(m.ret_ty, is_msvc, classes, enums, free_fns, cls.ns, true)
+        w_p = build_h_wrapper_params(m.params, classes, enums, all_ret_fns, cls.ns, is_msvc)
+        w_ret = cpp_type_to_h_ex(m.ret_ty, is_msvc, classes, enums, all_ret_fns, cls.ns, true)
         out = out + "def #{cls_snake}_#{m.h_name}(#{w_p}) -> #{w_ret}\n"
-        out = out + emit_h_call_body("  ", "c_#{cls.c_prefix}_#{m.c_name}", m.ret_ty, m.params, classes, enums, free_fns, cls.ns, "")
+        out = out + emit_h_call_body("  ", "c_#{cls.c_prefix}_#{m.c_name}", m.ret_ty, m.params, classes, enums, all_ret_fns, cls.ns, "")
         out = out + "end\n\n"
       end
       mi += 1
@@ -2505,10 +2595,10 @@ def generate_hl_bindings(
       ext_ret = "Ptr[U8]?"
     end
     out = out + "extern \"C\" def c_#{f.c_name}(#{ext_p}) -> #{ext_ret} = \"#{f.c_name}\"\n"
-    w_p = build_h_wrapper_params(f.params, classes, enums, free_fns, f.ns, is_msvc)
-    w_ret = cpp_type_to_h_ex(f.ret_ty, is_msvc, classes, enums, free_fns, f.ns, true)
+    w_p = build_h_wrapper_params(f.params, classes, enums, all_ret_fns, f.ns, is_msvc)
+    w_ret = cpp_type_to_h_ex(f.ret_ty, is_msvc, classes, enums, all_ret_fns, f.ns, true)
     out = out + "def #{f.h_name}(#{w_p}) -> #{w_ret}\n"
-    out = out + emit_h_call_body("  ", "c_#{f.c_name}", f.ret_ty, f.params, classes, enums, free_fns, f.ns, "")
+    out = out + emit_h_call_body("  ", "c_#{f.c_name}", f.ret_ty, f.params, classes, enums, all_ret_fns, f.ns, "")
     out = out + "end\n\n"
     fi += 1
   end
@@ -2526,20 +2616,37 @@ def generate_hl_bindings(
         c_sym = c_prefixed(tf.ns, "#{tf.name}_#{suf}")
         if !has_str_in_arr(seen_inst_h, c_sym)
           seen_inst_h.push(c_sym)
-          rty = cpp_type_to_h_ex(subst_type(tf.ret_ty, tf.tparam, ins.cpp_ty), is_msvc, classes, enums, free_fns, tf.ns, true)
-          p_sig = ""
+          rty = subst_type(tf.ret_ty, tf.tparam, ins.cpp_ty)
+          inst_params = Array[CppParam].new()
           pi: Usize = 0
           while pi < tf.params.len
             p = tf.params[pi]
-            pty = cpp_type_to_h_ex(subst_type(p.cpp_ty, tf.tparam, ins.cpp_ty), is_msvc, classes, enums, free_fns, tf.ns, false)
-            if pi > 0
-              p_sig = p_sig + ", "
-            end
-            p_sig = p_sig + "#{sanitize_h_ident(p.name)}: #{pty}"
+            pty = subst_type(p.cpp_ty, tf.tparam, ins.cpp_ty)
+            inst_params.push(CppParam.new(pty, p.name))
             pi += 1
           end
+          ret_is_str = is_cpp_string_type(rty)
+          ext_p = build_h_extern_params(inst_params, classes, enums, tf.ns, is_msvc, ret_is_str, false)
+          ext_ret = cpp_type_to_c_abi_h(rty, is_msvc, enums, tf.ns)
+          if find_class_by_raw(classes, rty, tf.ns, false) != nil
+            ext_ret = "Ptr[Void]"
+          elsif find_class_by_raw(classes, rty, tf.ns, true) != nil or ext_ret == "Ptr[Void]" or ext_ret == "Ptr[U8]"
+            ext_ret = "#{ext_ret}?"
+          end
+          if ret_is_str
+            ext_ret = "Ptr[U8]?"
+          end
+          w_p = build_h_wrapper_params(inst_params, classes, enums, all_ret_fns, tf.ns, is_msvc)
+          w_ret = cpp_type_to_h_ex(rty, is_msvc, classes, enums, all_ret_fns, tf.ns, true)
           h_sym = sanitize_h_ident("#{to_snake_ident(tf.name)}_#{suf}")
-          out = out + "extern \"C\" def #{h_sym}(#{p_sig}) -> #{rty} = \"#{c_sym}\"\n"
+          if ret_is_str or ext_p != w_p or ext_ret != w_ret
+            out = out + "extern \"C\" def c_#{c_sym}(#{ext_p}) -> #{ext_ret} = \"#{c_sym}\"\n"
+            out = out + "def #{h_sym}(#{w_p}) -> #{w_ret}\n"
+            out = out + emit_h_call_body("  ", "c_#{c_sym}", rty, inst_params, classes, enums, all_ret_fns, tf.ns, "")
+            out = out + "end\n\n"
+          else
+            out = out + "extern \"C\" def #{h_sym}(#{w_p}) -> #{w_ret} = \"#{c_sym}\"\n"
+          end
         end
       end
       ti += 1

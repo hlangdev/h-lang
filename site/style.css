@@ -724,6 +724,60 @@ h3 { margin: 0 0 6px; font-size: 16px; color: var(--ink); font-weight: 600; }
 .blog-empty h2 { font-size: 20px; margin: 0 0 8px; }
 .blog-empty p { margin: 0 0 20px; color: var(--muted); font-size: 14.5px; }
 
+.blog-feed {
+  max-width: 780px;
+  margin: 0 auto;
+  display: grid;
+  gap: 24px;
+}
+.blog-feed .blog-post {
+  margin-bottom: 0;
+  padding: 28px 32px;
+  scroll-margin-top: 78px;
+}
+.blog-post-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.blog-post-title {
+  margin: 0 0 18px;
+  font-size: clamp(22px, 2.8vw, 28px);
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+.blog-post-title a {
+  text-decoration: none;
+}
+.blog-post-title a:hover {
+  color: var(--crimson);
+}
+.blog-post-body p {
+  margin: 0 0 15px;
+  font-size: 15.2px;
+  line-height: 1.72;
+}
+.blog-post-body p:last-child {
+  margin-bottom: 0;
+}
+.blog-post-foot {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+@media (max-width: 680px) {
+  .blog-feed .blog-post { padding: 22px 20px; }
+}
+
 /* Footer */
 .site-footer {
   border-top: 1px solid var(--line);

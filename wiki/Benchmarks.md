@@ -4,33 +4,33 @@ Cross-language runtime and compile-time benchmarks live in [`BENCHMARKS.md`](../
 
 ---
 
-## Compile-Time Scaling (`hbench`, Pre-`0.4.0` Snapshot)
+## Compile-Time Scaling (`hbench`, `0.4.0`)
 
 Recorded on Linux `x86_64` (`AMD Ryzen 9 7950X 16-Core Processor`) using [`scripts/bench_compile.py`](https://github.com/buntatoes/hbench/blob/main/scripts/bench_compile.py) (`--warmup 1 --runs 1`, `10` to `1,000` generated units: `170`–`16,010` C LOC / `231`–`22,011` H LOC). Every language generates identical 3-field `u64` structs, 4-iteration branching bitwise functions, and a dispatch loop in `main`, seeded from runtime `argc` / `os.Args` / `hl_argc()` so `-O3` cannot constant-fold the call chain. Every iteration adds a unique comment nonce, disables compiler caches (`v -nocache`, pre-warmed Go stdlib only), and verifies exact `RESULT=` checksum parity.
 
-Compilers: `gcc 16.2.1`, `clang 23.1.5`, `V 0.5.3`, `go 1.27.4`, `rustc 1.100.1`, `0.4.0` pre-release `testing` `hlc` (measured immediately prior to bumping `--version` from `0.3.4` to `0.4.0` with identical codegen and runtime; LLVM with lexical `check_regions` enabled, and `--backend c`).
+Compilers: `gcc 16.2.1`, `clang 23.1.5`, `V 0.5.3`, `go 1.27.4`, `rustc 1.100.1`, and `hlc 0.4.0` (LLVM with lexical `check_regions` enabled, and `--backend c`).
 
 ### Debug (`-O0` / `v -nocache` / `go -gcflags=all=-N -l`)
 
 | Scale | Units | C (`gcc`) | C (`clang`) | V (`v`) | Go (`go`) | Rust (`rustc`) | **H (`hlc`)** | H (`--backend c`) | H Throughput |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `200 LOC` | 10 | 28.7 ms | 39.0 ms | 284.0 ms | 92.6 ms | 46.1 ms | **25.2 ms** | 48.2 ms | 9,172 LOC/s |
-| `1k LOC` | 50 | 49.7 ms | 44.3 ms | 305.7 ms | 99.7 ms | 68.2 ms | **32.2 ms** | 87.0 ms | 34,494 LOC/s |
-| `2.5k LOC` | 125 | 86.8 ms | 56.9 ms | 345.0 ms | 109.8 ms | 102.1 ms | **48.0 ms** | 160.2 ms | 57,508 LOC/s |
-| `5k LOC` | 250 | 151.0 ms | 72.0 ms | 420.0 ms | 129.3 ms | 155.4 ms | **76.0 ms** | 289.9 ms | 72,491 LOC/s |
-| `10k LOC` | 500 | 271.5 ms | 107.9 ms | 571.8 ms | 165.5 ms | 269.1 ms | **145.4 ms** | 547.3 ms | 75,730 LOC/s |
-| `20k LOC` | 1000 | 516.6 ms | 178.7 ms | 868.8 ms | 243.2 ms | 489.4 ms | **299.0 ms** | 1101.9 ms | 73,623 LOC/s |
+| `200 LOC` | 10 | 28.7 ms | 39.0 ms | 284.0 ms | 92.6 ms | 46.1 ms | **29.8 ms** | 59.4 ms | 7,748 LOC/s |
+| `1k LOC` | 50 | 49.7 ms | 44.3 ms | 305.7 ms | 99.7 ms | 68.2 ms | **37.5 ms** | 96.8 ms | 29,625 LOC/s |
+| `2.5k LOC` | 125 | 86.8 ms | 56.9 ms | 345.0 ms | 109.8 ms | 102.1 ms | **54.4 ms** | 170.3 ms | 50,742 LOC/s |
+| `5k LOC` | 250 | 151.0 ms | 72.0 ms | 420.0 ms | 129.3 ms | 155.4 ms | **84.2 ms** | 304.7 ms | 65,446 LOC/s |
+| `10k LOC` | 500 | 271.5 ms | 107.9 ms | 571.8 ms | 165.5 ms | 269.1 ms | **159.2 ms** | 585.9 ms | 69,153 LOC/s |
+| `20k LOC` | 1000 | 516.6 ms | 178.7 ms | 868.8 ms | 243.2 ms | 489.4 ms | **332.2 ms** | 1167.5 ms | 66,252 LOC/s |
 
 ### Release (`-O3` / `v -nocache -prod` / `go build`)
 
 | Scale | Units | C (`gcc`) | C (`clang`) | V (`v`) | Go (`go`) | Rust (`rustc`) | **H (`hlc`)** | H (`--backend c`) | H Throughput |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `200 LOC` | 10 | 53.5 ms | 57.0 ms | 931.5 ms | 94.8 ms | 81.4 ms | **43.5 ms** | 72.0 ms | 5,310 LOC/s |
-| `1k LOC` | 50 | 169.4 ms | 128.7 ms | 1077.6 ms | 106.0 ms | 183.8 ms | **125.4 ms** | 191.4 ms | 8,860 LOC/s |
-| `2.5k LOC` | 125 | 391.5 ms | 276.8 ms | 1387.7 ms | 129.9 ms | 398.5 ms | **258.0 ms** | 424.4 ms | 10,701 LOC/s |
-| `5k LOC` | 250 | 894.5 ms | 589.1 ms | 1950.7 ms | 178.6 ms | 858.8 ms | **550.0 ms** | 958.9 ms | 10,020 LOC/s |
-| `10k LOC` | 500 | 1804.7 ms | 1365.6 ms | 3045.8 ms | 296.6 ms | 2313.1 ms | **1339.8 ms** | 1921.1 ms | 8,218 LOC/s |
-| `20k LOC` | 1000 | 3762.0 ms | 3933.8 ms | 5360.0 ms | 255.6 ms | 7769.9 ms | **4000.9 ms** | 4037.0 ms | 5,502 LOC/s |
+| `200 LOC` | 10 | 53.5 ms | 57.0 ms | 931.5 ms | 94.8 ms | 81.4 ms | **49.0 ms** | 80.1 ms | 4,710 LOC/s |
+| `1k LOC` | 50 | 169.4 ms | 128.7 ms | 1077.6 ms | 106.0 ms | 183.8 ms | **131.1 ms** | 204.4 ms | 8,474 LOC/s |
+| `2.5k LOC` | 125 | 391.5 ms | 276.8 ms | 1387.7 ms | 129.9 ms | 398.5 ms | **265.4 ms** | 447.9 ms | 10,403 LOC/s |
+| `5k LOC` | 250 | 894.5 ms | 589.1 ms | 1950.7 ms | 178.6 ms | 858.8 ms | **573.8 ms** | 994.8 ms | 9,604 LOC/s |
+| `10k LOC` | 500 | 1804.7 ms | 1365.6 ms | 3045.8 ms | 296.6 ms | 2313.1 ms | **1424.1 ms** | 2019.5 ms | 7,731 LOC/s |
+| `20k LOC` | 1000 | 3762.0 ms | 3933.8 ms | 5360.0 ms | 255.6 ms | 7769.9 ms | **4178.0 ms** | 4233.8 ms | 5,268 LOC/s |
 
 See [`BENCHMARKS.md`](../BENCHMARKS.md) for all 20 cross-language runtime workloads (`01_sieve`–`15_regex_nfa` single-threaded and `16_mt_mandelbrot`–`20_mt_binary_trees` multi-threaded across C, C3, Rust, D, V, Go, C#, and H).
 

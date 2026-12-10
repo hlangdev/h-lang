@@ -119,18 +119,18 @@ class TcActiveYield
   prev: TcActiveYield?
 
   def initialize(
-    @block: DoBlock,
-    @caller_locals: Array[TcLocal],
-    @caller_ret: TypeRef,
-    @caller_mod: I32,
-    @caller_agg: TcAgg?,
-    @caller_is_mut: Bool,
-    @caller_nogc: Bool,
-    @caller_loop: I32,
-    @caller_sn: Array[String],
-    @caller_sv: Array[TypeRef],
-    @prev: TcActiveYield?
-  )
+      @block: DoBlock,
+      @caller_locals: Array[TcLocal],
+      @caller_ret: TypeRef,
+      @caller_mod: I32,
+      @caller_agg: TcAgg?,
+      @caller_is_mut: Bool,
+      @caller_nogc: Bool,
+      @caller_loop: I32,
+      @caller_sn: Array[String],
+      @caller_sv: Array[TypeRef],
+      @prev: TcActiveYield?
+    )
   end
 end
 
@@ -139,27 +139,39 @@ class TcRegActiveYield
   caller_locals: Array[region.RegLocal]
   caller_ret_base_depth: I64
   caller_ret_mask: U64
+  caller_ret: TypeRef
+  caller_mod: I32
   caller_agg: TcAgg?
   caller_is_mut: Bool
+  caller_sn: Array[String]
+  caller_sv: Array[TypeRef]
   caller_param_stored_mask: U64
   caller_param_stored_vals: Array[U64]
   caller_param_min_pdepth: Array[I64]
   caller_loop_stack: Array[TcRegLoopCtx]
+  caller_ret_snaps: Array[Array[region.RegLocalSnap]]
+  has_caller_ret: Bool
   prev: TcRegActiveYield?
 
   def initialize(
-    @block: DoBlock,
-    @caller_locals: Array[region.RegLocal],
-    @caller_ret_base_depth: I64,
-    @caller_ret_mask: U64,
-    @caller_agg: TcAgg?,
-    @caller_is_mut: Bool,
-    @caller_param_stored_mask: U64,
-    @caller_param_stored_vals: Array[U64],
-    @caller_param_min_pdepth: Array[I64],
-    @caller_loop_stack: Array[TcRegLoopCtx],
-    @prev: TcRegActiveYield?
-  )
+      @block: DoBlock,
+      @caller_locals: Array[region.RegLocal],
+      @caller_ret_base_depth: I64,
+      @caller_ret_mask: U64,
+      @caller_ret: TypeRef,
+      @caller_mod: I32,
+      @caller_agg: TcAgg?,
+      @caller_is_mut: Bool,
+      @caller_sn: Array[String],
+      @caller_sv: Array[TypeRef],
+      @caller_param_stored_mask: U64,
+      @caller_param_stored_vals: Array[U64],
+      @caller_param_min_pdepth: Array[I64],
+      @caller_loop_stack: Array[TcRegLoopCtx],
+      @prev: TcRegActiveYield?
+    )
+    @caller_ret_snaps = Array[Array[region.RegLocalSnap]].new()
+    @has_caller_ret = false
   end
 end
 
@@ -167,14 +179,26 @@ class TcRegLoopCtx
   base_len: Usize
   has_next: Bool
   next_snaps: Array[region.RegLocalSnap]
+  next_yield_snaps: Array[Array[region.RegLocalSnap]]
   has_break: Bool
   break_snaps: Array[region.RegLocalSnap]
+  break_yield_snaps: Array[Array[region.RegLocalSnap]]
 
   def initialize(@base_len: Usize)
     @has_next = false
     @next_snaps = Array[region.RegLocalSnap].new()
+    @next_yield_snaps = Array[Array[region.RegLocalSnap]].new()
     @has_break = false
     @break_snaps = Array[region.RegLocalSnap].new()
+    @break_yield_snaps = Array[Array[region.RegLocalSnap]].new()
+  end
+end
+
+class TcRegAllSnap
+  local_snaps: Array[region.RegLocalSnap]
+  yield_snaps: Array[Array[region.RegLocalSnap]]
+
+  def initialize(@local_snaps: Array[region.RegLocalSnap], @yield_snaps: Array[Array[region.RegLocalSnap]])
   end
 end
 
@@ -208,19 +232,19 @@ class TcFn
   reg_taken_fnptr: Bool
 
   def initialize(
-    @owner_mod: I32,
-    @short_name: String,
-    @sym_name: String,
-    @param_tys: Array[TypeRef],
-    @ret_ty: TypeRef,
-    @is_extern: Bool,
-    @is_variadic: Bool,
-    @is_mut: Bool,
-    @is_nogc: Bool,
-    @uses_yield: Bool,
-    @ast_decl: FnDecl?,
-    @owner_agg: TcAgg?
-  )
+      @owner_mod: I32,
+      @short_name: String,
+      @sym_name: String,
+      @param_tys: Array[TypeRef],
+      @ret_ty: TypeRef,
+      @is_extern: Bool,
+      @is_variadic: Bool,
+      @is_mut: Bool,
+      @is_nogc: Bool,
+      @uses_yield: Bool,
+      @ast_decl: FnDecl?,
+      @owner_agg: TcAgg?
+    )
     @is_export = false
     @export_name = ""
     @export_aliases = Array[String].new()
@@ -271,15 +295,29 @@ class TcPendingMono
   fn_id: I32
   subst_names: Array[String]
   subst_vals: Array[TypeRef]
+  mono_depth: I64
 
   def initialize(
-    @owner_mod: I32,
-    @fe: TcFn,
-    @fd: FnDecl,
-    @owner_agg: TcAgg?,
-    @subst_names: Array[String],
-    @subst_vals: Array[TypeRef]
-  )
+      @owner_mod: I32,
+      @fe: TcFn,
+      @fd: FnDecl,
+      @owner_agg: TcAgg?,
+      @subst_names: Array[String],
+      @subst_vals: Array[TypeRef]
+    )
+    @fn_id = -1
+    @mono_depth = 0
+  end
+end
+
+class TcDeferredIfaceCheck
+  ty: TypeRef
+  iface_name: String
+  iface_mod: I32
+  cur_mod: I32
+  line: I64
+
+  def initialize(@ty: TypeRef, @iface_name: String, @iface_mod: I32, @cur_mod: I32, @line: I64)
   end
 end
 
@@ -349,11 +387,26 @@ def tc_stmts_assign_name(stmts: Array[Stmt], name: String) -> Bool
         return true
       end
     end
+    tgt_s = st.target
+    if tgt_s != nil and tc_expr_assigns_name(tgt_s, name)
+      return true
+    end
+    ix_s = st.index_expr
+    if ix_s != nil and tc_expr_assigns_name(ix_s, name)
+      return true
+    end
     ex = st.expr
     if ex != nil
       if tc_expr_assigns_name(ex, name)
         return true
       end
+    end
+    ai_s: Usize = 0
+    while ai_s < st.args.len
+      if tc_expr_assigns_name(st.args[ai_s], name)
+        return true
+      end
+      ai_s += 1
     end
     i += 1
   end
@@ -656,6 +709,10 @@ class TypeChecker
   pending_monos: Array[TcPendingMono]
   subst_names: Array[String]
   subst_vals: Array[TypeRef]
+  mono_type_depth: I64
+  cur_mono_depth: I64
+  defer_iface_checks: Bool
+  deferred_iface_checks: Array[TcDeferredIfaceCheck]
 
   cur_mod_id: I32
   locals: Array[TcLocal]
@@ -713,6 +770,10 @@ class TypeChecker
     @pending_monos = Array[TcPendingMono].new()
     @subst_names = Array[String].new()
     @subst_vals = Array[TypeRef].new()
+    @mono_type_depth = 0
+    @cur_mono_depth = 0
+    @defer_iface_checks = false
+    @deferred_iface_checks = Array[TcDeferredIfaceCheck].new()
 
     @cur_mod_id = 0
     @locals = Array[TcLocal].new()
@@ -1077,6 +1138,7 @@ class TypeChecker
   end
 
   def mark_gc(line: I64, msg: String) -> Void
+    # If @[nogc] could speak, this is the exact line where it would clear its throat sharply.
     @saw_gc = true
     if @cur_nogc
       self.add_err(line, msg)
@@ -1659,6 +1721,11 @@ class TypeChecker
     if self.is_err_ty(ty)
       return
     end
+    if @defer_iface_checks
+      rty_d = self.resolve_type(ty, line)
+      @deferred_iface_checks.push(TcDeferredIfaceCheck.new(rty_d, iface_name, iface_mod, @cur_mod_id, line))
+      return
+    end
     d0 = @diags.len
     ie = self.find_visible_iface_in_mod(iface_mod, iface_name, line)
     if ie == nil
@@ -1915,6 +1982,42 @@ class TypeChecker
     end
   end
 
+  def populate_and_validate_enum(tce: TcEnum, orig_name: String) -> Void
+    has_expl_disc = false
+    vi: Usize = 0
+    while vi < tce.decl.variants.len
+      if tce.decl.variants[vi].has_val
+        has_expl_disc = true
+        break
+      end
+      vi += 1
+    end
+    if tce.has_payload and (tce.decl.repr_type.len > 0 or has_expl_disc)
+      self.add_err(tce.decl.line, "payload enum '#{orig_name}' cannot use integer @[repr(...)] or explicit discriminant values")
+    end
+    next_dv: I64 = 0
+    vi = 0
+    while vi < tce.decl.variants.len
+      dv = next_dv
+      if tce.decl.variants[vi].has_val
+        dv = tce.decl.variants[vi].disc_val
+      end
+      if !tce.has_payload
+        dj: Usize = 0
+        while dj < tce.disc_vals.len
+          if tce.disc_vals[dj] == dv
+            self.add_err(tce.decl.line, "duplicate enum discriminant value #{dv} in '#{orig_name}'")
+            break
+          end
+          dj += 1
+        end
+      end
+      tce.disc_vals.push(dv)
+      next_dv = dv + 1
+      vi += 1
+    end
+  end
+
   def ensure_mono_enum(ge: TcGenEnum, rargs: Array[TypeRef], line: I64) -> TcEnum?
     if rargs.len != ge.decl.type_params.len
       self.add_err(line, "generic enum '#{ge.decl.name}' expects #{ge.decl.type_params.len} type argument(s), got #{rargs.len}")
@@ -1923,6 +2026,9 @@ class TypeChecker
     mname = ge.decl.name
     i: Usize = 0
     while i < rargs.len
+      if self.is_err_ty(rargs[i])
+        return nil
+      end
       mname = "#{mname}__#{ast.type_mangle_unique(rargs[i])}"
       i += 1
     end
@@ -1930,7 +2036,12 @@ class TypeChecker
     if existing != nil
       return existing
     end
+    if @cur_mono_depth + @mono_type_depth >= 64 or mname.len > 65536
+      self.add_err(line, "monomorphization recursion limit (64) exceeded for generic enum '#{ge.decl.name}'")
+      return nil
+    end
 
+    @mono_type_depth += 1
     tp_names = Array[String].new()
     i = 0
     while i < ge.decl.type_params.len
@@ -1976,10 +2087,12 @@ class TypeChecker
       vi += 1
     end
     en.has_payload = has_pay
+    self.populate_and_validate_enum(en, ge.decl.name)
 
     @cur_mod_id = saved_mod
     @subst_names = saved_sn
     @subst_vals = saved_sv
+    @mono_type_depth -= 1
     en
   end
 
@@ -2020,6 +2133,9 @@ class TypeChecker
     mname = ga.decl.name
     i: Usize = 0
     while i < rargs.len
+      if self.is_err_ty(rargs[i])
+        return nil
+      end
       mname = "#{mname}__#{ast.type_mangle_unique(rargs[i])}"
       i += 1
     end
@@ -2027,7 +2143,12 @@ class TypeChecker
     if existing != nil
       return existing
     end
+    if @cur_mono_depth + @mono_type_depth >= 64 or mname.len > 65536
+      self.add_err(line, "monomorphization recursion limit (64) exceeded for generic type '#{ga.decl.name}'")
+      return nil
+    end
 
+    @mono_type_depth += 1
     tp_names = Array[String].new()
     i = 0
     while i < ga.decl.type_params.len
@@ -2100,7 +2221,9 @@ class TypeChecker
       fe.subst_vals = rargs
       fe.fn_id = @fns.len.to_i32
       @fns.push(fe)
-      @pending_monos.push(TcPendingMono.new(ga.owner_mod, fe, md, ae, tp_names, rargs))
+      pm_a = TcPendingMono.new(ga.owner_mod, fe, md, ae, tp_names, rargs)
+      pm_a.mono_depth = @cur_mono_depth + @mono_type_depth
+      @pending_monos.push(pm_a)
       j += 1
     end
 
@@ -2113,6 +2236,7 @@ class TypeChecker
     @cur_mod_id = saved_mod
     @subst_names = saved_sn
     @subst_vals = saved_sv
+    @mono_type_depth -= 1
     ae
   end
 
@@ -2128,6 +2252,9 @@ class TypeChecker
     end
     i: Usize = 0
     while i < rargs.len
+      if self.is_err_ty(rargs[i])
+        return nil
+      end
       sym = "#{sym}__#{ast.type_mangle_unique(rargs[i])}"
       i += 1
     end
@@ -2135,7 +2262,12 @@ class TypeChecker
     if existing != nil
       return existing
     end
+    if @cur_mono_depth + @mono_type_depth >= 64 or sym.len > 65536
+      self.add_err(line, "monomorphization recursion limit (64) exceeded for generic function '#{gf.decl.name}'")
+      return nil
+    end
 
+    @mono_type_depth += 1
     tp_names = Array[String].new()
     i = 0
     while i < gf.decl.type_params.len
@@ -2184,11 +2316,14 @@ class TypeChecker
     fe.subst_vals = rargs
     fe.fn_id = @fns.len.to_i32
     @fns.push(fe)
-    @pending_monos.push(TcPendingMono.new(gf.owner_mod, fe, fd_c, nil, tp_names, rargs))
+    pm_f = TcPendingMono.new(gf.owner_mod, fe, fd_c, nil, tp_names, rargs)
+    pm_f.mono_depth = @cur_mono_depth + @mono_type_depth
+    @pending_monos.push(pm_f)
 
     @cur_mod_id = saved_mod
     @subst_names = saved_sn
     @subst_vals = saved_sv
+    @mono_type_depth -= 1
     fe
   end
 
@@ -2317,7 +2452,6 @@ class TypeChecker
           @gen_enums.push(TcGenEnum.new(m.id, ed))
         else
           has_pay = false
-          has_expl_disc = false
           vs_copy = Array[EnumVariantDecl].new()
           vi: Usize = 0
           while vi < ed.variants.len
@@ -2328,43 +2462,17 @@ class TypeChecker
               vp.push(ed.variants[vi].payload[pi])
               pi += 1
             end
-            if ed.variants[vi].has_val
-              has_expl_disc = true
-            end
             evc = EnumVariantDecl.new(ed.variants[vi].name, vp)
             evc.has_val = ed.variants[vi].has_val
             evc.disc_val = ed.variants[vi].disc_val
             vs_copy.push(evc)
             vi += 1
           end
-          if has_pay and (ed.repr_type.len > 0 or has_expl_disc)
-            self.add_err(ed.line, "payload enum '#{ed.name}' cannot use integer @[repr(...)] or explicit discriminant values")
-          end
           ed_copy = EnumDecl.new(ed.name, vs_copy)
           ed_copy.repr_type = ed.repr_type
           ed_copy.line = ed.line
           tce = TcEnum.new(m.id, ed_copy, has_pay)
-          next_dv: I64 = 0
-          vi = 0
-          while vi < vs_copy.len
-            dv = next_dv
-            if vs_copy[vi].has_val
-              dv = vs_copy[vi].disc_val
-            end
-            if !has_pay
-              dj: Usize = 0
-              while dj < tce.disc_vals.len
-                if tce.disc_vals[dj] == dv
-                  self.add_err(ed.line, "duplicate enum discriminant value #{dv} in '#{ed.name}'")
-                  break
-                end
-                dj += 1
-              end
-            end
-            tce.disc_vals.push(dv)
-            next_dv = dv + 1
-            vi += 1
-          end
+          self.populate_and_validate_enum(tce, ed.name)
           @enums.push(tce)
         end
         ei += 1
@@ -2407,6 +2515,7 @@ class TypeChecker
 
     concrete_enum_n = @enums.len
     concrete_agg_n = @aggs.len
+    @defer_iface_checks = true
 
     # Pass 1b: Resolve concrete enum payload types & agg field types
     ei: Usize = 0
@@ -2604,7 +2713,8 @@ class TypeChecker
       mi += 1
     end
 
-    # Pass 1d: Explicit `< Interface` checks on concrete types
+    # Pass 1d: Explicit `< Interface` checks on concrete types and deferred generic bounds
+    @defer_iface_checks = false
     ai = 0
     while ai < concrete_agg_n
       ae = @aggs[ai]
@@ -2616,6 +2726,16 @@ class TypeChecker
       end
       ai += 1
     end
+    dci: Usize = 0
+    while dci < @deferred_iface_checks.len
+      dc = @deferred_iface_checks[dci]
+      saved_dc_mod = @cur_mod_id
+      @cur_mod_id = dc.cur_mod
+      self.check_iface_in_mod(dc.ty, dc.iface_name, dc.iface_mod, dc.line)
+      @cur_mod_id = saved_dc_mod
+      dci += 1
+    end
+    @deferred_iface_checks = Array[TcDeferredIfaceCheck].new()
 
     # Pass 2a: Typecheck module-level global initializers and static_asserts in dependency order
     @locals = Array[TcLocal].new()
@@ -2716,7 +2836,9 @@ class TypeChecker
       @cur_mod_id = pm.owner_mod
       @subst_names = pm.subst_names
       @subst_vals = pm.subst_vals
+      @cur_mono_depth = pm.mono_depth
       self.check_fn_body(pm.fe, pm.fd, pm.owner_agg)
+      @cur_mono_depth = 0
       @subst_names = Array[String].new()
       @subst_vals = Array[TypeRef].new()
       pidx += 1
@@ -2837,12 +2959,30 @@ class TypeChecker
 
     param_off: Usize = 0
     if owner_agg != nil
+      param_off = 1
+    end
+
+    saved_def_agg = @cur_agg
+    @cur_agg = nil
+    di_def: Usize = 0
+    while di_def < fd.params.len
+      dp = fd.params[di_def]
+      dv = dp.default_val
+      if dv != nil and param_off + di_def < fe.param_tys.len
+        dpty = fe.param_tys[param_off + di_def]
+        dt = self.check_expr(dv, dpty)
+        self.check_assignable(dt, dpty, fd.line)
+      end
+      di_def += 1
+    end
+    @cur_agg = saved_def_agg
+
+    if owner_agg != nil
       self_ty = ast.type_named_mod(owner_agg.decl.name, owner_agg.owner_mod)
       if !owner_agg.decl.is_class and fd.is_mut
         self_ty = ast.type_ptr(self_ty)
       end
       @locals.push(TcLocal.new("self", self_ty, !@cur_is_mut, nil))
-      param_off = 1
     end
 
     i: Usize = 0
@@ -2863,11 +3003,6 @@ class TypeChecker
       if param_off + i < fe.param_tys.len
         pty = fe.param_tys[param_off + i]
         @locals.push(TcLocal.new(p.name, pty, true, nil))
-        dv = p.default_val
-        if dv != nil
-          dt = self.check_expr(dv, pty)
-          self.check_assignable(dt, pty, fd.line)
-        end
       end
       i += 1
     end
@@ -3016,6 +3151,24 @@ class TypeChecker
       end
       i += 1
     end
+    if @in_yield and tc_stmts_have_yield(body)
+      cur_ay = @active_yield
+      while cur_ay != nil
+        ci: Usize = 0
+        while ci < cur_ay.caller_locals.len
+          clv = cur_ay.caller_locals[ci]
+          if clv.ty.kind == TypeKind.opt_t and tc_stmts_assign_name(cur_ay.block.body, clv.name)
+            clv.narrowed = nil
+            clv.assign_gen += 1
+          end
+          ci += 1
+        end
+        if !tc_stmts_have_yield(cur_ay.block.body)
+          break
+        end
+        cur_ay = cur_ay.prev
+      end
+    end
   end
 
   def check_stmt_list(stmts: Array[Stmt], implicit_ret: Bool) -> Bool
@@ -3085,12 +3238,41 @@ class TypeChecker
         return self.check_stmt_list(st.else_body, implicit_ret)
       end
 
-      then_vars = Array[TcLocal].new()
-      else_vars = Array[TcLocal].new()
-      self.collect_narrowings(cond_ex, then_vars, else_vars)
+      raw_then_vars = Array[TcLocal].new()
+      raw_else_vars = Array[TcLocal].new()
+      self.collect_narrowings(cond_ex, raw_then_vars, raw_else_vars)
+      cond_then_gen = Array[I64].new()
+      ti_c: Usize = 0
+      while ti_c < raw_then_vars.len
+        cond_then_gen.push(raw_then_vars[ti_c].assign_gen)
+        ti_c += 1
+      end
+      cond_else_gen = Array[I64].new()
+      ei_c: Usize = 0
+      while ei_c < raw_else_vars.len
+        cond_else_gen.push(raw_else_vars[ei_c].assign_gen)
+        ei_c += 1
+      end
 
       ct = self.check_expr(cond_ex, ast.type_simple(TypeKind.bool_t))
       self.require_bool(ct, st.line, "if condition must be non-nullable Bool (use '!= nil' for nullable values)")
+
+      then_vars = Array[TcLocal].new()
+      ti_c = 0
+      while ti_c < raw_then_vars.len
+        if raw_then_vars[ti_c].assign_gen == cond_then_gen[ti_c]
+          then_vars.push(raw_then_vars[ti_c])
+        end
+        ti_c += 1
+      end
+      else_vars = Array[TcLocal].new()
+      ei_c = 0
+      while ei_c < raw_else_vars.len
+        if raw_else_vars[ei_c].assign_gen == cond_else_gen[ei_c]
+          else_vars.push(raw_else_vars[ei_c])
+        end
+        ei_c += 1
+      end
 
       base_snaps = self.snapshot_all_narrowings()
       then_gen_start = Array[I64].new()
@@ -3603,8 +3785,12 @@ class TypeChecker
             elsif tt.kind == TypeKind.array_t or tt.kind == TypeKind.slice_t or tt.kind == TypeKind.ptr_t
               inn = tt.inner
               if inn != nil
-                vt = self.check_expr(ex, inn)
-                self.check_assignable(vt, inn, st.line)
+                if tt.kind == TypeKind.ptr_t and inn.kind == TypeKind.void_t
+                  self.add_err(st.line, "cannot index Ptr[Void]")
+                else
+                  vt = self.check_expr(ex, inn)
+                  self.check_assignable(vt, inn, st.line)
+                end
               end
             else
               self.add_err(st.line, "index assignment requires Array, Slice, StaticArray, or Ptr")
@@ -3625,11 +3811,25 @@ class TypeChecker
         if cex.kind == ExprKind.bool_lit and cex.bool_val and !tc_stmts_have_break(st.then_body)
           w_inf = true
         end
+        raw_wt = Array[TcLocal].new()
+        we = Array[TcLocal].new()
+        self.collect_narrowings(cex, raw_wt, we)
+        wt_gen = Array[I64].new()
+        wi_c: Usize = 0
+        while wi_c < raw_wt.len
+          wt_gen.push(raw_wt[wi_c].assign_gen)
+          wi_c += 1
+        end
         ct = self.check_expr(cex, ast.type_simple(TypeKind.bool_t))
         self.require_bool(ct, st.line, "while condition must be non-nullable Bool")
         wt = Array[TcLocal].new()
-        we = Array[TcLocal].new()
-        self.collect_narrowings(cex, wt, we)
+        wi_c = 0
+        while wi_c < raw_wt.len
+          if raw_wt[wi_c].assign_gen == wt_gen[wi_c]
+            wt.push(raw_wt[wi_c])
+          end
+          wi_c += 1
+        end
         ws = self.apply_narrowings(wt)
         @loop_depth += 1
         _ = self.check_stmt_list(st.then_body, false)
@@ -4104,8 +4304,8 @@ class TypeChecker
                 return @err_ty
               end
               e.aux = "place"
-              vt_l = self.check_expr(opd, nil)
-              return ast.type_ptr(vt_l)
+              opd.inferred_ty = lv.ty
+              return ast.type_ptr(lv.ty)
             end
             gv = self.find_global(opd.text)
             if gv != nil
@@ -4406,12 +4606,26 @@ class TypeChecker
         end
 
         if e.bop == BinOp.and_op
-          lt = self.check_expr(l, ast.type_simple(TypeKind.bool_t))
-          self.require_bool(lt, e.line, "'and'/'&&' requires non-nullable Bool")
           at = Array[TcLocal].new()
           ae = Array[TcLocal].new()
           self.collect_narrowings(l, at, ae)
-          asv = self.apply_narrowings(at)
+          at_gen = Array[I64].new()
+          ai_g: Usize = 0
+          while ai_g < at.len
+            at_gen.push(at[ai_g].assign_gen)
+            ai_g += 1
+          end
+          lt = self.check_expr(l, ast.type_simple(TypeKind.bool_t))
+          self.require_bool(lt, e.line, "'and'/'&&' requires non-nullable Bool")
+          safe_at = Array[TcLocal].new()
+          ai_g = 0
+          while ai_g < at.len
+            if at[ai_g].assign_gen == at_gen[ai_g]
+              safe_at.push(at[ai_g])
+            end
+            ai_g += 1
+          end
+          asv = self.apply_narrowings(safe_at)
           rt = self.check_expr(r, ast.type_simple(TypeKind.bool_t))
           self.restore_narrowings(asv)
           self.require_bool(rt, e.line, "'and'/'&&' requires non-nullable Bool")
@@ -4419,12 +4633,26 @@ class TypeChecker
         end
 
         if e.bop == BinOp.or_op
-          lt = self.check_expr(l, ast.type_simple(TypeKind.bool_t))
-          self.require_bool(lt, e.line, "'or'/'||' requires non-nullable Bool")
           ot = Array[TcLocal].new()
           oe = Array[TcLocal].new()
           self.collect_narrowings(l, ot, oe)
-          osv = self.apply_narrowings(oe)
+          oe_gen = Array[I64].new()
+          oi_g: Usize = 0
+          while oi_g < oe.len
+            oe_gen.push(oe[oi_g].assign_gen)
+            oi_g += 1
+          end
+          lt = self.check_expr(l, ast.type_simple(TypeKind.bool_t))
+          self.require_bool(lt, e.line, "'or'/'||' requires non-nullable Bool")
+          safe_oe = Array[TcLocal].new()
+          oi_g = 0
+          while oi_g < oe.len
+            if oe[oi_g].assign_gen == oe_gen[oi_g]
+              safe_oe.push(oe[oi_g])
+            end
+            oi_g += 1
+          end
+          osv = self.apply_narrowings(safe_oe)
           rt = self.check_expr(r, ast.type_simple(TypeKind.bool_t))
           self.restore_narrowings(osv)
           self.require_bool(rt, e.line, "'or'/'||' requires non-nullable Bool")
@@ -4661,6 +4889,24 @@ class TypeChecker
 
       param_off: Usize = 0
       if fe.owner_agg != nil
+        param_off = 1
+      end
+      saved_ydef_agg = @cur_agg
+      @cur_agg = nil
+      pi_def: Usize = 0
+      while pi_def < fd.params.len
+        if param_off + pi_def < fe.param_tys.len
+          dpty = fe.param_tys[param_off + pi_def]
+          dv = fd.params[pi_def].default_val
+          if dv != nil
+            dt = self.check_expr(dv, dpty)
+            self.check_assignable(dt, dpty, line)
+          end
+        end
+        pi_def += 1
+      end
+      @cur_agg = saved_ydef_agg
+      if fe.owner_agg != nil
         oa = fe.owner_agg
         if oa != nil
           sty = ast.type_named_mod(oa.decl.name, oa.owner_mod)
@@ -4668,7 +4914,6 @@ class TypeChecker
             sty = ast.type_ptr(sty)
           end
           @locals.push(TcLocal.new("self", sty, !fe.is_mut, nil))
-          param_off = 1
         end
       end
       pi: Usize = 0
@@ -4676,11 +4921,6 @@ class TypeChecker
         if param_off + pi < fe.param_tys.len
           pty = fe.param_tys[param_off + pi]
           @locals.push(TcLocal.new(fd.params[pi].name, pty, true, nil))
-          dv = fd.params[pi].default_val
-          if dv != nil
-            dt = self.check_expr(dv, pty)
-            self.check_assignable(dt, pty, line)
-          end
         end
         pi += 1
       end
@@ -6774,36 +7014,48 @@ class TypeChecker
     -1
   end
 
-  def reg_snap_locals() -> Array[region.RegLocalSnap]
+  def reg_snap_locals_arr(locs: Array[region.RegLocal]) -> Array[region.RegLocalSnap]
     out = Array[region.RegLocalSnap].new()
     i: Usize = 0
-    while i < @reg_locals.len
-      out.push(region.RegLocalSnap.new(i, region.reg_clone(@reg_locals[i].val)))
+    while i < locs.len
+      out.push(region.RegLocalSnap.new(i, region.reg_clone(locs[i].val)))
       i += 1
     end
     out
   end
 
-  def reg_restore_snaps(snaps: Array[region.RegLocalSnap]) -> Void
+  def reg_restore_locals_arr(locs: Array[region.RegLocal], snaps: Array[region.RegLocalSnap]) -> Void
     i: Usize = 0
     while i < snaps.len
       sn = snaps[i]
-      if sn.idx < @reg_locals.len
-        @reg_locals[sn.idx].val = region.reg_clone(sn.val)
+      if sn.idx < locs.len
+        locs[sn.idx].val = region.reg_clone(sn.val)
       end
       i += 1
     end
   end
 
-  def reg_merge_snaps(snaps: Array[region.RegLocalSnap]) -> Void
+  def reg_merge_locals_arr(locs: Array[region.RegLocal], snaps: Array[region.RegLocalSnap]) -> Void
     i: Usize = 0
     while i < snaps.len
       sn = snaps[i]
-      if sn.idx < @reg_locals.len
-        @reg_locals[sn.idx].val = region.reg_join(@reg_locals[sn.idx].val, sn.val)
+      if sn.idx < locs.len
+        locs[sn.idx].val = region.reg_join(locs[sn.idx].val, sn.val)
       end
       i += 1
     end
+  end
+
+  def reg_snap_locals() -> Array[region.RegLocalSnap]
+    self.reg_snap_locals_arr(@reg_locals)
+  end
+
+  def reg_restore_snaps(snaps: Array[region.RegLocalSnap]) -> Void
+    self.reg_restore_locals_arr(@reg_locals, snaps)
+  end
+
+  def reg_merge_snaps(snaps: Array[region.RegLocalSnap]) -> Void
+    self.reg_merge_locals_arr(@reg_locals, snaps)
   end
 
   def reg_snaps_eql(a: Array[region.RegLocalSnap], b: Array[region.RegLocalSnap]) -> Bool
@@ -6818,6 +7070,116 @@ class TypeChecker
       i += 1
     end
     true
+  end
+
+  def reg_snap_all() -> TcRegAllSnap
+    ls = self.reg_snap_locals_arr(@reg_locals)
+    ys = Array[Array[region.RegLocalSnap]].new()
+    cur = @reg_active_yield
+    while cur != nil
+      ys.push(self.reg_snap_locals_arr(cur.caller_locals))
+      cur = cur.prev
+    end
+    TcRegAllSnap.new(ls, ys)
+  end
+
+  def reg_restore_all(all: TcRegAllSnap) -> Void
+    self.reg_restore_locals_arr(@reg_locals, all.local_snaps)
+    cur = @reg_active_yield
+    yi: Usize = 0
+    while cur != nil and yi < all.yield_snaps.len
+      self.reg_restore_locals_arr(cur.caller_locals, all.yield_snaps[yi])
+      cur = cur.prev
+      yi += 1
+    end
+  end
+
+  def reg_merge_all(all: TcRegAllSnap) -> Void
+    self.reg_merge_locals_arr(@reg_locals, all.local_snaps)
+    cur = @reg_active_yield
+    yi: Usize = 0
+    while cur != nil and yi < all.yield_snaps.len
+      self.reg_merge_locals_arr(cur.caller_locals, all.yield_snaps[yi])
+      cur = cur.prev
+      yi += 1
+    end
+  end
+
+  def reg_merge_all_into(dst: TcRegAllSnap, src: TcRegAllSnap) -> Void
+    self.reg_merge_snap_into(dst.local_snaps, src.local_snaps)
+    yi: Usize = 0
+    while yi < src.yield_snaps.len
+      if yi < dst.yield_snaps.len
+        self.reg_merge_snap_into(dst.yield_snaps[yi], src.yield_snaps[yi])
+      else
+        dst.yield_snaps.push(src.yield_snaps[yi])
+      end
+      yi += 1
+    end
+  end
+
+  def reg_all_eql(a: TcRegAllSnap, b: TcRegAllSnap) -> Bool
+    if !self.reg_snaps_eql(a.local_snaps, b.local_snaps)
+      return false
+    end
+    if a.yield_snaps.len != b.yield_snaps.len
+      return false
+    end
+    yi: Usize = 0
+    while yi < a.yield_snaps.len
+      if !self.reg_snaps_eql(a.yield_snaps[yi], b.yield_snaps[yi])
+        return false
+      end
+      yi += 1
+    end
+    true
+  end
+
+  def reg_merge_yield_snaps_into(dst: Array[Array[region.RegLocalSnap]]) -> Void
+    cur = @reg_active_yield
+    yi: Usize = 0
+    while cur != nil
+      sn = self.reg_snap_locals_arr(cur.caller_locals)
+      if yi < dst.len
+        self.reg_merge_snap_into(dst[yi], sn)
+      else
+        dst.push(sn)
+      end
+      cur = cur.prev
+      yi += 1
+    end
+  end
+
+  def reg_merge_yield_snaps(src: Array[Array[region.RegLocalSnap]]) -> Void
+    cur = @reg_active_yield
+    yi: Usize = 0
+    while cur != nil and yi < src.len
+      self.reg_merge_locals_arr(cur.caller_locals, src[yi])
+      cur = cur.prev
+      yi += 1
+    end
+  end
+
+  def reg_record_yield_caller_ret() -> Void
+    if !@reg_in_yield
+      return
+    end
+    ay = @reg_active_yield
+    if ay == nil
+      return
+    end
+    if ay != nil
+      if !ay.has_caller_ret
+        cur = @reg_active_yield
+        while cur != nil
+          ay.caller_ret_snaps.push(self.reg_snap_locals_arr(cur.caller_locals))
+          cur = cur.prev
+        end
+        ay.has_caller_ret = true
+      else
+        self.reg_merge_yield_snaps_into(ay.caller_ret_snaps)
+      end
+    end
   end
 
   def reg_ty_has_arena_rec(ty: TypeRef, seen: Array[String]) -> Bool
@@ -6943,6 +7305,103 @@ class TypeChecker
     false
   end
 
+  def reg_ty_has_fn_rec(ty: TypeRef, seen: Array[String], nogc_only: Bool) -> Bool
+    match ty.kind
+    when .fn_t
+      if nogc_only
+        return ty.fn_nogc
+      end
+      return true
+    when .opt_t, .static_array_t
+      inn = ty.inner
+      if inn != nil
+        return self.reg_ty_has_fn_rec(inn, seen, nogc_only)
+      end
+      return false
+    when .named_t
+      sig = ast.type_mangle_unique(ty)
+      if tc_list_has(seen, sig)
+        return false
+      end
+      seen.push(sig)
+      en = self.find_enum_by_type(ty)
+      if en != nil
+        vi: Usize = 0
+        while vi < en.decl.variants.len
+          vd = en.decl.variants[vi]
+          pi: Usize = 0
+          while pi < vd.payload.len
+            if self.reg_ty_has_fn_rec(vd.payload[pi], seen, nogc_only)
+              return true
+            end
+            pi += 1
+          end
+          vi += 1
+        end
+        return false
+      end
+      ae = self.find_agg_by_type(ty)
+      if ae != nil
+        if ae.decl.is_class
+          return false
+        end
+        fi: Usize = 0
+        while fi < ae.decl.fields.len
+          if self.reg_ty_has_fn_rec(ae.decl.fields[fi].ty, seen, nogc_only)
+            return true
+          end
+          fi += 1
+        end
+      end
+      return false
+    else
+      return false
+    end
+  end
+
+  def reg_ty_has_fn(ty: TypeRef) -> Bool
+    self.reg_ty_has_fn_rec(ty, Array[String].new(), false)
+  end
+
+  def reg_ty_has_nogc_fn(ty: TypeRef) -> Bool
+    self.reg_ty_has_fn_rec(ty, Array[String].new(), true)
+  end
+
+  def reg_ty_tracks_regval(ty: TypeRef) -> Bool
+    self.reg_ty_has_ref(ty) or self.reg_ty_has_fn(ty)
+  end
+
+  def reg_val_slot_depth(rv: region.RegVal) -> I64
+    d: I64 = 0
+    if rv.slot_depth > 0
+      d = rv.slot_depth
+    end
+    i: Usize = 0
+    while i < rv.slot_locals.len
+      idx = rv.slot_locals[i]
+      if idx >= 0 and idx.to_usize < @reg_locals.len
+        ld = @reg_locals[idx.to_usize].decl_depth
+        if ld > d
+          d = ld
+        end
+      end
+      i += 1
+    end
+    d
+  end
+
+  def reg_val_max_depth(rv: region.RegVal) -> I64
+    d = self.reg_val_slot_depth(rv)
+    if rv.local_depth > d
+      d = rv.local_depth
+    end
+    d
+  end
+
+  def reg_may_reference_scoped(rv: region.RegVal) -> Bool
+    region.reg_has_origin(rv) or self.reg_val_slot_depth(rv) > 0
+  end
+
   def reg_mark_arena_pointee(depth: I64, pdepth: I64, locals: Array[I64]) -> Void
     if depth <= 0
       return
@@ -7027,6 +7486,8 @@ class TypeChecker
       self.reg_err(line, "value allocated in arena '#{rv.local_name}' cannot escape into #{ctx}")
     elsif rv.is_arena
       self.reg_err(line, "'Arena' handle cannot be stored into #{ctx}")
+    elsif self.reg_val_slot_depth(rv) > 0
+      self.reg_err(line, "pointer or slice referencing stack storage in 'with_arena' cannot escape into #{ctx}")
     end
     if rv.param_mask != 0
       @reg_cur_gc_mask |= rv.param_mask
@@ -7042,11 +7503,17 @@ class TypeChecker
       end
     elsif rv.is_arena and @reg_ret_base_depth == 0 and rv.local_depth > 0
       self.reg_err(line, "cannot return 'Arena' handle '#{rv.local_name}' outside its 'with_arena' block")
+    elsif self.reg_val_slot_depth(rv) > @reg_ret_base_depth
+      if via_try
+        self.reg_err(line, "cannot propagate pointer or slice referencing stack storage outside its 'with_arena' block via '?'")
+      else
+        self.reg_err(line, "cannot return pointer or slice referencing stack storage outside its 'with_arena' block")
+      end
     end
     if rv.param_mask != 0
       need = true
       if ret_ty != nil
-        if !self.reg_ty_has_ref(ret_ty) and !self.reg_ty_is_fn_like(ret_ty)
+        if !self.reg_ty_tracks_regval(ret_ty)
           need = false
         end
       end
@@ -7057,27 +7524,79 @@ class TypeChecker
   end
 
   def reg_load_through_ptr(ptr_rv: region.RegVal, elem_ty: TypeRef) -> region.RegVal
-    if elem_ty.kind == TypeKind.fn_t
+    if !self.reg_ty_tracks_regval(elem_ty)
+      return region.reg_empty()
+    end
+    if ptr_rv.slot_locals.len > 0
+      acc = region.reg_empty()
+      has_acc = false
+      li: Usize = 0
+      while li < ptr_rv.slot_locals.len
+        idx = ptr_rv.slot_locals[li]
+        if idx >= 0 and idx.to_usize < @reg_locals.len
+          lv = region.reg_keep_ref_only(@reg_locals[idx.to_usize].val)
+          if lv.local_depth > 0
+            ai_f = @reg_arena_stack.len
+            while ai_f > 0
+              ai_f -= 1
+              fr = @reg_arena_stack[ai_f]
+              if fr.depth == lv.local_depth
+                if fr.min_pointee_depth < lv.slot_depth
+                  lv.slot_depth = fr.min_pointee_depth
+                end
+                oli: Usize = 0
+                while oli < fr.outer_pointee_locals.len
+                  region.reg_push_unique_i64(lv.slot_locals, fr.outer_pointee_locals[oli])
+                  oli += 1
+                end
+                break
+              end
+            end
+          end
+          lpm = lv.param_mask | lv.slot_param_mask
+          if lpm != 0
+            pi_l: Usize = 0
+            while pi_l < @reg_cur_param_stored_vals.len
+              if region.reg_has_mask_bit(lpm, pi_l)
+                if @reg_cur_param_stored_vals[pi_l] != 0
+                  sm = @reg_cur_param_stored_vals[pi_l]
+                  lv.param_mask |= sm
+                  lv.slot_param_mask |= sm
+                end
+                if pi_l < @reg_param_min_pointee_depth.len and @reg_param_min_pointee_depth[pi_l] >= 0
+                  mpd = @reg_param_min_pointee_depth[pi_l]
+                  if lv.slot_depth < 0 or mpd < lv.slot_depth
+                    lv.slot_depth = mpd
+                  end
+                end
+              end
+              pi_l += 1
+            end
+          end
+          if !has_acc
+            acc = lv
+            has_acc = true
+          else
+            acc = region.reg_join(acc, lv)
+          end
+        end
+        li += 1
+      end
+      if has_acc
+        if self.reg_ty_has_nogc_fn(elem_ty) and !region.reg_has_fn_info(acc)
+          acc.fn_gc_mask |= @reg_any_fnptr_gc_mask
+          acc.fn_ret_mask |= @reg_any_fnptr_ret_mask
+          acc.fn_store_any = acc.fn_store_any or @reg_any_fnptr_store_any
+        end
+        return acc
+      end
+    end
+    if self.reg_ty_has_nogc_fn(elem_ty) and !self.reg_ty_has_ref(elem_ty)
       frv = region.reg_empty()
       frv.fn_gc_mask = @reg_any_fnptr_gc_mask
       frv.fn_ret_mask = @reg_any_fnptr_ret_mask
       frv.fn_store_any = @reg_any_fnptr_store_any
       return frv
-    end
-    if !self.reg_ty_has_ref(elem_ty)
-      return region.reg_empty()
-    end
-    if ptr_rv.slot_locals.len > 0
-      acc = region.reg_empty()
-      li: Usize = 0
-      while li < ptr_rv.slot_locals.len
-        idx = ptr_rv.slot_locals[li]
-        if idx >= 0 and idx.to_usize < @reg_locals.len
-          acc = region.reg_join(acc, region.reg_keep_ref_only(@reg_locals[idx.to_usize].val))
-        end
-        li += 1
-      end
-      return acc
     end
     res = region.reg_empty()
     tainted = false
@@ -7165,9 +7684,16 @@ class TypeChecker
   def reg_store_into(dst_rv: region.RegVal, src_rv: region.RegVal, src_ty: TypeRef?, line: I64, ctx: String) -> Void
     src_has_ref = true
     if src_ty != nil
-      src_has_ref = self.reg_ty_has_ref(src_ty) or self.reg_ty_is_fn_like(src_ty)
+      src_has_ref = self.reg_ty_tracks_regval(src_ty)
     end
-    if src_has_ref and !region.reg_has_origin(src_rv)
+    if !src_has_ref
+      return
+    end
+    src_depth = self.reg_val_max_depth(src_rv)
+    has_origin = region.reg_has_origin(src_rv)
+    has_slot = (src_depth > 0 or src_rv.slot_locals.len > 0 or src_rv.slot_param_mask != 0)
+    has_fn = region.reg_has_fn_info(src_rv)
+    if !has_origin and !has_slot and !has_fn
       if dst_rv.local_depth > 0 and (src_rv.slot_depth >= 0 or src_rv.slot_locals.len > 0)
         self.reg_mark_arena_pointee(dst_rv.local_depth, src_rv.slot_depth, src_rv.slot_locals)
       end
@@ -7184,27 +7710,57 @@ class TypeChecker
       end
       return
     end
-    if !region.reg_has_origin(src_rv) or !src_has_ref
-      return
-    end
     if dst_rv.slot_locals.len > 0
       bad_local = false
-      li: Usize = 0
-      while li < dst_rv.slot_locals.len
-        idx = dst_rv.slot_locals[li]
+      work = Array[I64].new()
+      wi0: Usize = 0
+      while wi0 < dst_rv.slot_locals.len
+        region.reg_push_unique_i64(work, dst_rv.slot_locals[wi0])
+        wi0 += 1
+      end
+      seen = Array[I64].new()
+      wi: Usize = 0
+      while wi < work.len
+        idx = work[wi]
+        wi += 1
+        if region.reg_has_i64(seen, idx)
+          next
+        end
+        seen.push(idx)
         if idx >= 0 and idx.to_usize < @reg_locals.len
           rlv = @reg_locals[idx.to_usize]
-          if src_rv.local_depth > rlv.decl_depth
-            self.reg_err(line, "value allocated in arena '#{src_rv.local_name}' cannot outlive '#{rlv.name}' (#{ctx})")
+          if src_depth > rlv.decl_depth
+            if src_rv.local_depth > rlv.decl_depth
+              self.reg_err(line, "value allocated in arena '#{src_rv.local_name}' cannot outlive '#{rlv.name}' (#{ctx})")
+            else
+              self.reg_err(line, "pointer or slice referencing stack storage cannot outlive '#{rlv.name}' (#{ctx})")
+            end
             bad_local = true
-          elsif rlv.decl_depth == 0 and src_rv.param_mask != 0
-            @reg_cur_gc_mask |= src_rv.param_mask
+          end
+          sub_i: Usize = 0
+          while sub_i < rlv.val.slot_locals.len
+            region.reg_push_unique_i64(work, rlv.val.slot_locals[sub_i])
+            sub_i += 1
+          end
+          if rlv.val.local_depth > 0
+            fi_a = @reg_arena_stack.len
+            while fi_a > 0
+              fi_a -= 1
+              fr = @reg_arena_stack[fi_a]
+              if fr.depth == rlv.val.local_depth
+                oli: Usize = 0
+                while oli < fr.outer_pointee_locals.len
+                  region.reg_push_unique_i64(work, fr.outer_pointee_locals[oli])
+                  oli += 1
+                end
+                break
+              end
+            end
           end
         end
-        li += 1
       end
       if !bad_local
-        li = 0
+        li: Usize = 0
         while li < dst_rv.slot_locals.len
           idx = dst_rv.slot_locals[li]
           if idx >= 0 and idx.to_usize < @reg_locals.len
@@ -7224,7 +7780,9 @@ class TypeChecker
       return
     end
     if dst_rv.slot_depth == 0
-      self.reg_check_gc_escape(src_rv, line, ctx)
+      if has_origin or src_depth > 0
+        self.reg_check_gc_escape(src_rv, line, ctx)
+      end
       if dst_rv.slot_param_mask != 0
         self.reg_record_store_param_masks(dst_rv.slot_param_mask, src_rv, src_has_ref)
       end
@@ -7233,6 +7791,8 @@ class TypeChecker
     if dst_rv.slot_depth < 0
       if src_rv.local_depth > 0
         self.reg_err(line, "value allocated in arena '#{src_rv.local_name}' cannot escape into parameter storage (#{ctx})")
+      elsif src_depth > 0
+        self.reg_err(line, "pointer or slice referencing stack storage cannot escape into parameter storage (#{ctx})")
       elsif src_rv.is_arena
         self.reg_err(line, "'Arena' handle cannot be stored into parameter storage (#{ctx})")
       else
@@ -7240,13 +7800,17 @@ class TypeChecker
       end
       return
     end
-    if src_rv.local_depth > dst_rv.slot_depth
-      self.reg_err(line, "value from inner arena '#{src_rv.local_name}' cannot outlive outer storage (#{ctx})")
+    if src_depth > dst_rv.slot_depth
+      if src_rv.local_depth > dst_rv.slot_depth
+        self.reg_err(line, "value from inner arena '#{src_rv.local_name}' cannot outlive outer storage (#{ctx})")
+      else
+        self.reg_err(line, "pointer or slice referencing inner stack storage cannot outlive outer storage (#{ctx})")
+      end
       return
     end
     dst_rv.slot_dirty_ref = true
     self.reg_mark_arena_ref_stored(dst_rv.slot_depth)
-    if src_rv.local_depth > 0 and src_rv.slot_depth >= 0 and src_rv.slot_depth < dst_rv.slot_depth
+    if (src_rv.slot_depth >= 0 and src_rv.slot_depth < dst_rv.slot_depth) or src_rv.slot_locals.len > 0
       self.reg_mark_arena_pointee(dst_rv.slot_depth, src_rv.slot_depth, src_rv.slot_locals)
     end
     if src_rv.param_mask != 0
@@ -7429,7 +7993,7 @@ class TypeChecker
 
     ai: Usize = 0
     while ai < arg_rvs.len
-      if region.reg_has_mask_bit(fe.reg_gc_mask, ai) and region.reg_has_origin(arg_rvs[ai])
+      if region.reg_has_mask_bit(fe.reg_gc_mask, ai) and self.reg_may_reference_scoped(arg_rvs[ai])
         self.reg_check_gc_escape(arg_rvs[ai], line, "call to '#{fe.short_name}'")
       end
       ai += 1
@@ -7454,14 +8018,20 @@ class TypeChecker
       di += 1
     end
 
-    if !self.reg_ty_has_ref(fe.ret_ty) and fe.ret_ty.kind != TypeKind.fn_t
+    if !self.reg_ty_tracks_regval(fe.ret_ty)
       return region.reg_empty()
     end
     ret_rv = region.reg_empty()
+    has_ret = false
     ri: Usize = 0
     while ri < arg_rvs.len
       if region.reg_has_mask_bit(fe.reg_ret_mask, ri)
-        ret_rv = region.reg_join(ret_rv, arg_rvs[ri])
+        if !has_ret
+          ret_rv = region.reg_clone(arg_rvs[ri])
+          has_ret = true
+        else
+          ret_rv = region.reg_join(ret_rv, arg_rvs[ri])
+        end
       end
       ri += 1
     end
@@ -7469,17 +8039,27 @@ class TypeChecker
   end
 
   def reg_check_fn_val_call(fn_rv: region.RegVal, fn_ty: TypeRef, arg_rvs: Array[region.RegVal], arg_tys: Array[TypeRef?], ret_ty: TypeRef?, line: I64) -> region.RegVal
+    eff_fn_ty = fn_ty
+    while eff_fn_ty.kind == TypeKind.opt_t
+      inn_f = eff_fn_ty.inner
+      if inn_f == nil
+        break
+      end
+      eff_fn_ty = inn_f
+    end
     gc_mask = fn_rv.fn_gc_mask
+    ret_mask = fn_rv.fn_ret_mask
     store_any = fn_rv.fn_store_any
-    if fn_ty.kind == TypeKind.fn_t and fn_ty.fn_nogc
+    if eff_fn_ty.kind == TypeKind.fn_t and eff_fn_ty.fn_nogc
       gc_mask |= @reg_any_fnptr_gc_mask
+      ret_mask |= @reg_any_fnptr_ret_mask
       store_any = store_any or @reg_any_fnptr_store_any
     end
     i: Usize = 0
     while i < arg_rvs.len
       arv = arg_rvs[i]
-      if region.reg_has_origin(arv)
-        if fn_ty.kind == TypeKind.fn_t and !fn_ty.fn_nogc
+      if self.reg_may_reference_scoped(arv)
+        if eff_fn_ty.kind == TypeKind.fn_t and !eff_fn_ty.fn_nogc
           self.reg_check_gc_escape(arv, line, "non-@[nogc] Fn callback")
         elsif region.reg_has_mask_bit(gc_mask, i)
           self.reg_check_gc_escape(arv, line, "@[nogc] Fn callback")
@@ -7505,7 +8085,7 @@ class TypeChecker
         if can_dst
           sj: Usize = 0
           while sj < arg_rvs.len
-            if sj != di and region.reg_has_origin(arg_rvs[sj])
+            if sj != di and region.reg_has_ref_info(arg_rvs[sj])
               self.reg_store_into(arg_rvs[di], arg_rvs[sj], arg_tys[sj], line, "indirect Fn callback")
             end
             sj += 1
@@ -7514,12 +8094,19 @@ class TypeChecker
         di += 1
       end
     end
-    if ret_ty != nil and (self.reg_ty_has_ref(ret_ty) or self.reg_ty_is_fn_like(ret_ty)) and fn_rv.fn_ret_mask != 0
+    if ret_ty != nil and self.reg_ty_tracks_regval(ret_ty) and ret_mask != 0
       ret_rv = region.reg_empty()
+      has_ret = false
       i = 0
       while i < arg_rvs.len
-        if region.reg_has_mask_bit(fn_rv.fn_ret_mask, i) and region.reg_has_origin(arg_rvs[i])
-          ret_rv = region.reg_join(ret_rv, region.reg_keep_ref_only(arg_rvs[i]))
+        if region.reg_has_mask_bit(ret_mask, i) and region.reg_has_ref_info(arg_rvs[i])
+          cand = region.reg_keep_ref_only(arg_rvs[i])
+          if !has_ret
+            ret_rv = cand
+            has_ret = true
+          else
+            ret_rv = region.reg_join(ret_rv, cand)
+          end
         end
         i += 1
       end
@@ -7555,8 +8142,12 @@ class TypeChecker
         @reg_locals,
         @reg_ret_base_depth,
         @reg_cur_ret_mask,
+        @cur_ret,
+        @cur_mod_id,
         @cur_agg,
         @cur_is_mut,
+        @subst_names,
+        @subst_vals,
         @reg_param_ref_stored_mask,
         saved_psvals,
         saved_pmpd,
@@ -7564,6 +8155,10 @@ class TypeChecker
         @reg_active_yield
       )
 
+      saved_ret = @cur_ret
+      saved_mod = @cur_mod_id
+      saved_sn = @subst_names
+      saved_sv = @subst_vals
       saved_agg = @cur_agg
       saved_mut = @cur_is_mut
       saved_iy = @reg_in_yield
@@ -7575,6 +8170,10 @@ class TypeChecker
       @reg_locals = Array[region.RegLocal].new()
       @reg_ret_base_depth = self.reg_cur_depth()
       @reg_cur_ret_mask = 0
+      @cur_ret = fe.ret_ty
+      @cur_mod_id = fe.owner_mod
+      @subst_names = fe.subst_names
+      @subst_vals = fe.subst_vals
       @cur_agg = fe.owner_agg
       @cur_is_mut = fe.is_mut
       if fe.owner_agg != nil
@@ -7598,6 +8197,21 @@ class TypeChecker
 
       param_off: Usize = 0
       if fe.owner_agg != nil
+        param_off = 1
+      end
+      saved_yreg_agg = @cur_agg
+      @cur_agg = nil
+      pi_def: Usize = 0
+      while pi_def < fd.params.len
+        dv = fd.params[pi_def].default_val
+        if dv != nil
+          _ = self.reg_check_expr(dv)
+        end
+        pi_def += 1
+      end
+      @cur_agg = saved_yreg_agg
+
+      if fe.owner_agg != nil
         oa = fe.owner_agg
         if oa != nil
           sty = ast.type_named_mod(oa.decl.name, oa.owner_mod)
@@ -7609,7 +8223,6 @@ class TypeChecker
             s_rv = region.reg_clone(arg_rvs[0])
           end
           @reg_locals.push(region.RegLocal.new("self", sty, self.reg_cur_depth(), s_rv))
-          param_off = 1
         end
       end
 
@@ -7627,19 +8240,35 @@ class TypeChecker
         pi += 1
       end
 
-      _ = self.reg_check_stmt_list(fd.body)
+      y_term = self.reg_check_stmt_list_impl(fd.body, true, fe.ret_ty)
+      if !y_term
+        self.reg_record_yield_caller_ret()
+      end
+      if ay.has_caller_ret
+        cur_yr: TcRegActiveYield? = ay
+        yi_r: Usize = 0
+        while cur_yr != nil and yi_r < ay.caller_ret_snaps.len
+          self.reg_restore_locals_arr(cur_yr.caller_locals, ay.caller_ret_snaps[yi_r])
+          cur_yr = cur_yr.prev
+          yi_r += 1
+        end
+      end
 
       @reg_locals = ay.caller_locals
       @reg_ret_base_depth = saved_rbd
-      @reg_cur_ret_mask = saved_rm
+      @reg_cur_ret_mask = ay.caller_ret_mask
+      @cur_ret = saved_ret
+      @cur_mod_id = saved_mod
+      @subst_names = saved_sn
+      @subst_vals = saved_sv
       @cur_agg = saved_agg
       @cur_is_mut = saved_mut
       @reg_in_yield = saved_iy
       @reg_active_yield = ay.prev
-      @reg_param_ref_stored_mask = saved_prsm
-      @reg_cur_param_stored_vals = saved_psvals
-      @reg_param_min_pointee_depth = saved_pmpd
-      @reg_loop_stack = saved_ls
+      @reg_param_ref_stored_mask = ay.caller_param_stored_mask
+      @reg_cur_param_stored_vals = ay.caller_param_stored_vals
+      @reg_param_min_pointee_depth = ay.caller_param_min_pdepth
+      @reg_loop_stack = ay.caller_loop_stack
       _ = @reg_yield_stack.pop
     end
   end
@@ -7669,7 +8298,7 @@ class TypeChecker
       lidx = self.reg_find_local_idx(cands[ci])
       if lidx >= 0
         rlv = @reg_locals[lidx.to_usize]
-        if region.reg_has_origin(rlv.val)
+        if self.reg_may_reference_scoped(rlv.val)
           self.reg_check_gc_escape(rlv.val, e.line, "captured variable '#{rlv.name}' in closure")
         end
       end
@@ -7831,7 +8460,7 @@ class TypeChecker
           if init_fe != nil
             i = 0
             while i < arg_rvs.len
-              if region.reg_has_mask_bit(init_fe.reg_gc_mask, i + 1) and region.reg_has_origin(arg_rvs[i])
+              if region.reg_has_mask_bit(init_fe.reg_gc_mask, i + 1) and self.reg_may_reference_scoped(arg_rvs[i])
                 self.reg_check_gc_escape(arg_rvs[i], e.line, "#{ae.decl.name}.new")
               end
               i += 1
@@ -7839,7 +8468,7 @@ class TypeChecker
           else
             i = 0
             while i < arg_rvs.len
-              if region.reg_has_origin(arg_rvs[i])
+              if self.reg_may_reference_scoped(arg_rvs[i])
                 self.reg_check_gc_escape(arg_rvs[i], e.line, "#{ae.decl.name}.new")
               end
               i += 1
@@ -7848,12 +8477,19 @@ class TypeChecker
           return region.reg_empty()
         end
       end
-      if self.reg_ty_has_ref(rty)
+      if self.reg_ty_tracks_regval(rty)
         out = region.reg_empty()
+        has_out = false
         i = 0
         while i < arg_rvs.len
-          if region.reg_has_origin(arg_rvs[i])
-            out = region.reg_join(out, region.reg_keep_ref_only(arg_rvs[i]))
+          if region.reg_has_ref_info(arg_rvs[i])
+            cand = region.reg_keep_ref_only(arg_rvs[i])
+            if !has_out
+              out = cand
+              has_out = true
+            else
+              out = region.reg_join(out, cand)
+            end
           end
           i += 1
         end
@@ -7874,7 +8510,7 @@ class TypeChecker
         if tmod >= 0
           if e.aux == "mod_global"
             mgt = e.inferred_ty
-            if mgt != nil and mgt.kind == TypeKind.fn_t
+            if mgt != nil and self.reg_ty_is_fn_like(mgt)
               gf = region.reg_empty()
               gf.fn_gc_mask = @reg_global_fn_gc_mask
               gf.fn_ret_mask = @reg_any_fnptr_ret_mask
@@ -8045,7 +8681,9 @@ class TypeChecker
         if rty.kind == TypeKind.array_t
           if e.text == "push" and e.args.len == 1
             prv = self.reg_check_expr(e.args[0])
-            self.reg_check_gc_escape(prv, e.line, "Array.push")
+            if self.reg_may_reference_scoped(prv)
+              self.reg_check_gc_escape(prv, e.line, "Array.push")
+            end
             return region.reg_empty()
           end
           i: Usize = 0
@@ -8090,7 +8728,7 @@ class TypeChecker
               el_rv = region.reg_empty()
               if rty.kind == TypeKind.slice_t
                 el_rv = self.reg_load_through_ptr(rval, et)
-              elsif rty.kind == TypeKind.static_array_t and self.reg_ty_has_ref(et)
+              elsif rty.kind == TypeKind.static_array_t and self.reg_ty_tracks_regval(et)
                 el_rv = region.reg_keep_ref_only(rval)
               end
               pnames = Array[String].new()
@@ -8118,22 +8756,29 @@ class TypeChecker
             return region.reg_empty()
           end
           if fty != nil
-            if fty.kind == TypeKind.fn_t
-              fr = region.reg_empty()
-              fr.fn_gc_mask = @reg_any_fnptr_gc_mask
-              fr.fn_ret_mask = @reg_any_fnptr_ret_mask
-              fr.fn_store_any = @reg_any_fnptr_store_any
-              return fr
-            end
             if rty.kind == TypeKind.ptr_t
               return self.reg_load_through_ptr(rval, fty)
             end
             if rty.kind == TypeKind.named_t
               ae = self.find_agg_by_type(rty)
               if ae != nil and ae.decl.is_class
+                if self.reg_ty_has_nogc_fn(fty)
+                  fr = region.reg_empty()
+                  fr.fn_gc_mask = @reg_any_fnptr_gc_mask
+                  fr.fn_ret_mask = @reg_any_fnptr_ret_mask
+                  fr.fn_store_any = @reg_any_fnptr_store_any
+                  return fr
+                end
                 return region.reg_empty()
               end
-              if self.reg_ty_has_ref(fty)
+              if self.reg_ty_has_nogc_fn(fty) and !region.reg_has_fn_info(rval)
+                fr_v = region.reg_keep_ref_only(rval)
+                fr_v.fn_gc_mask |= @reg_any_fnptr_gc_mask
+                fr_v.fn_ret_mask |= @reg_any_fnptr_ret_mask
+                fr_v.fn_store_any = fr_v.fn_store_any or @reg_any_fnptr_store_any
+                return fr_v
+              end
+              if self.reg_ty_tracks_regval(fty)
                 return region.reg_keep_ref_only(rval)
               end
             end
@@ -8267,14 +8912,15 @@ class TypeChecker
       scrut_en = self.find_enum_by_type(st_ty)
     end
 
-    base = self.reg_snap_locals()
-    merged = self.reg_snap_locals()
+    base = self.reg_snap_all()
+    merged = self.reg_snap_all()
     any_surv = false
     out_rv = region.reg_empty()
+    has_out = false
 
     ai: Usize = 0
     while ai < e.arms.len
-      self.reg_restore_snaps(base)
+      self.reg_restore_all(base)
       arm = e.arms[ai]
       bind_tag: I32 = -1
       bind_names = Array[String].new()
@@ -8304,7 +8950,7 @@ class TypeChecker
           if bind_names[bi] != "_"
             pty = vd.payload[bi]
             brv = region.reg_empty()
-            if self.reg_ty_has_ref(pty) and region.reg_has_origin(scrut_rv)
+            if self.reg_ty_tracks_regval(pty) and region.reg_has_ref_info(scrut_rv)
               brv = region.reg_keep_ref_only(scrut_rv)
             end
             @reg_locals.push(region.RegLocal.new(bind_names[bi], pty, self.reg_cur_depth(), brv))
@@ -8328,7 +8974,12 @@ class TypeChecker
             if tc_expr_diverges(lex)
               arm_term = true
             else
-              out_rv = region.reg_join(out_rv, rv_a)
+              if !has_out
+                out_rv = rv_a
+                has_out = true
+              else
+                out_rv = region.reg_join(out_rv, rv_a)
+              end
             end
           end
         else
@@ -8337,27 +8988,23 @@ class TypeChecker
         si += 1
       end
 
-      if !arm_term
-        cur_end = self.reg_snap_locals()
-        i_m: Usize = 0
-        while i_m < merged.len and i_m < cur_end.len
-          if !any_surv
-            merged[i_m].val = cur_end[i_m].val
-          else
-            merged[i_m].val = region.reg_join(merged[i_m].val, cur_end[i_m].val)
-          end
-          i_m += 1
-        end
-        any_surv = true
-      end
       while @reg_locals.len > saved_l
         _ = @reg_locals.pop
+      end
+      if !arm_term
+        cur_end = self.reg_snap_all()
+        if !any_surv
+          merged = cur_end
+          any_surv = true
+        else
+          self.reg_merge_all_into(merged, cur_end)
+        end
       end
       ai += 1
     end
 
     if e.has_else
-      self.reg_restore_snaps(base)
+      self.reg_restore_all(base)
       el_term = false
       si: Usize = 0
       while si < e.else_body.len
@@ -8373,7 +9020,12 @@ class TypeChecker
             if tc_expr_diverges(lex)
               el_term = true
             else
-              out_rv = region.reg_join(out_rv, rv_e)
+              if !has_out
+                out_rv = rv_e
+                has_out = true
+              else
+                out_rv = region.reg_join(out_rv, rv_e)
+              end
             end
           end
         else
@@ -8382,35 +9034,31 @@ class TypeChecker
         si += 1
       end
       if !el_term
-        cur_end = self.reg_snap_locals()
-        i_m: Usize = 0
-        while i_m < merged.len and i_m < cur_end.len
-          if !any_surv
-            merged[i_m].val = cur_end[i_m].val
-          else
-            merged[i_m].val = region.reg_join(merged[i_m].val, cur_end[i_m].val)
-          end
-          i_m += 1
+        cur_end = self.reg_snap_all()
+        if !any_surv
+          merged = cur_end
+          any_surv = true
+        else
+          self.reg_merge_all_into(merged, cur_end)
         end
-        any_surv = true
       end
     else
       if !any_surv
         any_surv = true
       else
-        self.reg_restore_snaps(base)
-        self.reg_merge_snaps(merged)
-        merged = self.reg_snap_locals()
+        self.reg_restore_all(base)
+        self.reg_merge_all(merged)
+        merged = self.reg_snap_all()
       end
     end
 
     if any_surv
-      self.reg_restore_snaps(merged)
+      self.reg_restore_all(merged)
     else
-      self.reg_restore_snaps(base)
+      self.reg_restore_all(base)
     end
     m_ity = e.inferred_ty
-    if m_ity != nil and !self.reg_ty_has_ref(m_ity) and m_ity.kind != TypeKind.fn_t
+    if m_ity != nil and !self.reg_ty_tracks_regval(m_ity)
       return region.reg_empty()
     end
     out_rv
@@ -8435,11 +9083,18 @@ class TypeChecker
       end
       if is_static
         out = region.reg_empty()
+        has_out = false
         i: Usize = 0
         while i < e.args.len
           rv = self.reg_check_expr(e.args[i])
-          if region.reg_has_origin(rv)
-            out = region.reg_join(out, region.reg_keep_ref_only(rv))
+          if region.reg_has_ref_info(rv)
+            cand = region.reg_keep_ref_only(rv)
+            if !has_out
+              out = cand
+              has_out = true
+            else
+              out = region.reg_join(out, cand)
+            end
           end
           i += 1
         end
@@ -8448,7 +9103,7 @@ class TypeChecker
       i: Usize = 0
       while i < e.args.len
         rv = self.reg_check_expr(e.args[i])
-        if region.reg_has_origin(rv)
+        if self.reg_may_reference_scoped(rv)
           self.reg_check_gc_escape(rv, e.line, "array literal")
         end
         i += 1
@@ -8456,12 +9111,19 @@ class TypeChecker
       return region.reg_empty()
     when .struct_lit
       out = region.reg_empty()
+      has_out = false
       i: Usize = 0
       while i < e.args.len
         rv = self.reg_check_expr(e.args[i])
         aty = e.args[i].inferred_ty
-        if (aty == nil or self.reg_ty_has_ref(aty)) and region.reg_has_origin(rv)
-          out = region.reg_join(out, region.reg_keep_ref_only(rv))
+        if (aty == nil or self.reg_ty_tracks_regval(aty)) and region.reg_has_ref_info(rv)
+          cand = region.reg_keep_ref_only(rv)
+          if !has_out
+            out = cand
+            has_out = true
+          else
+            out = region.reg_join(out, cand)
+          end
         end
         out.fn_gc_mask |= rv.fn_gc_mask
         out.fn_ret_mask |= rv.fn_ret_mask
@@ -8469,7 +9131,7 @@ class TypeChecker
         i += 1
       end
       sl_ity = e.inferred_ty
-      if sl_ity != nil and !self.reg_ty_has_ref(sl_ity) and sl_ity.kind != TypeKind.fn_t
+      if sl_ity != nil and !self.reg_ty_tracks_regval(sl_ity)
         return region.reg_empty()
       end
       return out
@@ -8479,7 +9141,7 @@ class TypeChecker
         return region.reg_clone(@reg_locals[idx.to_usize].val)
       end
       id_ity = e.inferred_ty
-      if id_ity != nil and id_ity.kind == TypeKind.fn_t
+      if id_ity != nil and self.reg_ty_is_fn_like(id_ity)
         grv = region.reg_empty()
         grv.fn_gc_mask = @reg_global_fn_gc_mask
         grv.fn_ret_mask = @reg_any_fnptr_ret_mask
@@ -8495,14 +9157,14 @@ class TypeChecker
         if sidx >= 0 and fidx >= 0
           srv = @reg_locals[sidx.to_usize].val
           fty = ca.decl.fields[fidx.to_usize].ty
-          if fty.kind == TypeKind.fn_t
-            frv = region.reg_empty()
-            frv.fn_gc_mask = @reg_any_fnptr_gc_mask
-            frv.fn_ret_mask = @reg_any_fnptr_ret_mask
-            frv.fn_store_any = @reg_any_fnptr_store_any
+          if self.reg_ty_has_nogc_fn(fty) and !region.reg_has_fn_info(srv)
+            frv = region.reg_keep_ref_only(srv)
+            frv.fn_gc_mask |= @reg_any_fnptr_gc_mask
+            frv.fn_ret_mask |= @reg_any_fnptr_ret_mask
+            frv.fn_store_any = frv.fn_store_any or @reg_any_fnptr_store_any
             return frv
           end
-          if self.reg_ty_has_ref(fty)
+          if self.reg_ty_tracks_regval(fty)
             if @cur_is_mut
               return self.reg_load_through_ptr(srv, fty)
             end
@@ -8566,7 +9228,7 @@ class TypeChecker
         inn = e.inferred_ty
         if inn != nil and tt != nil
           if tt.kind == TypeKind.array_t
-            if inn.kind == TypeKind.fn_t
+            if self.reg_ty_has_nogc_fn(inn)
               fr = region.reg_empty()
               fr.fn_gc_mask = @reg_any_fnptr_gc_mask
               fr.fn_ret_mask = @reg_any_fnptr_ret_mask
@@ -8576,7 +9238,14 @@ class TypeChecker
             return region.reg_empty()
           end
           if tt.kind == TypeKind.static_array_t
-            if self.reg_ty_has_ref(inn)
+            if self.reg_ty_has_nogc_fn(inn) and !region.reg_has_fn_info(trv)
+              fr_s = region.reg_keep_ref_only(trv)
+              fr_s.fn_gc_mask |= @reg_any_fnptr_gc_mask
+              fr_s.fn_ret_mask |= @reg_any_fnptr_ret_mask
+              fr_s.fn_store_any = fr_s.fn_store_any or @reg_any_fnptr_store_any
+              return fr_s
+            end
+            if self.reg_ty_tracks_regval(inn)
               return region.reg_keep_ref_only(trv)
             end
             return region.reg_empty()
@@ -8631,7 +9300,7 @@ class TypeChecker
           lrv = self.reg_check_expr(l)
           rrv = self.reg_check_expr(r)
           c_ity = e.inferred_ty
-          if c_ity != nil and !self.reg_ty_has_ref(c_ity) and c_ity.kind != TypeKind.fn_t
+          if c_ity != nil and !self.reg_ty_tracks_regval(c_ity)
             return region.reg_empty()
           end
           return region.reg_join(lrv, rrv)
@@ -8702,10 +9371,10 @@ class TypeChecker
             if ok_tag >= 0 and err_tag >= 0
               err_v = en.decl.variants[err_tag.to_usize]
               ok_v = en.decl.variants[ok_tag.to_usize]
-              if err_v.payload.len == 1 and self.reg_ty_has_ref(err_v.payload[0])
+              if err_v.payload.len == 1 and self.reg_ty_tracks_regval(err_v.payload[0])
                 self.reg_check_return_val(vrv, @cur_ret, e.line, true)
               end
-              if ok_v.payload.len == 1 and self.reg_ty_has_ref(ok_v.payload[0])
+              if ok_v.payload.len == 1 and self.reg_ty_tracks_regval(ok_v.payload[0])
                 return region.reg_keep_ref_only(vrv)
               end
               return region.reg_empty()
@@ -8713,7 +9382,7 @@ class TypeChecker
           end
         end
         tr_ity = e.inferred_ty
-        if tr_ity != nil and self.reg_ty_has_ref(tr_ity)
+        if tr_ity != nil and self.reg_ty_tracks_regval(tr_ity)
           return region.reg_keep_ref_only(vrv)
         end
       end
@@ -8728,37 +9397,43 @@ class TypeChecker
     @reg_loop_stack.push(lctx)
     iter: Usize = 0
     while iter < 64
-      before = self.reg_snap_locals()
+      before = self.reg_snap_all()
       lctx.has_next = false
       lctx.next_snaps = Array[region.RegLocalSnap].new()
+      lctx.next_yield_snaps = Array[Array[region.RegLocalSnap]].new()
       _ = self.reg_check_expr(cond)
       _ = self.reg_check_stmt_list(body)
       if lctx.has_next
         self.reg_merge_snaps(lctx.next_snaps)
+        self.reg_merge_yield_snaps(lctx.next_yield_snaps)
       end
-      self.reg_merge_snaps(before)
-      after = self.reg_snap_locals()
-      if self.reg_snaps_eql(before, after)
+      self.reg_merge_all(before)
+      after = self.reg_snap_all()
+      if self.reg_all_eql(before, after)
         break
       end
       iter += 1
     end
     if save_emit
       @reg_emit_errs = true
-      keep = self.reg_snap_locals()
+      keep = self.reg_snap_all()
       lctx.has_next = false
       lctx.next_snaps = Array[region.RegLocalSnap].new()
+      lctx.next_yield_snaps = Array[Array[region.RegLocalSnap]].new()
       lctx.has_break = false
       lctx.break_snaps = Array[region.RegLocalSnap].new()
+      lctx.break_yield_snaps = Array[Array[region.RegLocalSnap]].new()
       _ = self.reg_check_expr(cond)
       _ = self.reg_check_stmt_list(body)
       if lctx.has_next
         self.reg_merge_snaps(lctx.next_snaps)
+        self.reg_merge_yield_snaps(lctx.next_yield_snaps)
       end
-      self.reg_merge_snaps(keep)
+      self.reg_merge_all(keep)
     end
     if lctx.has_break
       self.reg_merge_snaps(lctx.break_snaps)
+      self.reg_merge_yield_snaps(lctx.break_yield_snaps)
     end
     _ = @reg_loop_stack.pop
     @reg_emit_errs = save_emit
@@ -8771,9 +9446,10 @@ class TypeChecker
     @reg_loop_stack.push(lctx)
     iter: Usize = 0
     while iter < 64
-      before = self.reg_snap_locals()
+      before = self.reg_snap_all()
       lctx.has_next = false
       lctx.next_snaps = Array[region.RegLocalSnap].new()
+      lctx.next_yield_snaps = Array[Array[region.RegLocalSnap]].new()
       sl = @reg_locals.len
       pi: Usize = 0
       while pi < pnames.len and pi < ptys.len and pi < prvs.len
@@ -8786,21 +9462,24 @@ class TypeChecker
       end
       if lctx.has_next
         self.reg_merge_snaps(lctx.next_snaps)
+        self.reg_merge_yield_snaps(lctx.next_yield_snaps)
       end
-      self.reg_merge_snaps(before)
-      after = self.reg_snap_locals()
-      if self.reg_snaps_eql(before, after)
+      self.reg_merge_all(before)
+      after = self.reg_snap_all()
+      if self.reg_all_eql(before, after)
         break
       end
       iter += 1
     end
     if save_emit
       @reg_emit_errs = true
-      keep = self.reg_snap_locals()
+      keep = self.reg_snap_all()
       lctx.has_next = false
       lctx.next_snaps = Array[region.RegLocalSnap].new()
+      lctx.next_yield_snaps = Array[Array[region.RegLocalSnap]].new()
       lctx.has_break = false
       lctx.break_snaps = Array[region.RegLocalSnap].new()
+      lctx.break_yield_snaps = Array[Array[region.RegLocalSnap]].new()
       sl = @reg_locals.len
       pi: Usize = 0
       while pi < pnames.len and pi < ptys.len and pi < prvs.len
@@ -8813,45 +9492,59 @@ class TypeChecker
       end
       if lctx.has_next
         self.reg_merge_snaps(lctx.next_snaps)
+        self.reg_merge_yield_snaps(lctx.next_yield_snaps)
       end
-      self.reg_merge_snaps(keep)
+      self.reg_merge_all(keep)
     end
     if lctx.has_break
       self.reg_merge_snaps(lctx.break_snaps)
+      self.reg_merge_yield_snaps(lctx.break_yield_snaps)
     end
     _ = @reg_loop_stack.pop
     @reg_emit_errs = save_emit
   end
 
-  def reg_check_if_stmt(st: Stmt) -> Bool
+  def reg_check_if_stmt_ret(st: Stmt, implicit_ret: Bool, ret_ty: TypeRef) -> Bool
     cond = st.expr
     if cond != nil
+      tcond = self.try_eval_target_cond(cond)
+      if tcond == 1
+        _ = self.reg_check_expr(cond)
+        return self.reg_check_stmt_list_impl(st.then_body, implicit_ret, ret_ty)
+      elsif tcond == 0
+        _ = self.reg_check_expr(cond)
+        return self.reg_check_stmt_list_impl(st.else_body, implicit_ret, ret_ty)
+      end
       _ = self.reg_check_expr(cond)
     end
-    base = self.reg_snap_locals()
-    then_term = self.reg_check_stmt_list(st.then_body)
-    then_end = self.reg_snap_locals()
+    base = self.reg_snap_all()
+    then_term = self.reg_check_stmt_list_impl(st.then_body, implicit_ret, ret_ty)
+    then_end = self.reg_snap_all()
 
-    self.reg_restore_snaps(base)
+    self.reg_restore_all(base)
     else_term = false
     if st.else_body.len > 0
-      else_term = self.reg_check_stmt_list(st.else_body)
+      else_term = self.reg_check_stmt_list_impl(st.else_body, implicit_ret, ret_ty)
     end
-    else_end = self.reg_snap_locals()
+    else_end = self.reg_snap_all()
 
     if then_term and else_term
-      self.reg_restore_snaps(base)
+      self.reg_restore_all(base)
       return true
     elsif then_term
-      self.reg_restore_snaps(else_end)
+      self.reg_restore_all(else_end)
       return false
     elsif else_term
-      self.reg_restore_snaps(then_end)
+      self.reg_restore_all(then_end)
       return false
     end
-    self.reg_restore_snaps(then_end)
-    self.reg_merge_snaps(else_end)
+    self.reg_restore_all(then_end)
+    self.reg_merge_all(else_end)
     false
+  end
+
+  def reg_check_if_stmt(st: Stmt) -> Bool
+    self.reg_check_if_stmt_ret(st, false, ast.type_simple(TypeKind.void_t))
   end
 
   def reg_check_stmt(st: Stmt) -> Bool
@@ -8871,8 +9564,10 @@ class TypeChecker
             self.reg_err(st.line, "value allocated in arena '#{rv.local_name}' cannot outlive its 'with_arena' block via '#{st.name}'")
           elsif rv.is_arena and rlv.decl_depth == 0 and rv.local_depth > 0
             self.reg_err(st.line, "'Arena' handle '#{rv.local_name}' cannot outlive its 'with_arena' block via '#{st.name}'")
+          elsif self.reg_val_slot_depth(rv) > rlv.decl_depth
+            self.reg_err(st.line, "pointer or slice referencing stack storage cannot outlive its 'with_arena' block via '#{st.name}'")
           else
-            if vty.kind == TypeKind.fn_t or self.reg_ty_has_ref(vty)
+            if self.reg_ty_tracks_regval(vty)
               rlv.val = region.reg_clone(rv)
             else
               rlv.val = region.reg_empty()
@@ -8882,10 +9577,10 @@ class TypeChecker
         end
         gv = self.find_global(st.name)
         if gv != nil
-          if region.reg_has_origin(rv)
+          if self.reg_may_reference_scoped(rv)
             self.reg_check_gc_escape(rv, st.line, "global '#{st.name}'")
           end
-          if gv.ty.kind == TypeKind.fn_t
+          if self.reg_ty_is_fn_like(gv.ty)
             if (rv.fn_gc_mask & ~@reg_global_fn_gc_mask) != 0
               @reg_global_fn_gc_mask |= rv.fn_gc_mask
               @reg_changed = true
@@ -8898,7 +9593,7 @@ class TypeChecker
           return false
         end
         store_rv = region.reg_empty()
-        if vty.kind == TypeKind.fn_t or self.reg_ty_has_ref(vty)
+        if self.reg_ty_tracks_regval(vty)
           store_rv = region.reg_clone(rv)
         end
         @reg_locals.push(region.RegLocal.new(st.name, vty, self.reg_cur_depth(), store_rv))
@@ -8912,7 +9607,7 @@ class TypeChecker
         ae = @cur_agg
         if ae != nil
           if ae.decl.is_class
-            if region.reg_has_origin(rv)
+            if self.reg_may_reference_scoped(rv)
               self.reg_check_gc_escape(rv, st.line, "GC class field '@#{st.name}'")
             end
           else
@@ -8935,12 +9630,18 @@ class TypeChecker
             rv_mg = self.reg_check_expr(ex)
             mgv = self.find_global_in_mod(tmod, st.name)
             if mgv != nil
-              if region.reg_has_origin(rv_mg)
+              if self.reg_may_reference_scoped(rv_mg)
                 self.reg_check_gc_escape(rv_mg, st.line, "module global '#{tgt.text}.#{st.name}'")
               end
-              if mgv.ty.kind == TypeKind.fn_t and (rv_mg.fn_gc_mask & ~@reg_global_fn_gc_mask) != 0
-                @reg_global_fn_gc_mask |= rv_mg.fn_gc_mask
-                @reg_changed = true
+              if self.reg_ty_is_fn_like(mgv.ty)
+                if (rv_mg.fn_gc_mask & ~@reg_global_fn_gc_mask) != 0
+                  @reg_global_fn_gc_mask |= rv_mg.fn_gc_mask
+                  @reg_changed = true
+                end
+                if rv_mg.fn_store_any and !@reg_global_fn_store_any
+                  @reg_global_fn_store_any = true
+                  @reg_changed = true
+                end
               end
             end
             return false
@@ -8950,10 +9651,19 @@ class TypeChecker
         vrv = self.reg_check_expr(ex)
         tt = tgt.inferred_ty
         if tt != nil
+          agg_ty_f: TypeRef? = nil
           if tt.kind == TypeKind.named_t
-            ae = self.find_agg_by_type(tt)
+            agg_ty_f = tt
+          elsif tt.kind == TypeKind.ptr_t
+            pinn_f = tt.inner
+            if pinn_f != nil and pinn_f.kind == TypeKind.named_t
+              agg_ty_f = pinn_f
+            end
+          end
+          if agg_ty_f != nil
+            ae = self.find_agg_by_type(agg_ty_f)
             if ae != nil and ae.decl.is_class
-              if region.reg_has_origin(vrv)
+              if self.reg_may_reference_scoped(vrv)
                 self.reg_check_gc_escape(vrv, st.line, "GC class field '#{st.name}'")
               end
               return false
@@ -9003,7 +9713,7 @@ class TypeChecker
             end
           end
           if tt.kind == TypeKind.array_t
-            if region.reg_has_origin(vrv)
+            if self.reg_may_reference_scoped(vrv)
               self.reg_check_gc_escape(vrv, st.line, "Array element assignment")
             end
             return false
@@ -9052,7 +9762,7 @@ class TypeChecker
               elem_ty = it.inner ?? elem_ty
               if it.kind == TypeKind.slice_t
                 el_rv = self.reg_load_through_ptr(irv, elem_ty)
-              elsif it.kind == TypeKind.static_array_t and self.reg_ty_has_ref(elem_ty)
+              elsif it.kind == TypeKind.static_array_t and self.reg_ty_tracks_regval(elem_ty)
                 el_rv = region.reg_keep_ref_only(irv)
               end
             elsif it.kind == TypeKind.string_t
@@ -9112,8 +9822,12 @@ class TypeChecker
         saved_l = @reg_locals
         saved_rbd = @reg_ret_base_depth
         saved_rm = @reg_cur_ret_mask
+        saved_cr = @cur_ret
+        saved_cm = @cur_mod_id
         saved_agg = @cur_agg
         saved_mut = @cur_is_mut
+        saved_sn = @subst_names
+        saved_sv = @subst_vals
         saved_prsm = @reg_param_ref_stored_mask
         saved_psvals = @reg_cur_param_stored_vals
         saved_pmpd = @reg_param_min_pointee_depth
@@ -9124,8 +9838,12 @@ class TypeChecker
         @reg_locals = ay.caller_locals
         @reg_ret_base_depth = ay.caller_ret_base_depth
         @reg_cur_ret_mask = ay.caller_ret_mask
+        @cur_ret = ay.caller_ret
+        @cur_mod_id = ay.caller_mod
         @cur_agg = ay.caller_agg
         @cur_is_mut = ay.caller_is_mut
+        @subst_names = ay.caller_sn
+        @subst_vals = ay.caller_sv
         @reg_param_ref_stored_mask = ay.caller_param_stored_mask
         @reg_cur_param_stored_vals = ay.caller_param_stored_vals
         @reg_param_min_pointee_depth = ay.caller_param_min_pdepth
@@ -9152,8 +9870,12 @@ class TypeChecker
         @reg_locals = saved_l
         @reg_ret_base_depth = saved_rbd
         @reg_cur_ret_mask = saved_rm
+        @cur_ret = saved_cr
+        @cur_mod_id = saved_cm
         @cur_agg = saved_agg
         @cur_is_mut = saved_mut
+        @subst_names = saved_sn
+        @subst_vals = saved_sv
         @reg_param_ref_stored_mask = saved_prsm
         @reg_cur_param_stored_vals = saved_psvals
         @reg_param_min_pointee_depth = saved_pmpd
@@ -9168,6 +9890,7 @@ class TypeChecker
         ctx = @reg_loop_stack[@reg_loop_stack.len - 1]
         sn = self.reg_snap_loop_locals(ctx.base_len)
         self.reg_merge_snap_into(ctx.break_snaps, sn)
+        self.reg_merge_yield_snaps_into(ctx.break_yield_snaps)
         ctx.has_break = true
       end
       return true
@@ -9177,6 +9900,7 @@ class TypeChecker
         ctx = @reg_loop_stack[@reg_loop_stack.len - 1]
         sn = self.reg_snap_loop_locals(ctx.base_len)
         self.reg_merge_snap_into(ctx.next_snaps, sn)
+        self.reg_merge_yield_snaps_into(ctx.next_yield_snaps)
         ctx.has_next = true
       end
       return true
@@ -9187,6 +9911,7 @@ class TypeChecker
         rv = self.reg_check_expr(ex)
         self.reg_check_return_val(rv, @cur_ret, st.line, false)
       end
+      self.reg_record_yield_caller_ret()
       return true
 
     when .expr_s
@@ -9201,10 +9926,28 @@ class TypeChecker
     end
   end
 
-  def reg_check_stmt_list(stmts: Array[Stmt]) -> Bool
+  def reg_check_stmt_list_impl(stmts: Array[Stmt], implicit_ret: Bool, ret_ty: TypeRef) -> Bool
+    need_ret = implicit_ret and (ret_ty.kind != TypeKind.void_t)
     i: Usize = 0
     while i < stmts.len
-      if self.reg_check_stmt(stmts[i])
+      is_last = (i + 1 == stmts.len)
+      st = stmts[i]
+      if is_last and need_ret
+        if st.kind == StmtKind.expr_s and st.expr != nil
+          lex = st.expr
+          if lex != nil
+            rv = self.reg_check_expr(lex)
+            if !tc_expr_diverges(lex)
+              self.reg_check_return_val(rv, ret_ty, st.line, false)
+              self.reg_record_yield_caller_ret()
+            end
+          end
+          return true
+        elsif st.kind == StmtKind.if_s and st.else_body.len > 0
+          return self.reg_check_if_stmt_ret(st, true, ret_ty)
+        end
+      end
+      if self.reg_check_stmt(st)
         return true
       end
       i += 1
@@ -9212,27 +9955,12 @@ class TypeChecker
     false
   end
 
+  def reg_check_stmt_list(stmts: Array[Stmt]) -> Bool
+    self.reg_check_stmt_list_impl(stmts, false, ast.type_simple(TypeKind.void_t))
+  end
+
   def reg_check_fn_stmts_tail(stmts: Array[Stmt], ret_ty: TypeRef) -> Void
-    need_ret = (ret_ty.kind != TypeKind.void_t)
-    i: Usize = 0
-    while i < stmts.len
-      is_last = (i + 1 == stmts.len)
-      st = stmts[i]
-      if is_last and need_ret and st.kind == StmtKind.expr_s and st.expr != nil
-        lex = st.expr
-        if lex != nil
-          rv = self.reg_check_expr(lex)
-          if !tc_expr_diverges(lex)
-            self.reg_check_return_val(rv, ret_ty, st.line, false)
-          end
-        end
-        return
-      end
-      if self.reg_check_stmt(st)
-        return
-      end
-      i += 1
-    end
+    _ = self.reg_check_stmt_list_impl(stmts, true, ret_ty)
   end
 
   def reg_check_fn_body(fe: TcFn, fd: FnDecl, owner_agg: TcAgg?) -> Bool
@@ -9263,6 +9991,22 @@ class TypeChecker
 
     param_off: Usize = 0
     if owner_agg != nil
+      param_off = 1
+    end
+
+    saved_reg_def_agg = @cur_agg
+    @cur_agg = nil
+    i_def: Usize = 0
+    while i_def < fd.params.len
+      dv = fd.params[i_def].default_val
+      if dv != nil
+        _ = self.reg_check_expr(dv)
+      end
+      i_def += 1
+    end
+    @cur_agg = saved_reg_def_agg
+
+    if owner_agg != nil
       self_ty = ast.type_named_mod(owner_agg.decl.name, owner_agg.owner_mod)
       if !owner_agg.decl.is_class and fd.is_mut
         self_ty = ast.type_ptr(self_ty)
@@ -9272,7 +10016,6 @@ class TypeChecker
         srv = region.reg_from_param(0, false)
       end
       @reg_locals.push(region.RegLocal.new("self", self_ty, 0, srv))
-      param_off = 1
     end
 
     i: Usize = 0
@@ -9284,7 +10027,8 @@ class TypeChecker
         prv = region.reg_empty()
         if self.reg_ty_has_ref(pty)
           prv = region.reg_from_param(pidx, pty.kind == TypeKind.arena_t)
-        elsif pty.kind == TypeKind.fn_t and pty.fn_nogc
+        end
+        if self.reg_ty_has_nogc_fn(pty)
           prv.fn_gc_mask = @reg_any_fnptr_gc_mask
           prv.fn_ret_mask = @reg_any_fnptr_ret_mask
           prv.fn_store_any = @reg_any_fnptr_store_any
@@ -9298,10 +10042,6 @@ class TypeChecker
           elsif @reg_locals.len > 0
             self.reg_store_into(@reg_locals[0].val, prv, pty, fd.line, "@#{p.name}")
           end
-        end
-        dv = p.default_val
-        if dv != nil
-          _ = self.reg_check_expr(dv)
         end
       end
       i += 1
@@ -9405,10 +10145,10 @@ class TypeChecker
         if iex != nil
           rv = self.reg_check_expr(iex)
           if gv != nil
-            if region.reg_has_origin(rv)
+            if self.reg_may_reference_scoped(rv)
               self.reg_check_gc_escape(rv, gd.line, "global '#{gd.name}'")
             end
-            if gv.ty.kind == TypeKind.fn_t
+            if self.reg_ty_is_fn_like(gv.ty)
               if (rv.fn_gc_mask & ~@reg_global_fn_gc_mask) != 0
                 @reg_global_fn_gc_mask |= rv.fn_gc_mask
                 @reg_changed = true

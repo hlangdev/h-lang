@@ -1,4 +1,4 @@
-# H Synthetic Benchmarks (`0.4.0` Pre-Release Snapshot)
+# H Synthetic Benchmarks (`0.4.0`)
 
 > **Disclaimer:** These are **synthetic microbenchmarks**, not real-world applications. They are published only to give a rough, reproducible picture of where the **H** compiler (`hlc`) sits on compute, parsing, compression, hashing, multi-threaded execution, heap allocation, and compile throughput compared to other compiled and JIT-compiled languages. Numbers come from one Linux `x86_64` machine and one toolchain snapshot; results will differ across CPUs, OSes, compiler versions, flags, and real application workloads.
 
@@ -31,7 +31,7 @@ The full cross-language source code and harness live in [`buntatoes/hbench`](htt
 | **V** | `v -prod` | `V 0.5.3` |
 | **Go** | `go build` | `go 1.27.4` |
 | **C#** | `csc.dll -optimize+` / `dotnet` | `.NET 10.0.114` |
-| **H** | `hlc -O3` | `0.4.0` pre-release snapshot (measured on `testing` just prior to `hlc 0.4.0` banner bump; identical codegen/runtime) |
+| **H** | `hlc -O3` | `hlc 0.4.0` (measured on the installed `0.4.0` build; comparison languages verified at identical versions above) |
 
 ---
 
@@ -41,55 +41,55 @@ All values are medians in **milliseconds (ms)** across all 10 timed samples from
 
 | Benchmark | C (`gcc`) | C3 (`c3c`) | Rust (`rustc`) | D (`ldc2`) | V (`v -prod`) | Go (`go`) | C# (`.NET`) | **H (`hlc`)** |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `01_sieve` | 68.37 ms | 73.97 ms | 66.57 ms | 67.82 ms | 68.29 ms | 110.96 ms | 119.52 ms | **68.19 ms** |
-| `02_nbody` | 745.28 ms | 742.28 ms | 874.31 ms | 742.52 ms | 1852.58 ms | 1872.39 ms | 1020.42 ms | **738.52 ms** |
-| `03_matmul` | 17.26 ms | 19.50 ms | 18.25 ms | 19.06 ms | 18.73 ms | 55.74 ms | 55.30 ms | **18.96 ms** |
-| `04_mandelbrot` | 767.13 ms | 816.04 ms | 815.92 ms | 819.71 ms | 768.11 ms | 757.09 ms | 834.41 ms | **818.22 ms** |
-| `05_quicksort` | 91.29 ms | 90.47 ms | 93.19 ms | 89.50 ms | 91.87 ms | 95.04 ms | 147.77 ms | **89.99 ms** |
-| `06_sha256` | 292.70 ms | 617.68 ms | 311.42 ms | 325.87 ms | 292.13 ms | 330.81 ms | 395.27 ms | **329.69 ms** |
-| `07_hashmap` | 144.11 ms | 146.32 ms | 155.13 ms | 146.23 ms | 150.18 ms | 174.99 ms | 182.25 ms | **147.00 ms** |
-| `08_binary_trees` | 181.06 ms | 258.63 ms | 256.30 ms | 287.75 ms | 115.91 ms | 238.82 ms | 167.11 ms | **137.90 ms** |
-| `09_json_parse` | 11.25 ms | 11.17 ms | 11.16 ms | 11.29 ms | 11.58 ms | 13.96 ms | 104.16 ms | **11.83 ms** |
-| `10_dijkstra` | 85.28 ms | 72.39 ms | 83.02 ms | 85.97 ms | 199.19 ms | 102.43 ms | 132.59 ms | **79.19 ms** |
-| `11_fft` | 78.56 ms | 69.63 ms | 70.89 ms | 69.87 ms | 86.42 ms | 85.83 ms | 91.48 ms | **70.93 ms** |
-| `12_raytrace` | 15.28 ms | 21.39 ms | 14.97 ms | 20.51 ms | 22.65 ms | 19.88 ms | 196.70 ms | **14.86 ms** |
-| `13_lz77` | 45.12 ms | 54.25 ms | 42.08 ms | 40.91 ms | 58.54 ms | 55.17 ms | 86.31 ms | **42.97 ms** |
-| `14_blake3` | 130.51 ms | 239.84 ms | 151.35 ms | 143.27 ms | 130.38 ms | 378.90 ms | 1258.17 ms | **139.44 ms** |
-| `15_regex_nfa` | 377.68 ms | 283.79 ms | 373.13 ms | 248.20 ms | 377.15 ms | 431.87 ms | 428.09 ms | **293.88 ms** |
-| `16_mt_mandelbrot` | 205.66 ms | 217.50 ms | 219.82 ms | 221.20 ms | 208.72 ms | 212.64 ms | 240.76 ms | **220.35 ms** |
-| `17_mt_matmul` | 20.14 ms | 18.23 ms | 18.67 ms | 20.94 ms | 23.25 ms | 32.24 ms | 81.44 ms | **20.07 ms** |
-| `18_mt_raytrace` | 72.61 ms | 87.97 ms | 67.33 ms | 82.40 ms | 99.48 ms | 90.62 ms | 275.47 ms | **66.00 ms** |
-| `19_mt_blake3` | 21.88 ms | 41.04 ms | 27.95 ms | 26.48 ms | 23.33 ms | 63.64 ms | 212.65 ms | **24.04 ms** |
-| `20_mt_binary_trees` | 65.02 ms | 79.25 ms | 74.08 ms | 3018.95 ms | 284.25 ms | 105.39 ms | 361.81 ms | **76.33 ms** |
+| `01_sieve` | 68.37 ms | 73.97 ms | 66.57 ms | 67.82 ms | 68.29 ms | 110.96 ms | 119.52 ms | **68.70 ms** |
+| `02_nbody` | 745.28 ms | 742.28 ms | 874.31 ms | 742.52 ms | 1852.58 ms | 1872.39 ms | 1020.42 ms | **756.76 ms** |
+| `03_matmul` | 17.26 ms | 19.50 ms | 18.25 ms | 19.06 ms | 18.73 ms | 55.74 ms | 55.30 ms | **19.13 ms** |
+| `04_mandelbrot` | 767.13 ms | 816.04 ms | 815.92 ms | 819.71 ms | 768.11 ms | 757.09 ms | 834.41 ms | **823.47 ms** |
+| `05_quicksort` | 91.29 ms | 90.47 ms | 93.19 ms | 89.50 ms | 91.87 ms | 95.04 ms | 147.77 ms | **91.58 ms** |
+| `06_sha256` | 292.70 ms | 617.68 ms | 311.42 ms | 325.87 ms | 292.13 ms | 330.81 ms | 395.27 ms | **335.36 ms** |
+| `07_hashmap` | 144.11 ms | 146.32 ms | 155.13 ms | 146.23 ms | 150.18 ms | 174.99 ms | 182.25 ms | **152.44 ms** |
+| `08_binary_trees` | 181.06 ms | 258.63 ms | 256.30 ms | 287.75 ms | 115.91 ms | 238.82 ms | 167.11 ms | **141.21 ms** |
+| `09_json_parse` | 11.25 ms | 11.17 ms | 11.16 ms | 11.29 ms | 11.58 ms | 13.96 ms | 104.16 ms | **11.94 ms** |
+| `10_dijkstra` | 85.28 ms | 72.39 ms | 83.02 ms | 85.97 ms | 199.19 ms | 102.43 ms | 132.59 ms | **84.82 ms** |
+| `11_fft` | 78.56 ms | 69.63 ms | 70.89 ms | 69.87 ms | 86.42 ms | 85.83 ms | 91.48 ms | **71.31 ms** |
+| `12_raytrace` | 15.28 ms | 21.39 ms | 14.97 ms | 20.51 ms | 22.65 ms | 19.88 ms | 196.70 ms | **14.97 ms** |
+| `13_lz77` | 45.12 ms | 54.25 ms | 42.08 ms | 40.91 ms | 58.54 ms | 55.17 ms | 86.31 ms | **43.82 ms** |
+| `14_blake3` | 130.51 ms | 239.84 ms | 151.35 ms | 143.27 ms | 130.38 ms | 378.90 ms | 1258.17 ms | **139.51 ms** |
+| `15_regex_nfa` | 377.68 ms | 283.79 ms | 373.13 ms | 248.20 ms | 377.15 ms | 431.87 ms | 428.09 ms | **294.97 ms** |
+| `16_mt_mandelbrot` | 205.66 ms | 217.50 ms | 219.82 ms | 221.20 ms | 208.72 ms | 212.64 ms | 240.76 ms | **219.73 ms** |
+| `17_mt_matmul` | 20.14 ms | 18.23 ms | 18.67 ms | 20.94 ms | 23.25 ms | 32.24 ms | 81.44 ms | **19.20 ms** |
+| `18_mt_raytrace` | 72.61 ms | 87.97 ms | 67.33 ms | 82.40 ms | 99.48 ms | 90.62 ms | 275.47 ms | **70.77 ms** |
+| `19_mt_blake3` | 21.88 ms | 41.04 ms | 27.95 ms | 26.48 ms | 23.33 ms | 63.64 ms | 212.65 ms | **25.25 ms** |
+| `20_mt_binary_trees` | 65.02 ms | 79.25 ms | 74.08 ms | 3018.95 ms | 284.25 ms | 105.39 ms | 361.81 ms | **74.14 ms** |
 
 ---
 
 ## H Stability Across Both Passes
 
-Per-pass medians (`Pass 1`, `Pass 2`) and full min–max range across all 10 samples for this `0.4.0` pre-release toolchain snapshot:
+Per-pass medians (`Pass 1`, `Pass 2`) and full min–max range across all 10 samples for `hlc 0.4.0`:
 
 | Benchmark | Pass 1 | Pass 2 | 10-Sample Median | Min – Max | Parity Checksum |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `01_sieve` | 69.56 ms | 67.08 ms | 68.19 ms | 66.61 – 74.80 ms | `RESULT=5761455:17422162` |
-| `02_nbody` | 740.77 ms | 735.55 ms | 738.52 ms | 733.61 – 744.28 ms | `RESULT=-169031665` |
-| `03_matmul` | 18.90 ms | 19.17 ms | 18.96 ms | 18.11 – 19.55 ms | `RESULT=26242188:15750000` |
-| `04_mandelbrot` | 820.62 ms | 818.01 ms | 818.22 ms | 816.75 – 821.80 ms | `RESULT=1594960:14681621457362101993` |
-| `05_quicksort` | 91.08 ms | 88.53 ms | 89.99 ms | 86.56 – 92.78 ms | `RESULT=1:19606741146561:9231308693830019223:18446737634249660920` |
-| `06_sha256` | 332.41 ms | 326.70 ms | 329.69 ms | 325.48 – 333.63 ms | `RESULT=52bc53846995fd9be5576e1806b9aa336ed6c8a7ca6dba6ee19ca791617d1a53` |
-| `07_hashmap` | 150.99 ms | 145.42 ms | 147.00 ms | 143.50 – 153.80 ms | `RESULT=1500000:1500000:5625008250000` |
-| `08_binary_trees` | 138.36 ms | 136.76 ms | 137.90 ms | 133.26 – 142.40 ms | `RESULT=262143:14592688:131071` |
-| `09_json_parse` | 11.69 ms | 11.96 ms | 11.83 ms | 11.35 – 12.46 ms | `RESULT=200000:3250000:4999950000:4999950000:66666` |
-| `10_dijkstra` | 79.40 ms | 75.34 ms | 79.19 ms | 75.00 – 83.24 ms | `RESULT=1301433947 4191` |
-| `11_fft` | 71.19 ms | 68.04 ms | 70.93 ms | 67.73 – 72.00 ms | `RESULT=3998720:789757` |
-| `12_raytrace` | 14.92 ms | 14.85 ms | 14.86 ms | 14.59 – 15.19 ms | `RESULT=9817260:12124669:15460613` |
-| `13_lz77` | 43.55 ms | 42.89 ms | 42.97 ms | 42.19 – 43.91 ms | `RESULT=1843973:6235489784869813101` |
-| `14_blake3` | 137.26 ms | 139.78 ms | 139.44 ms | 137.10 – 141.29 ms | `RESULT=4ec337e3aad2c0aaa15e0b62f2e7d10c41aba0c3a4fa48f439e41c686e797ca7` |
-| `15_regex_nfa` | 294.22 ms | 293.26 ms | 293.88 ms | 286.84 – 325.57 ms | `RESULT=99806:12534607399846086761` |
-| `16_mt_mandelbrot` | 220.50 ms | 219.91 ms | 220.35 ms | 219.48 – 221.64 ms | `RESULT=6380124:1738002543:16431120539883852268` |
-| `17_mt_matmul` | 20.96 ms | 19.78 ms | 20.07 ms | 17.09 – 24.00 ms | `RESULT=2000000:148533203` |
-| `18_mt_raytrace` | 71.94 ms | 64.85 ms | 66.00 ms | 64.04 – 74.50 ms | `RESULT=39265129:48494499:61838188` |
-| `19_mt_blake3` | 24.08 ms | 23.91 ms | 24.04 ms | 23.06 – 30.90 ms | `RESULT=7e55f4b606e0aa92765d4bddc23eedee246c3007f5f09ea69c06433f806f1d2c:4276244280556121230` |
-| `20_mt_binary_trees` | 82.08 ms | 71.17 ms | 76.33 ms | 66.22 – 87.52 ms | `RESULT=262143:29185376:131071` |
+| `01_sieve` | 69.41 ms | 68.04 ms | 68.70 ms | 67.65 – 72.64 ms | `RESULT=5761455:17422162` |
+| `02_nbody` | 756.70 ms | 756.83 ms | 756.76 ms | 755.46 – 759.14 ms | `RESULT=-169031665` |
+| `03_matmul` | 18.98 ms | 19.25 ms | 19.13 ms | 18.23 – 19.84 ms | `RESULT=26242188:15750000` |
+| `04_mandelbrot` | 824.24 ms | 823.22 ms | 823.47 ms | 822.82 – 824.82 ms | `RESULT=1594960:14681621457362101993` |
+| `05_quicksort` | 91.13 ms | 91.86 ms | 91.58 ms | 90.62 – 92.42 ms | `RESULT=1:19606741146561:9231308693830019223:18446737634249660920` |
+| `06_sha256` | 336.03 ms | 334.72 ms | 335.36 ms | 333.17 – 339.22 ms | `RESULT=52bc53846995fd9be5576e1806b9aa336ed6c8a7ca6dba6ee19ca791617d1a53` |
+| `07_hashmap` | 149.44 ms | 153.07 ms | 152.44 ms | 146.82 – 161.81 ms | `RESULT=1500000:1500000:5625008250000` |
+| `08_binary_trees` | 141.75 ms | 139.39 ms | 141.21 ms | 137.45 – 158.28 ms | `RESULT=262143:14592688:131071` |
+| `09_json_parse` | 11.93 ms | 11.96 ms | 11.94 ms | 11.49 – 12.59 ms | `RESULT=200000:3250000:4999950000:4999950000:66666` |
+| `10_dijkstra` | 85.75 ms | 83.90 ms | 84.82 ms | 78.60 – 88.94 ms | `RESULT=1301433947 4191` |
+| `11_fft` | 72.18 ms | 70.62 ms | 71.31 ms | 70.27 – 73.41 ms | `RESULT=3998720:789757` |
+| `12_raytrace` | 14.88 ms | 15.08 ms | 14.97 ms | 14.71 – 15.31 ms | `RESULT=9817260:12124669:15460613` |
+| `13_lz77` | 44.07 ms | 43.56 ms | 43.82 ms | 42.56 – 44.60 ms | `RESULT=1843973:6235489784869813101` |
+| `14_blake3` | 138.91 ms | 141.26 ms | 139.51 ms | 138.12 – 142.98 ms | `RESULT=4ec337e3aad2c0aaa15e0b62f2e7d10c41aba0c3a4fa48f439e41c686e797ca7` |
+| `15_regex_nfa` | 294.36 ms | 295.58 ms | 294.97 ms | 291.47 – 306.48 ms | `RESULT=99806:12534607399846086761` |
+| `16_mt_mandelbrot` | 219.36 ms | 220.77 ms | 219.73 ms | 218.32 – 222.80 ms | `RESULT=6380124:1738002543:16431120539883852268` |
+| `17_mt_matmul` | 19.21 ms | 19.20 ms | 19.20 ms | 18.17 – 22.52 ms | `RESULT=2000000:148533203` |
+| `18_mt_raytrace` | 70.55 ms | 71.42 ms | 70.77 ms | 64.22 – 80.42 ms | `RESULT=39265129:48494499:61838188` |
+| `19_mt_blake3` | 25.32 ms | 25.18 ms | 25.25 ms | 23.61 – 30.95 ms | `RESULT=7e55f4b606e0aa92765d4bddc23eedee246c3007f5f09ea69c06433f806f1d2c:4276244280556121230` |
+| `20_mt_binary_trees` | 80.17 ms | 73.78 ms | 74.14 ms | 66.34 – 86.59 ms | `RESULT=262143:29185376:131071` |
 
 ---
 
@@ -130,7 +130,7 @@ python3 scripts/run.py --langs c,c3,rs,d,v,go,cs,h --warmup 1 --runs 5
 
 ## Compile-Time Scaling (C, V, Go, Rust, and H)
 
-Recorded across 1 full ascending sweep (`--warmup 1 --runs 1`, `200` to `20,000` C-equivalent units scale: `10` to `1,000` units, `170`–`16,010` C LOC / `231`–`22,011` H LOC) on the same Linux `x86_64` machine (`AMD Ryzen 9 7950X 16-Core Processor`, Gen5 NVMe) with `gcc 16.2.1`, `clang 23.1.5`, `V 0.5.3`, `go 1.27.4`, `rustc 1.100.1`, and the pre-`0.4.0` `testing` `hlc` build (both LLVM with `check_regions` enabled and `--backend c`). Each unit generates one distinct 3-field `u64` struct, one 4-iteration branching bitwise function, and one call in `main` folded into a verified `RESULT=` checksum.
+Recorded across 1 full ascending sweep (`--warmup 1 --runs 1`, `200` to `20,000` C-equivalent units scale: `10` to `1,000` units, `170`–`16,010` C LOC / `231`–`22,011` H LOC) on the same Linux `x86_64` machine (`AMD Ryzen 9 7950X 16-Core Processor`, Gen5 NVMe) with `gcc 16.2.1`, `clang 23.1.5`, `V 0.5.3`, `go 1.27.4`, `rustc 1.100.1`, and `hlc 0.4.0` (both LLVM with `check_regions` enabled and `--backend c`). Each unit generates one distinct 3-field `u64` struct, one 4-iteration branching bitwise function, and one call in `main` folded into a verified `RESULT=` checksum.
 
 - **Fairness notes:** Every language seeds the accumulator from runtime `argc` / `os.Args` / `hl_argc()` so `-O3` cannot constant-fold the call chain away. Go's stdlib (`fmt`/`os`/runtime) was pre-warmed once before timing (matching precompiled `libc`, `libstd.rlib`, and H's runtime), while a unique per-run source comment forced a full recompile of the benchmark file each iteration. V was run with `-nocache` to avoid reusing cached builds, which also rebuilds its C builtin layer each run (incremental TCC builds on small edits are faster in daily V use). `hlc --backend c` emits C and invokes `gcc`. In Release at scale, `hlc -O3` tracks right beside `clang -O3` because both run LLVM 23 `-O3`, while Go is much faster thanks to its non-LLVM SSA compiler.
 
@@ -140,12 +140,12 @@ Flags: `gcc -O0`, `clang -O0`, `v -nocache`, `go build -gcflags=all=-N -l`, `rus
 
 | Scale | Units | C (`gcc`) | C (`clang`) | V (`v`) | Go (`go`) | Rust (`rustc`) | **H (`hlc`)** | H (`--backend c`) | H Throughput |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `200 LOC` | 10 | 28.7 ms | 39.0 ms | 284.0 ms | 92.6 ms | 46.1 ms | **25.2 ms** | 48.2 ms | 9,172 LOC/s |
-| `1k LOC` | 50 | 49.7 ms | 44.3 ms | 305.7 ms | 99.7 ms | 68.2 ms | **32.2 ms** | 87.0 ms | 34,494 LOC/s |
-| `2.5k LOC` | 125 | 86.8 ms | 56.9 ms | 345.0 ms | 109.8 ms | 102.1 ms | **48.0 ms** | 160.2 ms | 57,508 LOC/s |
-| `5k LOC` | 250 | 151.0 ms | 72.0 ms | 420.0 ms | 129.3 ms | 155.4 ms | **76.0 ms** | 289.9 ms | 72,491 LOC/s |
-| `10k LOC` | 500 | 271.5 ms | 107.9 ms | 571.8 ms | 165.5 ms | 269.1 ms | **145.4 ms** | 547.3 ms | 75,730 LOC/s |
-| `20k LOC` | 1000 | 516.6 ms | 178.7 ms | 868.8 ms | 243.2 ms | 489.4 ms | **299.0 ms** | 1101.9 ms | 73,623 LOC/s |
+| `200 LOC` | 10 | 28.7 ms | 39.0 ms | 284.0 ms | 92.6 ms | 46.1 ms | **29.8 ms** | 59.4 ms | 7,748 LOC/s |
+| `1k LOC` | 50 | 49.7 ms | 44.3 ms | 305.7 ms | 99.7 ms | 68.2 ms | **37.5 ms** | 96.8 ms | 29,625 LOC/s |
+| `2.5k LOC` | 125 | 86.8 ms | 56.9 ms | 345.0 ms | 109.8 ms | 102.1 ms | **54.4 ms** | 170.3 ms | 50,742 LOC/s |
+| `5k LOC` | 250 | 151.0 ms | 72.0 ms | 420.0 ms | 129.3 ms | 155.4 ms | **84.2 ms** | 304.7 ms | 65,446 LOC/s |
+| `10k LOC` | 500 | 271.5 ms | 107.9 ms | 571.8 ms | 165.5 ms | 269.1 ms | **159.2 ms** | 585.9 ms | 69,153 LOC/s |
+| `20k LOC` | 1000 | 516.6 ms | 178.7 ms | 868.8 ms | 243.2 ms | 489.4 ms | **332.2 ms** | 1167.5 ms | 66,252 LOC/s |
 
 ### Release Compile Time (`--warmup 1 --runs 1`, Lower Is Faster)
 
@@ -153,12 +153,12 @@ Flags: `gcc -O3`, `clang -O3`, `v -nocache -prod`, `go build`, `rustc -C opt-lev
 
 | Scale | Units | C (`gcc`) | C (`clang`) | V (`v`) | Go (`go`) | Rust (`rustc`) | **H (`hlc`)** | H (`--backend c`) | H Throughput |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `200 LOC` | 10 | 53.5 ms | 57.0 ms | 931.5 ms | 94.8 ms | 81.4 ms | **43.5 ms** | 72.0 ms | 5,310 LOC/s |
-| `1k LOC` | 50 | 169.4 ms | 128.7 ms | 1077.6 ms | 106.0 ms | 183.8 ms | **125.4 ms** | 191.4 ms | 8,860 LOC/s |
-| `2.5k LOC` | 125 | 391.5 ms | 276.8 ms | 1387.7 ms | 129.9 ms | 398.5 ms | **258.0 ms** | 424.4 ms | 10,701 LOC/s |
-| `5k LOC` | 250 | 894.5 ms | 589.1 ms | 1950.7 ms | 178.6 ms | 858.8 ms | **550.0 ms** | 958.9 ms | 10,020 LOC/s |
-| `10k LOC` | 500 | 1804.7 ms | 1365.6 ms | 3045.8 ms | 296.6 ms | 2313.1 ms | **1339.8 ms** | 1921.1 ms | 8,218 LOC/s |
-| `20k LOC` | 1000 | 3762.0 ms | 3933.8 ms | 5360.0 ms | 255.6 ms | 7769.9 ms | **4000.9 ms** | 4037.0 ms | 5,502 LOC/s |
+| `200 LOC` | 10 | 53.5 ms | 57.0 ms | 931.5 ms | 94.8 ms | 81.4 ms | **49.0 ms** | 80.1 ms | 4,710 LOC/s |
+| `1k LOC` | 50 | 169.4 ms | 128.7 ms | 1077.6 ms | 106.0 ms | 183.8 ms | **131.1 ms** | 204.4 ms | 8,474 LOC/s |
+| `2.5k LOC` | 125 | 391.5 ms | 276.8 ms | 1387.7 ms | 129.9 ms | 398.5 ms | **265.4 ms** | 447.9 ms | 10,403 LOC/s |
+| `5k LOC` | 250 | 894.5 ms | 589.1 ms | 1950.7 ms | 178.6 ms | 858.8 ms | **573.8 ms** | 994.8 ms | 9,604 LOC/s |
+| `10k LOC` | 500 | 1804.7 ms | 1365.6 ms | 3045.8 ms | 296.6 ms | 2313.1 ms | **1424.1 ms** | 2019.5 ms | 7,731 LOC/s |
+| `20k LOC` | 1000 | 3762.0 ms | 3933.8 ms | 5360.0 ms | 255.6 ms | 7769.9 ms | **4178.0 ms** | 4233.8 ms | 5,268 LOC/s |
 
 ```bash
 python3 scripts/bench_compile.py --langs c,clang,v,go,rs,h,h_c --mode both --suite scale --scales 10,50,125,250,500,1000 --warmup 1 --runs 1

@@ -762,3 +762,46 @@ def test_cmd_verify_legacy_cache_fallback() -> Void
   end
   clean_test_dir(ws)
 end
+
+def test_manifest_entry_validation() -> Void
+  t.assert(mf.mf_is_safe_entry("main.hln"), "simple entry filename allowed")
+  t.assert(mf.mf_is_safe_entry("src/main.hln"), "nested entry path allowed")
+  t.assert(mf.mf_is_safe_entry("a/b/c.hln"), "multi-level entry path allowed")
+
+  t.assert(!mf.mf_is_safe_entry(""), "empty entry rejected")
+  t.assert(!mf.mf_is_safe_entry("."), "dot entry rejected")
+  t.assert(!mf.mf_is_safe_entry(".."), "dotdot entry rejected")
+  t.assert(!mf.mf_is_safe_entry("./src/main.hln"), "dot segment in entry rejected")
+  t.assert(!mf.mf_is_safe_entry("src/../../outside.hln"), "inner .. traversal rejected")
+  t.assert(!mf.mf_is_safe_entry("src\\..\\..\\outside.hln"), "backslash .. traversal rejected")
+  t.assert(!mf.mf_is_safe_entry("/etc/passwd"), "leading / rejected")
+  t.assert(!mf.mf_is_safe_entry("\\win\\main.hln"), "leading \\ rejected")
+  t.assert(!mf.mf_is_safe_entry("src/main.hln/"), "trailing / rejected")
+  t.assert(!mf.mf_is_safe_entry("C:main.hln"), "drive prefix rejected")
+  t.assert(!mf.mf_is_safe_entry("C:\\main.hln"), "windows abs path rejected")
+  t.assert(!mf.mf_is_safe_entry("a//b.hln"), "empty path segment rejected")
+  t.assert(!mf.mf_is_safe_entry("a\0b.hln"), "NUL byte in entry rejected")
+
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_entry_val_test"
+  clean_test_dir(ws)
+  t.assert(fs.mkdir_all(ws), "mkdir entry test dir")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"src/main.hln\"\n"), "write valid entry")
+  m_ok = mf.load_manifest_data(ws)
+  t.assert(m_ok.err_msg == nil, "load_manifest_data accepts src/main.hln")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"src/../../outside.hln\"\n"), "write inner traversal entry")
+  m_trav = mf.load_manifest_data(ws)
+  t.assert(m_trav.err_msg != nil, "load_manifest_data rejects src/../../outside.hln")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"\"\n"), "write empty entry")
+  m_empty = mf.load_manifest_data(ws)
+  t.assert(m_empty.err_msg != nil, "load_manifest_data rejects empty entry")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"C:evil.hln\"\n"), "write drive-prefix entry")
+  m_drv = mf.load_manifest_data(ws)
+  t.assert(m_drv.err_msg != nil, "load_manifest_data rejects C:evil.hln")
+
+  clean_test_dir(ws)
+end

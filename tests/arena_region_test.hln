@@ -224,3 +224,106 @@ def test_arena_valid_patterns() -> Void
   end
   test.assert_eq(spill_sum, 900, "small inline arena spills into 2x heap blocks and destroys safely")
 end
+
+def ar_tail_if_alloc(flag: Bool, a: Arena) -> Ptr[I64]
+  if flag
+    a.alloc[I64]()
+  else
+    a.alloc[I64]()
+  end
+end
+
+def ar_tail_unless_match(flag: Bool, k: I64, a: Arena) -> Ptr[I64]
+  unless flag
+    match k
+    when 1
+      a.alloc[I64]()
+    else
+      a.alloc[I64]()
+    end
+  else
+    a.alloc[I64]()
+  end
+end
+
+@[nogc]
+def ar_nogc_id_ptr(p: Ptr[I64]) -> Ptr[I64]
+  p
+end
+
+def ar_yield_cond_and_loop(flag: Bool, a: Arena) -> Void
+  if flag
+    i: I64 = 0
+    while i < 2
+      p = a.alloc[I64]()
+      p.* = i + 10
+      yield p
+      i += 1
+    end
+  end
+end
+
+def test_arena_tail_alias_and_callback_patterns() -> Void
+  sum: I64 = 0
+  with_arena(512) do |a|
+    p1 = ar_tail_if_alloc(true, a)
+    p1.* = 11
+    p2 = ar_tail_unless_match(false, 1, a)
+    p2.* = 22
+    sum += p1.* + p2.*
+
+    # Same-arena &slot, StaticArray.as_slice, and 2-hop deref write stay valid inside the arena
+    local_slot: Ptr[I64]? = nil
+    mid = &local_slot
+    dst = &mid
+    ap = a.alloc[I64]()
+    ap.* = 33
+    dst.*.* = ap
+    ls_read = local_slot
+    if ls_read != nil
+      sum += ls_read.*
+    end
+
+    sa: StaticArray[Ptr[I64]?, 2] = [nil, nil]
+    sl = sa.as_slice
+    ap2 = a.alloc[I64]()
+    ap2.* = 44
+    sl[1] = ap2
+    s1 = sa[1]
+    if s1 != nil
+      sum += s1.*
+    end
+
+    # Optional Fn and StaticArray[Fn] returning same-arena pointer stay valid inside the arena
+    opt_cb: (@[nogc] Fn(Ptr[I64]) -> Ptr[I64])? = &ar_nogc_id_ptr
+    if opt_cb != nil
+      r_opt = opt_cb(ap)
+      sum += r_opt.*
+    end
+    cbs: StaticArray[@[nogc] Fn(Ptr[I64]) -> Ptr[I64], 1] = [&ar_nogc_id_ptr]
+    r_sa = cbs[0](ap2)
+    sum += r_sa.*
+
+    # Inline yield with conditional loop updating same-arena local
+    cur = a.alloc[I64]()
+    cur.* = 5
+    ar_yield_cond_and_loop(true, a) do |yp|
+      cur = yp
+    end
+    sum += cur.*
+  end
+
+  # Ptr[Class] field assignment with Heap pointer succeeds
+  hp = Heap.alloc[I64]()
+  hp.* = 9
+  holder = ArHolder.new(nil)
+  ph = &holder
+  ph.p = hp
+  hr = holder.p
+  if hr != nil
+    sum += hr.*
+  end
+  Heap.free(hp)
+
+  test.assert_eq(sum, 207, "valid tail returns, same-arena aliases, Fn callbacks, and Ptr[Class] heap writes succeed")
+end

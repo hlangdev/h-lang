@@ -433,6 +433,9 @@ class File
 end
 
 def open_flags(p: String, flags: I32, mode: I32 = 420) -> Result[File, String]
+  if fs_has_nul(p)
+    return Result[File, String].err("invalid NUL byte in path")
+  end
   h = c_file_open(p.cstr, flags, mode)
   if h < 0
     return Result[File, String].err("cannot open '#{p}' (err #{0 - h})")
@@ -497,22 +500,37 @@ def read_bytes(p: String) -> Result[Array[U8], String]
 end
 
 def write_bytes(p: String, data: Slice[U8]) -> Bool
+  if fs_has_nul(p)
+    return false
+  end
   c_write_file(p.cstr, data.ptr, data.len) == 0
 end
 
 def rename(old_path: String, new_path: String) -> Bool
+  if fs_has_nul(old_path) or fs_has_nul(new_path)
+    return false
+  end
   c_fs_rename(old_path.cstr, new_path.cstr) == 0
 end
 
 def chmod(p: String, mode: I32) -> Bool
+  if fs_has_nul(p)
+    return false
+  end
   c_fs_chmod(p.cstr, mode) == 0
 end
 
 def symlink(target: String, link_path: String) -> Bool
+  if fs_has_nul(target) or fs_has_nul(link_path)
+    return false
+  end
   c_fs_symlink(target.cstr, link_path.cstr) == 0
 end
 
 def readlink(p: String) -> Result[String, String]
+  if fs_has_nul(p)
+    return Result[String, String].err("invalid NUL byte in path")
+  end
   with_arena(4096) do |a|
     buf = a.alloc_slice[U8](4096)
     n = c_fs_readlink(p.cstr, buf.ptr, 4096)
@@ -525,6 +543,9 @@ def readlink(p: String) -> Result[String, String]
 end
 
 def realpath(p: String) -> Result[String, String]
+  if fs_has_nul(p)
+    return Result[String, String].err("invalid NUL byte in path")
+  end
   with_arena(4096) do |a|
     buf = a.alloc_slice[U8](4096)
     n = c_fs_realpath(p.cstr, buf.ptr, 4096)
@@ -537,6 +558,9 @@ def realpath(p: String) -> Result[String, String]
 end
 
 def rmdir(p: String) -> Bool
+  if fs_has_nul(p)
+    return false
+  end
   c_fs_rmdir(p.cstr) == 0
 end
 
@@ -552,7 +576,7 @@ def temp_dir() -> String
 end
 
 def mkdir_all(dir_path: String) -> Bool
-  if dir_path.len == 0
+  if dir_path.len == 0 or fs_has_nul(dir_path)
     return false
   end
   if is_dir(dir_path)
