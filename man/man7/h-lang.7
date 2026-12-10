@@ -8,13 +8,13 @@ h-lang \- the H programming language, toolchain, and standard library
 Key language and runtime capabilities include:
 .TP
 .B Type and nil safety
-Static typing with compile-time non-nullable defaults (\fIT?\fR opts in to \fBnil\fR), flow narrowing, \fB??\fR, \fB&.\fR, exhaustive \fBmatch\fR, module/aggregate \fBpriv\fR visibility, runtime \fBInterface\fR dispatch (\fIclass\fR or \fI&val\fR zero-alloc), and \fBResult[T, E]\fR with automatic \fB?\fR error conversion.
+Static typing with compile-time non-nullable defaults (\fIT?\fR opts in to \fBnil\fR), contextual \fBtype\fR aliases, flow narrowing, \fB??\fR, \fB&.\fR, exhaustive \fBmatch\fR, module/aggregate \fBpriv\fR visibility, runtime \fBInterface\fR dispatch (\fIclass\fR or \fI&val\fR zero-alloc), arithmetic/bitwise/unary operator overloading, and \fBResult[T, E]\fR with automatic \fB?\fR error conversion.
 .TP
 .B Memory models
 Collected \fBclass\fR instances and \fBArray[T]\fR managed by a stop-the-world BIBOP/TLAB mark-and-sweep collector written in H (\fIruntime/hl_gc.hln\fR, with thin C OS/TLS/FFI shims) alongside value \fBstruct\fR and \fBunion\fR types, \fBStaticArray[T, N]\fR, built-in \fBSimd[T, N]\fR vectors (LLVM backend), compile-time region-checked scoped bump arenas (\fBwith_arena\fR) and non-escaping \fB@[nogc]\fR stack closures, manual \fBHeap\fR allocation, per-function \fB@[nogc]\fR checks, collector-free \fB\-\-no\-gc\fR builds, and zero-libc \fB\-\-freestanding\fR builds.
 .TP
 .B Systems and foreign interop
-Direct \fBextern "C"\fR bindings and variadics (\fBVaList\fR), C/C++ \fB: width\fR and \fB: 0\fR bitfields, compile-time constant evaluation (\fBsizeof\fR/\fBalignof\fR/\fBoffsetof\fR/\fBbitcast\fR/\fBstatic_assert\fR), \fB@[export]\fR, cross-ABI \fB@[callconv]\fR, \fB@[packed]\fR, \fB@[align(N)]\fR, inline/module LLVM assembly, atomics, \fBstd/ffi\fR dynamic loading, and C++ / V binding generators (\fBhl-bindgen-cpp\fR, \fBhl-bindgen-v\fR).
+Direct \fBextern "C"\fR bindings and variadics (\fBVaList\fR), C/C++ \fB: width\fR and \fB: 0\fR bitfields, compile-time constant evaluation (\fBsizeof\fR/\fBalignof\fR/\fBoffsetof\fR/\fBbitcast\fR/\fBstatic_assert\fR), \fB@[export]\fR, \fB@[weak]\fR symbol linkage, cross-ABI \fB@[callconv]\fR, \fB@[packed]\fR, \fB@[align(N)]\fR, inline/module LLVM assembly, atomics, \fBstd/ffi\fR dynamic loading, and C++ / V binding generators (\fBhl-bindgen-cpp\fR, \fBhl-bindgen-v\fR).
 .SH TOOLCHAIN
 .TP
 .BR hlc (1)

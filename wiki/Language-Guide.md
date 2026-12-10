@@ -99,6 +99,19 @@ end
 - **Elementwise ops & lane access:** Indexing (`v[i]`, `v[i] = x`), `.len`, unary `-`/`~`/`!`, binary `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`, `>>`, and comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) returning `Simd[Bool, N]`.
 - **Reductions, math & shuffles:** `.reduce_add()`, `.reduce_mul()`, `.reduce_min()`, `.reduce_max()`, `.reduce_and()`, `.reduce_or()`, `.reduce_xor()`, `.any()`, `.all()`, `.bitmask()`, `.min(other)`, `.max(other)`, `.abs()`, `.sqrt()`, `.fma(b, c)`, `.select(t, f)` on `Simd[Bool, N]`, 1- or 2-vector `.shuffle(idx...)` with compile-time constant lane indices, `.cast[U]()`, and equal-bit-width `bitcast`.
 
+### Type Aliases (`type Name = Target`)
+
+Top-level `type` aliases give a PascalCase name (with optional generic type parameters and interface bounds) to an existing type, supporting `priv`, `@[cfg(...)]`, constructors (`.new`, `.zero()`, `{ ... }`), `enum` pattern matching, and `interface` targets:
+
+```ruby
+type Word = U64
+type IntResult = Result[I64, String]
+type Pair[T] = GenPair[Word, T]
+priv type SecretKey = Ptr[U8]
+```
+
+Aliases resolve transparently during typechecking, reject cycles (such as `type A = B; type B = A`) and built-in shadowing at compile time, and use contextual parsing so lowercase identifiers named `type` remain valid.
+
 ---
 
 ## 3. Bindings, Globals & Operators
@@ -351,14 +364,18 @@ end
 
 ### Operator Overloading
 
-Both `struct` and `class` types can overload arithmetic, comparison, and indexing operators as regular methods (and annotate them `@[nogc]` for zero-allocation math):
+Both `struct` and `class` types (and `interface` signatures) can overload arithmetic, bitwise, shift, unary, comparison, and indexing operators as methods (and annotate them `@[nogc]` for zero-allocation math; compound assignments like `+=` and `&=` dispatch through the matching binary operator):
 
 | Syntax | Overloadable Operators |
 | :--- | :--- |
-| Binary arithmetic | `def +(rhs)`, `def -(rhs)`, `def *(rhs)`, `def /(rhs)`, `def %(rhs)` |
+| Unary | `def -()` (negation, 0 parameters), `def ~()` (bitwise NOT, 0 parameters) |
+| Binary arithmetic | `def +(rhs)`, `def -(rhs)` (1 parameter), `def *(rhs)`, `def /(rhs)`, `def %(rhs)` |
+| Binary bitwise & shift | `def &(rhs)`, `def \|(rhs)`, `def ^(rhs)`, `def <<(shift)`, `def >>(shift)` |
 | Equality | `def ==(rhs) -> Bool` (`!=` is derived automatically by negating `==`, or may be defined explicitly as `def !=(rhs) -> Bool`) |
 | Ordering | `def <(rhs) -> Bool`, `def <=(rhs) -> Bool`, `def >(rhs) -> Bool`, `def >=(rhs) -> Bool` |
 | Indexing | `def [](key) -> V`, `mut def []=(key, val) -> Void` (or `def []=(key, val)` on `class`) |
+
+On value `struct`s, `mut def` is allowed only on `[]=` and rejected on unary/binary operator methods.
 
 Example with an unboxed `@[nogc]` vector and a string-indexed `class`:
 
@@ -630,7 +647,7 @@ Cyclic imports are detected during module loading and rejected at compile time.
 
 ### Visibility & Symbol Mangling
 
-- Top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `const`, globals, and `extern`) and aggregate fields or methods are public to importers by default.
+- Top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `type`, `const`, globals, and `extern`) and aggregate fields or methods are public to importers by default.
 - Adding the contextual `priv` modifier (`priv def helper()`, `priv struct State`, `priv secret_key: U64`) restricts access to the declaring module (covering module imports, field/method access, `struct` literals/`.zero()`/`.new()`, `enum` `match` arms, `offsetof`, `field_parent_ptr`, and cross-module interface conformance). Top-level `priv` items are also omitted from `--emit-c-header` C11 headers, while `priv` remains valid as a local variable or parameter identifier.
 - Types (`struct`, `class`, `enum`, `interface`, `union`) and functions from directly imported modules are visible unqualified unless ambiguous.
 - To avoid name collisions across imported modules, types, constructors, enum variants, and `match` patterns can be explicitly qualified by module alias: `mod.TypeName`, `mod.GenType[T]`, `mod.TypeName.zero()`, `mod.TypeName.new(...)`, `mod.TypeName { field: val, ... }`, `mod.GenType[T] { ... }`, `mod.EnumName.variant`, and `when mod.EnumName.variant`. (`@[nogc]` / `@[callconv(...)]` type attributes apply only to `Fn(...) -> R`, not `mod.Type`.)
@@ -646,7 +663,7 @@ Cyclic imports are detected during module loading and rejected at compile time.
 - **`union Name ... end`:** Unboxed C-ABI untagged union where every field starts at byte offset `0`, sized to the largest field rounded up to maximum field alignment (`TypeName.zero()` zero-initializes any `struct` or `union`).
 - **C/C++ Bitfields (`: width` & `: 0`):** Value `struct` and `union` declarations support bitfield members (`flags: U32 : 4`, `signed_off: I32 : 7`, `active: Bool : 1`, `@[repr(...)]` enums), unnamed padding (`_: T : w` or `: T : w`), and zero-width alignment resets (`: T : 0` in structs, advancing to the next storage unit of `T`). Packing follows target SysV GCC/Clang or MSVC rules (and honors `@[packed]`). Bitfields are rejected in `class` types, `&s.bf`, `offsetof`, and `field_parent_ptr`.
 - **`@[packed]` & `@[align(N)]`:** `@[packed]` on a `struct` emits packed 1-byte-aligned layout with zero inter-field padding; `@[align(N)]` (compile-time power-of-two `N` between `1` and `65536`) sets minimum alignment on structs or globals and pads struct size to a multiple of `N`.
-- **Section, retention, & visibility attributes:** `@[section(".name")]` places functions or globals in an explicit object section, `@[used]` retains declarations via `llvm.compiler.used`, and `@[visibility("default" | "hidden" | "protected")]` overrides symbol visibility per declaration.
+- **Section, retention, weak linkage, & visibility attributes:** `@[section(".name")]` places functions or globals in an explicit object section, `@[used]` retains declarations via `llvm.compiler.used`, `@[weak]` emits `WeakAny` linkage on top-level non-`priv`, non-`extern`, non-generic, non-`yield` functions and mutable module globals (non-MSVC `__attribute__((weak))` under `--emit-c`; rejected on `const`) so link-time strong definitions override defaults, and `@[visibility("default" | "hidden" | "protected")]` overrides symbol visibility per declaration.
 - **Compile-time constant expressions & layout queries:** `StaticArray[T, expr]`, `Simd[T, expr]`, bitfield `: expr`, `@[align(expr)]`, `const`, enum discriminants, atomic memory orderings, and `static_assert(cond, "msg")` evaluate compile-time constant expressions spanning `sizeof[T]()`, `alignof[T]()`, `offsetof[T](field)` (or `offsetof[T, field]()`), `bitcast[Dst](val)`, `Target.*`, `.to_*` numeric casts, cross-module `const` bindings, enums, `match`, and arithmetic/bitwise/shift/comparison/logical operators (arbitrary runtime/extern calls remain rejected). `field_parent_ptr[Parent](field_ptr, field) -> Ptr[Parent]` recovers an enclosing struct pointer from a non-bitfield field pointer.
 
 ### Conditional Compilation (`@[cfg(...)]` & `Target.*`)

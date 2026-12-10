@@ -92,6 +92,7 @@ class CFn
   is_variadic: Bool
   is_mut: Bool
   is_export: Bool
+  is_weak: Bool
   export_aliases: Array[String]
   callconv: String
   ast_decl: FnDecl?
@@ -111,6 +112,7 @@ class CFn
     @owner_agg: CAgg?
   )
     @is_export = false
+    @is_weak = false
     @export_aliases = Array[String].new()
     @callconv = ""
   end
@@ -123,9 +125,11 @@ class CGlobal
   ty: TypeRef
   init_expr: Expr?
   is_thread_local: Bool
+  is_weak: Bool
 
   def initialize(@owner_mod: I32, @name: String, @c_sym: String, @ty: TypeRef, @init_expr: Expr?)
     @is_thread_local = false
+    @is_weak = false
   end
 end
 
@@ -3748,6 +3752,8 @@ class CEmitter
     parts = Array[String].new()
     if fe.is_extern
       parts.push("extern ")
+    elsif fe.is_weak
+      parts.push("#ifndef _MSC_VER\n__attribute__((weak))\n#endif\n")
     elsif !fe.is_export
       parts.push("static ")
     end
@@ -3896,6 +3902,7 @@ class CEmitter
       csym = "hlg_#{m.name}__#{tg.name}"
       cg_g = CGlobal.new(tg.owner_mod, tg.name, csym, tg.ty, tg.init_expr)
       cg_g.is_thread_local = tg.is_thread_local
+      cg_g.is_weak = tg.is_weak
       @globals.push(cg_g)
       gi += 1
     end
@@ -3931,6 +3938,7 @@ class CEmitter
       end
       fe = CFn.new(tf.owner_mod, tf.short_name, tf.sym_name, csym, tf.param_tys, tf.ret_ty, tf.is_extern, tf.is_variadic, tf.is_mut, tf.ast_decl, ce_agg)
       fe.is_export = tf.is_export
+      fe.is_weak = tf.is_weak
       fe.callconv = tf.callconv
       @fns.push(fe)
       if tf.sym_name == "__hl_user_main"
@@ -4257,7 +4265,11 @@ class CEmitter
           tls_gc_lines.push("  hl_gc_add_thread_root((void *)&#{g.c_sym}, sizeof(#{g.c_sym}));\n")
         end
       end
-      hdr.push("static #{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
+      g_stor = "static "
+      if g.is_weak
+        g_stor = "#ifndef _MSC_VER\n__attribute__((weak))\n#endif\n"
+      end
+      hdr.push("#{g_stor}#{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
       gi += 1
     end
     if tls_gc_lines.len > 0

@@ -1926,6 +1926,16 @@ class Codegen
       "__op_div"
     when .mod
       "__op_mod"
+    when .shl
+      "__op_shl"
+    when .shr
+      "__op_shr"
+    when .bit_and
+      "__op_band"
+    when .bit_or
+      "__op_bor"
+    when .bit_xor
+      "__op_bxor"
     when .eq
       "__op_eq"
     when .neq
@@ -4890,7 +4900,10 @@ class Codegen
         end
         if !tf.is_extern
           self.apply_symbol_visibility(fval, tf.visibility, tf.is_export, false, emit_sym)
-          if ex_fn == nil and !tf.is_export and !tf.is_used and tf.export_aliases.len == 0 and tf.section.len == 0 and tf.visibility.len == 0 and tf.callconv != "naked" and tf.sym_name != "main" and !(tf.sym_name.len >= 3 and tf.sym_name[0] == 104 and tf.sym_name[1] == 108 and tf.sym_name[2] == 95)
+          if tf.is_weak
+            llvm_c.set_linkage(fval, 5)
+          end
+          if ex_fn == nil and !tf.is_export and !tf.is_used and !tf.is_weak and tf.export_aliases.len == 0 and tf.section.len == 0 and tf.visibility.len == 0 and tf.callconv != "naked" and tf.sym_name != "main" and !(tf.sym_name.len >= 3 and tf.sym_name[0] == 104 and tf.sym_name[1] == 108 and tf.sym_name[2] == 95)
             ld: I32 = 0
             fd_ld = tf.ast_decl
             if fd_ld != nil
@@ -4921,6 +4934,9 @@ class Codegen
           while eai < tf.export_aliases.len
             al_v = llvm_c.add_alias2(@mod, ft, 0, fval, tf.export_aliases[eai].cstr)
             self.apply_symbol_visibility(al_v, tf.visibility, true, false, tf.export_aliases[eai])
+            if tf.is_weak
+              llvm_c.set_linkage(al_v, 5)
+            end
             if self.is_win_target()
               llvm_c.set_dll_storage_class(al_v, 2)
             end
@@ -5022,7 +5038,10 @@ class Codegen
       ge.init_expr = tg.init_expr
       if !tg.is_extern
         self.apply_symbol_visibility(gv, tg.visibility, tg.is_export, false, gsym)
-        if ((!@lib_mode and @has_user_main) or tg.is_priv) and !has_global_asm and !tg.is_export and !tg.is_used and tg.export_aliases.len == 0 and tg.section.len == 0 and tg.visibility.len == 0
+        if tg.is_weak
+          llvm_c.set_linkage(gv, 5)
+        end
+        if ((!@lib_mode and @has_user_main) or tg.is_priv) and !has_global_asm and !tg.is_export and !tg.is_used and !tg.is_weak and tg.export_aliases.len == 0 and tg.section.len == 0 and tg.visibility.len == 0
           llvm_c.set_visibility(gv, 0)
           llvm_c.set_linkage(gv, 8)
         end
@@ -5054,6 +5073,9 @@ class Codegen
           end
           gal_v = llvm_c.add_alias2(@mod, gll, 0, gv, tg.export_aliases[gai_e].cstr)
           self.apply_symbol_visibility(gal_v, tg.visibility, true, false, tg.export_aliases[gai_e])
+          if tg.is_weak
+            llvm_c.set_linkage(gal_v, 5)
+          end
           if self.is_win_target()
             llvm_c.set_dll_storage_class(gal_v, 2)
           end
@@ -8368,6 +8390,21 @@ class Codegen
     self.emit_expr_expected(e, nil)
   end
 
+  def emit_unary_agg_op(opd: Val, op_m: String) -> Val?
+    if opd.ty.kind != TypeKind.named_t
+      return nil
+    end
+    ae = self.find_agg_by_type_cg(opd.ty)
+    if ae != nil
+      mfe = self.find_fn_by_llvm("#{ae.llvm_name}__#{op_m}")
+      if mfe != nil and mfe.param_tys.len == 1
+        res = self.call_fn_entry(mfe, [opd.ll], "opcall")
+        return Val.new(res, mfe.ret_ty)
+      end
+    end
+    nil
+  end
+
   def emit_expr_expected(e: Expr, expected: TypeRef?) -> Val
     inner_exp: TypeRef? = expected
     if expected != nil
@@ -8524,6 +8561,10 @@ class Codegen
         match e.uop
         when .neg
           opd = self.emit_expr_expected(opd_ex, inner_exp)
+          uop_v = self.emit_unary_agg_op(opd, "__op_neg")
+          if uop_v != nil
+            return uop_v
+          end
           is_f_un = ast.type_is_float(opd.ty)
           if opd.ty.kind == TypeKind.simd_t and opd.ty.inner != nil
             s_el_u = opd.ty.inner ?? ast.type_simple(TypeKind.i32_t)
@@ -8545,6 +8586,10 @@ class Codegen
           return Val.new(llvm_c.build_xor(@builder, opd.ll, llvm_c.const_int(@i1_ty, 1, 0), "not"), ast.type_simple(TypeKind.bool_t))
         when .bit_not
           opd = self.emit_expr_expected(opd_ex, inner_exp)
+          uop_v = self.emit_unary_agg_op(opd, "__op_bitnot")
+          if uop_v != nil
+            return uop_v
+          end
           return Val.new(llvm_c.build_not(@builder, opd.ll, "bnot"), opd.ty)
         when .addr_of
           if e.aux == "fn"
@@ -10799,6 +10844,8 @@ class Codegen
       end
       if rty.kind == TypeKind.named_t
         target_tname = rty.name
+      elsif rty.kind == TypeKind.string_t
+        target_tname = "String"
       end
     end
 

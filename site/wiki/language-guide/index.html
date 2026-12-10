@@ -294,6 +294,13 @@ end</code></pre></figure>
 <li><strong>Elementwise ops &amp; lane access:</strong> Indexing (<code>v[i]</code>, <code>v[i] = x</code>), <code>.len</code>, unary <code>-</code>/<code>~</code>/<code>!</code>, binary <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>, and comparisons (<code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>) returning <code>Simd[Bool, N]</code>.</li>
 <li><strong>Reductions, math &amp; shuffles:</strong> <code>.reduce_add()</code>, <code>.reduce_mul()</code>, <code>.reduce_min()</code>, <code>.reduce_max()</code>, <code>.reduce_and()</code>, <code>.reduce_or()</code>, <code>.reduce_xor()</code>, <code>.any()</code>, <code>.all()</code>, <code>.bitmask()</code>, <code>.min(other)</code>, <code>.max(other)</code>, <code>.abs()</code>, <code>.sqrt()</code>, <code>.fma(b, c)</code>, <code>.select(t, f)</code> on <code>Simd[Bool, N]</code>, 1- or 2-vector <code>.shuffle(idx...)</code> with compile-time constant lane indices, <code>.cast[U]()</code>, and equal-bit-width <code>bitcast</code>.</li>
 </ul>
+<h3 id="type-aliases-type-name--target">Type Aliases (<code>type Name = Target</code>)<a class="wiki-h-anchor" href="#type-aliases-type-name--target" aria-label="Section link: Type Aliases (type Name = Target)">#</a></h3>
+<p>Top-level <code>type</code> aliases give a PascalCase name (with optional generic type parameters and interface bounds) to an existing type, supporting <code>priv</code>, <code>@[cfg(...)]</code>, constructors (<code>.new</code>, <code>.zero()</code>, <code>{ ... }</code>), <code>enum</code> pattern matching, and <code>interface</code> targets:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>type Word = U64
+type IntResult = Result[I64, String]
+type Pair[T] = GenPair[Word, T]
+priv type SecretKey = Ptr[U8]</code></pre></figure>
+<p>Aliases resolve transparently during typechecking, reject cycles (such as <code>type A = B; type B = A</code>) and built-in shadowing at compile time, and use contextual parsing so lowercase identifiers named <code>type</code> remain valid.</p>
 <hr>
 <h2 id="3-bindings-globals--operators">3. Bindings, Globals &amp; Operators<a class="wiki-h-anchor" href="#3-bindings-globals--operators" aria-label="Section link: 3. Bindings, Globals &amp; Operators">#</a></h2>
 <h3 id="local-variables--constants">Local Variables &amp; Constants<a class="wiki-h-anchor" href="#local-variables--constants" aria-label="Section link: Local Variables &amp; Constants">#</a></h3>
@@ -507,14 +514,22 @@ end</code></pre></figure>
 <li><strong>Mutation rules:</strong> <code>struct</code> methods cannot assign to <code>@field</code> unless declared <code>mut def</code> (including <code>mut def []=</code>). <code>class</code> methods receive a GC reference pointer and may mutate fields directly. See <a href="/wiki/memory-model/">Memory Model</a> for ABI details.</li>
 </ul>
 <h3 id="operator-overloading">Operator Overloading<a class="wiki-h-anchor" href="#operator-overloading" aria-label="Section link: Operator Overloading">#</a></h3>
-<p>Both <code>struct</code> and <code>class</code> types can overload arithmetic, comparison, and indexing operators as regular methods (and annotate them <code>@[nogc]</code> for zero-allocation math):</p>
+<p>Both <code>struct</code> and <code>class</code> types (and <code>interface</code> signatures) can overload arithmetic, bitwise, shift, unary, comparison, and indexing operators as methods (and annotate them <code>@[nogc]</code> for zero-allocation math; compound assignments like <code>+=</code> and <code>&amp;=</code> dispatch through the matching binary operator):</p>
 <div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
 <th style="text-align:left">Syntax</th>
 <th style="text-align:left">Overloadable Operators</th>
 </tr></thead><tbody>
 <tr>
+<td style="text-align:left">Unary</td>
+<td style="text-align:left"><code>def -()</code> (negation, 0 parameters), <code>def ~()</code> (bitwise NOT, 0 parameters)</td>
+</tr>
+<tr>
 <td style="text-align:left">Binary arithmetic</td>
-<td style="text-align:left"><code>def +(rhs)</code>, <code>def -(rhs)</code>, <code>def *(rhs)</code>, <code>def /(rhs)</code>, <code>def %(rhs)</code></td>
+<td style="text-align:left"><code>def +(rhs)</code>, <code>def -(rhs)</code> (1 parameter), <code>def *(rhs)</code>, <code>def /(rhs)</code>, <code>def %(rhs)</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Binary bitwise &amp; shift</td>
+<td style="text-align:left"><code>def &amp;(rhs)</code>, <code>def |(rhs)</code>, <code>def ^(rhs)</code>, <code>def &lt;&lt;(shift)</code>, <code>def &gt;&gt;(shift)</code></td>
 </tr>
 <tr>
 <td style="text-align:left">Equality</td>
@@ -529,6 +544,7 @@ end</code></pre></figure>
 <td style="text-align:left"><code>def [](key) -&gt; V</code>, <code>mut def []=(key, val) -&gt; Void</code> (or <code>def []=(key, val)</code> on <code>class</code>)</td>
 </tr>
 </tbody></table></div>
+<p>On value <code>struct</code>s, <code>mut def</code> is allowed only on <code>[]=</code> and rejected on unary/binary operator methods.</p>
 <p>Example with an unboxed <code>@[nogc]</code> vector and a string-indexed <code>class</code>:</p>
 <figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[repr(C)]
 struct Vec3
@@ -741,7 +757,7 @@ import win_helpers</code></pre></figure>
 <p>Cyclic imports are detected during module loading and rejected at compile time.</p>
 <h3 id="visibility--symbol-mangling">Visibility &amp; Symbol Mangling<a class="wiki-h-anchor" href="#visibility--symbol-mangling" aria-label="Section link: Visibility &amp; Symbol Mangling">#</a></h3>
 <ul>
-<li>Top-level declarations (<code>def</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>const</code>, globals, and <code>extern</code>) and aggregate fields or methods are public to importers by default.</li>
+<li>Top-level declarations (<code>def</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>type</code>, <code>const</code>, globals, and <code>extern</code>) and aggregate fields or methods are public to importers by default.</li>
 <li>Adding the contextual <code>priv</code> modifier (<code>priv def helper()</code>, <code>priv struct State</code>, <code>priv secret_key: U64</code>) restricts access to the declaring module (covering module imports, field/method access, <code>struct</code> literals/<code>.zero()</code>/<code>.new()</code>, <code>enum</code> <code>match</code> arms, <code>offsetof</code>, <code>field_parent_ptr</code>, and cross-module interface conformance). Top-level <code>priv</code> items are also omitted from <code>--emit-c-header</code> C11 headers, while <code>priv</code> remains valid as a local variable or parameter identifier.</li>
 <li>Types (<code>struct</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>union</code>) and functions from directly imported modules are visible unqualified unless ambiguous.</li>
 <li>To avoid name collisions across imported modules, types, constructors, enum variants, and <code>match</code> patterns can be explicitly qualified by module alias: <code>mod.TypeName</code>, <code>mod.GenType[T]</code>, <code>mod.TypeName.zero()</code>, <code>mod.TypeName.new(...)</code>, <code>mod.TypeName { field: val, ... }</code>, <code>mod.GenType[T] { ... }</code>, <code>mod.EnumName.variant</code>, and <code>when mod.EnumName.variant</code>. (<code>@[nogc]</code> / <code>@[callconv(...)]</code> type attributes apply only to <code>Fn(...) -&gt; R</code>, not <code>mod.Type</code>.)</li>
@@ -755,7 +771,7 @@ import win_helpers</code></pre></figure>
 <li><strong><code>union Name ... end</code>:</strong> Unboxed C-ABI untagged union where every field starts at byte offset <code>0</code>, sized to the largest field rounded up to maximum field alignment (<code>TypeName.zero()</code> zero-initializes any <code>struct</code> or <code>union</code>).</li>
 <li><strong>C/C++ Bitfields (<code>: width</code> &amp; <code>: 0</code>):</strong> Value <code>struct</code> and <code>union</code> declarations support bitfield members (<code>flags: U32 : 4</code>, <code>signed_off: I32 : 7</code>, <code>active: Bool : 1</code>, <code>@[repr(...)]</code> enums), unnamed padding (<code>_: T : w</code> or <code>: T : w</code>), and zero-width alignment resets (<code>: T : 0</code> in structs, advancing to the next storage unit of <code>T</code>). Packing follows target SysV GCC/Clang or MSVC rules (and honors <code>@[packed]</code>). Bitfields are rejected in <code>class</code> types, <code>&amp;s.bf</code>, <code>offsetof</code>, and <code>field_parent_ptr</code>.</li>
 <li><strong><code>@[packed]</code> &amp; <code>@[align(N)]</code>:</strong> <code>@[packed]</code> on a <code>struct</code> emits packed 1-byte-aligned layout with zero inter-field padding; <code>@[align(N)]</code> (compile-time power-of-two <code>N</code> between <code>1</code> and <code>65536</code>) sets minimum alignment on structs or globals and pads struct size to a multiple of <code>N</code>.</li>
-<li><strong>Section, retention, &amp; visibility attributes:</strong> <code>@[section(".name")]</code> places functions or globals in an explicit object section, <code>@[used]</code> retains declarations via <code>llvm.compiler.used</code>, and <code>@[visibility("default" | "hidden" | "protected")]</code> overrides symbol visibility per declaration.</li>
+<li><strong>Section, retention, weak linkage, &amp; visibility attributes:</strong> <code>@[section(".name")]</code> places functions or globals in an explicit object section, <code>@[used]</code> retains declarations via <code>llvm.compiler.used</code>, <code>@[weak]</code> emits <code>WeakAny</code> linkage on top-level non-<code>priv</code>, non-<code>extern</code>, non-generic, non-<code>yield</code> functions and mutable module globals (non-MSVC <code>__attribute__((weak))</code> under <code>--emit-c</code>; rejected on <code>const</code>) so link-time strong definitions override defaults, and <code>@[visibility("default" | "hidden" | "protected")]</code> overrides symbol visibility per declaration.</li>
 <li><strong>Compile-time constant expressions &amp; layout queries:</strong> <code>StaticArray[T, expr]</code>, <code>Simd[T, expr]</code>, bitfield <code>: expr</code>, <code>@[align(expr)]</code>, <code>const</code>, enum discriminants, atomic memory orderings, and <code>static_assert(cond, "msg")</code> evaluate compile-time constant expressions spanning <code>sizeof[T]()</code>, <code>alignof[T]()</code>, <code>offsetof[T](field)</code> (or <code>offsetof[T, field]()</code>), <code>bitcast[Dst](val)</code>, <code>Target.*</code>, <code>.to_*</code> numeric casts, cross-module <code>const</code> bindings, enums, <code>match</code>, and arithmetic/bitwise/shift/comparison/logical operators (arbitrary runtime/extern calls remain rejected). <code>field_parent_ptr[Parent](field_ptr, field) -&gt; Ptr[Parent]</code> recovers an enclosing struct pointer from a non-bitfield field pointer.</li>
 </ul>
 <h3 id="conditional-compilation-cfg--target">Conditional Compilation (<code>@[cfg(...)]</code> &amp; <code>Target.*</code>)<a class="wiki-h-anchor" href="#conditional-compilation-cfg--target" aria-label="Section link: Conditional Compilation (@[cfg(...)] &amp; Target.*)">#</a></h3>
@@ -797,6 +813,7 @@ import win_helpers</code></pre></figure>
 <a class="hllib-toc-sec" href="#2-built-in-types--numeric-conversions">2. Built-in Types &amp; Numeric Conversions</a>
 <a class="hllib-toc-item" href="#primitive-bit--float-math-intrinsics">Primitive Bit &amp; Float Math Intrinsics</a>
 <a class="hllib-toc-item" href="#built-in-simd-t-n-vectors">Built-in Simd[T, N] Vectors</a>
+<a class="hllib-toc-item" href="#type-aliases-type-name--target">Type Aliases (type Name = Target)</a>
 <a class="hllib-toc-sec" href="#3-bindings-globals--operators">3. Bindings, Globals &amp; Operators</a>
 <a class="hllib-toc-item" href="#local-variables--constants">Local Variables &amp; Constants</a>
 <a class="hllib-toc-item" href="#module-level-globals">Module-Level Globals</a>

@@ -1066,6 +1066,13 @@ def handle_document_symbols(uri: String, text: String) -> JsonValue
     i += 1
   end
   i = 0
+  while i < m.type_aliases.len
+    tad = m.type_aliases[i]
+    c0 = find_word_col_lsp(text, tad.line - 1, tad.name)
+    syms.push(make_doc_symbol(tad.name, 23, tad.line, c0))
+    i += 1
+  end
+  i = 0
   while i < m.enums.len
     ed = m.enums[i]
     c0 = find_word_col_lsp(text, ed.line - 1, ed.name)
@@ -1211,6 +1218,13 @@ def find_def_in_mod(m: ModuleAst, word: String) -> I64
   while i < m.interfaces.len
     if m.interfaces[i].name == word
       return m.interfaces[i].line
+    end
+    i += 1
+  end
+  i = 0
+  while i < m.type_aliases.len
+    if m.type_aliases[i].name == word
+      return m.type_aliases[i].line
     end
     i += 1
   end
@@ -1362,6 +1376,13 @@ def find_hover_in_mod(m: ModuleAst, word: String) -> String
     end
     i += 1
   end
+  i = 0
+  while i < m.type_aliases.len
+    if m.type_aliases[i].name == word
+      return "type #{m.type_aliases[i].name} = #{ast.type_mangle(m.type_aliases[i].target)}"
+    end
+    i += 1
+  end
   ""
 end
 
@@ -1478,6 +1499,11 @@ def add_mod_comps(items: Array[JsonValue], seen: Array[String], m: ModuleAst, pr
   i = 0
   while i < m.interfaces.len
     add_comp_unique(items, seen, m.interfaces[i].name, 8, pref)
+    i += 1
+  end
+  i = 0
+  while i < m.type_aliases.len
+    add_comp_unique(items, seen, m.type_aliases[i].name, 7, pref)
     i += 1
   end
 end

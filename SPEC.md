@@ -31,8 +31,8 @@
   - Keeping `const max_items = 64` lowercase ensures only type names ever begin with `[A-Z]`.
 
 ### 2.2 Attributes (`@[...]`) vs. Instance Fields (`@field`)
-- **Attributes (`@[...]`)** use brackets before declarations: `@[nogc]`, `@[repr(C)]`, `@[repr(U8..Isize)]`, `@[packed]`, `@[align(N)]`, `@[export]` / `@[export("sym")]`, `@[callconv("...")]`, `@[cfg(...)]`, `@[section("...")]`, `@[used]`, `@[visibility("hidden" | "default" | "protected")]`, and `@[thread_local]`.
-- **Visibility (`priv`):** Contextual `priv` modifier before top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `const`, globals, `extern`) and aggregate fields/methods restricts access to the declaring module (and omits top-level `priv` items from `--emit-c-header`). `priv` remains valid as a local variable or parameter identifier.
+- **Attributes (`@[...]`)** use brackets before declarations: `@[nogc]`, `@[repr(C)]`, `@[repr(U8..Isize)]`, `@[packed]`, `@[align(N)]`, `@[export]` / `@[export("sym")]`, `@[callconv("...")]`, `@[cfg(...)]`, `@[section("...")]`, `@[used]`, `@[weak]`, `@[visibility("hidden" | "default" | "protected")]`, and `@[thread_local]`.
+- **Visibility (`priv`) & Type Aliases (`type`):** Contextual `priv` before top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `type`, `const`, globals, `extern`) and aggregate fields/methods restricts access to the declaring module (and omits top-level `priv` items from `--emit-c-header`). Top-level contextual `type Name = Target` (and `type Name[T] = Target`) defines compile-time type aliases with cycle detection while keeping `priv` and `type` valid as local variable or parameter identifiers.
 - **Instance Fields** inside `struct` or `class` methods use `@` followed immediately by a lowercase identifier: `@x`, `@y`, `@score`.
 
 ### 2.3 Generics (`[...]`) vs. Indexing & Array Literals
@@ -69,7 +69,7 @@ Because only types begin with `[A-Z]` and all value identifiers/constants begin 
 | Boolean & Void | `Bool`, `Void` | `true`, `false` |
 | Text & Collections | `String`, `Array[T]`, `StaticArray[T, N]` | `Array[T]` is GC-backed; `StaticArray[T, N]` is inline/unboxed; `utf16("...")` produces a compile-time UTF-16LE `Slice[U16]` |
 | SIMD Vectors | `Simd[T, N]` | First-class `<N x T>` vector (`Bool`, integer primitives, `F32`, `F64`; power-of-two `1 <= N <= 64`; LLVM backend only, valid in `@[nogc]` and `--freestanding`) |
-| Aggregates & Enums | `struct`, `union`, `class`, `enum` | `struct` & `union` support C/C++ `: width` and `: 0` bitfields; `@[repr(U8..Isize)]` enums have integer backing, explicit discriminants, `from_raw`, and integer casts |
+| Aggregates & Enums | `struct`, `union`, `class`, `enum`, `type` | `struct` & `union` support C/C++ `: width` and `: 0` bitfields; `@[repr(U8..Isize)]` enums have integer backing, explicit discriminants, `from_raw`, and integer casts; `type Name[T] = Target` aliases resolve transparently at compile time |
 | Pointers, Views & Interfaces | `Ptr[T]`, `Slice[T]`, `Arena`, `Fn(...) -> R`, `Interface` | `Ptr[T]` is non-nullable (`Ptr[T]?` for nullable C pointers); `@[nogc] Fn(...)` is a C-ABI function pointer; bare `Interface` is a `{ data_ptr, vtable_ptr }` fat pointer (non-NPO `Interface?`) |
 | Nullable | `T?` | Non-nullable by default; `nil` is only assignable to `T?` |
 
@@ -131,7 +131,7 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
   - Integer ranges: `for i in start..stop` (exclusive upper bound) and `for i in start..=stop` (inclusive upper bound). Plain numeric literal bounds adapt to the opposite bound's integer type (e.g., `for i in 0..arr.len`).
   - Collection iteration: `for x in expr` iterates `Array[T]`, `Slice[T]`, `StaticArray[T, N]` (yielding `T`), and `String` (yielding `U8` bytes).
   - All `for ... in` forms lower to indexed loops with zero GC allocation (`@[nogc]`-safe) and support `break`, `next`, and `defer`.
-- **Operator Overloading:** `struct` and `class` types may define operator methods `def +`, `-`, `*`, `/`, `%`, `==`, `<`, `<=`, `>`, `>=`, `def [](key)`, and `mut def []=(key, val)` (supporting arbitrary key types such as `String`). When `==` is defined on a type, `!=` is derived automatically by negating `==`. Operators work inside `@[nogc]` when marked `@[nogc]`.
+- **Operator Overloading:** `struct` and `class` types (and `interface` method signatures) may define operator methods: binary `def +`, `def -`, `def *`, `def /`, `def %`, `def &`, `def |`, `def ^`, `def <<`, `def >>`, `def ==`, `def !=`, `def <`, `def <=`, `def >`, `def >=`, zero-parameter unary `def -()` and `def ~()`, and indexing `def [](key)` / `mut def []=(key, val)` (supporting arbitrary key types such as `String`). When `==` is defined on a type, `!=` is derived automatically by negating `==`. `mut def` is forbidden on value-`struct` operator methods other than `[]=`. Operators work inside `@[nogc]` when marked `@[nogc]`, and compound assignments (`+=`..`>>=`) dispatch through the corresponding binary operator.
 - **Default Parameter Values:** Functions, methods, and `initialize` constructors accept trailing default expressions (`def connect(host: String, port: I64 = 8080)`). Omitted trailing arguments are filled in at call sites during type checking and code generation.
 
 ### 3.9 Tooling, Debugging, Installs & Project Manifests
@@ -150,7 +150,7 @@ A function or method marked `@[nogc]` is statically verified at compile time to 
   - `utf16("...")` emits a compile-time NUL-terminated UTF-16LE `Slice[U16]` in `.rodata`.
   - `@[repr(U8 | I8 | U16 | I16 | U32 | I32 | U64 | I64 | Usize | Isize)]` enums support explicit integer discriminants, `Enum.from_raw(raw)`, and explicit integer casts (`.to_u32`, `.to_i16`, etc.).
 - **Symbols, Calling Conventions & Linking:**
-  - `@[export]` / `@[export("sym")]` (repeatable on a single declaration to emit symbol aliases), `@[visibility("hidden" | "default" | "protected")]`, `@[section("...")]`, `@[used]`, and `@[callconv("c" | "win64" | "sysv64" | "winapi" | "stdcall" | "thiscall" | "vectorcall" | "naked")]`.
+  - `@[export]` / `@[export("sym")]` (repeatable on a single declaration to emit symbol aliases), `@[visibility("hidden" | "default" | "protected")]`, `@[section("...")]`, `@[used]`, `@[weak]` (on top-level non-`priv`, non-`extern`, non-generic, non-`yield` functions and mutable module globals; lowers to LLVM `WeakAny` linkage and prevents internalization/inlining so link-time strong definitions override, or GCC/Clang `__attribute__((weak))` in `--emit-c`; rejected on compile-time `const`), and `@[callconv("c" | "win64" | "sysv64" | "winapi" | "stdcall" | "thiscall" | "vectorcall" | "naked")]`.
   - `--no-gc` omits the GC runtime across executables, `--shared` (`.so`/`.dll`, plus `--def <file.def>` on Windows), and `--static-lib` (`.a`/`.lib`); `--freestanding` omits libc and CRT startup, using inline memory/string helpers.
   - Target/codegen flags: `--target <triple>`, `--cpu <name>`, `--pic` / `--no-pic` / `--reloc <mode>`, `--visibility <viz>`, `--linker <gnu|msvc>`, `--cc <bin>`, `--sysroot <dir>`, and pass-through linker flags (`-static`, `-nostdlib`, `-T`, `-e`, `--entry`, `-pie`, `-no-pie`, `-m32`).
 - **Conditional Compilation & Target Introspection:**

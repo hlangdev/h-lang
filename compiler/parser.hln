@@ -265,7 +265,7 @@ class Parser
     if k1 == TokenKind.ident and self.peek(2).kind == TokenKind.colon
       return true
     end
-    k1 == TokenKind.kw_def or k1 == TokenKind.kw_mut or k1 == TokenKind.kw_struct or k1 == TokenKind.kw_union or k1 == TokenKind.kw_class or k1 == TokenKind.kw_enum or k1 == TokenKind.kw_interface or k1 == TokenKind.kw_const or k1 == TokenKind.kw_extern or k1 == TokenKind.attr_open
+    k1 == TokenKind.kw_def or k1 == TokenKind.kw_mut or k1 == TokenKind.kw_struct or k1 == TokenKind.kw_union or k1 == TokenKind.kw_class or k1 == TokenKind.kw_enum or k1 == TokenKind.kw_interface or k1 == TokenKind.kw_const or k1 == TokenKind.kw_extern or k1 == TokenKind.attr_open or (k1 == TokenKind.ident and self.peek(1).lexeme == "type")
   end
 
   def parse_module(mod_id: I32, mod_name: String, file_path: String, is_entry: Bool) -> ModuleAst
@@ -275,6 +275,7 @@ class Parser
     interfaces = Array[InterfaceDecl].new()
     enums = Array[EnumDecl].new()
     aggs = Array[AggDecl].new()
+    type_aliases = Array[TypeAliasDecl].new()
     globals = Array[GlobalDecl].new()
     fns = Array[FnDecl].new()
     global_asms = Array[String].new()
@@ -304,6 +305,7 @@ class Parser
       visibility = ""
       section = ""
       is_used = false
+      is_weak = false
       cfg_expr: CfgExpr? = nil
 
       while self.cur().kind == TokenKind.attr_open and !self.has_err()
@@ -385,6 +387,8 @@ class Parser
           _ = self.expect(TokenKind.rparen, "expected ')' after @[section(...)]")
         elsif attr.lexeme == "used"
           is_used = true
+        elsif attr.lexeme == "weak"
+          is_weak = true
         elsif attr.lexeme == "cfg"
           _ = self.expect(TokenKind.lparen, "expected '(' after cfg")
           ce = self.parse_cfg_expr()
@@ -413,6 +417,9 @@ class Parser
         if is_priv
           self.set_err("'priv' cannot be applied to 'import'")
         end
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
+        end
         imp = self.parse_import()
         imp.cfg = cfg_expr
         imports.push(imp)
@@ -423,6 +430,9 @@ class Parser
       if k == TokenKind.ident and self.cur().lexeme == "global_asm" and self.peek(1).kind == TokenKind.lparen
         if is_priv
           self.set_err("'priv' cannot be applied to 'global_asm'")
+        end
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
         end
         _ = self.advance()
         _ = self.expect(TokenKind.lparen, "expected '(' after global_asm")
@@ -440,6 +450,9 @@ class Parser
         if is_priv
           self.set_err("'priv' cannot be applied to 'static_assert'")
         end
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
+        end
         sa_ln = self.cur().line
         _ = self.advance()
         sa_args = self.parse_arg_list()
@@ -450,6 +463,9 @@ class Parser
       end
 
       if k == TokenKind.kw_extern
+        if is_weak
+          self.set_err("@[weak] cannot be applied to 'extern' declarations")
+        end
         _ = self.expect(TokenKind.kw_extern, "expected 'extern'")
         abi_tok = self.expect(TokenKind.string_lit, "expected ABI string after 'extern'")
         if !is_valid_callconv(abi_tok.lexeme, false)
@@ -497,18 +513,35 @@ class Parser
           self.set_err("expected 'def', 'const', or 'name: Type' after extern")
           break
         end
+      elsif k == TokenKind.ident and self.cur().lexeme == "type"
+        if is_weak or is_nogc or is_export or export_name.len > 0 or export_aliases.len > 0 or callconv.len > 0 or is_thread_local or visibility.len > 0 or section.len > 0 or is_used or is_packed or repr_c or repr_int.len > 0 or align_bytes > 0 or align_expr != nil
+          self.set_err("only 'priv' and @[cfg(...)] are supported on 'type' aliases")
+        end
+        ta_d = self.parse_type_alias()
+        ta_d.is_priv = is_priv
+        ta_d.cfg = cfg_expr
+        type_aliases.push(ta_d)
       elsif k == TokenKind.kw_interface
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
+        end
         id_d = self.parse_interface()
         id_d.cfg = cfg_expr
         id_d.is_priv = is_priv
         interfaces.push(id_d)
       elsif k == TokenKind.kw_enum
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
+        end
         ed_e = self.parse_enum()
         ed_e.repr_type = repr_int
         ed_e.cfg = cfg_expr
         ed_e.is_priv = is_priv
         enums.push(ed_e)
       elsif k == TokenKind.kw_struct
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
+        end
         if repr_int.len > 0
           self.set_err("@[repr(#{repr_int})] is only valid on payloadless enum, not struct")
         end
@@ -520,6 +553,9 @@ class Parser
         ad_s.is_priv = is_priv
         aggs.push(ad_s)
       elsif k == TokenKind.kw_union
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
+        end
         if is_packed
           self.set_err("@[packed] is not valid on union")
         end
@@ -534,6 +570,9 @@ class Parser
         ad_u.is_priv = is_priv
         aggs.push(ad_u)
       elsif k == TokenKind.kw_class
+        if is_weak
+          self.set_err("@[weak] can only be applied to top-level functions and module globals")
+        end
         if is_packed or align_bytes > 0 or align_expr != nil
           self.set_err("@[packed] and @[align] are only valid on struct or union, not class")
         end
@@ -549,6 +588,9 @@ class Parser
           is_nogc = true
         end
         fd = self.parse_fn(is_nogc, false)
+        if fd.name.len >= 5 and fd.name.slice(0, 5).to_string == "__op_"
+          self.set_err("operator overloads must be defined inside a 'struct' or 'class'")
+        end
         fd.is_priv = is_priv
         fd.is_export = is_export
         fd.export_name = export_name
@@ -557,12 +599,22 @@ class Parser
         fd.visibility = visibility
         fd.section = section
         fd.is_used = is_used
+        fd.is_weak = is_weak
         fd.cfg = cfg_expr
+        if is_weak and is_priv
+          self.set_err("@[weak] cannot be combined with 'priv'")
+        end
+        if is_weak and fd.type_params.len > 0
+          self.set_err("@[weak] cannot be applied directly to a generic function")
+        end
         if fd.type_params.len > 0 and is_export
           self.set_err("@[export] cannot be applied directly to a generic function")
         end
         fns.push(fd)
       elsif k == TokenKind.kw_const
+        if is_weak
+          self.set_err("@[weak] cannot be used on compile-time 'const'; use a module global variable or function")
+        end
         gln = self.cur().line
         _ = self.advance()
         gname = self.expect(TokenKind.ident, "expected lowercase constant name after 'const'").lexeme
@@ -610,9 +662,13 @@ class Parser
         gd.visibility = visibility
         gd.section = section
         gd.is_used = is_used
+        gd.is_weak = is_weak
         gd.cfg = cfg_expr
         gd.init_expr = ginit
         gd.line = gln
+        if is_weak and is_priv
+          self.set_err("@[weak] cannot be combined with 'priv'")
+        end
         globals.push(gd)
       else
         self.set_err("expected top-level declaration")
@@ -623,11 +679,23 @@ class Parser
 
     m = ModuleAst.new(mod_id, mod_name, file_path, is_entry, imports, import_ids, externs, enums, aggs, globals, fns)
     m.interfaces = interfaces
+    m.type_aliases = type_aliases
     m.global_asms = global_asms
     m.global_asm_cfgs = global_asm_cfgs
     m.static_asserts = static_asserts
     m.static_assert_cfgs = static_assert_cfgs
     m
+  end
+
+  def parse_type_alias() -> TypeAliasDecl
+    ln = self.cur().line
+    _ = self.advance()
+    name = self.expect(TokenKind.type_ident, "expected PascalCase type alias name").lexeme
+    tps = self.parse_type_params()
+    _ = self.expect(TokenKind.eq, "expected '=' in type alias")
+    self.skip_newlines()
+    target = self.parse_type()
+    TypeAliasDecl.new(name, tps, target, false, nil, ln)
   end
 
   def parse_type_params() -> Array[TypeParam]
@@ -707,6 +775,7 @@ class Parser
         _ = self.advance()
         ret = self.parse_type()
       end
+      mname = self.finalize_op_method_name(mname, params.len)
       methods.push(InterfaceMethodSig.new(mname, params, ret, m_mut, m_nogc))
       self.skip_seps()
     end
@@ -1306,6 +1375,30 @@ class Parser
       _ = self.advance()
       return "__op_gte"
     end
+    if k == TokenKind.amp
+      _ = self.advance()
+      return "__op_band"
+    end
+    if k == TokenKind.pipe
+      _ = self.advance()
+      return "__op_bor"
+    end
+    if k == TokenKind.caret
+      _ = self.advance()
+      return "__op_bxor"
+    end
+    if k == TokenKind.shl
+      _ = self.advance()
+      return "__op_shl"
+    end
+    if k == TokenKind.shr
+      _ = self.advance()
+      return "__op_shr"
+    end
+    if k == TokenKind.tilde
+      _ = self.advance()
+      return "__op_bitnot"
+    end
     if k == TokenKind.lbracket and self.peek(1).kind == TokenKind.rbracket
       _ = self.advance()
       _ = self.advance()
@@ -1316,6 +1409,27 @@ class Parser
       return "__op_index"
     end
     self.expect(TokenKind.ident, "expected function or operator name").lexeme
+  end
+
+  def finalize_op_method_name(raw_name: String, param_count: Usize) -> String
+    if raw_name == "__op_sub"
+      if param_count == 0
+        return "__op_neg"
+      elsif param_count == 1
+        return "__op_sub"
+      else
+        self.set_err("operator '-' expects 0 (unary) or 1 (binary) parameter")
+      end
+    elsif raw_name == "__op_bitnot"
+      if param_count != 0
+        self.set_err("unary operator '~' expects 0 parameters")
+      end
+    elsif raw_name == "__op_add" or raw_name == "__op_mul" or raw_name == "__op_div" or raw_name == "__op_mod" or raw_name == "__op_band" or raw_name == "__op_bor" or raw_name == "__op_bxor" or raw_name == "__op_shl" or raw_name == "__op_shr" or raw_name == "__op_eq" or raw_name == "__op_neq" or raw_name == "__op_lt" or raw_name == "__op_lte" or raw_name == "__op_gt" or raw_name == "__op_gte"
+      if param_count != 1
+        self.set_err("binary operator overload expects 1 parameter")
+      end
+    end
+    raw_name
   end
 
   def parse_fn(is_nogc: Bool, is_mut: Bool) -> FnDecl
@@ -1376,6 +1490,7 @@ class Parser
       _ = self.advance()
       ret = self.parse_type()
     end
+    name = self.finalize_op_method_name(name, params.len)
 
     self.skip_seps()
     body = self.parse_block_until_end()

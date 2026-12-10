@@ -105,6 +105,7 @@ class TcGlobal
   visibility: String
   section: String
   is_used: Bool
+  is_weak: Bool
   is_priv: Bool
   init_expr: Expr?
 
@@ -118,6 +119,7 @@ class TcGlobal
     @visibility = ""
     @section = ""
     @is_used = false
+    @is_weak = false
     @is_priv = false
   end
 end
@@ -236,6 +238,7 @@ class TcFn
   visibility: String
   section: String
   is_used: Bool
+  is_weak: Bool
   is_priv: Bool
   uses_yield: Bool
   ast_decl: FnDecl?
@@ -270,6 +273,7 @@ class TcFn
     @visibility = ""
     @section = ""
     @is_used = false
+    @is_weak = false
     @is_priv = false
     @fn_id = -1
     @subst_names = Array[String].new()
@@ -304,6 +308,20 @@ class TcGenFn
 
   def initialize(@owner_mod: I32, @decl: FnDecl)
   end
+end
+
+class TcTypeAlias
+  owner_mod: I32
+  decl: TypeAliasDecl
+  resolved_target: TypeRef?
+
+  def initialize(@owner_mod: I32, @decl: TypeAliasDecl)
+    @resolved_target = nil
+  end
+end
+
+def tc_is_builtin_type_name(name: String) -> Bool
+  name == "I8" or name == "I16" or name == "I32" or name == "I64" or name == "Isize" or name == "U8" or name == "U16" or name == "U32" or name == "U64" or name == "Usize" or name == "F32" or name == "F64" or name == "Bool" or name == "Void" or name == "String" or name == "Arena" or name == "VaList" or name == "Ptr" or name == "Array" or name == "Slice" or name == "StaticArray" or name == "Simd"
 end
 
 class TcPendingMono
@@ -698,6 +716,16 @@ def tc_bop_method(bop: BinOp) -> String
     "__op_div"
   when .mod
     "__op_mod"
+  when .shl
+    "__op_shl"
+  when .shr
+    "__op_shr"
+  when .bit_and
+    "__op_band"
+  when .bit_or
+    "__op_bor"
+  when .bit_xor
+    "__op_bxor"
   when .eq
     "__op_eq"
   when .neq
@@ -725,6 +753,9 @@ class TypeChecker
   gen_enums: Array[TcGenEnum]
   gen_aggs: Array[TcGenAgg]
   gen_fns: Array[TcGenFn]
+  type_aliases: Array[TcTypeAlias]
+  gen_type_aliases: Array[TcTypeAlias]
+  resolving_aliases: Array[String]
   pending_monos: Array[TcPendingMono]
   subst_names: Array[String]
   subst_vals: Array[TypeRef]
@@ -788,6 +819,9 @@ class TypeChecker
     @gen_enums = Array[TcGenEnum].new()
     @gen_aggs = Array[TcGenAgg].new()
     @gen_fns = Array[TcGenFn].new()
+    @type_aliases = Array[TcTypeAlias].new()
+    @gen_type_aliases = Array[TcTypeAlias].new()
+    @resolving_aliases = Array[String].new()
     @pending_monos = Array[TcPendingMono].new()
     @subst_names = Array[String].new()
     @subst_vals = Array[TypeRef].new()
@@ -909,6 +943,16 @@ class TypeChecker
         ai += 1
       end
       m.aggs = new_aggs
+
+      new_aliases = Array[TypeAliasDecl].new()
+      tai: Usize = 0
+      while tai < m.type_aliases.len
+        if ast.eval_cfg(m.type_aliases[tai].cfg, @target_info)
+          new_aliases.push(m.type_aliases[tai])
+        end
+        tai += 1
+      end
+      m.type_aliases = new_aliases
 
       new_globs = Array[GlobalDecl].new()
       gi: Usize = 0
@@ -2663,7 +2707,7 @@ class TypeChecker
   end
 
   def has_ambig_type_in_imports(name: String) -> Bool
-    if self.find_enum_in_mod(@cur_mod_id, name) != nil or self.find_agg_in_mod(@cur_mod_id, name) != nil or self.find_iface_in_mod(@cur_mod_id, name) != nil
+    if self.find_enum_in_mod(@cur_mod_id, name) != nil or self.find_agg_in_mod(@cur_mod_id, name) != nil or self.find_iface_in_mod(@cur_mod_id, name) != nil or self.find_type_alias_in_mod(@cur_mod_id, name) != nil
       return false
     end
     seen_mod: I32 = -1
@@ -2675,10 +2719,12 @@ class TypeChecker
         en_m = self.find_enum_in_mod(mid, name)
         ag_m = self.find_agg_in_mod(mid, name)
         if_m = self.find_iface_in_mod(mid, name)
+        ta_m = self.find_type_alias_in_mod(mid, name)
         has_pub_e = en_m != nil and (!en_m.decl.is_priv or en_m.owner_mod == @cur_mod_id)
         has_pub_a = ag_m != nil and (!ag_m.decl.is_priv or ag_m.owner_mod == @cur_mod_id)
         has_pub_i = if_m != nil and (!if_m.decl.is_priv or if_m.owner_mod == @cur_mod_id)
-        if has_pub_e or has_pub_a or has_pub_i
+        has_pub_t = ta_m != nil and (!ta_m.decl.is_priv or ta_m.owner_mod == @cur_mod_id)
+        if has_pub_e or has_pub_a or has_pub_i or has_pub_t
           if seen_mod >= 0 and seen_mod != mid
             return true
           end
@@ -2691,7 +2737,7 @@ class TypeChecker
   end
 
   def has_ambig_gen_type_in_imports(name: String) -> Bool
-    if self.find_gen_enum_in_mod(@cur_mod_id, name) != nil or self.find_gen_agg_in_mod(@cur_mod_id, name) != nil
+    if self.find_gen_enum_in_mod(@cur_mod_id, name) != nil or self.find_gen_agg_in_mod(@cur_mod_id, name) != nil or self.find_gen_type_alias_in_mod(@cur_mod_id, name) != nil
       return false
     end
     seen_mod: I32 = -1
@@ -2702,9 +2748,11 @@ class TypeChecker
         mid = m.import_ids[i]
         ge_m = self.find_gen_enum_in_mod(mid, name)
         ga_m = self.find_gen_agg_in_mod(mid, name)
+        gt_m = self.find_gen_type_alias_in_mod(mid, name)
         has_pub_ge = ge_m != nil and (!ge_m.decl.is_priv or ge_m.owner_mod == @cur_mod_id)
         has_pub_ga = ga_m != nil and (!ga_m.decl.is_priv or ga_m.owner_mod == @cur_mod_id)
-        if has_pub_ge or has_pub_ga
+        has_pub_gt = gt_m != nil and (!gt_m.decl.is_priv or gt_m.owner_mod == @cur_mod_id)
+        if has_pub_ge or has_pub_ga or has_pub_gt
           if seen_mod >= 0 and seen_mod != mid
             return true
           end
@@ -2837,6 +2885,135 @@ class TypeChecker
     nil
   end
 
+  def find_type_alias_in_mod(mid: I32, name: String) -> TcTypeAlias?
+    i: Usize = 0
+    while i < @type_aliases.len
+      if @type_aliases[i].owner_mod == mid and @type_aliases[i].decl.name == name
+        return @type_aliases[i]
+      end
+      i += 1
+    end
+    nil
+  end
+
+  def find_gen_type_alias_in_mod(mid: I32, name: String) -> TcTypeAlias?
+    i: Usize = 0
+    while i < @gen_type_aliases.len
+      if @gen_type_aliases[i].owner_mod == mid and @gen_type_aliases[i].decl.name == name
+        return @gen_type_aliases[i]
+      end
+      i += 1
+    end
+    nil
+  end
+
+  def find_visible_type_alias_in_mod(ctx_mod: I32, name: String, line: I64) -> TcTypeAlias?
+    own = self.find_type_alias_in_mod(ctx_mod, name)
+    if own != nil
+      return own
+    end
+    found: TcTypeAlias? = nil
+    if ctx_mod >= 0 and ctx_mod.to_usize < @mods.len
+      m = @mods[ctx_mod.to_usize]
+      mi: Usize = 0
+      while mi < m.import_ids.len
+        cand = self.find_type_alias_in_mod(m.import_ids[mi], name)
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == ctx_mod)
+          if found != nil
+            if found.owner_mod != cand.owner_mod
+              self.add_err(line, "ambiguous type alias '#{name}' matches multiple imported modules")
+              return nil
+            end
+          end
+          found = cand
+        end
+        mi += 1
+      end
+    end
+    found
+  end
+
+  def find_visible_type_alias(name: String, line: I64) -> TcTypeAlias?
+    self.find_visible_type_alias_in_mod(@cur_mod_id, name, line)
+  end
+
+  def find_visible_gen_type_alias(name: String, line: I64) -> TcTypeAlias?
+    own = self.find_gen_type_alias_in_mod(@cur_mod_id, name)
+    if own != nil
+      return own
+    end
+    found: TcTypeAlias? = nil
+    if @cur_mod_id >= 0 and @cur_mod_id.to_usize < @mods.len
+      m = @mods[@cur_mod_id.to_usize]
+      mi: Usize = 0
+      while mi < m.import_ids.len
+        cand = self.find_gen_type_alias_in_mod(m.import_ids[mi], name)
+        if cand != nil and (!cand.decl.is_priv or cand.owner_mod == @cur_mod_id)
+          if found != nil
+            if found.owner_mod != cand.owner_mod
+              self.add_err(line, "ambiguous generic type alias '#{name}' matches multiple imported modules")
+              return nil
+            end
+          end
+          found = cand
+        end
+        mi += 1
+      end
+    end
+    found
+  end
+
+  def resolve_alias_target(ta: TcTypeAlias, rargs: Array[TypeRef], line: I64) -> TypeRef
+    if rargs.len == 0
+      cached_rt = ta.resolved_target
+      if cached_rt != nil
+        return cached_rt
+      end
+    end
+    if rargs.len != ta.decl.type_params.len
+      self.add_err(line, "type alias '#{ta.decl.name}' expects #{ta.decl.type_params.len} type argument(s), got #{rargs.len}")
+      return @err_ty
+    end
+    akey = "#{ta.owner_mod}:#{ta.decl.name}"
+    ci: Usize = 0
+    while ci < @resolving_aliases.len
+      if @resolving_aliases[ci] == akey
+        self.add_err(line, "cyclic type alias '#{ta.decl.name}'")
+        return @err_ty
+      end
+      ci += 1
+    end
+
+    tp_names = Array[String].new()
+    tpi: Usize = 0
+    while tpi < ta.decl.type_params.len
+      tp = ta.decl.type_params[tpi]
+      tp_names.push(tp.name)
+      if tp.bound.len > 0 and tpi < rargs.len
+        self.check_iface_in_mod(rargs[tpi], tp.bound, ta.owner_mod, line)
+      end
+      tpi += 1
+    end
+
+    @resolving_aliases.push(akey)
+    saved_mod = @cur_mod_id
+    saved_sn = @subst_names
+    saved_sv = @subst_vals
+    @cur_mod_id = ta.owner_mod
+    @subst_names = tp_names
+    @subst_vals = rargs
+    res = self.resolve_type(ta.decl.target, line)
+    @cur_mod_id = saved_mod
+    @subst_names = saved_sn
+    @subst_vals = saved_sv
+    _ = @resolving_aliases.pop
+
+    if rargs.len == 0 and !self.is_err_ty(res)
+      ta.resolved_target = res
+    end
+    res
+  end
+
   def find_gen_agg(name: String, line: I64) -> TcGenAgg?
     own = self.find_gen_agg_in_mod(@cur_mod_id, name)
     if own != nil
@@ -2923,6 +3100,21 @@ class TypeChecker
       ie = self.find_iface_in_mod(iface_mod, iface_name)
     else
       ie = self.find_visible_iface_in_mod(iface_mod, iface_name, line)
+    end
+    if ie == nil
+      ta_if = self.find_visible_type_alias_in_mod(iface_mod, iface_name, line)
+      if ta_if != nil
+        if ta_if.decl.type_params.len > 0
+          if !silent
+            self.add_err(line, "generic type alias '#{iface_name}' cannot be used as an interface")
+          end
+          return false
+        end
+        r_if = self.resolve_alias_target(ta_if, Array[TypeRef].new(), line)
+        if r_if.kind == TypeKind.iface_t
+          ie = self.find_iface_by_type(r_if)
+        end
+      end
     end
     if ie == nil
       if !silent and @diags.len == d0
@@ -3241,6 +3433,23 @@ class TypeChecker
             self.add_err(line, "interface '#{t.mod_alias}.#{t.name}' does not accept type arguments")
             return @err_ty
           end
+          qgta = self.find_gen_type_alias_in_mod(qmid, t.name)
+          if qgta != nil
+            if qgta.decl.is_priv and qgta.owner_mod != @cur_mod_id
+              self.add_err(line, "cannot access private generic type alias '#{t.mod_alias}.#{t.name}'")
+              return @err_ty
+            end
+            return self.resolve_alias_target(qgta, qrargs, line)
+          end
+          qta_g = self.find_type_alias_in_mod(qmid, t.name)
+          if qta_g != nil
+            if qta_g.decl.is_priv and qta_g.owner_mod != @cur_mod_id
+              self.add_err(line, "cannot access private type alias '#{t.mod_alias}.#{t.name}'")
+              return @err_ty
+            end
+            self.add_err(line, "type alias '#{t.mod_alias}.#{t.name}' does not accept type arguments")
+            return @err_ty
+          end
           self.add_err(line, "unknown generic type '#{t.mod_alias}.#{t.name}'")
           return @err_ty
         end
@@ -3267,6 +3476,23 @@ class TypeChecker
             return @err_ty
           end
           return ast.type_iface_mod(qie.decl.name, qie.owner_mod)
+        end
+        qta = self.find_type_alias_in_mod(qmid, t.name)
+        if qta != nil
+          if qta.decl.is_priv and qta.owner_mod != @cur_mod_id
+            self.add_err(line, "cannot access private type alias '#{t.mod_alias}.#{t.name}'")
+            return @err_ty
+          end
+          return self.resolve_alias_target(qta, Array[TypeRef].new(), line)
+        end
+        qgta_ng = self.find_gen_type_alias_in_mod(qmid, t.name)
+        if qgta_ng != nil
+          if qgta_ng.decl.is_priv and qgta_ng.owner_mod != @cur_mod_id
+            self.add_err(line, "cannot access private generic type alias '#{t.mod_alias}.#{t.name}'")
+            return @err_ty
+          end
+          self.add_err(line, "generic type alias '#{t.mod_alias}.#{t.name}' requires type arguments")
+          return @err_ty
         end
         self.add_err(line, "unknown type '#{t.mod_alias}.#{t.name}'")
         return @err_ty
@@ -3303,6 +3529,14 @@ class TypeChecker
           self.add_err(line, "interface '#{t.name}' does not accept type arguments")
           return @err_ty
         end
+        gta = self.find_visible_gen_type_alias(t.name, line)
+        if gta != nil
+          return self.resolve_alias_target(gta, rargs, line)
+        end
+        if self.find_visible_type_alias(t.name, line) != nil
+          self.add_err(line, "type alias '#{t.name}' does not accept type arguments")
+          return @err_ty
+        end
         if @diags.len == d0
           self.add_err(line, "unknown generic type '#{t.name}'")
         end
@@ -3324,6 +3558,14 @@ class TypeChecker
       vif = self.find_visible_iface(t.name, line)
       if vif != nil
         return ast.type_iface_mod(vif.decl.name, vif.owner_mod)
+      end
+      vta = self.find_visible_type_alias(t.name, line)
+      if vta != nil
+        return self.resolve_alias_target(vta, Array[TypeRef].new(), line)
+      end
+      if self.find_visible_gen_type_alias(t.name, line) != nil
+        self.add_err(line, "generic type alias '#{t.name}' requires type arguments")
+        return @err_ty
       end
       if @diags.len == d1
         self.add_err(line, "unknown type '#{t.name}'")
@@ -3459,6 +3701,12 @@ class TypeChecker
     end
   end
 
+  def check_agg_method_op_mut(ae: TcAgg, md: FnDecl) -> Void
+    if !ae.decl.is_class and md.is_mut and md.name.len >= 5 and md.name.slice(0, 5).to_string == "__op_" and md.name != "__op_index_set"
+      self.add_err(md.line, "operator method '#{md.name}' on value struct '#{ae.decl.name}' cannot be 'mut def'")
+    end
+  end
+
   def resolve_param_ty(ad: AggDecl, p: Param, line: I64) -> TypeRef
     pt = p.ty
     if pt != nil
@@ -3578,6 +3826,7 @@ class TypeChecker
       rret = self.resolve_type(md.ret, line)
       md.ret = rret
       uy = tc_stmts_have_yield(md.body)
+      self.check_agg_method_op_mut(ae, md)
       fe = TcFn.new(ga.owner_mod, mangled, mangled, ptys, rret, false, false, md.is_mut or ae.decl.is_class, md.is_nogc, uy, md, ae)
       fe.is_priv = md.is_priv
       fe.subst_names = tp_names
@@ -3935,6 +4184,34 @@ class TypeChecker
         end
         ai += 1
       end
+      tai_p: Usize = 0
+      while tai_p < m.type_aliases.len
+        tad = m.type_aliases[tai_p]
+        if tc_is_builtin_type_name(tad.name)
+          self.add_err(tad.line, "type alias cannot redefine built-in type '#{tad.name}'")
+        elsif self.find_enum_in_mod(m.id, tad.name) != nil or self.find_gen_enum_in_mod(m.id, tad.name) != nil or self.find_agg_in_mod(m.id, tad.name) != nil or self.find_gen_agg_in_mod(m.id, tad.name) != nil or self.find_iface_in_mod(m.id, tad.name) != nil or self.find_type_alias_in_mod(m.id, tad.name) != nil or self.find_gen_type_alias_in_mod(m.id, tad.name) != nil
+          self.add_err(tad.line, "duplicate type declaration '#{tad.name}'")
+        end
+        tpi_chk: Usize = 0
+        while tpi_chk < tad.type_params.len
+          tpi_dup: Usize = 0
+          while tpi_dup < tpi_chk
+            if tad.type_params[tpi_dup].name == tad.type_params[tpi_chk].name
+              self.add_err(tad.line, "duplicate type parameter '#{tad.type_params[tpi_chk].name}' in type alias '#{tad.name}'")
+              break
+            end
+            tpi_dup += 1
+          end
+          tpi_chk += 1
+        end
+        tca = TcTypeAlias.new(m.id, tad)
+        if tad.type_params.len > 0
+          @gen_type_aliases.push(tca)
+        else
+          @type_aliases.push(tca)
+        end
+        tai_p += 1
+      end
       fi_g: Usize = 0
       while fi_g < m.fns.len
         if m.fns[fi_g].type_params.len > 0
@@ -3961,6 +4238,7 @@ class TypeChecker
         tg_p.visibility = gd_p.visibility
         tg_p.section = gd_p.section
         tg_p.is_used = gd_p.is_used
+        tg_p.is_weak = gd_p.is_weak
         @globals.push(tg_p)
         gi_pre += 1
       end
@@ -3971,7 +4249,7 @@ class TypeChecker
     concrete_agg_n = @aggs.len
     @defer_iface_checks = true
 
-    # Pass 1b: Resolve enum discriminants, agg alignments, payload types, and field types
+    # Pass 1b: Resolve enum discriminants, type aliases, payload types, agg alignments, and field types
     ei: Usize = 0
     while ei < concrete_enum_n
       en = @enums[ei]
@@ -3993,6 +4271,21 @@ class TypeChecker
         end
         self.populate_and_validate_enum(en, en.decl.name)
       end
+      ei += 1
+    end
+
+    tai_r: Usize = 0
+    while tai_r < @type_aliases.len
+      ta_r = @type_aliases[tai_r]
+      @cur_mod_id = ta_r.owner_mod
+      _ = self.resolve_alias_target(ta_r, Array[TypeRef].new(), ta_r.decl.line)
+      tai_r += 1
+    end
+
+    ei = 0
+    while ei < concrete_enum_n
+      en = @enums[ei]
+      @cur_mod_id = en.owner_mod
       vi: Usize = 0
       while vi < en.decl.variants.len
         v = en.decl.variants[vi]
@@ -4127,6 +4420,7 @@ class TypeChecker
             mret = self.resolve_type(md.ret, md.line)
             md.ret = mret
             uy = tc_stmts_have_yield(md.body)
+            self.check_agg_method_op_mut(ae, md)
             mfe_new = TcFn.new(m.id, mangled, mangled, ptys, mret, false, false, md.is_mut or ae.decl.is_class, md.is_nogc, uy, md, ae)
             mfe_new.callconv = md.callconv
             mfe_new.is_priv = md.is_priv
@@ -4182,6 +4476,9 @@ class TypeChecker
           if fd.callconv == "naked" and uy
             self.add_err(fd.line, "@[callconv(\"naked\")] function cannot use 'yield'")
           end
+          if fd.is_weak and uy
+            self.add_err(fd.line, "@[weak] cannot be applied to a 'yield' function")
+          end
           fret = self.resolve_type(fd.ret, fd.line)
           fd.ret = fret
           fn_new = TcFn.new(m.id, fd.name, sym, ptys, fret, false, fd.is_variadic, false, fd.is_nogc, uy, fd, nil)
@@ -4192,6 +4489,7 @@ class TypeChecker
           fn_new.visibility = fd.visibility
           fn_new.section = fd.section
           fn_new.is_used = fd.is_used
+          fn_new.is_weak = fd.is_weak
           fn_new.is_priv = fd.is_priv
           fn_new.fn_id = @fns.len.to_i32
           @fns.push(fn_new)
@@ -5801,6 +6099,10 @@ class TypeChecker
         match e.uop
         when .neg
           ot = self.check_expr(opd, inner_exp)
+          op_r = self.check_unary_agg_op(ot, "__op_neg", "-", e.line)
+          if op_r != nil
+            return op_r
+          end
           is_num_vec = ot.kind == TypeKind.simd_t and ot.inner != nil and ast.type_is_numeric(ot.inner ?? @err_ty)
           if !self.is_err_ty(ot) and !ast.type_is_numeric(ot) and !is_num_vec
             self.add_err(e.line, "unary '-' requires a numeric or numeric Simd operand")
@@ -5825,6 +6127,10 @@ class TypeChecker
           return ast.type_simple(TypeKind.bool_t)
         when .bit_not
           ot = self.check_expr(opd, inner_exp)
+          op_r = self.check_unary_agg_op(ot, "__op_bitnot", "~", e.line)
+          if op_r != nil
+            return op_r
+          end
           is_bw_vec = ot.kind == TypeKind.simd_t and ot.inner != nil and (ast.type_is_int(ot.inner ?? @err_ty) or (ot.inner ?? @err_ty).kind == TypeKind.bool_t)
           if !self.is_err_ty(ot) and !ast.type_is_int(ot) and !is_bw_vec
             self.add_err(e.line, "unary '~' requires an integer or integer/Bool Simd operand")
@@ -6111,6 +6417,28 @@ class TypeChecker
     end
     e.cl_inferred_nogc = true
     ast.type_fn(ptys, ret_ty, true)
+  end
+
+  def check_unary_agg_op(opd_ty: TypeRef, op_m: String, op_disp: String, line: I64) -> TypeRef?
+    if opd_ty.kind != TypeKind.named_t
+      return nil
+    end
+    ae = self.find_agg_by_type(opd_ty)
+    if ae != nil
+      mfe = self.find_fn_by_sym("#{ae.sym_name}__#{op_m}")
+      if mfe != nil
+        if !ae.decl.is_class and mfe.is_mut
+          self.add_err(line, "operator method '#{op_m}' on value struct '#{ae.decl.name}' cannot be 'mut def'")
+        end
+        if !mfe.is_nogc
+          self.mark_gc(line, "@[nogc] function cannot call non-@[nogc] operator '#{op_disp}'")
+        end
+        if mfe.param_tys.len == 1
+          return mfe.ret_ty
+        end
+      end
+    end
+    nil
   end
 
   def check_index(e: Expr) -> TypeRef
@@ -7361,6 +7689,12 @@ class TypeChecker
         si_sub += 1
       end
     end
+    if rty_raw == nil and e.mod_alias.len == 0 and tname != "Target" and tname != "VaList" and tname != "Atomic" and tname != "Heap" and tname != "Embed" and tname != "String"
+      ta_tc = self.find_visible_type_alias(tname, e.line)
+      if ta_tc != nil
+        rty_raw = ast.type_named(tname)
+      end
+    end
     if rty_raw != nil
       rty = self.resolve_type(rty_raw, e.line)
       e.recv_type = rty
@@ -7427,6 +7761,8 @@ class TypeChecker
       if rty.kind == TypeKind.named_t
         tname = rty.name
         resolved_rty = rty
+      elsif rty.kind == TypeKind.string_t
+        tname = "String"
       else
         self.add_err(e.line, "unsupported generic static call '#{e.text}.#{e.aux}'")
         return @err_ty
@@ -8635,6 +8971,29 @@ class TypeChecker
                   en_matches = false
                 elsif pm_id != scrut_en.owner_mod
                   en_matches = false
+                end
+              end
+              if !en_matches and pat.enum_name.len > 0
+                pat_ta: TcTypeAlias? = nil
+                if pat.mod_alias.len > 0
+                  pm_id2 = self.find_import_alias(pat.mod_alias)
+                  if pm_id2 >= 0
+                    cand_ta = self.find_type_alias_in_mod(pm_id2, pat.enum_name)
+                    if cand_ta != nil and (!cand_ta.decl.is_priv or cand_ta.owner_mod == @cur_mod_id)
+                      pat_ta = cand_ta
+                    end
+                  end
+                else
+                  pat_ta = self.find_visible_type_alias(pat.enum_name, arm.line)
+                end
+                if pat_ta != nil and pat_ta.decl.type_params.len == 0
+                  pat_rty = self.resolve_alias_target(pat_ta, Array[TypeRef].new(), arm.line)
+                  if pat_rty.kind == TypeKind.named_t
+                    pat_en = self.find_enum_by_type(pat_rty)
+                    if pat_en != nil and pat_en.owner_mod == scrut_en.owner_mod and pat_en.decl.name == scrut_en.decl.name
+                      en_matches = true
+                    end
+                  end
                 end
               end
               if !en_matches
@@ -11637,7 +11996,27 @@ class TypeChecker
           res.slot_dirty_ref = pl.slot_dirty_ref
           return res
         end
-        _ = self.reg_check_expr(opd)
+        orv = self.reg_check_expr(opd)
+        if e.uop == UnaryOp.neg or e.uop == UnaryOp.bit_not
+          ot_u = opd.inferred_ty
+          if ot_u != nil and ot_u.kind == TypeKind.named_t
+            ae_u = self.find_agg_by_type(ot_u)
+            if ae_u != nil
+              op_mu = "__op_neg"
+              if e.uop == UnaryOp.bit_not
+                op_mu = "__op_bitnot"
+              end
+              mfe_u = self.find_fn_by_sym("#{ae_u.sym_name}__#{op_mu}")
+              if mfe_u != nil
+                arvs_u = Array[region.RegVal].new()
+                atys_u = Array[TypeRef?].new()
+                arvs_u.push(orv)
+                atys_u.push(ot_u)
+                return self.reg_check_fn_call(mfe_u, arvs_u, atys_u, nil, e.line)
+              end
+            end
+          end
+        end
       end
       return region.reg_empty()
     when .binary

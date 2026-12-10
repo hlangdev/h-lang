@@ -626,3 +626,306 @@ def test_simd_operations() -> Void
   chk((mb1 ^ mb2).bitmask() == 0x9, "simd bool ^")
   chk((!mb1).bitmask() == 0xA, "simd bool !")
 end
+
+# --- 8. Weak Linkage (@[weak]) ---
+
+@[weak]
+weak_seed: I32 = 30
+
+@[weak]
+def weak_compute(x: I32) -> I32
+  x + weak_seed
+end
+
+def test_weak_linkage_defaults() -> Void
+  chk(weak_compute(12) == 42, "weak fn default")
+  weak_seed = 50
+  chk(weak_compute(12) == 62, "weak global mutation")
+  chk(vlib.mod_weak_num == 77, "imported weak global")
+  chk(vlib.mod_weak_fn(3) == 80, "imported weak fn")
+end
+
+# --- 9. Bitwise & Unary Operator Overloading ---
+
+interface BitwiseIface
+  def &(rhs: I32) -> I32
+  def -() -> I32
+  def ~() -> I32
+end
+
+struct Mask32 < BitwiseIface
+  bits: U32
+
+  @[nogc]
+  def &(rhs: I32) -> I32
+    (@bits.to_i32 & rhs)
+  end
+
+  @[nogc]
+  def -() -> I32
+    -@bits.to_i32
+  end
+
+  @[nogc]
+  def ~() -> I32
+    (~@bits).to_i32
+  end
+end
+
+struct BitsVal
+  v: U32
+
+  @[nogc]
+  def &(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v & rhs.v)
+  end
+
+  @[nogc]
+  def |(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v | rhs.v)
+  end
+
+  @[nogc]
+  def ^(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v ^ rhs.v)
+  end
+
+  @[nogc]
+  def <<(shift: U32) -> BitsVal
+    BitsVal.new(@v << shift)
+  end
+
+  @[nogc]
+  def >>(shift: U32) -> BitsVal
+    BitsVal.new(@v >> shift)
+  end
+
+  @[nogc]
+  def -(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v - rhs.v)
+  end
+
+  @[nogc]
+  def -() -> BitsVal
+    BitsVal.new((-@v.to_i32).to_u32)
+  end
+
+  @[nogc]
+  def ~() -> BitsVal
+    BitsVal.new(~@v)
+  end
+
+  @[nogc]
+  def ==(rhs: BitsVal) -> Bool
+    @v == rhs.v
+  end
+end
+
+class BoxNum
+  v: I64
+
+  def &(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v & rhs.v)
+  end
+
+  def |(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v | rhs.v)
+  end
+
+  def ^(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v ^ rhs.v)
+  end
+
+  def <<(s: I64) -> BoxNum
+    BoxNum.new(@v << s)
+  end
+
+  def >>(s: I64) -> BoxNum
+    BoxNum.new(@v >> s)
+  end
+
+  def -(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v - rhs.v)
+  end
+
+  def -() -> BoxNum
+    BoxNum.new(-@v)
+  end
+
+  def ~() -> BoxNum
+    BoxNum.new(~@v)
+  end
+end
+
+@[nogc]
+def eval_iface_bound_ops[T: BitwiseIface](x: T) -> I32
+  (x & 0x0F) + (-x) + (~x)
+end
+
+@[nogc]
+def eval_bits_nogc(a: BitsVal, b: BitsVal) -> U32
+  c = (~a) & BitsVal.new(0xFF)
+  d = ((c | b) ^ BitsVal.new(0x0F)) << 2
+  e = d >> 1
+  mut_b = e
+  mut_b &= BitsVal.new(0x1FE)
+  mut_b |= BitsVal.new(1)
+  mut_b ^= BitsVal.new(2)
+  mut_b <<= 1
+  mut_b >>= 1
+  (-mut_b).v
+end
+
+def test_bitwise_and_unary_operator_overloads() -> Void
+  a = BitsVal.new(0xF0)
+  b = BitsVal.new(0x03)
+  chk((a & b) == BitsVal.new(0x00), "BitsVal &")
+  chk((a | b) == BitsVal.new(0xF3), "BitsVal |")
+  chk((a ^ BitsVal.new(0xFF)) == BitsVal.new(0x0F), "BitsVal ^")
+  chk((b << 4) == BitsVal.new(0x30), "BitsVal <<")
+  chk((a >> 2) == BitsVal.new(0x3C), "BitsVal >>")
+  chk((a - BitsVal.new(0x10)) == BitsVal.new(0xE0), "BitsVal binary -")
+  chk((-BitsVal.new(5)).v.to_i32 == -5, "BitsVal unary -")
+  chk((~BitsVal.new(0)).v == 0xFFFFFFFF, "BitsVal unary ~")
+
+  acc = BitsVal.new(0x0F)
+  acc |= BitsVal.new(0x30)
+  acc &= BitsVal.new(0x3C)
+  acc ^= BitsVal.new(0x04)
+  acc <<= 1
+  acc >>= 2
+  chk(acc.v == 0x1C, "BitsVal compound bitwise assigns")
+  chk(eval_bits_nogc(BitsVal.new(0xAA), BitsVal.new(0x05)).to_i32 != 0, "nogc unary/bitwise op")
+
+  m = Mask32.new(0x25)
+  chk(-m == -0x25, "Mask32 unary -")
+  chk((m & 0x0F) == 0x05, "Mask32 & I32 literal")
+  chk(~m == (~0x25.to_u32).to_i32, "Mask32 unary ~")
+  chk(eval_iface_bound_ops[Mask32](m) == (0x05 - 0x25 + (~0x25.to_u32).to_i32), "generic interface op bound")
+
+  c1 = BoxNum.new(12)
+  c2 = BoxNum.new(10)
+  chk((-c1).v == -12, "class unary -")
+  chk((~c1).v == ~12, "class unary ~")
+  chk((c1 - c2).v == 2, "class binary -")
+  chk(((c1 & c2) | BoxNum.new(1)).v == 9, "class & |")
+  chk((((c1 ^ c2) << 3) >> 1).v == 24, "class ^ << >>")
+end
+
+# --- 10. Contextual Type Aliases ---
+
+type Word = U64
+type MaybeWord = Word?
+type ByteList = Array[U8]
+type FVec4 = Simd[F32, 4]
+type StrAlias = String
+type UnaryWordFn = @[nogc] Fn(Word) -> Word
+type IntRes = Result[I64, String]
+
+struct GenPairAliasTarget[A, B]
+  first: A
+  second: B
+end
+
+type WordPair[T] = GenPairAliasTarget[Word, T]
+
+interface AliasShow
+  def tag_val() -> I64
+end
+
+type PublicShow = AliasShow
+type VlibEval = vlib.PubEvalAlias
+
+struct AliasShowImpl < PublicShow
+  v: I64
+
+  def tag_val() -> I64
+    @v
+  end
+end
+
+struct VlibAliasImpl < VlibEval
+  v: I64
+
+  def score() -> I64
+    @v + 1
+  end
+end
+
+@[cfg(linux)]
+type PlatformWord = U32
+@[cfg(not(linux))]
+type PlatformWord = U16
+
+@[nogc]
+def apply_word_fn(x: Word, f: UnaryWordFn) -> Word
+  f(x)
+end
+
+def test_contextual_type_aliases() -> Void
+  chk(sizeof[Word]() == 8 and alignof[Word]() == 8, "Word alias sizeof/alignof")
+  w: Word = 42
+  mw: MaybeWord = w
+  chk((mw ?? 0) == 42, "MaybeWord alias optional")
+  chk(bitcast[Word]((-1).to_i64) == 0xFFFFFFFFFFFFFFFF, "alias bitcast")
+
+  type = 90
+  type += 10
+  chk(type == 100, "contextual type identifier still valid")
+
+  bs = ByteList.new()
+  bs.push(65)
+  bs.push(66)
+  chk(bs.len == 2 and bs[1] == 66, "Array alias .new()")
+
+  sv = FVec4.splat(2.5)
+  chk(sv.reduce_add() == 10.0, "Simd alias .splat()")
+
+  b_bytes: StaticArray[U8, 2] = [72, 105]
+  s_hi = StrAlias.from_bytes(&b_bytes[0], 2)
+  chk(s_hi == "Hi", "String alias .from_bytes()")
+
+  dbl: UnaryWordFn = @[nogc] fn(n: Word) -> Word do
+    n * 2
+  end
+  chk(apply_word_fn(21, dbl) == 42, "fn ptr alias")
+
+  r_ok = IntRes.ok(55)
+  r_er = IntRes.err("nope")
+  matched_v: I64 = 0
+  match r_ok
+  when IntRes.ok(v)
+    matched_v = v
+  when IntRes.err(_)
+    matched_v = -1
+  end
+  chk(matched_v == 55, "Result alias match ok")
+  match r_er
+  when IntRes.ok(_)
+    chk(false, "Result alias unexpected ok")
+  when IntRes.err(msg)
+    chk(msg == "nope", "Result alias match err")
+  end
+
+  wp1 = WordPair[I64] { first: 11, second: 22 }
+  wp2 = WordPair[I64].new(33, 44)
+  chk(wp1.first == 11 and wp2.second == 44, "generic type alias literal/new")
+
+  pb1: vlib.PubBoxAlias = vlib.make_pub_box(5)
+  pp1 = vlib.PubPairAlias.new(5, 6)
+  chk(pb1.score() == 16 and pp1.x + pp1.y == 11 and vlib.PubTagAlias.alpha.to_i64 == 17, "qualified module type/enum alias")
+  pg = vlib.PubGenAlias[I32] { val: 7, tag: 9 }
+  chk(pg.val == 7 and pg.tag == 9, "qualified generic type alias")
+  chk(vlib.use_priv_alias_internally() == 16, "module internal priv type alias")
+
+  sh: PublicShow = AliasShowImpl.new(88)
+  chk(sh.tag_val() == 88, "interface type alias")
+  ve: VlibEval = VlibAliasImpl.new(19)
+  chk(ve.score() == 20, "chained imported interface type alias")
+
+  if Target.os == "linux"
+    chk(sizeof[PlatformWord]() == 4, "cfg alias linux")
+  else
+    chk(sizeof[PlatformWord]() == 2, "cfg alias non-linux")
+  end
+end

@@ -3821,4 +3821,237 @@ if [ "$cpp_bf_out" != "cpp_bf_ok" ]; then
 fi
 echo "  Pre-freeze 0.4.0 negative diagnostics, C/C++ bitfield ABI & --emit-c-header priv checks passed"
 
+# Negative diagnostics for @[weak], bitwise/unary operator overloads, and contextual type aliases
+check_reject "@[weak] cannot be combined with 'priv'" "@[weak]
+priv def w_priv() -> I32
+  1
+end
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be applied to 'extern'" "@[weak]
+extern \"C\" def puts(s: Ptr[U8]) -> I32
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be used on compile-time 'const'" "@[weak]
+const W_C: I32 = 5
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be applied directly to a generic function" "@[weak]
+def w_gen[T](x: T) -> T
+  x
+end
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be applied to a 'yield' function" "@[weak]
+def w_iter() -> Void
+  yield(1)
+end
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] can only be applied to top-level functions and module globals" "@[weak]
+struct BadWeakStruct
+  x: I32
+end
+def main() -> I32
+  0
+end"
+
+check_reject "operator overloads must be defined inside a 'struct' or 'class'" "def ~() -> I32
+  1
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cannot be 'mut def'" "struct BadMutNot
+  v: U32
+  mut def ~() -> BadMutNot
+    BadMutNot.new(@v)
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "unary operator '~' expects 0 parameters" "struct BadArityNot
+  v: U32
+  def ~(x: U32) -> BadArityNot
+    BadArityNot.new(x)
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "operator '-' expects 0 (unary) or 1 (binary) parameter" "struct BadArityMinus
+  v: U32
+  def -(a: U32, b: U32) -> BadArityMinus
+    BadArityMinus.new(a - b)
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cannot call non-@[nogc] operator '~'" "struct GcNotOp
+  v: I64
+  def ~() -> GcNotOp
+    GcNotOp.new(~@v)
+  end
+end
+@[nogc]
+def use_gc_not(x: GcNotOp) -> GcNotOp
+  ~x
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cyclic type alias" "type LoopA = LoopB
+type LoopB = LoopA
+def main() -> I32
+  0
+end"
+
+check_reject "cyclic type alias" "type SelfPtrLoop = Ptr[SelfPtrLoop]
+def main() -> I32
+  0
+end"
+
+check_reject "type alias cannot redefine built-in type" "type I32 = I64
+def main() -> I32
+  0
+end"
+
+check_reject "duplicate type declaration" "struct DupBox
+  x: I32
+end
+type DupBox = I32
+def main() -> I32
+  0
+end"
+
+check_reject "requires type arguments" "type GenAlias[T] = Array[T]
+def main() -> I32
+  x: GenAlias = GenAlias[I32].new()
+  0
+end"
+
+check_reject "expects 1 type argument" "type GenAlias2[T] = Ptr[T]
+def f(p: GenAlias2[I32, I64]) -> Void
+end
+def main() -> I32
+  0
+end"
+
+cat << 'EOF' > "$TMP_DIR/priv_alias_dep.hln"
+priv type HiddenAlias = I64
+EOF
+cat << 'EOF' > "$TMP_DIR/priv_alias_user.hln"
+import "priv_alias_dep" as pa
+def main() -> I32
+  x: pa.HiddenAlias = 1
+  x.to_i32
+end
+EOF
+if "$HLC" "$TMP_DIR/priv_alias_user.hln" -o "$TMP_DIR/priv_alias_user" >"$TMP_DIR/priv_alias_user.err" 2>&1; then
+  echo "FAIL: expected private type alias access to fail" >&2
+  exit 1
+fi
+grep -Fq "cannot access private type alias" "$TMP_DIR/priv_alias_user.err"
+
+# Live @[weak] symbol emission & C strong-override link test (-O0 and -O2) + --emit-c check
+cat << 'EOF' > "$TMP_DIR/weak_obj.hln"
+@[weak]
+@[export]
+h_weak_num: I32 = 11
+
+@[weak]
+@[export]
+def h_weak_fn(x: I32) -> I32
+  x + 1
+end
+
+def main() -> I32
+  if h_weak_fn(5) + h_weak_num == 149
+    return 0
+  end
+  if h_weak_fn(5) + h_weak_num == 17
+    return 10
+  end
+  1
+end
+EOF
+
+"$HLC" --emit-c "$TMP_DIR/weak_obj.hln" -o "$TMP_DIR/weak_obj_emitted.c"
+grep -Fq "__attribute__((weak))" "$TMP_DIR/weak_obj_emitted.c"
+
+cat << 'EOF' > "$TMP_DIR/strong_override.c"
+#include <stdint.h>
+int32_t h_weak_num = 99;
+int32_t h_weak_fn(int32_t x) { return x * 10; }
+EOF
+gcc -std=c11 -O2 -c "$TMP_DIR/strong_override.c" -o "$TMP_DIR/strong_override.o"
+
+for wopt in -O0 -O2; do
+  "$HLC" -c "$wopt" "$TMP_DIR/weak_obj.hln" -o "$TMP_DIR/weak_obj_${wopt}.o"
+  nm -g "$TMP_DIR/weak_obj_${wopt}.o" | grep -Eq '\bW h_weak_fn$'
+  nm -g "$TMP_DIR/weak_obj_${wopt}.o" | grep -Eq '\bV h_weak_num$|\bW h_weak_num$'
+  "$HLC" "$wopt" --runtime "$RT" "$TMP_DIR/weak_obj.hln" -o "$TMP_DIR/weak_default_${wopt}"
+  set +e
+  "$TMP_DIR/weak_default_${wopt}"
+  wrc=$?
+  set -e
+  if [ "$wrc" -ne 10 ]; then
+    echo "FAIL: weak default ($wopt) expected exit 10, got $wrc" >&2
+    exit 1
+  fi
+  "$HLC" "$wopt" --runtime "$RT" "$TMP_DIR/weak_obj.hln" "$TMP_DIR/strong_override.o" -o "$TMP_DIR/weak_overridden_${wopt}"
+  "$TMP_DIR/weak_overridden_${wopt}"
+done
+
+# hl-lsp documentSymbol / definition / hover on contextual type alias
+cat << 'EOF' > "$TMP_DIR/lsp_alias.hln"
+type MyWord = U64
+def use_word(w: MyWord) -> MyWord
+  w + 1
+end
+EOF
+python3 - "$BUILD_DIR/bin/hl-lsp" "$TMP_DIR/lsp_alias.hln" << 'PY'
+import json, pathlib, subprocess, sys
+
+lsp_bin, fpath = sys.argv[1], sys.argv[2]
+uri = pathlib.Path(fpath).as_uri()
+text = pathlib.Path(fpath).read_text()
+
+def rpc_msg(obj):
+    b = json.dumps(obj).encode("utf-8")
+    return f"Content-Length: {len(b)}\r\n\r\n".encode("ascii") + b
+
+payload = b"".join([
+    rpc_msg({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"processId": None, "rootUri": None, "capabilities": {}}}),
+    rpc_msg({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+    rpc_msg({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "h", "version": 1, "text": text}}}),
+    rpc_msg({"jsonrpc": "2.0", "id": 2, "method": "textDocument/documentSymbol", "params": {"textDocument": {"uri": uri}}}),
+    rpc_msg({"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover", "params": {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 17}}}),
+    rpc_msg({"jsonrpc": "2.0", "method": "shutdown", "params": None}),
+    rpc_msg({"jsonrpc": "2.0", "method": "exit", "params": None}),
+])
+proc = subprocess.run([lsp_bin], input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+out = proc.stdout.decode(errors="replace")
+assert '"MyWord"' in out, f"Expected MyWord in documentSymbol:\n{out}"
+assert "type MyWord = U64" in out, f"Expected hover 'type MyWord = U64', got:\n{out}"
+PY
+echo "  @[weak] override, bitwise/unary op overloads, type aliases, and hl-lsp alias checks passed"
+
 echo "All verification suites passed (zero libgc)."

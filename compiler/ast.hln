@@ -980,6 +980,7 @@ class FnDecl
   visibility: String
   section: String
   is_used: Bool
+  is_weak: Bool
   cfg: CfgExpr?
   type_params: Array[TypeParam]
   line: I64
@@ -994,6 +995,7 @@ class FnDecl
     @visibility = ""
     @section = ""
     @is_used = false
+    @is_weak = false
     @cfg = nil
     @type_params = Array[TypeParam].new()
     @line = 0
@@ -1425,6 +1427,7 @@ class GlobalDecl
   visibility: String
   section: String
   is_used: Bool
+  is_weak: Bool
   cfg: CfgExpr?
   init_expr: Expr?
   line: I64
@@ -1442,9 +1445,22 @@ class GlobalDecl
     @visibility = ""
     @section = ""
     @is_used = false
+    @is_weak = false
     @cfg = nil
     @init_expr = nil
     @line = 0
+  end
+end
+
+class TypeAliasDecl
+  name: String
+  type_params: Array[TypeParam]
+  target: TypeRef
+  is_priv: Bool
+  cfg: CfgExpr?
+  line: I64
+
+  def initialize(@name: String, @type_params: Array[TypeParam], @target: TypeRef, @is_priv: Bool, @cfg: CfgExpr?, @line: I64)
   end
 end
 
@@ -1460,6 +1476,7 @@ class ModuleAst
   interfaces: Array[InterfaceDecl]
   enums: Array[EnumDecl]
   aggs: Array[AggDecl]
+  type_aliases: Array[TypeAliasDecl]
   globals: Array[GlobalDecl]
   fns: Array[FnDecl]
   global_asms: Array[String]
@@ -1482,6 +1499,7 @@ class ModuleAst
   )
     @source = ""
     @interfaces = Array[InterfaceDecl].new()
+    @type_aliases = Array[TypeAliasDecl].new()
     @global_asms = Array[String].new()
     @global_asm_cfgs = Array[CfgExpr?].new()
     @static_asserts = Array[Expr].new()
@@ -1624,6 +1642,7 @@ def clone_fn_decl(fd: FnDecl) -> FnDecl
   nf.visibility = fd.visibility
   nf.section = fd.section
   nf.is_used = fd.is_used
+  nf.is_weak = fd.is_weak
   nf.cfg = fd.cfg
   nf.type_params = fd.type_params
   nf.line = fd.line
