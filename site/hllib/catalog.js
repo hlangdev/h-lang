@@ -1,6 +1,6 @@
 /* Auto-generated from H std/*.hln and hllibs package sources. */
 window.HLLIB_CATALOG = {
-  "version": "v0.3.3",
+  "version": "v0.3.4",
   "packages": [
     {
       "pkg": "hlwin",
@@ -67,12 +67,15 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "license": "BSL-1.0",
       "category": "Graphics & GPU",
-      "tagline": "Validated SPIR-V 1.0 shader packs, PBR material presets, ocean wave grids, and @[nogc] Verlet cloth physics.",
+      "tagline": "Validated SPIR-V 1.0 shader packs, pure-H SPIR-V assembler, PBR materials, ocean grids, and @[nogc] Verlet cloth physics.",
       "pinCmd": "hlpkg pin buntatoes/hlshaders@v0.1.0",
       "rootId": "hllibs/hlshaders",
       "moduleIds": [
         "hllibs/hlshaders",
         "hllibs/hlshaders/spv_pack",
+        "hllibs/hlshaders/spv_builder",
+        "hllibs/hlshaders/custom_shaders",
+        "hllibs/hlshaders/types",
         "hllibs/hlshaders/materials",
         "hllibs/hlshaders/ocean",
         "hllibs/hlshaders/cloth"
@@ -133,6 +136,25 @@ window.HLLIB_CATALOG = {
         "hllibs/hl-zbench/fmt",
         "hllibs/hl-zbench/tensor_bench"
       ]
+    },
+    {
+      "pkg": "hlev",
+      "alias": "hlev",
+      "repo": "buntatoes/hlev",
+      "repoUrl": "https://github.com/buntatoes/hlev",
+      "version": "v0.1.0",
+      "license": "BSD-3-Clause-Open-MPI",
+      "category": "Async I/O & Event Loop",
+      "tagline": "Cross-platform event loop (epoll on Linux, IOCP/WSAPoll on Windows) with H closure wrappers and freestanding C11 ABI.",
+      "pinCmd": "hlpkg pin buntatoes/hlev@v0.1.0",
+      "rootId": "hllibs/hlev",
+      "moduleIds": [
+        "hllibs/hlev",
+        "hllibs/hlev/h_api",
+        "hllibs/hlev/types",
+        "hllibs/hlev/core",
+        "hllibs/hlev/capi"
+      ]
     }
   ],
   "modules": [
@@ -144,7 +166,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/archive/tar.hln",
       "nogcModule": false,
       "summary": "POSIX USTAR, PAX, and GNU LongLink tar archive reader and .tar.gz extractor.",
@@ -243,7 +265,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "OS & CLI",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/args.hln",
       "nogcModule": false,
       "summary": "Command-line flag, key-value option, and positional argument parser (ArgParser).",
@@ -326,7 +348,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/binary.hln",
       "nogcModule": true,
       "summary": "@[nogc] little-endian and big-endian fixed-width U16, U32, and U64 readers and writers over Slice[U8] and Ptr[U8].",
@@ -472,7 +494,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/bzip2.hln",
       "nogcModule": false,
       "summary": "Streaming bzip2 decompressor supporting 100k to 900k block sizes and concatenated streams.",
@@ -694,13 +716,13 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/flate.hln",
       "nogcModule": false,
       "summary": "RFC 1951 streaming DEFLATE inflate (stored, fixed Huffman, dynamic Huffman) and fixed-Huffman LZ77 encoder.",
       "note": "",
       "importCode": "import \"std/compress/flate\" as flate",
-      "example": "import \"std/compress/flate\" as flate\n\nraw = \"hello flate hello flate\"\nencoded = flate.compress_fixed(raw.as_bytes)\ndecoded = flate.decompress_slice(encoded.as_slice)?",
+      "example": "import \"std/compress/flate\" as flate\n\nraw = \"hello flate hello flate\"\nencoded = flate.compress_fixed(raw.slice(0, raw.len))\ndecoded = flate.decompress_slice(encoded.as_slice)?",
       "consts": [
         {
           "sig": "const flate_win_size: Usize = 32768",
@@ -964,13 +986,13 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/gzip.hln",
       "nogcModule": false,
       "summary": "RFC 1952 streaming gzip reader and slice compression/decompression with CRC-32 and ISIZE checks.",
       "note": "",
       "importCode": "import \"std/compress/gzip\" as gzip",
-      "example": "import \"std/compress/gzip\" as gzip\n\ngz = gzip.compress(\"payload\".as_bytes)\nplain = gzip.decompress(gz.as_slice)?",
+      "example": "import \"std/compress/gzip\" as gzip\n\nraw = \"payload\"\ngz = gzip.compress(raw.slice(0, raw.len))\nplain = gzip.decompress(gz.as_slice)?",
       "consts": [],
       "types": [
         {
@@ -1058,7 +1080,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/zip.hln",
       "nogcModule": false,
       "summary": "Streaming ZIP archive reader supporting Store and Deflate methods for ZIP32 and ZIP64 files.",
@@ -1212,6 +1234,456 @@ window.HLLIB_CATALOG = {
       ]
     },
     {
+      "id": "std/cpu",
+      "scope": "std",
+      "title": "std/cpu",
+      "shortName": "cpu",
+      "pkg": "std",
+      "group": "OS & CLI",
+      "license": "Apache-2.0",
+      "version": "v0.3.4",
+      "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/cpu.hln",
+      "nogcModule": false,
+      "summary": "@[nogc] CPU vendor, logical core count, and OS-gated SIMD capability probing (x86 cpuid/xgetbv and ARM OS flags).",
+      "note": "Unsupported architectures return false feature flags and simd_width() == 0; vendor_id() returns a GC String.",
+      "importCode": "import \"std/cpu\" as cpu\n# or short form:\nimport cpu",
+      "example": "import \"std/cpu\" as cpu\n\ninfo = cpu.probe()\nputs(\"arch=#{cpu.arch()} cores=#{info.logical_cores} simd=#{info.simd_bytes}\")",
+      "consts": [
+        {
+          "sig": "const arm_cap_neon: U64 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_aes: U64 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_pmull: U64 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_sha1: U64 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_sha2: U64 = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_crc32: U64 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_lse: U64 = 64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_fp16: U64 = 128",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_dotprod: U64 = 256",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_sha512: U64 = 512",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_sha3: U64 = 1024",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_rdm: U64 = 2048",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_sve: U64 = 4096",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_sve2: U64 = 8192",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_i8mm: U64 = 16384",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const arm_cap_bf16: U64 = 32768",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "CpuidRegs",
+          "header": "struct CpuidRegs",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "eax: U32",
+            "ebx: U32",
+            "ecx: U32",
+            "edx: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SplitU64",
+          "header": "struct SplitU64",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lo: U32",
+            "hi: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "CpuVendor",
+          "header": "enum CpuVendor",
+          "attrs": [
+            "@[repr(U8)]"
+          ],
+          "doc": "",
+          "fields": [
+            "unknown = 0",
+            "intel = 1",
+            "amd = 2",
+            "hygon = 3",
+            "via = 4",
+            "zhaoxin = 5",
+            "arm = 6",
+            "apple = 7",
+            "qualcomm = 8",
+            "hypervisor = 9"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "CpuInfo",
+          "header": "struct CpuInfo",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "vendor: CpuVendor",
+            "vendor_ebx: U32",
+            "vendor_edx: U32",
+            "vendor_ecx: U32",
+            "logical_cores: U32",
+            "family: U32",
+            "model: U32",
+            "stepping: U32",
+            "max_cpuid_leaf: U32",
+            "max_ext_leaf: U32",
+            "xcr0: U64",
+            "simd_bytes: U32",
+            "sse: Bool",
+            "sse2: Bool",
+            "sse3: Bool",
+            "ssse3: Bool",
+            "sse4_1: Bool",
+            "sse4_2: Bool",
+            "popcnt: Bool",
+            "lzcnt: Bool",
+            "bmi1: Bool",
+            "bmi2: Bool",
+            "aes: Bool",
+            "pclmul: Bool",
+            "sha: Bool",
+            "rdrand: Bool",
+            "rdseed: Bool",
+            "osxsave: Bool",
+            "avx: Bool",
+            "fma: Bool",
+            "f16c: Bool",
+            "avx2: Bool",
+            "avx_vnni: Bool",
+            "avx512f: Bool",
+            "avx512dq: Bool",
+            "avx512cd: Bool",
+            "avx512bw: Bool",
+            "avx512vl: Bool",
+            "avx512vnni: Bool",
+            "avx512_bf16: Bool",
+            "hybrid: Bool",
+            "hypervisor: Bool",
+            "neon: Bool",
+            "arm_aes: Bool",
+            "arm_pmull: Bool",
+            "arm_sha1: Bool",
+            "arm_sha2: Bool",
+            "arm_sha3: Bool",
+            "arm_sha512: Bool",
+            "crc32: Bool",
+            "lse: Bool",
+            "fp16: Bool",
+            "dotprod: Bool",
+            "rdm: Bool",
+            "sve: Bool",
+            "sve2: Bool",
+            "i8mm: Bool",
+            "bf16: Bool"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "extern \"C\" def c_cpu_count() -> U32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "extern \"C\" def c_cpu_arm_caps() -> U64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def bit_u32(val: U32, bit: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pack_vendor_le(a: U8, b: U8, c: U8, d: U8) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def classify_x86_vendor(ebx: U32, edx: U32, ecx: U32) -> CpuVendor",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def arch() -> String",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os() -> String",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ptr_bits() -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def logical_count() -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_cpuid() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cpuid(leaf: U32, subleaf: U32) -> CpuidRegs",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xgetbv(index: U32) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rdtsc() -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pause() -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clamp_cores(cores: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def from_x86_leaves(l0: CpuidRegs, l1: CpuidRegs, l7: CpuidRegs, l7_1: CpuidRegs, l81: CpuidRegs, xcr0_val: U64, cores: U32) -> CpuInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def from_arm_caps(caps: U64, cores: U32) -> CpuInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_x86_isa(cores: U32) -> CpuInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def probe() -> CpuInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vendor_name(info: CpuInfo) -> String",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def write_le32(dst: Ptr[U8], off: Usize, val: U32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vendor_cstr(info: CpuInfo, buf: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vendor_id(info: CpuInfo) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def has_sse2() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_sse4_2() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_avx() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_avx2() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_avx512f() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_fma() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_aes() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_crc32() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_neon() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def has_sve() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def simd_width() -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "id": "std/env",
       "scope": "std",
       "title": "std/env",
@@ -1219,7 +1691,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "OS & CLI",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/env.hln",
       "nogcModule": false,
       "summary": "Process environment variables, current working directory, argv, OS/arch names, and home directory lookup.",
@@ -1284,13 +1756,13 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Interop & Memory",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/ffi.hln",
       "nogcModule": false,
       "summary": "Cross-platform runtime dynamic library loader backed by dlopen/dlsym on POSIX and LoadLibraryW/GetProcAddress on Windows.",
       "note": "Core DynLib operations and open helpers are @[nogc] and work in both GC and --no-gc builds.",
       "importCode": "import \"std/ffi\" as ffi\n# or short form:\nimport ffi",
-      "example": "import \"std/ffi\" as ffi\n\nlib = ffi.open(\"libm.so.6\", ffi.rtld_lazy)\nif lib != nil\n  mut l = lib\n  sym = l.sym(\"cos\")\n  _ = l.close()\nend",
+      "example": "import \"std/ffi\" as ffi\n\nlib = ffi.open(\"libm.so.6\", ffi.rtld_lazy)\nif lib != nil\n  sym = lib.sym(\"cos\")\n  _ = lib.close()\nend",
       "consts": [
         {
           "sig": "const rtld_now: I32 = 0",
@@ -1396,7 +1868,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Files & I/O",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/fs.hln",
       "nogcModule": false,
       "summary": "File handles with sequential and offset I/O, whole-file text and byte helpers, directory listing, symlinks, temp dir, and recursive mkdir/remove.",
@@ -1771,13 +2243,13 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/adler32.hln",
       "nogcModule": false,
       "summary": "@[nogc] RFC 1950 Adler-32 rolling and one-shot checksum.",
       "note": "",
       "importCode": "import \"std/hash/adler32\" as adler32",
-      "example": "import \"std/hash/adler32\" as adler\n\nsum = adler.checksum(\"hello\".as_bytes)\nputs(sum.to_string)",
+      "example": "import \"std/hash/adler32\" as adler\n\nmsg = \"hello\"\nsum = adler.checksum(msg.slice(0, msg.len))\nputs(sum.to_string)",
       "consts": [
         {
           "sig": "const adler_mod: U32 = 65521",
@@ -1851,13 +2323,13 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/crc32.hln",
       "nogcModule": false,
       "summary": "@[nogc] IEEE 802.3 CRC-32 checksum (polynomial 0xEDB88320, reflected) with streaming and one-shot APIs.",
       "note": "",
       "importCode": "import \"std/hash/crc32\" as crc32",
-      "example": "import \"std/hash/crc32\" as crc32\n\nsum = crc32.checksum(\"123456789\".as_bytes)",
+      "example": "import \"std/hash/crc32\" as crc32\n\nmsg = \"123456789\"\nsum = crc32.checksum(msg.slice(0, msg.len))",
       "consts": [],
       "types": [
         {
@@ -1932,7 +2404,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/sha1.hln",
       "nogcModule": false,
       "summary": "FIPS 180-4 SHA-1 hash with streaming updates and @[nogc] digest computation.",
@@ -2049,7 +2521,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/sha256.hln",
       "nogcModule": false,
       "summary": "FIPS 180-4 SHA-256 cryptographic hash with streaming updates and @[nogc] 32-byte digest computation.",
@@ -2173,13 +2645,13 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hex.hln",
       "nogcModule": false,
       "summary": "Lowercase and uppercase hexadecimal encoding plus Result-returning strict decoding.",
       "note": "",
       "importCode": "import \"std/hex\" as hex\n# or short form:\nimport hex",
-      "example": "import \"std/hex\" as hex\n\nencoded = hex.encode(\"hi\".as_bytes)\ndecoded = hex.decode(encoded)?",
+      "example": "import \"std/hex\" as hex\n\nmsg = \"hi\"\nencoded = hex.encode(msg.slice(0, msg.len))\ndecoded = hex.decode(encoded)?",
       "consts": [],
       "types": [],
       "funcs": [
@@ -2229,7 +2701,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/http.hln",
       "nogcModule": false,
       "summary": "Binary-safe HTTP/1.1 client and server with HTTPS via std/tls, chunked decoding, gzip decompression, redirects, and SSE helpers.",
@@ -2614,7 +3086,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Interop & Memory",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/interop/v.hln",
       "nogcModule": false,
       "summary": "V 0.5+ C-ABI structs (VString, VArray, VDenseArray, VMapData, VMap) and shared-library loader helpers for H <-> V interop.",
@@ -3052,7 +3524,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Files & I/O",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/io.hln",
       "nogcModule": false,
       "summary": "Growable ByteBuf builder, cursor-based SliceReader, buffered File line reader (BufReader), and copy_chunked.",
@@ -3215,7 +3687,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/json.hln",
       "nogcModule": false,
       "summary": "Recursive-descent JSON parser (JsonValue / JsonParser) and compact serializer (stringify).",
@@ -3429,7 +3901,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/map.hln",
       "nogcModule": false,
       "summary": "Open-addressed FNV-1a string maps (StrMap, StrIntMap, StrKeyMap[V]) plus linear-scan generic Map[K, V] and Set[T].",
@@ -3725,14 +4197,50 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/math.hln",
-      "nogcModule": false,
-      "summary": "@[nogc] C libm bindings (sqrt, floor, ceil, sin, cos, pow_f64) and integer/float arithmetic helpers.",
-      "note": "",
+      "nogcModule": true,
+      "summary": "@[nogc] pure-H integer, float, and trigonometric math helpers plus compatibility libm externs.",
+      "note": "Pure-H helpers (*_f64, *_f32) need zero libm; legacy sqrt/floor/ceil/sin/cos externs stay for compatibility.",
       "importCode": "import \"std/math\" as math\n# or short form:\nimport math",
-      "example": "import \"std/math\" as math\n\nroot = math.sqrt(81.0)\ng = math.gcd(48, 18)",
-      "consts": [],
+      "example": "import \"std/math\" as math\n\nroot = math.sqrt_f64(81.0)\ns = math.sin_f64(math.half_pi)\ng = math.gcd(48, 18)",
+      "consts": [
+        {
+          "sig": "const pi: F64 = 3.14159265358979323846",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const tau: F64 = 6.28318530717958647692",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const half_pi: F64 = 1.57079632679489661923",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const euler: F64 = 2.71828182845904523536",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ln2: F64 = 0.69314718055994530942",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ln10: F64 = 2.30258509299404568402",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const sqrt2: F64 = 1.41421356237309504880",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
       "types": [],
       "funcs": [
         {
@@ -3757,11 +4265,6 @@ window.HLLIB_CATALOG = {
         },
         {
           "sig": "extern \"C\" def cos(x: F64) -> F64",
-          "attrs": [],
-          "doc": ""
-        },
-        {
-          "sig": "extern \"C\" def pow_f64(base: F64, exp: F64) -> F64",
           "attrs": [],
           "doc": ""
         },
@@ -3841,6 +4344,398 @@ window.HLLIB_CATALOG = {
             "@[nogc]"
           ],
           "doc": ""
+        },
+        {
+          "sig": "def f64_pos_inf() -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_nan() -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_nan_f64(x: F64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_inf_f64(x: F64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_finite_f64(x: F64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_nan_f32(x: F32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_inf_f32(x: F32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_finite_f32(x: F32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def abs_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def min_f32(a: F32, b: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def max_f32(a: F32, b: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clamp_f32(x: F32, lo: F32, hi: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sqrt_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sqrt_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def floor_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def floor_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ceil_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ceil_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def round_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def round_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def trunc_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def trunc_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lerp_f64(a: F64, b: F64, t: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lerp_f32(a: F32, b: F32, t: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def smoothstep_f64(edge0: F64, edge1: F64, x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def smoothstep_f32(edge0: F32, edge1: F32, x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def deg_to_rad(deg: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rad_to_deg(rad: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def deg_to_rad_f32(deg: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rad_to_deg_f32(rad: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fmod_f64(x: F64, y: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fmod_f32(x: F32, y: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_sin_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_cos_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def reduce_pio2_f64(x_in: F64, out_r: Ptr[F64]) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sin_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cos_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def tan_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def atan_small_f64(z: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def atan_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def atan2_f64(y: F64, x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def asin_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def acos_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def exp_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ln_f64(x: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pow_f64(base: F64, exp: F64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sin_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cos_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def tan_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def atan_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def atan2_f32(y: F32, x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def asin_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def acos_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def exp_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ln_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pow_f32(base: F32, exp: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
         }
       ]
     },
@@ -3852,7 +4747,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/net.hln",
       "nogcModule": false,
       "summary": "DNS resolution (resolve) and dual-stack IPv4/IPv6 TCP and UDP sockets with timeouts.",
@@ -4054,7 +4949,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Files & I/O",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/path.hln",
       "nogcModule": false,
       "summary": "Cross-platform slash and backslash path inspection and manipulation (dirname, basename, extension, stem, join).",
@@ -4119,7 +5014,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "OS & CLI",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/process.hln",
       "nogcModule": false,
       "summary": "Child process execution (spawn_argv, run_argv, capture, spawn_piped), argv helpers, look_path, stdout/stderr, and signal interruption.",
@@ -4309,7 +5204,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/rand.hln",
       "nogcModule": false,
       "summary": "OS cryptographic randomness backed by getrandom on Linux and BCryptGenRandom on Windows.",
@@ -4351,7 +5246,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/result.hln",
       "nogcModule": false,
       "summary": "Generic Result[T, E] tagged enum and combinators supporting postfix ? propagation.",
@@ -4399,7 +5294,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/str.hln",
       "nogcModule": false,
       "summary": "@[nogc] ASCII search/parsing (starts_with, ends_with, index_of, parse_i64, parse_u64) and string splitting/trimming/case helpers.",
@@ -4520,13 +5415,13 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Concurrency",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/sync.hln",
       "nogcModule": false,
       "summary": "@[nogc] hardware atomic types (AtomicI32, AtomicU32, AtomicI64, AtomicU64, AtomicUsize, AtomicBool), fences, and SpinLock.",
       "note": "Operations lower directly to LLVM atomic instructions.",
       "importCode": "import \"std/sync\" as sync\n# or short form:\nimport sync",
-      "example": "import \"std/sync\" as sync\n\nmut counter = AtomicI64.new(0)\n_ = counter.fetch_add(1)\nval = counter.load_acquire()",
+      "example": "import \"std/sync\" as sync\n\ncounter = AtomicI64.new(0)\n_ = counter.fetch_add(1)\nval = counter.load_acquire()",
       "consts": [
         {
           "sig": "const ord_monotonic: I32 = 0",
@@ -5211,7 +6106,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Testing & Diagnostics",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/test.hln",
       "nogcModule": false,
       "summary": "Native assertion helpers integrated with hlc test runner output.",
@@ -5286,7 +6181,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Concurrency",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/thread.hln",
       "nogcModule": false,
       "summary": "GC-registered OS threads (POSIX pthreads / Win32 threads), Mutex, CondVar, and typed Channel[T].",
@@ -5487,7 +6382,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/time.hln",
       "nogcModule": false,
       "summary": "@[nogc] wall-clock and monotonic nanosecond timers, sleep_ms, Stopwatch, and UTC DateTime decomposition.",
@@ -5605,7 +6500,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/tls.hln",
       "nogcModule": false,
       "summary": "OS-verified client TLS 1.2/1.3 streams using OpenSSL via dlopen on POSIX and Schannel on Windows.",
@@ -5682,6 +6577,554 @@ window.HLLIB_CATALOG = {
       ]
     },
     {
+      "id": "std/unicode",
+      "scope": "std",
+      "title": "std/unicode",
+      "shortName": "unicode",
+      "pkg": "std",
+      "group": "Core & Collections",
+      "license": "Apache-2.0",
+      "version": "v0.3.4",
+      "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/unicode.hln",
+      "nogcModule": false,
+      "summary": "Unicode 16.0.0 UTF-8 codec, General Category lookup, digit queries, and case mappings/folding.",
+      "note": "Core codepoint, UTF-8, and buffer routines are @[nogc]; to_lower/to_upper/casefold/runes/from_runes require GC and libc (no UCA collation or NFC/NFD normalization).",
+      "importCode": "import \"std/unicode\" as unicode\n# or short form:\nimport unicode",
+      "example": "import \"std/unicode\" as unicode\n\nstep = unicode.decode_utf8(\"λ\", 0)\nis_let = unicode.is_letter(step.cp)\nfolded = unicode.casefold(\"Straße\")",
+      "consts": [
+        {
+          "sig": "const replacement_char: U32 = 0xFFFD",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const max_rune: U32 = 0x10FFFF",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ascii_cats: StaticArray[U8, 128] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cat_ranges: StaticArray[U64, 3336] = [...]",
+          "attrs": [],
+          "doc": "Packed Unicode 16.0.0 General Category runs (non-ASCII, non-surrogate, non-PUA, assigned): bits 0..20 = hi, bits 21..41 = lo, bits 42..46 = Category"
+        },
+        {
+          "sig": "const case_delta_bias: I64 = 0x20000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lower_1to1: StaticArray[U64, 186] = [...]",
+          "attrs": [],
+          "doc": "Packed 1-to-1 case delta runs (stride 1 or 2, strictly disjoint): bits 0..20 = hi, bits 21..41 = lo, bit 42 = stride_2, bits 43..60 = delta + 0x20000"
+        },
+        {
+          "sig": "const upper_1to1: StaticArray[U64, 199] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const title_1to1: StaticArray[U64, 201] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const fold_1to1: StaticArray[U64, 200] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lower_multi: StaticArray[U64, 1] = [...]",
+          "attrs": [],
+          "doc": "Packed 1-to-N special case mappings (up to 3 scalars): bits 0..13 = c0, bits 14..27 = c1, bits 28..41 = c2 (0 if len==2), bits 42..57 = src"
+        },
+        {
+          "sig": "const upper_multi: StaticArray[U64, 102] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const title_multi: StaticArray[U64, 48] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const fold_multi: StaticArray[U64, 104] = [...]",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "Category",
+          "header": "enum Category",
+          "attrs": [
+            "@[repr(U8)]"
+          ],
+          "doc": "",
+          "fields": [
+            "cn = 0",
+            "cc = 1",
+            "cf = 2",
+            "co = 3",
+            "cs = 4",
+            "ll = 5",
+            "lm = 6",
+            "lo = 7",
+            "lt = 8",
+            "lu = 9",
+            "mc = 10",
+            "me = 11",
+            "mn = 12",
+            "nd = 13",
+            "nl = 14",
+            "no = 15",
+            "pc = 16",
+            "pd = 17",
+            "pe = 18",
+            "pf = 19",
+            "pi = 20",
+            "po = 21",
+            "ps = 22",
+            "sc = 23",
+            "sk = 24",
+            "sm = 25",
+            "so = 26",
+            "zl = 27",
+            "zp = 28",
+            "zs = 29"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "DecodeResult",
+          "header": "struct DecodeResult",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "cp: U32",
+            "size: Usize",
+            "ok: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ExpandedRune",
+          "header": "struct ExpandedRune",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "c0: U32",
+            "c1: U32",
+            "c2: U32",
+            "len: U8"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def is_valid_scalar(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def utf8_len(cp: U32) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_cont(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_utf8_bytes(data: Ptr[U8], len: Usize, offset: Usize) -> DecodeResult",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_utf8_slice(data: Slice[U8], offset: Usize) -> DecodeResult",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_utf8(s: String, offset: Usize) -> DecodeResult",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_utf8(cp: U32, out: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_utf8_lossy(cp: U32, out: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_valid_utf8_bytes(data: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_valid_utf8(s: String) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_char_boundary(s: String, idx: Usize) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def char_count_bytes(data: Slice[U8]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def char_count(s: String) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def find_cat_entry(cp: U32) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_pua(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def category(cp: U32) -> Category",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def category_name(cat: Category) -> String",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_upper(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_lower(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_title(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_letter(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_mark(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_digit(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def digit_value(cp: U32) -> I32?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_number(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_punct(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_symbol(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_separator(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_control(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_space(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_whitespace(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_alphanumeric(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_graphic(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_print(cp: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lookup_case_1to1(tbl: Ptr[U64], len: Usize, cp: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lookup_case_multi(tbl: Ptr[U64], len: Usize, cp: U32) -> ExpandedRune",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def to_lower_cp(cp: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def to_upper_cp(cp: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def to_title_cp(cp: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fold_cp(cp: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def expand_lower_cp(cp: U32) -> ExpandedRune",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def expand_upper_cp(cp: U32) -> ExpandedRune",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def expand_title_cp(cp: U32) -> ExpandedRune",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def expand_fold_cp(cp: U32) -> ExpandedRune",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def equal_fold_bytes(a: Slice[U8], b: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def equal_fold(a: String, b: String) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def map_case_bytes(src: Slice[U8], out: Ptr[U8]?, cap: Usize, mode: U8) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def to_lower_buf(s: String, out: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def to_upper_buf(s: String, out: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def casefold_buf(s: String, out: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def map_case_string(s: String, mode: U8) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def to_lower(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def to_upper(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def casefold(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_rune(cp: U32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def runes(s: String) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def from_runes(cps: Slice[U32]) -> String",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
       "id": "std/url",
       "scope": "std",
       "title": "std/url",
@@ -5689,7 +7132,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/url.hln",
       "nogcModule": false,
       "summary": "URL parser, Host header formatter, and relative redirect resolver supporting IPv6 bracketed hosts.",
@@ -5776,7 +7219,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.3.3",
+      "version": "v0.3.4",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/utf16.hln",
       "nogcModule": false,
       "summary": "UTF-8 to and from UTF-16LE, UTF-16BE, and Array[U16] code-unit conversions with surrogate-pair handling.",
@@ -5844,7 +7287,7 @@ window.HLLIB_CATALOG = {
       "summary": "Linux @[nogc] windowing and input package re-exporting events, window, wayland, and x11 submodules.",
       "note": "Targets Linux; Wayland runs natively over AF_UNIX and wl_shm, with dynamic libX11.so.6 fallback.",
       "importCode": "import \"hlwin\"\n# hlpkg pin buntatoes/hlwin@v0.1.0",
-      "example": "import \"hlwin/events\"\nimport \"hlwin/window\"\n\nmut win = window_empty()\nif window_open(&win, \"Hello H\".cstr, 800, 600, DisplayBackend.auto)\n  while !window_is_closed(&win)\n    _ = window_pump_events(&win, 16)\n    _ = window_present(&win)\n  end\n  window_close(&win)\nend",
+      "example": "import \"hlwin/events\"\nimport \"hlwin/window\"\n\nwin = window_empty()\nif window_open(&win, \"Hello H\".cstr, 800, 600, DisplayBackend.auto)\n  while !window_is_closed(&win)\n    _ = window_pump_events(&win, 16)\n    _ = window_present(&win)\n  end\n  window_close(&win)\nend",
       "consts": [],
       "types": [],
       "funcs": []
@@ -8916,10 +10359,10 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/lib.hln",
       "nogcModule": false,
-      "summary": "SPIR-V shader packs, physically based material presets, ocean mesh generator, and cloth physics package root.",
+      "summary": "SPIR-V 1.0 shader packs, pure-H SPIR-V assembler, typed ABI contracts, PBR materials, ocean grids, and cloth physics package root.",
       "note": "",
       "importCode": "import \"hlshaders\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
-      "example": "import \"hlshaders/materials\"\nimport \"hlshaders/cloth\"\n\ngold = mat_gold()\nmut sim = ClothSim.zero()\ncloth_init(&sim, 16, 16, 0.25)\ncloth_step(&sim, 0.016, 1.0)",
+      "example": "import \"hlshaders/materials\" as mat\nimport \"hlshaders/cloth\" as cloth\n\ngold = mat.pbr_gold()\nsim = cloth.ClothSim.zero()\ncloth.cloth_init(&sim)\ncloth.cloth_step(&sim, 0.016.to_f32, 1.0.to_f32, 9.8.to_f32)",
       "consts": [],
       "types": [],
       "funcs": []
@@ -8937,72 +10380,920 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/spv_pack.hln",
       "nogcModule": false,
-      "summary": "spirv-val-checked SPIR-V 1.0 word arrays for Cook-Torrance GGX PBR, raymarched metaballs, and Gerstner ocean shaders.",
+      "summary": "spirv-val-verified SPIR-V 1.0 word arrays in .rodata with zero-copy *_ptr/*_slice and hlsh_fill_* helpers.",
       "note": "Part of hlshaders (v0.1.0, BSL-1.0). Install with `hlpkg pin buntatoes/hlshaders@v0.1.0`.",
       "importCode": "import \"hlshaders/spv_pack\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const spv_pbr_vert_words: StaticArray[U32, 426] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_pbr_frag_words: StaticArray[U32, 8877] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_fullscreen_vert_words: StaticArray[U32, 258] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_fluid_frag_words: StaticArray[U32, 13788] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_ocean_vert_words: StaticArray[U32, 1371] = [...]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_ocean_frag_words: StaticArray[U32, 3319] = [...]",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def hlsh_copy_u32(dst: Ptr[U32], src: Ptr[U32], count: Usize) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_pbr_vert_len() -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_pbr_vert_ptr() -> Ptr[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_pbr_vert_slice() -> Slice[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fill_pbr_vert(out: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_pbr_frag_len() -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_pbr_frag_ptr() -> Ptr[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_pbr_frag_slice() -> Slice[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fill_pbr_frag(out: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fullscreen_vert_len() -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fullscreen_vert_ptr() -> Ptr[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fullscreen_vert_slice() -> Slice[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fill_fullscreen_vert(out: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fluid_frag_len() -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fluid_frag_ptr() -> Ptr[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fluid_frag_slice() -> Slice[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fill_fluid_frag(out: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_ocean_vert_len() -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_ocean_vert_ptr() -> Ptr[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_ocean_vert_slice() -> Slice[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fill_ocean_vert(out: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_ocean_frag_len() -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_ocean_frag_ptr() -> Ptr[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_ocean_frag_slice() -> Slice[U32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlsh_fill_ocean_frag(out: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlshaders/spv_builder",
+      "scope": "hllibs",
+      "title": "hlshaders/spv_builder",
+      "shortName": "hlshaders/spv_builder",
+      "pkg": "hlshaders",
+      "pkgRepo": "buntatoes/hlshaders",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "BSL-1.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/spv_builder.hln",
+      "nogcModule": false,
+      "summary": "Pure-H zero-dependency SPIR-V 1.0 binary module assembler (SpvBuilder).",
+      "note": "Part of hlshaders (v0.1.0, BSL-1.0). Install with `hlpkg pin buntatoes/hlshaders@v0.1.0`.",
+      "importCode": "import \"hlshaders/spv_builder\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const spv_exec_vertex: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_exec_fragment: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_exec_compute: U32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_mode_origin_upper_left: U32 = 7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_matrix: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_shader: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_uniform_const: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_input: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_uniform: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_output: U32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_function: U32 = 7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_push_constant: U32 = 9",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_block: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_col_major: U32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_matrix_stride: U32 = 7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_builtin: U32 = 11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_location: U32 = 30",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_binding: U32 = 33",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_descriptor_set: U32 = 34",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_offset: U32 = 35",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_position: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_vertex_index: U32 = 42",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_pow: U32 = 26",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fmin: U32 = 37",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fmax: U32 = 40",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fclamp: U32 = 43",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fmix: U32 = 46",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_length: U32 = 66",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_dot: U32 = 148",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "class",
+          "name": "SpvBuilder",
+          "header": "class SpvBuilder",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "next_id: U32",
+            "caps: Array[U32]",
+            "ext_imps: Array[U32]",
+            "mem_models: Array[U32]",
+            "entries: Array[U32]",
+            "modes: Array[U32]",
+            "decos: Array[U32]",
+            "types: Array[U32]",
+            "code: Array[U32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fresh() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_str(dst: Array[U32], s: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit1(dst: Array[U32], op: U32, a: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit2(dst: Array[U32], op: U32, a: U32, b: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit3(dst: Array[U32], op: U32, a: U32, b: U32, c: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit4(dst: Array[U32], op: U32, a: U32, b: U32, c: U32, d: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cap(c: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ext_glsl450() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def memory_model_glsl450() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def entry_point(model: U32, fn_id: U32, name: String, ifaces: Slice[U32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def exec_mode(fn_id: U32, mode: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def decorate(id: U32, dec: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def decorate_u32(id: U32, dec: U32, arg: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def member_decorate(st: U32, mbr: U32, dec: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def member_decorate_u32(st: U32, mbr: U32, dec: U32, arg: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_void() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_bool() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_i32() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_u32() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_f32() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_vec(elem_t: U32, count: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_mat4(vec4_t: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_image2d(sampled_t: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_sampled_image(img_t: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_struct(fields: Slice[U32]) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_ptr(sc: U32, base_t: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_fn0(ret_t: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_struct1(f0: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_struct4(f0: U32, f1: U32, f2: U32, f3: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def t_struct5(f0: U32, f1: U32, f2: U32, f3: U32, f4: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_vec3_splat(vec3_t: U32, scalar_c: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec2_of(vec2_t: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec3_of(vec3_t: U32, a: U32, b: U32, c: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec4_of(vec4_t: U32, a: U32, b: U32, c: U32, d: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_i32(ty: U32, v: I32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_u32(ty: U32, v: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_f32(ty: U32, v: F32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_composite(ty: U32, elems: Slice[U32]) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def var_global(ptr_ty: U32, sc: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fn_begin(ret_t: U32, fn_t: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def label() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ret() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fn_end() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load(ty: U32, ptr: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def store(ptr: U32, val: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def access_chain1(ptr_ty: U32, base: U32, idx0: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def composite_construct(ty: U32, elems: Slice[U32]) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def composite_extract(ty: U32, comp: U32, idx: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def image_sample(vec4_t: U32, simg: U32, uv: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fneg(ty: U32, x: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def binop(op: U32, ty: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fadd(ty: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fsub(ty: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fmul(ty: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fdiv(ty: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_scale(vec_t: U32, v: U32, s: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def mat_mul_vec(vec_t: U32, mat: U32, v: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def dot(f32_t: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ext1(ty: U32, set_id: U32, inst: U32, a: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ext2(ty: U32, set_id: U32, inst: U32, a: U32, b: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ext3(ty: U32, set_id: U32, inst: U32, a: U32, b: U32, c: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def append_all(dst: Array[U32], src: Array[U32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def build() -> Array[U32]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": []
+    },
+    {
+      "id": "hllibs/hlshaders/custom_shaders",
+      "scope": "hllibs",
+      "title": "hlshaders/custom_shaders",
+      "shortName": "hlshaders/custom_shaders",
+      "pkg": "hlshaders",
+      "pkgRepo": "buntatoes/hlshaders",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "BSL-1.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/custom_shaders.hln",
+      "nogcModule": false,
+      "summary": "Pure-H authored SPIR-V 1.0 shaders built via SpvBuilder (unlit, shadow depth, procedural sky, and ACES tonemap).",
+      "note": "Part of hlshaders (v0.1.0, BSL-1.0). Install with `hlpkg pin buntatoes/hlshaders@v0.1.0`.",
+      "importCode": "import \"hlshaders/custom_shaders\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
       "example": "",
       "consts": [],
       "types": [],
       "funcs": [
         {
-          "sig": "def hlsh_pbr_vert_len() -> Usize",
+          "sig": "def push_frame_var(b: sb.SpvBuilder, vec4_t: U32, mat4_t: U32) -> U32",
           "attrs": [],
-          "doc": "Length in 32-bit SPIR-V words of the PBR vertex shader."
+          "doc": "Shared helper declaring PushFrame (mat4 mvp + four vec4 slots = 128 bytes)"
         },
         {
-          "sig": "def hlsh_fill_pbr_vert(out: Ptr[U32]) -> Void",
+          "sig": "def out_gl_pos_var(b: sb.SpvBuilder, vec4_t: U32) -> U32",
           "attrs": [],
-          "doc": "Copies PBR vertex shader SPIR-V words into caller-allocated buffer."
+          "doc": ""
         },
         {
-          "sig": "def hlsh_pbr_frag_len() -> Usize",
+          "sig": "def hlsh_build_flat_unlit_vert() -> Array[U32]",
           "attrs": [],
-          "doc": "Length in 32-bit SPIR-V words of the Cook-Torrance GGX PBR fragment shader."
+          "doc": "Vertex shader for 36-byte Vertex3D (loc 0 pos, loc 1 normal, loc 2 color) + PushFrame. Transforms gl_Position = mvp * vec4(pos, 1.0) and forwards vertex color at loc 0."
         },
         {
-          "sig": "def hlsh_fill_pbr_frag(out: Ptr[U32]) -> Void",
+          "sig": "def hlsh_build_flat_unlit_frag() -> Array[U32]",
           "attrs": [],
-          "doc": "Copies PBR fragment shader SPIR-V words into caller-allocated buffer."
+          "doc": "Fragment shader outputting location 0 color (RGB input -> vec4(rgb, 1.0))."
         },
         {
-          "sig": "def hlsh_fullscreen_vert_len() -> Usize",
+          "sig": "def hlsh_build_shadow_depth_vert() -> Array[U32]",
           "attrs": [],
-          "doc": "Length in 32-bit SPIR-V words of the fullscreen triangle vertex shader."
+          "doc": "Depth-only shadow map vertex pass (Vertex3D loc 0 + PushFrame mvp)."
         },
         {
-          "sig": "def hlsh_fill_fullscreen_vert(out: Ptr[U32]) -> Void",
+          "sig": "def hlsh_build_shadow_depth_frag() -> Array[U32]",
           "attrs": [],
-          "doc": "Copies fullscreen vertex shader SPIR-V words into caller-allocated buffer."
+          "doc": "Minimal depth-only fragment shader for shadow maps."
         },
         {
-          "sig": "def hlsh_fluid_frag_len() -> Usize",
+          "sig": "def hlsh_build_sky_frag() -> Array[U32]",
           "attrs": [],
-          "doc": "Length in 32-bit SPIR-V words of the 3D SDF raymarched fluid metaballs shader."
+          "doc": "Fullscreen sky backdrop fragment shader paired with hlsh_fullscreen_vert (loc 0 vec2 uv). Uses PushFrame slots: p1.rgb = sun glow tint, p2.xy = sun screen UV, p2.z = sun radius, p3.rgb = horizon color, p4.rgb = zenith color."
         },
         {
-          "sig": "def hlsh_fill_fluid_frag(out: Ptr[U32]) -> Void",
+          "sig": "def hlsh_build_tonemap_frag() -> Array[U32]",
           "attrs": [],
-          "doc": "Copies fluid raymarching fragment shader SPIR-V words into caller-allocated buffer."
+          "doc": "Fullscreen ACES Filmic tone mapping + gamma fragment shader paired with sampler2D (set=0, binding=0) and 16-byte PushTonemap push constant."
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlshaders/types",
+      "scope": "hllibs",
+      "title": "hlshaders/types",
+      "shortName": "hlshaders/types",
+      "pkg": "hlshaders",
+      "pkgRepo": "buntatoes/hlshaders",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "BSL-1.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/types.hln",
+      "nogcModule": false,
+      "summary": "Shared C-ABI vertex/push-constant contracts (Vertex3D, TexStyle, PushFrame, PushTonemap) and @[nogc] SPIR-V framing validator.",
+      "note": "Part of hlshaders (v0.1.0, BSL-1.0). Install with `hlpkg pin buntatoes/hlshaders@v0.1.0`.",
+      "importCode": "import \"hlshaders/types\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const spv_magic: U32 = 0x07230203",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Vertex3D",
+          "header": "struct Vertex3D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "Standard 36-byte (9-float) interleaved vertex layout consumed by PBR, ocean, cloth, flat_unlit, and shadow_depth shaders: (px, py, pz, nx, ny, nz, cr, cg, cb).",
+          "fields": [
+            "px: F32",
+            "py: F32",
+            "pz: F32",
+            "nx: F32",
+            "ny: F32",
+            "nz: F32",
+            "cr: F32",
+            "cg: F32",
+            "cb: F32"
+          ],
+          "methods": []
         },
         {
-          "sig": "def hlsh_ocean_vert_len() -> Usize",
-          "attrs": [],
-          "doc": "Length in 32-bit SPIR-V words of the Gerstner wave ocean vertex shader."
+          "kind": "enum",
+          "name": "TexStyle",
+          "header": "enum TexStyle",
+          "attrs": [
+            "@[repr(U32)]"
+          ],
+          "doc": "Material procedural micro-texture style indices understood by pbr.frag.",
+          "fields": [
+            "brushed_metal = 0",
+            "gold_hammered = 1",
+            "obsidian_marble = 2",
+            "woven_fabric = 3",
+            "liquid_chrome = 4",
+            "terracotta = 5"
+          ],
+          "methods": []
         },
         {
-          "sig": "def hlsh_fill_ocean_vert(out: Ptr[U32]) -> Void",
-          "attrs": [],
-          "doc": "Copies ocean vertex shader SPIR-V words into caller-allocated buffer."
+          "kind": "struct",
+          "name": "PushFrame",
+          "header": "struct PushFrame",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "128-byte push-constant block layout matching pbr, fluid, ocean, sky, flat_unlit, and shadow_depth shaders (mat4 mvp + four vec4 slots).",
+          "fields": [
+            "mvp: StaticArray[F32, 16]",
+            "p1: StaticArray[F32, 4]",
+            "p2: StaticArray[F32, 4]",
+            "p3: StaticArray[F32, 4]",
+            "p4: StaticArray[F32, 4]"
+          ],
+          "methods": []
         },
         {
-          "sig": "def hlsh_ocean_frag_len() -> Usize",
-          "attrs": [],
-          "doc": "Length in 32-bit SPIR-V words of the ocean water fragment shader."
+          "kind": "struct",
+          "name": "PushTonemap",
+          "header": "struct PushTonemap",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "16-byte push-constant block for fullscreen ACES tonemap post-processing.",
+          "fields": [
+            "exposure: F32",
+            "gamma: F32",
+            "vignette: F32",
+            "mode: U32"
+          ],
+          "methods": []
         },
         {
-          "sig": "def hlsh_fill_ocean_frag(out: Ptr[U32]) -> Void",
+          "kind": "struct",
+          "name": "SpvHeaderInfo",
+          "header": "struct SpvHeaderInfo",
           "attrs": [],
-          "doc": "Copies ocean fragment shader SPIR-V words into caller-allocated buffer."
+          "doc": "",
+          "fields": [
+            "valid: Bool",
+            "version: U32",
+            "major: U32",
+            "minor: U32",
+            "id_bound: U32",
+            "word_count: Usize",
+            "instruction_count: Usize"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def spv_inspect(words: Slice[U32]) -> SpvHeaderInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def spv_validate_structure(words: Slice[U32]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
         }
       ]
     },
@@ -9019,7 +11310,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/materials.hln",
       "nogcModule": false,
-      "summary": "PBR material presets (Chrome, Gold, Titanium, Obsidian, Terracotta) and raymarched fluid presets.",
+      "summary": "PBR material presets (Titanium, Chrome, Gold, Obsidian, Velvet Crimson, Terracotta) and raymarched fluid presets.",
       "note": "Part of hlshaders (v0.1.0, BSL-1.0). Install with `hlpkg pin buntatoes/hlshaders@v0.1.0`.",
       "importCode": "import \"hlshaders/materials\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
       "example": "",
@@ -9095,7 +11386,28 @@ window.HLLIB_CATALOG = {
           "doc": ""
         },
         {
+          "sig": "def pbr_terracotta() -> PbrMaterial",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
           "sig": "def pbr_preset_by_index(idx: I32) -> PbrMaterial",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pbr_to_push_frame(mat: PbrMaterial, mvp: StaticArray[F32, 16], cam_x: F32, cam_y: F32, cam_z: F32, light_x: F32, light_y: F32, light_z: F32) -> ty.PushFrame",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def tonemap_default() -> ty.PushTonemap",
           "attrs": [
             "@[nogc]"
           ],
@@ -9144,7 +11456,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/ocean.hln",
       "nogcModule": false,
-      "summary": "3D grid mesh builder for GPU Gerstner wave vertex displacement.",
+      "summary": "Parameterized and indexed 3D ocean grid mesh builders for GPU Gerstner wave shaders.",
       "note": "Part of hlshaders (v0.1.0, BSL-1.0). Install with `hlpkg pin buntatoes/hlshaders@v0.1.0`.",
       "importCode": "import \"hlshaders/ocean\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
       "example": "",
@@ -9159,7 +11471,28 @@ window.HLLIB_CATALOG = {
           "doc": ""
         },
         {
-          "sig": "def ocean_build_grid( out_tri_f32: Ptr[F32], max_tri_verts: U32, out_line_f32: Ptr[F32], max_line_verts: U32, out_tri_count: Ptr[U32], out_line_count: Ptr[U32] ) -> Void",
+          "sig": "def ocean_put_vertex3d(out: Ptr[ty.Vertex3D], idx: U32, x: F32, y: F32, z: F32, r: F32, g: F32, b: F32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ocean_build_grid_ex(segs: U32, extent: F32, base_y: F32, r: F32, g: F32, b: F32, out_tri_f32: Ptr[F32], max_tri_verts: U32, out_line_f32: Ptr[F32], max_line_verts: U32, out_tri_count: Ptr[U32], out_line_count: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ocean_build_grid(out_tri_f32: Ptr[F32], max_tri_verts: U32, out_line_f32: Ptr[F32], max_line_verts: U32, out_tri_count: Ptr[U32], out_line_count: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ocean_build_indexed_grid(segs: U32, extent: F32, base_y: F32, r: F32, g: F32, b: F32, out_verts_f32: Ptr[F32], max_verts: U32, out_indices: Ptr[U32], max_indices: U32, out_vert_count: Ptr[U32], out_index_count: Ptr[U32]) -> Void",
           "attrs": [
             "@[nogc]"
           ],
@@ -9180,7 +11513,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "sourceUrl": "https://github.com/buntatoes/hlshaders/blob/main/src/cloth.hln",
       "nogcModule": false,
-      "summary": "@[nogc] 3D Verlet spring-mass cloth simulation with gravity, wind perturbation, constraints, and normal updates.",
+      "summary": "@[nogc] 3D Verlet spring-mass cloth simulator with wind, pin/unpin controls, sphere/plane collisions, and indexed mesh output.",
       "note": "Part of hlshaders (v0.1.0, BSL-1.0). Install with `hlpkg pin buntatoes/hlshaders@v0.1.0`.",
       "importCode": "import \"hlshaders/cloth\"\n# hlpkg pin buntatoes/hlshaders@v0.1.0",
       "example": "",
@@ -9197,21 +11530,6 @@ window.HLLIB_CATALOG = {
         },
         {
           "sig": "const cloth_count: Usize = 468",
-          "attrs": [],
-          "doc": "26 * 18"
-        },
-        {
-          "sig": "const cloth_pi: F32 = 3.14159265",
-          "attrs": [],
-          "doc": ""
-        },
-        {
-          "sig": "const cloth_two_pi: F32 = 6.28318530",
-          "attrs": [],
-          "doc": ""
-        },
-        {
-          "sig": "const cloth_half_pi: F32 = 1.57079632",
           "attrs": [],
           "doc": ""
         }
@@ -9244,21 +11562,21 @@ window.HLLIB_CATALOG = {
       ],
       "funcs": [
         {
-          "sig": "def cloth_sqrt(v: F32) -> F32",
-          "attrs": [
-            "@[nogc]"
-          ],
-          "doc": ""
-        },
-        {
-          "sig": "def cloth_sin(x_in: F32) -> F32",
-          "attrs": [
-            "@[nogc]"
-          ],
-          "doc": ""
-        },
-        {
           "sig": "def cloth_idx(c: Usize, r: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cloth_pin(s: Ptr[ClothSim], c: Usize, r: Usize) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cloth_unpin(s: Ptr[ClothSim], c: Usize, r: Usize) -> Void",
           "attrs": [
             "@[nogc]"
           ],
@@ -9300,6 +11618,27 @@ window.HLLIB_CATALOG = {
           "doc": ""
         },
         {
+          "sig": "def cloth_collide_sphere(s: Ptr[ClothSim], cx: F32, cy: F32, cz: F32, radius: F32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cloth_collide_plane(s: Ptr[ClothSim], min_y: F32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cloth_recompute_normals(s: Ptr[ClothSim]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
           "sig": "def cloth_put_v(buf: Ptr[F32], idx: U32, s: Ptr[ClothSim], pi: Usize, r: F32, g: F32, b: F32) -> Void",
           "attrs": [
             "@[nogc]"
@@ -9307,7 +11646,21 @@ window.HLLIB_CATALOG = {
           "doc": ""
         },
         {
-          "sig": "def cloth_write_mesh( s: Ptr[ClothSim], tr: F32, tg: F32, tb: F32, out_tri_f32: Ptr[F32], max_tri_verts: U32, out_line_f32: Ptr[F32], max_line_verts: U32, out_tri_count: Ptr[U32], out_line_count: Ptr[U32] ) -> Void",
+          "sig": "def cloth_cell_color(cx: Usize, ry: Usize, tr: F32, tg: F32, tb: F32, out_rgb: Ptr[F32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cloth_write_mesh(s: Ptr[ClothSim], tr: F32, tg: F32, tb: F32, out_tri_f32: Ptr[F32], max_tri_verts: U32, out_line_f32: Ptr[F32], max_line_verts: U32, out_tri_count: Ptr[U32], out_line_count: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cloth_write_indexed_mesh(s: Ptr[ClothSim], tr: F32, tg: F32, tb: F32, out_verts_f32: Ptr[F32], max_verts: U32, out_indices: Ptr[U32], max_indices: U32, out_vert_count: Ptr[U32], out_index_count: Ptr[U32]) -> Void",
           "attrs": [
             "@[nogc]"
           ],
@@ -11915,7 +14268,7 @@ window.HLLIB_CATALOG = {
       "summary": "Top-level compression API exposing default_config, compress_bytes, decompress_bytes, and parse_header.",
       "note": "Dependency identifier in H imports is hl_zip (hyphens map to underscores in hlpkg).",
       "importCode": "import \"hl_zip\"\n# hlpkg pin buntatoes/hl-zip@v0.1.0 --name hl_zip",
-      "example": "import \"hl_zip\" as hlz\n\ncfg = hlz.default_config(5, 4)\ncompressed = hlz.compress_bytes(\"repeat repeat repeat\".as_bytes, cfg)?\nrestored = hlz.decompress_bytes(compressed.as_slice(), 4)?",
+      "example": "import \"hl_zip\" as hlz\n\nmsg = \"repeat repeat repeat\"\ncfg = hlz.default_config(5, 4)\ncompressed = hlz.compress_bytes(msg.slice(0, msg.len), cfg)?\nrestored = hlz.decompress_bytes(compressed.as_slice(), 4)?",
       "consts": [],
       "types": [],
       "funcs": [
@@ -13021,6 +15374,1786 @@ window.HLLIB_CATALOG = {
           "sig": "def run_dram_gemv_suite(rows: Usize, cols: Usize, n_layers: Usize, threads: I32, min_passes: I32) -> Array[DramSweepRow]",
           "attrs": [],
           "doc": "Cold-DRAM streaming GEMV sweep across n_layers independent copies of (rows, cols) weights so total working set exceeds L3 cache (>192 MiB on 4096x4096 with 22+ layers)."
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlev",
+      "scope": "hllibs",
+      "title": "hlev",
+      "shortName": "hlev",
+      "pkg": "hlev",
+      "pkgRepo": "buntatoes/hlev",
+      "isRoot": true,
+      "group": "Async I/O & Event Loop",
+      "license": "BSD-3-Clause-Open-MPI",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlev/blob/main/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Cross-platform event loop package root (Linux epoll/eventfd and Windows IOCP/WSAPoll) with H wrapper and C11 ABI.",
+      "note": "",
+      "importCode": "import \"hlev\"\n# hlpkg pin buntatoes/hlev@v0.1.0",
+      "example": "import \"hlev/h_api\" as hlev\n\nlp = hlev.open_loop()?\nt = lp.timer()\nif t != nil\n  _ = t.start(10, 0, fn() -> Void do lp.stop() end)\n  _ = lp.run_default()\n  t.destroy()\nend\n_ = lp.close()",
+      "consts": [],
+      "types": [],
+      "funcs": []
+    },
+    {
+      "id": "hllibs/hlev/h_api",
+      "scope": "hllibs",
+      "title": "hlev/h_api",
+      "shortName": "hlev/h_api",
+      "pkg": "hlev",
+      "pkgRepo": "buntatoes/hlev",
+      "isRoot": false,
+      "group": "Async I/O & Event Loop",
+      "license": "BSD-3-Clause-Open-MPI",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlev/blob/main/src/h_api.hln",
+      "nogcModule": false,
+      "summary": "Idiomatic H wrapper classes (EventLoop, Timer, AsyncHandle, PollHandle, HookHandle, TcpListener, TcpStream, UdpSocket).",
+      "note": "Part of hlev (v0.1.0, BSD-3-Clause-Open-MPI). Install with `hlpkg pin buntatoes/hlev@v0.1.0`.",
+      "importCode": "import \"hlev/h_api\"\n# hlpkg pin buntatoes/hlev@v0.1.0",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "HlevRawClosure",
+          "header": "struct HlevRawClosure",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "fn_ptr: Ptr[Void]",
+            "env_ptr: Ptr[Void]?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevVoidSlot",
+          "header": "struct HlevVoidSlot",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "fn_val: Fn() -> Void"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevPollSlot",
+          "header": "struct HlevPollSlot",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "fn_val: Fn(I32, I32) -> Void"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "EventLoop",
+          "header": "class EventLoop",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "raw: Ptr[HlevLoop]?",
+            "slots: Array[Ptr[Void]]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@raw: Ptr[HlevLoop]?)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_ptr() -> Ptr[HlevLoop]?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def track_slot(slot: Ptr[Void]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def untrack_slot(slot: Ptr[Void]?) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run(mode: HlevRunMode) -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run_default() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run_once() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run_nowait() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def stop() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def now_ms() -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def update_time() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_alive() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def timer() -> Timer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def async_wake(cb: Fn() -> Void) -> AsyncHandle?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def poll(fd: I64) -> PollHandle?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def idle() -> HookHandle?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def prepare() -> HookHandle?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def check() -> HookHandle?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> I32",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Timer",
+          "header": "class Timer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "raw: Ptr[HlevTimer]?",
+            "slot: Ptr[Void]?",
+            "loop_ref: EventLoop"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@raw: Ptr[HlevTimer]?, @loop_ref: EventLoop)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def start(timeout_ms: U64, repeat_ms: U64, cb: Fn() -> Void) -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def stop() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def again() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def unref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AsyncHandle",
+          "header": "class AsyncHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "raw: Ptr[HlevAsync]?",
+            "slot: Ptr[Void]?",
+            "loop_ref: EventLoop"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@raw: Ptr[HlevAsync]?, @slot: Ptr[Void]?, @loop_ref: EventLoop)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def send() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_ptr() -> Ptr[HlevAsync]?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def unref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "PollHandle",
+          "header": "class PollHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "raw: Ptr[HlevPoll]?",
+            "slot: Ptr[Void]?",
+            "loop_ref: EventLoop"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@raw: Ptr[HlevPoll]?, @loop_ref: EventLoop)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def start(events: I32, cb: Fn(I32, I32) -> Void) -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def stop() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def unref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "HookHandle",
+          "header": "class HookHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "raw: Ptr[HlevHook]?",
+            "slot: Ptr[Void]?",
+            "loop_ref: EventLoop"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@raw: Ptr[HlevHook]?, @loop_ref: EventLoop)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def start(cb: Fn() -> Void) -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def stop() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def unref() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "TcpStream",
+          "header": "class TcpStream",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sock_fd: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sock_fd: I64)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fd() -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def connect_status() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_slice(buf: Slice[U8]) -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_slice(data: Slice[U8]) -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_str(data: String) -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "TcpListener",
+          "header": "class TcpListener",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sock_fd: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sock_fd: I64)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fd() -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_port() -> U16",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def accept() -> TcpStream?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "UdpSocket",
+          "header": "class UdpSocket",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sock_fd: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sock_fd: I64)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fd() -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_port() -> U16",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def send_str(ip: String, port: U16, data: String) -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def recv_slice(buf: Slice[U8], out_port: Ptr[U16]?) -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "extern \"C\" def hlev_gc_alloc_raw(sz: Usize) -> Ptr[Void]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def hlev_void_trampoline(_handle: Ptr[Void]?, ud: Ptr[Void]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hlev_poll_trampoline(_handle: Ptr[Void]?, status: I32, events: I32, ud: Ptr[Void]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def alloc_void_slot(cb: Fn() -> Void) -> Ptr[Void]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def alloc_poll_slot(cb: Fn(I32, I32) -> Void) -> Ptr[Void]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_loop() -> EventLoop?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def tcp_listen(ip: String, port: U16, backlog: I32) -> TcpListener?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def tcp_connect(ip: String, port: U16) -> TcpStream?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def udp_bind(ip: String, port: U16) -> UdpSocket?",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlev/types",
+      "scope": "hllibs",
+      "title": "hlev/types",
+      "shortName": "hlev/types",
+      "pkg": "hlev",
+      "pkgRepo": "buntatoes/hlev",
+      "isRoot": false,
+      "group": "Async I/O & Event Loop",
+      "license": "BSD-3-Clause-Open-MPI",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlev/blob/main/src/types.hln",
+      "nogcModule": false,
+      "summary": "ABI constants, status codes, HlevRunMode/HlevHandleKind enums, and @[repr(C)] handle layouts.",
+      "note": "Part of hlev (v0.1.0, BSD-3-Clause-Open-MPI). Install with `hlpkg pin buntatoes/hlev@v0.1.0`.",
+      "importCode": "import \"hlev/types\"\n# hlpkg pin buntatoes/hlev@v0.1.0",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const hlev_version_major: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_version_minor: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_version_patch: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_readable: I32 = 1",
+          "attrs": [],
+          "doc": "Poll readiness bitflags."
+        },
+        {
+          "sig": "const hlev_writable: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err: I32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_hup: I32 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_ok: I32 = 0",
+          "attrs": [],
+          "doc": "Status and error codes."
+        },
+        {
+          "sig": "const hlev_err_inval: I32 = -1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_nomem: I32 = -2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_again: I32 = -3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_io: I32 = -4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_busy: I32 = -5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_closed: I32 = -6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_nosys: I32 = -7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_exists: I32 = -8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_err_notfound: I32 = -9",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_flag_active: U32 = 1",
+          "attrs": [],
+          "doc": "Handle state flags."
+        },
+        {
+          "sig": "const hlev_flag_unref: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_flag_closing: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_flag_closed: U32 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_flag_owned: U32 = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const hlev_invalid_fd: I64 = -1",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "HlevRunMode",
+          "header": "enum HlevRunMode",
+          "attrs": [
+            "@[repr(I32)]"
+          ],
+          "doc": "Run modes matching standard event-loop semantics.",
+          "fields": [
+            "default_mode = 0",
+            "once = 1",
+            "nowait = 2"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "HlevHandleKind",
+          "header": "enum HlevHandleKind",
+          "attrs": [
+            "@[repr(I32)]"
+          ],
+          "doc": "Runtime handle kinds.",
+          "fields": [
+            "unknown = 0",
+            "timer = 1",
+            "async_wake = 2",
+            "poll = 3",
+            "idle = 4",
+            "prepare = 5",
+            "check = 6"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevHandleHdr",
+          "header": "struct HlevHandleHdr",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "C-ABI callback function pointer signatures. Every callback receives the handle pointer first and the registered user_data last.",
+          "fields": [
+            "kind: I32",
+            "flags: U32",
+            "loop_ptr: Ptr[HlevLoop]?",
+            "user_data: Ptr[Void]?",
+            "close_cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void",
+            "close_next: Ptr[HlevHandleHdr]?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevTimer",
+          "header": "struct HlevTimer",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hdr: HlevHandleHdr",
+            "cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void",
+            "due_ms: U64",
+            "repeat_ms: U64",
+            "seq: U64",
+            "prev_node: Ptr[HlevTimer]?",
+            "next_node: Ptr[HlevTimer]?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevAsync",
+          "header": "struct HlevAsync",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hdr: HlevHandleHdr",
+            "cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void",
+            "pending: I32",
+            "pad0: I32",
+            "prev_node: Ptr[HlevAsync]?",
+            "next_node: Ptr[HlevAsync]?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevPoll",
+          "header": "struct HlevPoll",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hdr: HlevHandleHdr",
+            "fd: I64",
+            "events: I32",
+            "pad0: I32",
+            "cb: @[nogc] Fn(Ptr[Void]?, I32, I32, Ptr[Void]?) -> Void",
+            "prev_node: Ptr[HlevPoll]?",
+            "next_node: Ptr[HlevPoll]?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevHook",
+          "header": "struct HlevHook",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hdr: HlevHandleHdr",
+            "cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void",
+            "prev_node: Ptr[HlevHook]?",
+            "next_node: Ptr[HlevHook]?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HlevLoop",
+          "header": "struct HlevLoop",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "backend_fd: I64",
+            "wake_rx: I64",
+            "wake_tx: I64",
+            "wake_port: U16",
+            "in_tick: U16",
+            "pad0: U32",
+            "time_ms: U64",
+            "next_timer_seq: U64",
+            "stop_flag: I32",
+            "closing: I32",
+            "active_refs: U32",
+            "active_polls: U32",
+            "timers_head: Ptr[HlevTimer]?",
+            "asyncs_head: Ptr[HlevAsync]?",
+            "polls_head: Ptr[HlevPoll]?",
+            "idles_head: Ptr[HlevHook]?",
+            "prepares_head: Ptr[HlevHook]?",
+            "checks_head: Ptr[HlevHook]?",
+            "close_head: Ptr[HlevHandleHdr]?",
+            "close_tail: Ptr[HlevHandleHdr]?"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": []
+    },
+    {
+      "id": "hllibs/hlev/core",
+      "scope": "hllibs",
+      "title": "hlev/core",
+      "shortName": "hlev/core",
+      "pkg": "hlev",
+      "pkgRepo": "buntatoes/hlev",
+      "isRoot": false,
+      "group": "Async I/O & Event Loop",
+      "license": "BSD-3-Clause-Open-MPI",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlev/blob/main/src/core.hln",
+      "nogcModule": true,
+      "summary": "@[nogc] timer scheduler, deferred close queue, hook engine, and core loop driver.",
+      "note": "Part of hlev (v0.1.0, BSD-3-Clause-Open-MPI). Install with `hlpkg pin buntatoes/hlev@v0.1.0`.",
+      "importCode": "import \"hlev/core\"\n# hlpkg pin buntatoes/hlev@v0.1.0",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def hdr_init(hdr: Ptr[HlevHandleHdr], lp: Ptr[HlevLoop], kind: I32, owned: Bool) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hdr_is_active(hdr: Ptr[HlevHandleHdr]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hdr_is_closing(hdr: Ptr[HlevHandleHdr]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hdr_set_active(hdr: Ptr[HlevHandleHdr], active: Bool) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hdr_ref(hdr: Ptr[HlevHandleHdr]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hdr_unref(hdr: Ptr[HlevHandleHdr]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hdr_enqueue_close(hdr: Ptr[HlevHandleHdr], cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def timer_link(lp: Ptr[HlevLoop], t: Ptr[HlevTimer]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def timer_unlink(lp: Ptr[HlevLoop], t: Ptr[HlevTimer]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def async_link(lp: Ptr[HlevLoop], a: Ptr[HlevAsync]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def async_unlink(lp: Ptr[HlevLoop], a: Ptr[HlevAsync]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def poll_link(lp: Ptr[HlevLoop], p: Ptr[HlevPoll]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def poll_unlink(lp: Ptr[HlevLoop], p: Ptr[HlevPoll]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hook_head_slot(lp: Ptr[HlevLoop], kind: I32) -> Ptr[Ptr[HlevHook]?]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hook_link(lp: Ptr[HlevLoop], h: Ptr[HlevHook]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hook_unlink(lp: Ptr[HlevLoop], h: Ptr[HlevHook]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_init(lp: Ptr[HlevLoop], t: Ptr[HlevTimer], owned: Bool) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_new(lp_opt: Ptr[HlevLoop]?) -> Ptr[HlevTimer]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_start(t_opt: Ptr[HlevTimer]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void, user_data: Ptr[Void]?, timeout_ms: U64, repeat_ms: U64) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_stop(t_opt: Ptr[HlevTimer]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_again(t_opt: Ptr[HlevTimer]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_close(t_opt: Ptr[HlevTimer]?, close_cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_free(t_opt: Ptr[HlevTimer]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_async_init(lp: Ptr[HlevLoop], a: Ptr[HlevAsync], cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void, user_data: Ptr[Void]?, owned: Bool) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_async_new(lp_opt: Ptr[HlevLoop]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void, user_data: Ptr[Void]?) -> Ptr[HlevAsync]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_async_send(a_opt: Ptr[HlevAsync]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_async_close(a_opt: Ptr[HlevAsync]?, close_cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_async_free(a_opt: Ptr[HlevAsync]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_init(lp: Ptr[HlevLoop], p: Ptr[HlevPoll], fd: I64, owned: Bool) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_new(lp_opt: Ptr[HlevLoop]?, fd: I64) -> Ptr[HlevPoll]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_start(p_opt: Ptr[HlevPoll]?, events: I32, cb: @[nogc] Fn(Ptr[Void]?, I32, I32, Ptr[Void]?) -> Void, user_data: Ptr[Void]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_stop(p_opt: Ptr[HlevPoll]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_close(p_opt: Ptr[HlevPoll]?, close_cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_free(p_opt: Ptr[HlevPoll]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_valid_hook_kind(kind: I32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_init(lp: Ptr[HlevLoop], h: Ptr[HlevHook], kind: I32, owned: Bool) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_new(lp_opt: Ptr[HlevLoop]?, kind: I32) -> Ptr[HlevHook]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_start(h_opt: Ptr[HlevHook]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void, user_data: Ptr[Void]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_stop(h_opt: Ptr[HlevHook]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_close(h_opt: Ptr[HlevHook]?, close_cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_free(h_opt: Ptr[HlevHook]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_run_timers(lp: Ptr[HlevLoop]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_run_asyncs(lp: Ptr[HlevLoop]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_run_hooks(head_opt: Ptr[HlevHook]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_has_active_idle(lp: Ptr[HlevLoop]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_has_pending_async(lp: Ptr[HlevLoop]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_drain_closing(lp: Ptr[HlevLoop]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_alive(lp: Ptr[HlevLoop]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_backend_timeout(lp: Ptr[HlevLoop]) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_init(lp: Ptr[HlevLoop]) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_new() -> Ptr[HlevLoop]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_close(lp_opt: Ptr[HlevLoop]?) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_free(lp_opt: Ptr[HlevLoop]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_run(lp_opt: Ptr[HlevLoop]?, mode: I32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_stop(lp_opt: Ptr[HlevLoop]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_now(lp_opt: Ptr[HlevLoop]?) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_update_time(lp_opt: Ptr[HlevLoop]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_loop_is_alive(lp_opt: Ptr[HlevLoop]?) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_ref(t_opt: Ptr[HlevTimer]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_timer_unref(t_opt: Ptr[HlevTimer]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_async_ref(a_opt: Ptr[HlevAsync]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_async_unref(a_opt: Ptr[HlevAsync]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_ref(p_opt: Ptr[HlevPoll]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_poll_unref(p_opt: Ptr[HlevPoll]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_ref(h_opt: Ptr[HlevHook]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def core_hook_unref(h_opt: Ptr[HlevHook]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlev/capi",
+      "scope": "hllibs",
+      "title": "hlev/capi",
+      "shortName": "hlev/capi",
+      "pkg": "hlev",
+      "pkgRepo": "buntatoes/hlev",
+      "isRoot": false,
+      "group": "Async I/O & Event Loop",
+      "license": "BSD-3-Clause-Open-MPI",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hlev/blob/main/src/capi.hln",
+      "nogcModule": true,
+      "summary": "Freestanding @[export(\"hlev_*\")] C11 ABI entry points matching include/hlev.h.",
+      "note": "Part of hlev (v0.1.0, BSD-3-Clause-Open-MPI). Install with `hlpkg pin buntatoes/hlev@v0.1.0`.",
+      "importCode": "import \"hlev/capi\"\n# hlpkg pin buntatoes/hlev@v0.1.0",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def capi_version_number() -> U32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_version_number\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_now_ms() -> U64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_now_ms\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_sleep_ms(ms: U32) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_sleep_ms\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_new() -> Ptr[HlevLoop]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_close(lp: Ptr[HlevLoop]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_close\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_free(lp: Ptr[HlevLoop]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_free\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_run(lp: Ptr[HlevLoop]?, mode: I32) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_run\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_stop(lp: Ptr[HlevLoop]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_stop\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_now(lp: Ptr[HlevLoop]?) -> U64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_now\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_update_time(lp: Ptr[HlevLoop]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_update_time\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_loop_alive(lp: Ptr[HlevLoop]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_loop_alive\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_ref(h: Ptr[Void]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_ref\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_unref(h: Ptr[Void]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_unref\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_is_active(h: Ptr[Void]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_is_active\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_is_closing(h: Ptr[Void]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_is_closing\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_set_data(h: Ptr[Void]?, user_data: Ptr[Void]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_set_data\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_get_data(h: Ptr[Void]?) -> Ptr[Void]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_get_data\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_new(lp: Ptr[HlevLoop]?) -> Ptr[HlevTimer]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_start(t: Ptr[HlevTimer]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void, user_data: Ptr[Void]?, timeout_ms: U64, repeat_ms: U64) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_start\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_stop(t: Ptr[HlevTimer]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_stop\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_again(t: Ptr[HlevTimer]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_again\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_set_repeat(t: Ptr[HlevTimer]?, repeat_ms: U64) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_set_repeat\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_get_repeat(t: Ptr[HlevTimer]?) -> U64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_get_repeat\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_close(t: Ptr[HlevTimer]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_close\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_timer_free(t: Ptr[HlevTimer]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_timer_free\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_async_new(lp: Ptr[HlevLoop]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void, user_data: Ptr[Void]?) -> Ptr[HlevAsync]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_async_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_async_send(a: Ptr[HlevAsync]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_async_send\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_async_close(a: Ptr[HlevAsync]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_async_close\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_async_free(a: Ptr[HlevAsync]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_async_free\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_poll_new(lp: Ptr[HlevLoop]?, fd: I64) -> Ptr[HlevPoll]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_poll_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_poll_start(p: Ptr[HlevPoll]?, events: I32, cb: @[nogc] Fn(Ptr[Void]?, I32, I32, Ptr[Void]?) -> Void, user_data: Ptr[Void]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_poll_start\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_poll_stop(p: Ptr[HlevPoll]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_poll_stop\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_poll_close(p: Ptr[HlevPoll]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_poll_close\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_poll_free(p: Ptr[HlevPoll]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_poll_free\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_hook_new(lp: Ptr[HlevLoop]?, kind: I32) -> Ptr[HlevHook]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_hook_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_idle_new(lp: Ptr[HlevLoop]?) -> Ptr[HlevHook]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_idle_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_prepare_new(lp: Ptr[HlevLoop]?) -> Ptr[HlevHook]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_prepare_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_check_new(lp: Ptr[HlevLoop]?) -> Ptr[HlevHook]?",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_check_new\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_hook_start(h: Ptr[HlevHook]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void, user_data: Ptr[Void]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_hook_start\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_hook_stop(h: Ptr[HlevHook]?) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_hook_stop\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_hook_close(h: Ptr[HlevHook]?, cb: @[nogc] Fn(Ptr[Void]?, Ptr[Void]?) -> Void) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_hook_close\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_hook_free(h: Ptr[HlevHook]?) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_hook_free\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_sock_set_nonblock(fd: I64) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_sock_set_nonblock\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_sock_close(fd: I64) -> Void",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_sock_close\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_sock_local_port(fd: I64) -> U16",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_sock_local_port\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_tcp_listen(ip_cstr: Ptr[U8]?, port: U16, backlog: I32) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_tcp_listen\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_tcp_accept(listen_fd: I64) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_tcp_accept\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_tcp_connect(ip_cstr: Ptr[U8]?, port: U16, out_in_progress: Ptr[I32]?) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_tcp_connect\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_tcp_connect_status(fd: I64) -> I32",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_tcp_connect_status\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_sock_read(fd: I64, buf: Ptr[U8]?, len: Usize) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_sock_read\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_sock_write(fd: I64, buf: Ptr[U8]?, len: Usize) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_sock_write\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_udp_bind(ip_cstr: Ptr[U8]?, port: U16) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_udp_bind\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_udp_send(fd: I64, ip_cstr: Ptr[U8]?, port: U16, buf: Ptr[U8]?, len: Usize) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_udp_send\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capi_udp_recv(fd: I64, buf: Ptr[U8]?, len: Usize, out_port: Ptr[U16]?) -> I64",
+          "attrs": [
+            "@[nogc]",
+            "@[export(\"hlev_udp_recv\")]"
+          ],
+          "doc": ""
         }
       ]
     }

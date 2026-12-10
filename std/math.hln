@@ -3,7 +3,6 @@ extern "C" def floor(x: F64) -> F64 = "floor"
 extern "C" def ceil(x: F64) -> F64 = "ceil"
 extern "C" def sin(x: F64) -> F64 = "sin"
 extern "C" def cos(x: F64) -> F64 = "cos"
-extern "C" def pow_f64(base: F64, exp: F64) -> F64 = "pow"
 
 @[nogc]
 def abs_i64(x: I64) -> I64

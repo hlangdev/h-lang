@@ -1,6 +1,6 @@
 # Standard Library
 
-The **H** standard library lives in `std/` (`34` modules: `33` general modules plus `std/interop/v`, installed to `$PREFIX/share/h/std/` via `scripts/install.sh`) and is written in H on top of the portable C-ABI OS/TLS/FFI shims (`runtime/hl_os.c` on POSIX, `runtime/hl_os_win32.c` on Win32, `runtime/hl_tls.c`, `runtime/hl_ffi.c`). Because the module loader searches `std/<name>.hln` and `$H_HOME/std/<name>.hln` automatically, standard modules can be imported concisely or with explicit paths:
+The **H** standard library lives in `std/` (`36` modules: `35` general modules plus `std/interop/v`, installed to `$PREFIX/share/h/std/` via `scripts/install.sh`) and is written in H on top of the portable C-ABI OS/TLS/FFI shims (`runtime/hl_os.c` on POSIX, `runtime/hl_os_win32.c` on Win32, `runtime/hl_tls.c`, `runtime/hl_ffi.c`). Because the module loader searches `std/<name>.hln` and `$H_HOME/std/<name>.hln` automatically, standard modules can be imported concisely or with explicit paths:
 
 ```ruby
 import math
@@ -21,8 +21,10 @@ For foreign interop (`std/interop/v`, `hl-bindgen-cpp`, and `hl-bindgen-v`), see
 
 | Module | Purpose |
 | :--- | :--- |
-| `std/math` | C `libm` floating-point math plus `@[nogc]` integer/float helpers (`pow_i64`, `gcd`, `lcm`, `clamp`) |
+| `std/math` | Pure-H `@[nogc]` integer and floating-point math/trig helpers (`pow_f64`, `sin_f64`, `cos_f64`, `gcd`, `lcm`, `clamp`), plus compatibility `libm` externs (`sqrt`, `floor`, `ceil`, `sin`, `cos`) |
 | `std/str` | ASCII string inspection, trimming, splitting, joining, case-folding, replacement, and `I64`/`U64` parsing |
+| `std/unicode` | Unicode 16.0.0 UTF-8 codec, General Category lookup, decimal digit values, and case mapping (`@[nogc]` core plus GC string helpers; no collation or normalization) |
+| `std/cpu` | `@[nogc]` CPU vendor, core count, and OS-gated SIMD capability probing (`x86`/`x86_64` `cpuid`/`xgetbv`, ARM/AArch64 OS capability flags) |
 | `std/path` | Slash and backslash path manipulation (`dirname`, `basename`, `extension`, `stem`, `join`, `has_ext`) |
 | `std/fs` | 64-bit chunked/random-access `File` handles, whole-file text/byte helpers, directory listing, metadata, symlinks, temp dir, and recursive mkdir/remove |
 | `std/io` | Growable `ByteBuf`, cursor-based `SliceReader`, buffered `BufReader` (with `read_line`), and `copy_chunked` |
@@ -53,26 +55,32 @@ For foreign interop (`std/interop/v`, `hl-bindgen-cpp`, and `hl-bindgen-v`), see
 
 ## `std/math`
 
-All functions in `std/math` are `@[nogc]` (including the `extern "C"` bindings to `libm`). For freestanding builds with zero `libm` dependency, integer bit operations (`.clz()`, `.ctz()`, `.popcount()`, `.bswap()`, `.bit_reverse()`, `.rotl(n)`, `.rotr(n)`) and core float methods (`.sqrt()`, `.fabs()`, `.abs()`, `.floor()`, `.ceil()`, `.trunc()`, `.round()`, `.copysign(s)`, `.min(b)`, `.max(b)`) are built-in primitive intrinsics; see [Language Guide](Language-Guide.md#primitive-bit--float-math-intrinsics).
+All functions in `std/math` are `@[nogc]`. Pure-H floating-point and trigonometric helpers require zero `libm` calls (working under `--freestanding`), while legacy `extern "C"` `libm` declarations (`sqrt`, `floor`, `ceil`, `sin`, `cos`) remain for compatibility. For hardware instructions, built-in primitive intrinsics also exist on integers (`.clz()`, `.ctz()`, `.popcount()`, `.bswap()`, `.bit_reverse()`, `.rotl(n)`, `.rotr(n)`) and floats (`.sqrt()`, `.fabs()`, `.abs()`, `.floor()`, `.ceil()`, `.trunc()`, `.round()`, `.copysign(s)`, `.min(b)`, `.max(b)`); see [Language Guide](Language-Guide.md#primitive-bit--float-math-intrinsics).
 
-### `libm` Bindings
+### Constants & IEEE-754 Predicates (`@[nogc]`)
 
-- `sqrt(x: F64) -> F64`
-- `floor(x: F64) -> F64`
-- `ceil(x: F64) -> F64`
-- `sin(x: F64) -> F64`
-- `cos(x: F64) -> F64`
-- `pow_f64(base: F64, exp: F64) -> F64`
+- `const pi`, `tau`, `half_pi`, `euler`, `ln2`, `ln10`, `sqrt2: F64`
+- `f64_pos_inf() -> F64`, `f64_nan() -> F64`
+- `is_nan_f64(x: F64) -> Bool`, `is_inf_f64(x: F64) -> Bool`, `is_finite_f64(x: F64) -> Bool`
+- `is_nan_f32(x: F32) -> Bool`, `is_inf_f32(x: F32) -> Bool`, `is_finite_f32(x: F32) -> Bool`
 
-### Integer & Float Helpers (`@[nogc]`)
+### Pure-H Integer & Float Helpers (`@[nogc]`)
 
-- `abs_i64(x: I64) -> I64`, `abs_f64(x: F64) -> F64`
-- `min_i64(a: I64, b: I64) -> I64`, `min_f64(a: F64, b: F64) -> F64`
-- `max_i64(a: I64, b: I64) -> I64`, `max_f64(a: F64, b: F64) -> F64`
-- `clamp_i64(x: I64, lo: I64, hi: I64) -> I64`, `clamp_f64(x: F64, lo: F64, hi: F64) -> F64`
+- `abs_i64(x: I64) -> I64`, `abs_f64(x: F64) -> F64`, `abs_f32(x: F32) -> F32`
+- `min_i64(a: I64, b: I64) -> I64`, `min_f64(a: F64, b: F64) -> F64`, `min_f32(a: F32, b: F32) -> F32`
+- `max_i64(a: I64, b: I64) -> I64`, `max_f64(a: F64, b: F64) -> F64`, `max_f32(a: F32, b: F32) -> F32`
+- `clamp_i64(x: I64, lo: I64, hi: I64) -> I64`, `clamp_f64(x: F64, lo: F64, hi: F64) -> F64`, `clamp_f32(x: F32, lo: F32, hi: F32) -> F32`
+- `sqrt_f64`/`sqrt_f32`, `floor_f64`/`floor_f32`, `ceil_f64`/`ceil_f32`, `round_f64`/`round_f32`, `trunc_f64`/`trunc_f32`
+- `lerp_f64`/`lerp_f32`, `smoothstep_f64`/`smoothstep_f32`, `deg_to_rad`/`deg_to_rad_f32`, `rad_to_deg`/`rad_to_deg_f32`, `fmod_f64`/`fmod_f32`
+- `sin_f64`/`sin_f32`, `cos_f64`/`cos_f32`, `tan_f64`/`tan_f32`, `atan_f64`/`atan_f32`, `atan2_f64`/`atan2_f32`, `asin_f64`/`asin_f32`, `acos_f64`/`acos_f32`
+- `exp_f64`/`exp_f32`, `ln_f64`/`ln_f32`, `pow_f64`/`pow_f32`
 - `pow_i64(base: I64, exp: I64) -> I64` — binary exponentiation (returns `1` for `exp <= 0`)
 - `gcd(a: I64, b: I64) -> I64` — Euclidean greatest common divisor
 - `lcm(a: I64, b: I64) -> I64` — least common multiple (`0` if `gcd == 0`)
+
+### Compatibility `libm` Externs
+
+- `sqrt(x: F64) -> F64`, `floor(x: F64) -> F64`, `ceil(x: F64) -> F64`, `sin(x: F64) -> F64`, `cos(x: F64) -> F64`
 
 ---
 
@@ -607,6 +615,42 @@ Pure-H POSIX USTAR, PAX extended header, and GNU LongLink `.tar` reader and `.ta
 - `sanitize_rel_archive_path(raw_name: String) -> Result[String, String]`: rejects NUL bytes, leading `/` or `\`, drive prefixes (`C:`), and `..` path traversal
 - `extract_tar(raw: Slice[U8], dest_dir: String, strip_top_dir: Bool = true) -> Result[Usize, String]`: extracts regular files and directories while skipping symlinks (`'2'`) and hardlinks (`'1'`)
 - `extract_tar_gz(gz_bytes: Slice[U8], dest_dir: String, strip_top_dir: Bool = true) -> Result[Usize, String]`
+
+---
+
+## `std/unicode`
+
+Unicode 16.0.0 UTF-8 codec, General Category lookup, decimal digit queries, and case mappings/folding. All codepoint, buffer, and UTF-8 validation routines are `@[nogc]` (compatible with `--no-gc` and `--freestanding`); allocating `String`/`Array` convenience wrappers are gated behind `@[cfg(all(not(nogc), not(freestanding)))]`. Does not implement Unicode normalization (NFC/NFD) or locale-aware collation (UCA).
+
+### `@[nogc]` UTF-8 & Codepoint Properties
+
+- `const replacement_char: U32 = 0xFFFD`, `const max_rune: U32 = 0x10FFFF`
+- `@[repr(U8)] enum Category` (`cn`..`zs`), `struct DecodeResult { cp: U32, size: Usize, ok: Bool }`, `struct ExpandedRune { c0: U32, c1: U32, c2: U32, len: U8 }`
+- `is_valid_scalar(cp: U32) -> Bool`, `utf8_len(cp: U32) -> Usize`, `decode_utf8(s: String, offset: Usize) -> DecodeResult`, `decode_utf8_slice`, `decode_utf8_bytes`
+- `encode_utf8(cp: U32, out: Ptr[U8], cap: Usize) -> Usize`, `encode_utf8_lossy`, `is_valid_utf8(s: String) -> Bool`, `is_char_boundary(s: String, idx: Usize) -> Bool`, `char_count(s: String) -> Usize`
+- `category(cp: U32) -> Category`, `category_name(cat: Category) -> String`, `is_pua(cp: U32) -> Bool`
+- `is_ascii`, `is_upper`, `is_lower`, `is_title`, `is_letter`, `is_mark`, `is_digit`, `digit_value(cp: U32) -> I32?`, `is_number`, `is_punct`, `is_symbol`, `is_separator`, `is_control`, `is_space`, `is_whitespace`, `is_alphanumeric`, `is_graphic`, `is_print`
+- `to_lower_cp`, `to_upper_cp`, `to_title_cp`, `fold_cp`, `expand_lower_cp`, `expand_upper_cp`, `expand_title_cp`, `expand_fold_cp`
+- `equal_fold(a: String, b: String) -> Bool`, `equal_fold_bytes(a: Slice[U8], b: Slice[U8]) -> Bool`
+- `to_lower_buf(s: String, out: Ptr[U8], cap: Usize) -> Usize`, `to_upper_buf`, `casefold_buf`, `map_case_bytes`
+
+### Allocating String & Rune Helpers (`!nogc` & `!freestanding`)
+
+- `to_lower(s: String) -> String`, `to_upper(s: String) -> String`, `casefold(s: String) -> String`
+- `encode_rune(cp: U32) -> String`, `runes(s: String) -> Array[U32]`, `from_runes(cps: Slice[U32]) -> String`
+
+---
+
+## `std/cpu`
+
+`@[nogc]` CPU architecture, logical core count, and SIMD capability probing. Uses inline assembly `cpuid`/`xgetbv` (OS-gated via OSXSAVE + XCR0) on `x86`/`x86_64`, and OS capability queries (`getauxval` / `sysctlbyname` / `IsProcessorFeaturePresent` via `hl_cpu_count` and `hl_cpu_arm_caps`) on ARM/AArch64 targets; unsupported architectures return `false` feature flags and `simd_width() == 0`.
+
+- `@[repr(U8)] enum CpuVendor` (`unknown`, `intel`, `amd`, `hygon`, `via`, `zhaoxin`, `arm`, `apple`, `qualcomm`, `hypervisor`)
+- `struct CpuInfo` (vendor, `logical_cores`, `family`, `model`, `stepping`, `xcr0`, `simd_bytes`, x86 flags `sse`..`avx512_bf16`/`hybrid`/`hypervisor`, ARM flags `neon`..`bf16`)
+- `probe() -> CpuInfo`, `from_x86_leaves(...) -> CpuInfo`, `from_arm_caps(caps: U64, cores: U32) -> CpuInfo`
+- `arch() -> String`, `os() -> String`, `ptr_bits() -> Usize`, `logical_count() -> U32`, `vendor_name(info: CpuInfo) -> String`, `vendor_cstr(info: CpuInfo, buf: Ptr[U8], cap: Usize) -> Usize`, `vendor_id(info: CpuInfo) -> String` (GC `String`)
+- `has_cpuid() -> Bool`, `cpuid(leaf: U32, subleaf: U32) -> CpuidRegs`, `xgetbv(index: U32) -> U64`, `rdtsc() -> U64`, `pause() -> Void`
+- `has_sse2()`, `has_sse4_2()`, `has_avx()`, `has_avx2()`, `has_avx512f()`, `has_fma()`, `has_aes()`, `has_crc32()`, `has_neon()`, `has_sve()`, `simd_width() -> U32`
 
 ---
 

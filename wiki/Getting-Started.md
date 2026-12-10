@@ -85,7 +85,7 @@ By default `PREFIX` is `$HOME/.local`. Unless `--no-build` is passed, `scripts/i
 - `$PREFIX/bin/hlc`, `hlfmt`, `hl-lsp`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`
 - `$PREFIX/share/h/libhl_runtime_h.o`
 - `$PREFIX/share/h/libhl_runtime_nogc.a` (when built)
-- `$PREFIX/share/h/std/` (all 34 `std/` modules across `std/`, `std/hash/`, `std/compress/`, `std/archive/`, and `std/interop/`)
+- `$PREFIX/share/h/std/` (all 36 `std/` modules across `std/`, `std/hash/`, `std/compress/`, `std/archive/`, and `std/interop/`)
 
 Ensure `$PREFIX/bin` is on your `PATH`.
 
@@ -217,14 +217,16 @@ Manage projects and dependencies with `hlpkg`:
 # Scaffold h.toml, src/main.hln, and tests/ in my_app/
 hlpkg seed my_app
 
-# Pin a GitHub tag, archive URL, or local directory into h.toml / h.lock (--dev for test-only)
+# Pin an official hllib shorthand, GitHub repo (latest release/tag/HEAD unless --offline), archive URL, or local directory (--dev for test-only)
+hlpkg pin hlwin
 hlpkg pin owner/repo@v0.1.0
 
 # Download and verify dependencies from h.toml / h.lock
 hlpkg sync --locked
 
-# Update pinned remote dependencies and rewrite h.lock
+# Update pinned remote dependencies (--latest updates unpatched GitHub deps to newest release/tag/HEAD)
 hlpkg update
+hlpkg update --latest
 
 # Inspect dependency graph, [patch] overrides, and SHA-256 prefixes offline
 hlpkg tree --offline

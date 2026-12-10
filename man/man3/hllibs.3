@@ -3,7 +3,7 @@
 hllibs \- official external libraries for the H programming language
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/<library>@<tag>\fR
+\fI<library>\fR | \fIbuntatoes/<library>\fR[\fI@<tag>\fR]
 .SH DESCRIPTION
 The \fBhllibs\fR ecosystem provides standalone H libraries hosted as independent repositories under \fIhttps://github.com/buntatoes/\fR and managed per project with
 .BR hlpkg (1)
@@ -37,9 +37,11 @@ Cross-platform event loop (\fIepoll\fR on Linux, IOCP on Windows) with H and fre
 Pin any library inside an H project containing \fIh.toml\fR:
 .PP
 .RS
-hlpkg pin buntatoes/hlwin@v0.1.0
+hlpkg pin hlwin
 .br
-hlpkg pin buntatoes/hl-zip@v0.1.0 \-\-name hl_zip
+hlpkg pin hl\-zip
+.br
+hlpkg pin buntatoes/hlwin@v0.1.0
 .RE
 .PP
 Then import its module or submodule in H source code:

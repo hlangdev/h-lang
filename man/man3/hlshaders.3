@@ -8,30 +8,37 @@ hlshaders \- SPIR-V shaders, PBR materials, ocean geometry, and Verlet cloth lib
 .B import "hlshaders/spv_pack"
 .SH DESCRIPTION
 .B hlshaders
-provides \fIspirv\-val\fR\-verified SPIR-V 1.0 shader packs, PBR material presets, 3D Gerstner wave grid generators, and \fB@[nogc]\fR Verlet cloth physics written in H (Boost Software License 1.0).
+provides \fIspirv\-val\fR\-verified SPIR-V 1.0 shader packs, a pure-H SPIR-V assembler, typed geometry and push-constant contracts, PBR material presets, indexed and parameterized ocean mesh generators, and \fB@[nogc]\fR Verlet cloth physics written in H (Boost Software License 1.0).
 .SH MODULES
 .TP
 .B hlshaders
 Package root importing all submodules (\fIsrc/lib.hln\fR).
 .TP
 .B hlshaders/spv_pack
-Validated SPIR-V 1.0 shaders (Cook-Torrance GGX PBR + IBL, raymarched SDF fluids, 4-octave Gerstner ocean waves).
+Validated SPIR-V 1.0 shaders in \fI.rodata\fR (Cook-Torrance GGX PBR + IBL, raymarched SDF fluids, fullscreen quad, 4-octave Gerstner ocean waves) with zero-copy \fB*_ptr()\fR / \fB*_slice()\fR accessors and \fBhlsh_fill_*\fR helpers.
+.TP
+.B hlshaders/spv_builder
+Pure-H zero-dependency SPIR-V 1.0 module assembler (\fBSpvBuilder\fR).
+.TP
+.B hlshaders/custom_shaders
+Pure-H authored shaders for unlit wireframe/debug geometry, shadow depth passes, procedural atmospheric sky, and fullscreen ACES tone mapping.
+.TP
+.B hlshaders/types
+Typed C-ABI contracts (\fBVertex3D\fR, \fBTexStyle\fR, \fBPushFrame\fR, \fBPushTonemap\fR) and \fB@[nogc]\fR SPIR-V framing validation (\fBspv_inspect\fR, \fBspv_validate_structure\fR).
 .TP
 .B hlshaders/materials
-Physically based material presets (Chrome, Gold, Titanium, Obsidian, Terracotta) and fluid presets.
+Physically based material presets (Titanium, Chrome, Gold, Obsidian, Velvet Crimson, Terracotta) and fluid presets.
 .TP
 .B hlshaders/ocean
-3D ocean mesh grid generator for GPU Gerstner wave displacement.
+Parameterized (\fBocean_build_grid_ex\fR) and shared-vertex indexed (\fBocean_build_indexed_grid\fR) 3D ocean mesh generators.
 .TP
 .B hlshaders/cloth
-\fB@[nogc]\fR 3D Verlet spring-mass cloth simulator with wind, gravity, and smooth normals.
+\fB@[nogc]\fR 3D Verlet spring-mass cloth simulator with wind, gravity, pin/unpin helpers, sphere/plane collisions, smooth normals, and indexed mesh output.
 .SH INSTALL
 In a project initialized with \fBhlpkg seed\fR:
 .PP
 .RS
 hlpkg pin buntatoes/hlshaders@v0.1.0
-.br
-hlpkg sync \-\-locked
 .RE
 .SH SEE ALSO
 .BR hllibs (3),

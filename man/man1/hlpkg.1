@@ -6,10 +6,10 @@ hlpkg \- decentralized SHA-256 package manager for H projects
 [\fIname\fR]
 .br
 .B hlpkg pin
-[\fB\-\-dev\fR] \fIowner/repo@tag\fR|\fIhttps://...\fR|\fI../path\fR [\fB\-\-name\fR \fIalias\fR]
+[\fB\-\-dev\fR] [\fB\-\-offline\fR] \fIhllib\fR|\fIowner/repo\fR[\fI@tag\fR]|\fIhttps://...\fR|\fI../path\fR [\fB\-\-name\fR \fIalias\fR]
 .br
 .B hlpkg update
-[\fIname\fR] [\fB\-\-tag\fR \fItag\fR | \fB\-\-rev\fR \fIsha\fR]
+[\fIname\fR] [\fB\-\-tag\fR \fItag\fR | \fB\-\-rev\fR \fIsha\fR | \fB\-\-latest\fR]
 .br
 .B hlpkg sync
 [\fB\-\-dev\fR] [\fB\-\-locked\fR] [\fB\-\-offline\fR] [\fIdir\fR]
@@ -24,7 +24,7 @@ hlpkg \- decentralized SHA-256 package manager for H projects
 \fIname\fR
 .br
 .B hlpkg install
-\fIowner/repo@tag\fR|\fIhttps://...\fR|\fI./path\fR [\fB\-\-name\fR \fIbin\fR] [\fB\-\-opt\fR \fI0\-3\fR] [\fB\-\-bin\-dir\fR \fIdir\fR] [\fB\-\-runtime\fR \fIobj\fR] [\fB\-\-locked\fR] [\fB\-\-offline\fR]
+\fIhllib\fR|\fIowner/repo\fR[\fI@tag\fR]|\fIhttps://...\fR|\fI./path\fR [\fB\-\-name\fR \fIbin\fR] [\fB\-\-opt\fR \fI0\-3\fR] [\fB\-\-bin\-dir\fR \fIdir\fR] [\fB\-\-runtime\fR \fIobj\fR] [\fB\-\-locked\fR] [\fB\-\-offline\fR]
 .SH DESCRIPTION
 .B hlpkg
 manages \fIh.toml\fR manifests, transitive dependency graphs, and SHA-256 verified \fIh.lock\fR files in pure H. Remote \fI.tar.gz\fR, \fI.tgz\fR, \fI.tar\fR, and \fI.zip\fR archives are verified against their \fIh.lock\fR digest and extracted atomically into \fI$H_PKG_CACHE\fR with a \fI.hl_ok\fR validation marker.
@@ -36,10 +36,10 @@ Manifests support \fB[dependencies]\fR, \fB[dev\-dependencies]\fR (resolved duri
 Initialize \fIh.toml\fR, \fIsrc/main.hln\fR, and \fItests/\fR in the current or named directory.
 .TP
 .B pin
-Add a GitHub tag/rev, URL archive, or local path dependency to \fIh.toml\fR (under \fB[dev\-dependencies]\fR when \fB\-\-dev\fR is passed) and update \fIh.lock\fR, rolling back \fIh.toml\fR on fetch or verification failure.
+Add an official \fBhllibs\fR shorthand (\fBhlev\fR, \fBhlgraphics\fR, \fBhlgui\fR, \fBhlshaders\fR, \fBhltensor\fR, \fBhlwin\fR, \fBhl\-zip\fR, \fBhl\-zbench\fR), a GitHub repository (resolving the latest release/tag or \fBHEAD\fR commit when omitted unless \fB\-\-offline\fR is set), an archive URL, or a local path dependency to \fIh.toml\fR (under \fB[dev\-dependencies]\fR when \fB\-\-dev\fR is passed) and update \fIh.lock\fR, rolling back \fIh.toml\fR on fetch or verification failure.
 .TP
 .B update
-Refresh remote URL dependencies or retarget a dependency to a new \fB\-\-tag\fR or \fB\-\-rev\fR, rewriting \fIh.lock\fR with rollback on failure.
+Refresh remote URL dependencies or retarget a dependency via \fB\-\-tag\fR, \fB\-\-rev\fR, or \fB\-\-latest\fR (updating one or all unpatched GitHub dependencies), rewriting \fIh.lock\fR with rollback on failure.
 .TP
 .B sync
 Download missing remote dependencies, validate SHA-256 checksums against \fIh.lock\fR, and populate \fI$H_PKG_CACHE\fR.

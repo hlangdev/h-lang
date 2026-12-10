@@ -2,6 +2,24 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 
+## [Unreleased]
+
+### Added
+- **CPU Topology & SIMD Probing (`std/cpu.hln`, `runtime/hl_runtime.h`, `runtime/hl_os.c`, `runtime/hl_os_win32.c`, `runtime/hl_nogc_rt.c`):**
+  - Added `std/cpu` (`CpuVendor`, `CpuidRegs`, `CpuInfo`, `probe`, `logical_count`, `arch`, `os`, `ptr_bits`, `vendor_name`, `vendor_cstr`, `vendor_id`, `simd_width`, and `has_*` helpers; core probing and query functions are `@[nogc]`).
+  - Added x86 / x86_64 inline-assembly `cpuid`, `xgetbv`, `rdtsc`, and `pause` probes with `OSXSAVE` + `XCR0` OS-state gating for SSE/AVX/AVX-512 features, alongside `hl_cpu_count` and `hl_cpu_arm_caps` C runtime shims using `getauxval` / `elf_aux_info` on Linux and FreeBSD ARM, `sysctlbyname` on Apple Silicon, `IsProcessorFeaturePresent` on Windows ARM/ARM64, and `sysconf` / `GetActiveProcessorCount` + `GetSystemInfo` for logical processor counts.
+- **Unicode 16.0.0 Core (`std/unicode.hln`):**
+  - Added `std/unicode` with UTF-8 decoding, encoding, validation, and boundary helpers (`DecodeResult`, `is_valid_scalar`, `utf8_len`, `decode_utf8*`, `encode_utf8*`, `is_valid_utf8*`, `is_char_boundary`, `char_count*`), Unicode 16.0.0 General Category and decimal-digit lookups (`Category`, `category`, `category_name`, `digit_value`, and `is_*` predicates), and 1-to-1 / multi-codepoint case mapping and full case folding (`ExpandedRune`, `to_lower_cp`, `to_upper_cp`, `to_title_cp`, `fold_cp`, `expand_*_cp`, zero-allocation `equal_fold*`, and `*_buf` buffer mappers).
+  - Core codepoint, UTF-8, category, digit, case-folding, and buffer functions are `@[nogc]` and work under `--no-gc` and `--freestanding`; GC-backed `String` and `Array[U32]` wrappers (`to_lower`, `to_upper`, `casefold`, `encode_rune`, `runes`, `from_runes`) are gated with `@[cfg(all(not(nogc), not(freestanding)))]`.
+- **Freestanding Float & Transcendental Math (`std/math.hln`):**
+  - Added `@[nogc]` constants (`pi`, `tau`, `half_pi`, `euler`, `ln2`, `ln10`, `sqrt2`), IEEE-754 special-value and classification helpers (`f64_pos_inf`, `f64_nan`, `is_nan_f64`/`f32`, `is_inf_f64`/`f32`, `is_finite_f64`/`f32`), `F32`/`F64` arithmetic and intrinsic wrappers (`abs_f32`, `min_f32`, `max_f32`, `clamp_f32`, `sqrt_f64`/`f32`, `floor_f64`/`f32`, `ceil_f64`/`f32`, `round_f64`/`f32`, `trunc_f64`/`f32`, `lerp_f64`/`f32`, `smoothstep_f64`/`f32`, `deg_to_rad`/`_f32`, `rad_to_deg`/`_f32`, `fmod_f64`/`f32`), and pure-H `@[nogc]` transcendental functions (`sin_f64`/`f32`, `cos_f64`/`f32`, `tan_f64`/`f32`, `atan_f64`/`f32`, `atan2_f64`/`f32`, `asin_f64`/`f32`, `acos_f64`/`f32`, `exp_f64`/`f32`, `ln_f64`/`f32`, `pow_f64`/`f32`).
+- **`hlpkg` `hllibs` Shorthand & Latest Ref Resolution (`compiler/pkg.hln`, `compiler/pkg_archive.hln`, `tools/hlpkg.hln`):**
+  - Added bare `hllibs` package shorthands in `hlpkg pin` and `hlpkg install` for `hlev`, `hlgraphics`, `hlgui`, `hlshaders`, `hltensor`, `hlwin`, `hl-zip` / `hl_zip`, and `hl-zbench` / `hl_zbench` (`buntatoes/<repo>`).
+  - Added omitted `@tag` and `@latest` resolution for `hlpkg pin` and `hlpkg install` via GitHub `/releases/latest` redirect header inspection (`pkg_fetch_once_url`) with Git smart HTTP `info/refs?service=git-upload-pack` pkt-line parsing (semver tag ordering and `HEAD` commit SHA fallback) and GitHub slug/ref validation.
+  - Added `--offline` to `hlpkg pin` (rejecting omitted `@tag` / `@latest` specs when offline) and `--latest` to `hlpkg update` (updating one or all unpatched GitHub dependencies in `h.toml` and `h.lock` with rollback on failure).
+- **Tests & Bootstrap Snapshots (`tests/cpu_unicode_test.hln`, `tests/pkg_manifest_test.hln`, `.github/workflows/ci.yml`, `scripts/build-win.sh`, `bootstrap/`):**
+  - Added unit tests for `std/cpu`, `std/unicode`, `std/math`, and `hlpkg` shorthand/ref resolution (wiring `tests/cpu_unicode_test.hln` into Windows CI and `scripts/build-win.sh`) and regenerated `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`.
+
 ## [0.3.4] - 2026-12-09
 
 ### Added

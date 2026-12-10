@@ -30,7 +30,7 @@
     scope: "all",
     query: "",
     expandedGroups: new Set(["archive", "compress", "hash", "interop"]),
-    expandedPkgs: new Set(["hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor", "hl-zip", "hl-zbench"])
+    expandedPkgs: new Set(["hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor", "hl-zip", "hl-zbench", "hlev"])
   };
 
   const SYMBOL_INDEX = [];

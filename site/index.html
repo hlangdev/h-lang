@@ -271,7 +271,7 @@
         <div class="hllib-band-head">
           <div>
             <h2><code>hllib</code> &mdash; Standard Library &amp; <code>hllibs</code></h2>
-            <p class="lede">Searchable API reference for the 34 built-in <code>std/*</code> modules and the external <code>hllibs</code> package ecosystem.</p>
+            <p class="lede">Searchable API reference for the 36 built-in <code>std/*</code> modules and the external <code>hllibs</code> package ecosystem.</p>
           </div>
           <a class="btn btn-primary" href="hllib/">Browse hllib docs &rarr;</a>
         </div>
@@ -281,13 +281,15 @@
             <div class="hllib-panel-body">
               <div class="hllib-panel-head">
                 <h3>std/*</h3>
-                <span class="hllib-badge">34 modules &middot; Apache-2.0</span>
+                <span class="hllib-badge">36 modules &middot; Apache-2.0</span>
               </div>
-              <p>Included directly with <code>hlc</code>. Import standard modules for files, JSON, compression, hashing, atomics, OS threads, dual-stack sockets, HTTP/1.1, and client TLS.</p>
+              <p>Included directly with <code>hlc</code>. Import standard modules for files, JSON, Unicode, CPU probing, compression, hashing, atomics, OS threads, dual-stack sockets, HTTP/1.1, and client TLS.</p>
               <div class="hllib-chip-row">
                 <a class="hllib-mod-chip" href="hllib/#std/fs">std/fs</a>
                 <a class="hllib-mod-chip" href="hllib/#std/io">std/io</a>
                 <a class="hllib-mod-chip" href="hllib/#std/str">std/str</a>
+                <a class="hllib-mod-chip" href="hllib/#std/unicode">std/unicode</a>
+                <a class="hllib-mod-chip" href="hllib/#std/cpu">std/cpu</a>
                 <a class="hllib-mod-chip" href="hllib/#std/json">std/json</a>
                 <a class="hllib-mod-chip" href="hllib/#std/map">std/map</a>
                 <a class="hllib-mod-chip" href="hllib/#std/http">std/http</a>
@@ -314,7 +316,7 @@
             <div class="hllib-panel-body">
               <div class="hllib-panel-head">
                 <h3>hllibs</h3>
-                <span class="hllib-badge">7 packages &middot; hlpkg</span>
+                <span class="hllib-badge">8 packages &middot; hlpkg</span>
               </div>
               <p>Standalone H libraries installed with <code>hlpkg pin</code> or declared in <code>h.toml</code>.</p>
               <div class="hllib-eco-list">
@@ -325,6 +327,7 @@
                 <a class="hllib-eco-item" href="hllib/#hllibs/hltensor"><span class="hllib-eco-name">hltensor</span><span class="hllib-eco-desc">BF16/FP16 planes, Q8/Q4 GEMV &amp; safetensors</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl-zip"><span class="hllib-eco-name">hl-zip</span><span class="hllib-eco-desc">Parallel HLZ1 filters, LZ77 &amp; 4-way tANS</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl-zbench"><span class="hllib-eco-name">hl-zbench</span><span class="hllib-eco-desc">Compression &amp; tensor benchmark suite</span></a>
+                <a class="hllib-eco-item" href="hllib/#hllibs/hlev"><span class="hllib-eco-name">hlev</span><span class="hllib-eco-desc">Cross-platform epoll &amp; IOCP event loop</span></a>
               </div>
             </div>
             <div class="hllib-panel-foot">

@@ -133,12 +133,12 @@ hlfmt --check compiler/*.hln std/*.hln
 | Command | Behavior |
 | :--- | :--- |
 | `hlpkg seed [name]` | Creates `h.toml`, `src/main.hln`, and `tests/` |
-| `hlpkg pin [--dev] <owner/repo@tag \| https://... \| ../path> [--name <alias>]` | Adds a runtime or `[dev-dependencies]` dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
+| `hlpkg pin [--dev] [--offline] <hllib \| owner/repo[@tag] \| https://... \| ../path> [--name <alias>]` | Adds an official `hllibs` shorthand, GitHub repo (resolving latest release/tag or `HEAD` when omitted unless `--offline`), URL, or path dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
 | `hlpkg sync [--dev] [--locked] [--offline] [dir]` | Downloads missing archives, verifies SHA-256 hashes, and extracts `.tar.gz`/`.tgz`/`.tar`/`.zip` packages into `$H_PKG_CACHE` |
-| `hlpkg update [name] [--tag <tag> \| --rev <sha>]` | Refreshes or bumps pinned remote dependencies and rewrites `h.lock` with rollback on failure |
+| `hlpkg update [name] [--tag <tag> \| --rev <sha> \| --latest]` | Refreshes or bumps pinned remote dependencies (`--latest` updates unpatched GitHub deps) and rewrites `h.lock` with rollback on failure |
 | `hlpkg tree [--dev] [--offline] [dir]` | Displays direct and transitive dependencies, `[patch]` overrides, and SHA-256 prefixes |
 | `hlpkg verify [--dev] [dir]` | Verifies `h.lock` entries, `.hl_ok` cache markers, and local path dependencies offline |
-| `hlpkg install <owner/repo@tag \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
+| `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
 | `-V`, `--version` | Prints `hlpkg 0.3.4` |
 
