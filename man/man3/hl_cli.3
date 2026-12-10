@@ -1,0 +1,33 @@
+.TH HL_CLI 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hl_cli \- declarative CLI argument, flag, option, and subcommand parser for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIhl_cli\fR | \fIhllibs\fR
+.PP
+\fBimport "hl_cli" as cli\fR
+.br
+\fBimport "hllibs/hl_cli" as cli\fR
+.SH DESCRIPTION
+.B hl_cli
+provides a declarative command-line parser written in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It supports boolean flags (\fB\-v\fR, \fB\-\-verbose\fR, \fB\-\-flag=true|false\fR, and bundled short flags like \fB\-vh\fR), string and integer options (\fB\-\-port 8080\fR, \fB\-\-port=8080\fR, \fB\-p 8080\fR, \fB\-p=8080\fR, \fB\-p8080\fR), positional arguments, end-of-options \fB\-\-\fR, environment variable fallbacks, default values, required-argument validation, nested subcommands, and generated \fB\-\-help\fR and \fB\-\-version\fR text.
+.SH MODULES
+.TP
+.B hl_cli
+Package module (\fIsrc/lib.hln\fR) exporting \fBCliApp\fR (\fBflag\fR, \fBopt\fR, \fBi64_opt\fR, \fBpositional\fR, \fBadd_subcommand\fR, \fBparse\fR, \fBparse_from\fR, \fBparse_env\fR, \fBformat_help\fR, \fBformat_version\fR), \fBSubcommand\fR, \fBArgKind\fR, \fBArgDef\fR (\fBflag_arg\fR, \fBopt_arg\fR, \fBi64_arg\fR, \fBpos_arg\fR), and \fBCliMatches\fR (\fBget_flag\fR, \fBget_str\fR, \fBget_str_or\fR, \fBget_i64\fR, \fBget_i64_or\fR, \fBpositionals\fR, \fBsubcommand\fR, \fBsubcommand_matches\fR, \fBis_help\fR, \fBis_version\fR).
+.SH INSTALL
+Pin as a dependency inside an H project (accepts \fBhl_cli\fR or \fBhl\-cli\fR):
+.PP
+.RS
+hlpkg pin hl_cli
+.br
+hlpkg sync \-\-locked
+.RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_cli"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_cli\fR).
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlpkg (1),
+.BR h-lang (7)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

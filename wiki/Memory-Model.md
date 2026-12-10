@@ -21,18 +21,20 @@ The following table documents the LLVM IR representation emitted by `hlc` on 64-
 | `Slice[T]` | `{ ptr, i64 }` | 16 bytes | Non-owning view `{ ptr, len }` |
 | `Array[T]` | `ptr` | 8 bytes | Pointer to 24-byte GC-allocated `HlArray { data: ptr, len: i64, cap: i64 }` (`hl_array_new_atomic` backs scalar-only element arrays; pointers/`len`/`cap` shrink on 32-bit targets) |
 | `StaticArray[T, N]` | `[N x T]` | `N * sizeof(T)` | Inline unboxed fixed-size array |
+| `Simd[T, N]` | `<N x T>` | Vector ABI size | First-class SIMD vector (`Bool`, ints, `F32`, `F64`; power-of-two `1 <= N <= 64`; LLVM only) |
 | `Ptr[T]` | `ptr` | 8 bytes | Non-nullable raw pointer |
 | `Arena` | `ptr` | 8 bytes | Pointer to `HlArena` bump allocator header |
-| `struct S` | `%S = type { ... }` | Sum of aligned fields | Unboxed inline value (`@[repr(C)]` preserves C field order; `@[packed]` sets 1-byte alignment; `@[align(N)]` pads size to a multiple of `N`) |
-| `union U` | `%U = type { [M x iN] }` | Largest field aligned to max field align | Unboxed C-ABI untagged overlay (all fields at byte offset `0`; no C bitfields) |
+| `struct S` | `%S = type { ... }` | Sum of aligned fields | Unboxed inline value (supports `: width` / `: 0` bitfields, `@[repr(C)]`, `@[packed]`, `@[align(N)]`) |
+| `union U` | `%U = type { [M x iN] }` | Largest field aligned to max field align | Unboxed C-ABI untagged overlay (all fields start at offset `0`; supports `: width` bitfields) |
+| `Interface` | `{ ptr, ptr }` | 16 bytes | Runtime dispatch fat pointer `{ data_ptr, vtable_ptr }` (`class` or `&val` zero-alloc; value `struct`/`union`/`enum` GC-boxed outside `@[nogc]`) |
 | `class C` | `ptr` | 8 bytes | Pointer to a `%C = type { ... }` object from `hl_gc_alloc_atomic` (scalar fields), `hl_gc_alloc_typed` (<= 64-word bitmask), or `hl_gc_alloc` (rejected under `--no-gc`) |
-| Simple `enum` | `i32` (default) | 4 bytes (or `@[repr(...)]` width) | 0-based variant tag (or explicit integer values under `@[repr(U8..Usize|I8..Isize)]`) |
+| Simple `enum` | `i32` (default) | 4 bytes (or `@[repr(...)]` width) | 0-based variant tag (or explicit integer values under `@[repr(U8..Usize\|I8..Isize)]`) |
 | Payload `enum` | `{ i32, ... }` | Tag + aligned payload | `i32` tag plus payload storage sized and aligned to the largest payload variant |
 | `@[nogc] Fn(...) -> R` | `ptr` | 8 bytes | Direct C-ABI function pointer (optionally variadic with `...`) |
 | `VaList` | Target ABI (`ptr`, `[1 x __va_list_tag]`, or `struct.__va_list`) | 8 / 24 / 32 bytes | `ptr` (8B/4B) on Windows/macOS/32-bit; 24B `[1 x { i32, i32, ptr, ptr }]` with param pointer decay on `x86_64` SysV64; 32B `{ ptr, ptr, ptr, i32, i32 }` on Linux `aarch64` |
 | `Fn(...) -> R` | `{ ptr, ptr }` | 16 bytes | Fat closure `{ fn_ptr, env_ptr }`; `fn_ptr` takes hidden `env_ptr` as arg 0 |
-| `T?` (NPO eligible) | `ptr` | 8 bytes | Null-Pointer Optimization (`null` represents `nil`) |
-| `T?` (non-NPO) | `{ i1, T }` | `align(T) + sizeof(T)` | Explicit presence flag + inner payload |
+| `T?` (NPO eligible) | `ptr` | 8 bytes | Null-Pointer Optimization (`null` represents `nil`; `Ptr`, `class`, `Array`, `Arena`) |
+| `T?` (non-NPO) | `{ i1, T }` | `align(T) + sizeof(T)` | Explicit presence flag + inner payload (scalars, structs, `Fn`, `Interface`) |
 
 ---
 
@@ -104,7 +106,7 @@ When passing `s.cstr` to a C function, `s` must remain live for the duration of 
 
 ## 4. Scoped Bump Arenas (`with_arena`)
 
-`with_arena(initial_cap) do |scratch| ... end` creates a fast bump-pointer allocator backed by chained `malloc` blocks and destroys every block automatically when the scope exits (including via `return`, `break`, `next`, or `?` propagation).
+`with_arena(initial_cap) do |scratch| ... end` creates a fast bump-pointer allocator (`<= 512` bytes backed by a stack inline buffer, spilling cleanly to `malloc` blocks on overflow) and destroys any spilled heap blocks automatically when the scope exits (including via `return`, `break`, `next`, or `?` propagation).
 
 ### Runtime Layout (`runtime/hl_runtime.hln`)
 
@@ -121,13 +123,14 @@ end
 struct HlArena
   current: Ptr[HlArenaBlock]?
   default_block_size: Usize
+  inline_blk: Ptr[HlArenaBlock]?
 end
 ```
 
-- `hl_arena_create(initial_cap)` sets `default_block_size` to `initial_cap` if `>= 256` bytes, or `4096` bytes otherwise.
-- `arena.alloc[T]()` calls `hl_arena_alloc(arena, sizeof(T), alignof(T))`, bumps `blk.used` to the required alignment boundary (chaining a new `HlArenaBlock` if the current block overflows), zero-initializes the memory via `memset`, and returns `Ptr[T]`.
+- When `initial_cap <= 512`, `codegen.hln` / `c_emit.hln` initialize `HlArena` and a 512-byte `HlArenaBlock` directly on the caller's stack frame with `inline_blk` pointing to that stack block (`default_block_size = 2048`). When `initial_cap > 512`, `hl_arena_create(initial_cap)` allocates `HlArena` (`inline_blk = nil`) and sets `default_block_size` to `initial_cap`.
+- `arena.alloc[T]()` bumps `blk.used` inline to the required alignment boundary (`__hl_fast_arena_alloc` on LLVM, or `hl_arena_alloc` in C/overflow), zero-initializes the allocation, and returns `Ptr[T]`. On overflow, subsequent blocks double `default_block_size` (`2x`, capped at `1 MiB` slabs unless a larger single allocation is needed).
 - `arena.alloc_slice[T](count)` allocates `count * sizeof(T)` aligned zeroed bytes and returns `Slice[T]`.
-- `hl_arena_destroy(arena)` walks `blk.prev` freeing all blocks and the `HlArena` header.
+- At scope exit, if `inline_blk != nil` and no spill occurred (`current == inline_blk`), cleanup finishes inline with zero calls; otherwise `hl_arena_destroy(arena)` frees spilled heap blocks (`blk != inline_blk`) and frees `arena` only when `inline_blk == nil`.
 
 All arena operations are `@[nogc]`:
 
@@ -144,6 +147,15 @@ def build_buffer(n: Usize) -> I32
   0
 end
 ```
+
+### Lexical Arena Lifetime Rules (`compiler/region.hln`)
+
+`compiler/typecheck.hln` verifies lexical region containment for `with_arena` allocations in both GC and `@[nogc]` / `--no-gc` builds (no borrow checker annotations required):
+
+1. **No escape from `with_arena`:** `Arena` handles, `a.alloc[T]()`, `a.alloc_slice[T](n)`, derived offsets/slices/`StaticArray.as_slice` views, and value structs/unions/enums holding them cannot be returned from the enclosing `with_arena`, assigned to variables declared outside it, written into outer pointers or `mut def` receivers, leaked via loop back-edges or `next`/`break`, or propagated out via `yield` or postfix `?` on `Result`.
+2. **Safe copies out:** Returning scalars, scalar-only value structs, or heap-copied strings (`Slice[U8].to_string`, `String.from_bytes`, `String.from_cstr`) is allowed.
+3. **GC & global boundary:** `class` fields and module globals cannot hold `Arena` types, and arena-derived values are rejected in `class` constructors/fields, `Array[T]` literals/`push`, module globals, capturing closures, and `Heap.free` / `Heap.free_slice`.
+4. **Interprocedural propagation:** Functions taking an `Arena` or returning/storing parameters propagate region summaries across direct, generic, method, and tracked `@[nogc] Fn` calls. Opaque `extern "C"` C return values are not treated as arena-owned pointers unless written directly inside H.
 
 ---
 
@@ -233,13 +245,14 @@ Functions and methods annotated with `@[nogc]` are statically checked so that fu
 2. **Class instantiation:** Calling `ClassName.new(...)` (which invokes `hl_gc_alloc`).
 3. **GC string operations:** String interpolation (`"#{...}"`), `String` concatenation (`+`), `String.from_cstr(...)`, `String.from_bytes(...)`, and `Slice[U8].to_string`. (Plain string literals in `.rodata`, `Embed.bytes`/`Embed.str`, `s.len`, `s.cstr`, `s.slice(a, b)`, and `s[i]` are all `@[nogc]`.)
 4. **GC collection allocations:** Heap `Array` literals (`[1, 2, 3]` without a `StaticArray[T, N]` type annotation), `Array[T].new()`, and `arr.push(...)`. (Use `StaticArray[T, N]`, `arena.alloc_slice[T](n)`, or `Heap.alloc_slice[T](n)` instead; reading `arr.len`, `arr.cap`, `arr[i]`, and `arr.pop()` does not allocate.)
-5. **Capturing closures:** Any `fn(...) do ... end` closure that captures outer local variables (since its environment struct is allocated via `hl_gc_alloc`). Stateless closures with `@[nogc]` bodies, `&nogc_fn` function pointers, and inlined `do |x| ... end` blocks (`each`, `times`, `yield`) are all permitted in `@[nogc]`.
+5. **Escaping closures & value interface boxing:** Outside `@[nogc]`, capturing closures allocate their environment via `hl_gc_alloc` and converting a value `struct`/`union`/`enum` directly to an `Interface` allocates a GC box. Inside `@[nogc]`, `--no-gc`, and `--freestanding`, non-escaping capturing closures stack-allocate their environment (`alloca`) under `compiler/region.hln` lifetime checks (cannot return, enter globals/heap objects, or outlive loops/outer blocks), and interfaces require a `class` (outside `--no-gc`) or pointer `&val` (`Ptr[Struct|Union|Enum]`) for zero allocation. Stateless closures with `@[nogc]` bodies, `&nogc_fn` pointers, and inlined `do |x| ... end` blocks are always `@[nogc]`.
 
 ### Closure ABI & Auto-Boxing
 
 - A `@[nogc] Fn(A) -> R` is an 8-byte raw function pointer with signature `(A) -> R`, directly ABI-compatible with C function pointers.
-- A general `Fn(A) -> R` is a 16-byte struct `{ fn_ptr: Ptr[Void], env_ptr: Ptr[Void]? }` whose `fn_ptr` accepts `(env_ptr: Ptr[Void]?, A) -> R`.
+- A general `Fn(A) -> R` is a 16-byte struct `{ fn_ptr: Ptr[Void], env_ptr: Ptr[Void]? }` whose `fn_ptr` accepts `(env_ptr: Ptr[Void]?, A) -> R` (where `env_ptr` points to either a GC-allocated capture struct outside `@[nogc]`, a stack `alloca` in non-escaping `@[nogc]` closures, or `null` for wrapped stateless functions).
 - When a raw `@[nogc] Fn(A) -> R` is passed where a general `Fn(A) -> R` is expected, `coerce_val` automatically synthesizes a lightweight wrapper thunk (`__hl_raw_thunk_N`) that discards the `env_ptr` argument and forwards to the raw function pointer, returning `{ thunk_ptr, null }`.
+- Passing a closure into a `@[nogc]` `Fn` parameter rejects any captured GC-allocating body at the call site.
 
 ---
 

@@ -683,7 +683,627 @@ check_reject "requires Ptr[T]" "def main() -> I32
   end
   0
 end"
-echo "  52 negative SPEC & soundness cases passed"
+check_reject "cannot return value allocated in arena" "def bad_ret() -> Ptr[I32]
+  with_arena(64) do |a|
+    return a.alloc[I32]()
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ret()
+  0
+end"
+check_reject "cannot return value allocated in arena" "def bad_slice() -> Ptr[U8]
+  with_arena(64) do |a|
+    sl = a.alloc_slice[U8](16)
+    sub = sl.slice(2, 8)
+    return sub.ptr.offset(1)
+  end
+  Heap.alloc[U8]()
+end
+def main() -> I32
+  _ = bad_slice()
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArBadPair
+  p: Ptr[I32]
+end
+def mk_pair(a: Arena) -> ArBadPair
+  ArBadPair.new(a.alloc[I32]())
+end
+def leak_pair() -> ArBadPair
+  with_arena(128) do |ar|
+    return mk_pair(ar)
+  end
+  ArBadPair.new(Heap.alloc[I32]())
+end
+def main() -> I32
+  _ = leak_pair()
+  0
+end"
+check_reject "cannot outlive its 'with_arena' block" "def main() -> I32
+  out: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    out = a.alloc[I32]()
+  end
+  0
+end"
+check_reject "cannot outlive outer storage" "def main() -> I32
+  with_arena(128) do |outer|
+    slot = outer.alloc[Ptr[I32]]()
+    with_arena(64) do |inner|
+      slot.* = inner.alloc[I32]()
+    end
+  end
+  0
+end"
+check_reject "cannot outlive 'outer_var'" "def main() -> I32
+  outer_var: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    px = &outer_var
+    px.* = a.alloc[I32]()
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "def sneak_alias() -> Ptr[I32]
+  with_arena(128) do |a|
+    p = a.alloc[Ptr[I32]]()
+    q = p
+    q.* = a.alloc[I32]()
+    return p.*
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = sneak_alias()
+  0
+end"
+check_reject "cannot propagate value allocated in arena" "import result
+def bad_try() -> Result[I32, Ptr[U8]]
+  with_arena(64) do |a|
+    r = Result[I32, Ptr[U8]].err(a.alloc[U8]())
+    v = r?
+    return Result[I32, Ptr[U8]].ok(v)
+  end
+  Result[I32, Ptr[U8]].ok(0)
+end
+def main() -> I32
+  _ = bad_try()
+  0
+end"
+check_reject "cannot outlive its 'with_arena' block" "def with_temp_y() -> Void
+  with_arena(64) do |inner|
+    yield inner.alloc[I32]()
+  end
+end
+def main() -> I32
+  outer_p: Ptr[I32]? = nil
+  with_temp_y() do |p|
+    outer_p = p
+  end
+  0
+end"
+check_reject "cannot outlive 'box'" "struct ArMutBox
+  p: Ptr[I32]?
+  mut def set_p(v: Ptr[I32]) -> Void
+    @p = v
+  end
+end
+def main() -> I32
+  box = ArMutBox.new(nil)
+  with_arena(64) do |a|
+    box.set_p(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot escape into ArCls.new" "class ArCls
+  p: Ptr[I32]
+  def initialize(@p: Ptr[I32])
+  end
+end
+def main() -> I32
+  with_arena(64) do |a|
+    _ = ArCls.new(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot contain 'Arena' field" "class ArBadCls
+  a: Arena
+end
+def main() -> I32
+  0
+end"
+check_reject "cannot escape into array literal" "def main() -> I32
+  with_arena(64) do |a|
+    _ = [a.alloc[I32]()]
+  end
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(64) do |a|
+    arr.push(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot escape into global 'g_ar_p'" "g_ar_p: Ptr[I32]? = nil
+def main() -> I32
+  with_arena(64) do |a|
+    g_ar_p = a.alloc[I32]()
+  end
+  0
+end"
+check_reject "cannot escape into captured variable 'p' in closure" "def main() -> I32
+  with_arena(64) do |a|
+    p = a.alloc[I32]()
+    cb = fn() -> I32 do
+      p.*
+    end
+    _ = cb()
+  end
+  0
+end"
+check_reject "cannot escape into call to 'wrap_box'" "class ArBox2
+  p: Ptr[I32]
+  def initialize(@p: Ptr[I32])
+  end
+end
+def wrap_box(p: Ptr[I32]) -> ArBox2
+  ArBox2.new(p)
+end
+def main() -> I32
+  with_arena(64) do |a|
+    _ = wrap_box(a.alloc[I32]())
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "@[nogc]
+def id_ar_ptr(p: Ptr[I32]) -> Ptr[I32]
+  p
+end
+def call_cb(f: @[nogc] Fn(Ptr[I32]) -> Ptr[I32]) -> Ptr[I32]
+  with_arena(64) do |a|
+    return f(a.alloc[I32]())
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = call_cb(&id_ar_ptr)
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(128) do |a|
+    p: Ptr[I32]? = nil
+    i: I64 = 0
+    while i < 2
+      if p != nil
+        arr.push(p)
+      end
+      p = a.alloc[I32]()
+      i += 1
+    end
+  end
+  0
+end"
+check_reject "cannot pass value allocated in arena" "def main() -> I32
+  with_arena(64) do |a|
+    p = a.alloc[I32]()
+    Heap.free(p)
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArIvarBox
+  p: Ptr[I32]
+  def get_p() -> Ptr[I32]
+    @p
+  end
+end
+def bad_ivar_ret() -> Ptr[I32]
+  with_arena(64) do |a|
+    b = ArIvarBox.new(a.alloc[I32]())
+    return b.get_p()
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ivar_ret()
+  0
+end"
+check_reject "cannot escape into call to 'ArIvarLeak__leak'" "g_ivar_leak: Ptr[I32]? = nil
+struct ArIvarLeak
+  p: Ptr[I32]
+  def leak() -> Void
+    g_ivar_leak = @p
+  end
+end
+def main() -> I32
+  with_arena(64) do |a|
+    b = ArIvarLeak.new(a.alloc[I32]())
+    b.leak()
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArWrapField
+  a: Arena
+  def mk() -> Ptr[I32]
+    @a.alloc[I32]()
+  end
+end
+def bad_wrap_mk() -> Ptr[I32]
+  with_arena(64) do |a|
+    return ArWrapField.new(a).mk()
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_wrap_mk()
+  0
+end"
+check_reject "cannot outlive 'out'" "struct ArIvarCopy
+  p: Ptr[I32]
+  def copy_to(dst: Ptr[Ptr[I32]?]) -> Void
+    dst.* = @p
+  end
+end
+def main() -> I32
+  out: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    b = ArIvarCopy.new(a.alloc[I32]())
+    b.copy_to(&out)
+  end
+  0
+end"
+check_reject "cannot outlive 'x'" "@[nogc]
+def fn_write_slot(dst: Ptr[Ptr[I32]?], v: Ptr[I32]) -> Void
+  dst.* = v
+end
+def main() -> I32
+  x: Ptr[I32]? = nil
+  cb = &fn_write_slot
+  with_arena(128) do |a|
+    p = a.alloc[I32]()
+    cb(&x, p)
+  end
+  0
+end"
+check_reject "cannot escape into @[nogc] Fn callback" "g_cl_leak: Ptr[I32]? = nil
+def invoke_cb(cb: @[nogc] Fn(Ptr[I32]) -> Void) -> Void
+  with_arena(64) do |a|
+    cb(a.alloc[I32]())
+  end
+end
+def main() -> I32
+  cb = fn(p: Ptr[I32]) -> Void do
+    g_cl_leak = p
+  end
+  invoke_cb(cb)
+  0
+end"
+check_reject "cannot return value allocated in arena" "def invoke_ret_cb(cb: @[nogc] Fn(Ptr[I32]) -> Ptr[I32]) -> Ptr[I32]
+  with_arena(64) do |a|
+    return cb(a.alloc[I32]())
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  cb = fn(p: Ptr[I32]) -> Ptr[I32] do
+    p
+  end
+  _ = invoke_ret_cb(cb)
+  0
+end"
+check_reject "cannot return value allocated in arena" "def bad_sa_slice() -> Slice[I32]
+  with_arena(128) do |a|
+    return a.alloc[StaticArray[I32, 4]]().*.as_slice
+  end
+  Heap.alloc_slice[I32](1)
+end
+def main() -> I32
+  _ = bad_sa_slice()
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArBoxSA
+  arr: StaticArray[I32, 4]
+end
+def bad_box_sa() -> Slice[I32]
+  with_arena(128) do |a|
+    box = a.alloc[ArBoxSA]()
+    return box.arr.as_slice
+  end
+  Heap.alloc_slice[I32](1)
+end
+def main() -> I32
+  _ = bad_box_sa()
+  0
+end"
+check_reject "cannot outlive 'x'" "def main() -> I32
+  x: Ptr[I32]? = nil
+  with_arena(256) do |outer|
+    dummy = outer.alloc[Ptr[I32]?]()
+    dummy.* = outer.alloc[I32]()
+    slot = outer.alloc[Ptr[Ptr[I32]?]]()
+    slot.* = &x
+    p = outer.alloc[I32]()
+    slot.*.* = p
+  end
+  0
+end"
+check_reject "cannot return value allocated in arena" "def load_ro_deref(pp: Ptr[Ptr[I32]]) -> Ptr[I32]
+  pp.*
+end
+def bad_ro_deref() -> Ptr[I32]
+  with_arena(64) do |a|
+    pp = a.alloc[Ptr[I32]]()
+    return load_ro_deref(pp)
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ro_deref()
+  0
+end"
+check_reject "cannot return value allocated in arena" "struct ArRoBox
+  p: Ptr[I32]
+end
+def load_ro_field(b: Ptr[ArRoBox]) -> Ptr[I32]
+  b.p
+end
+def bad_ro_field() -> Ptr[I32]
+  with_arena(64) do |a|
+    b = a.alloc[ArRoBox]()
+    return load_ro_field(b)
+  end
+  Heap.alloc[I32]()
+end
+def main() -> I32
+  _ = bad_ro_field()
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(256) do |a|
+    p0: Ptr[I32]? = nil
+    p1: Ptr[I32]? = nil
+    p2: Ptr[I32]? = nil
+    p3: Ptr[I32]? = nil
+    p4: Ptr[I32]? = nil
+    p5: Ptr[I32]? = nil
+    i: I64 = 0
+    while i < 8
+      if p5 != nil
+        arr.push(p5)
+      end
+      p5 = p4
+      p4 = p3
+      p3 = p2
+      p2 = p1
+      p1 = p0
+      p0 = a.alloc[I32]()
+      i += 1
+    end
+  end
+  0
+end"
+check_reject "cannot escape into Array.push" "def main() -> I32
+  arr = Array[Ptr[I32]].new()
+  with_arena(128) do |a|
+    p: Ptr[I32]? = nil
+    for i in 0..3
+      if i == 0
+        p = a.alloc[I32]()
+        next
+      end
+      if p != nil
+        arr.push(p)
+      end
+    end
+  end
+  0
+end"
+check_reject "cannot escape into global 'g_asfn'" "g_asfn: (@[nogc] Fn() -> I32)? = nil
+def main() -> I32
+  with_arena(64) do |a|
+    g_asfn = a.alloc[I32]().as_fn[@[nogc] Fn() -> I32]()
+  end
+  0
+end"
+check_reject "arena" "def pick_arena_or_heap(flag: Bool, a: Arena) -> Ptr[I32]
+  if flag
+    return Heap.alloc[I32]()
+  else
+    a.alloc[I32]()
+  end
+end
+def main() -> I32
+  g: Ptr[I32]? = nil
+  with_arena(64) do |a|
+    g = pick_arena_or_heap(false, a)
+  end
+  _ = g
+  0
+end"
+check_reject "arena" "def bad_slot_alias() -> Void
+  with_arena(64) do |outer|
+    p = outer.alloc[Ptr[I32]]()
+    with_arena(64) do |inner|
+      x = inner.alloc[I32]()
+      alias = &x
+      p.* = alias.*
+    end
+  end
+end
+def main() -> I32
+  bad_slot_alias()
+  0
+end"
+check_reject "arena" "def run_opt_cb(cb: (Fn(Ptr[I32]) -> Void)?) -> Void
+  if cb != nil
+    with_arena(64) do |a|
+      cb(a.alloc[I32]())
+    end
+  end
+end
+def main() -> I32
+  g: Ptr[I32]? = nil
+  run_opt_cb(fn(p: Ptr[I32]) -> Void do
+    g = p
+  end)
+  0
+end"
+check_reject "arena" "def call_branch(cond: Bool) -> Void
+  yield cond
+end
+def main() -> I32
+  with_arena(64) do |a|
+    outer = a.alloc[I32]()
+    with_arena(64) do |b|
+      inner = b.alloc[I32]()
+      call_branch(true) do |flag|
+        if flag
+          outer = inner
+        end
+      end
+    end
+    _ = outer
+  end
+  0
+end"
+check_reject "arena" "def main() -> I32
+  p0: Ptr[I32]? = nil
+  p1 = &p0
+  p2 = &p1
+  with_arena(64) do |inner|
+    ap = inner.alloc[I32]()
+    p2.*.* = ap
+  end
+  _ = p0
+  0
+end"
+check_reject "type mismatch: expected Ptr_I64, got Ptr_Opt_I64" "def main() -> I32
+  x: I64? = 10
+  if x != nil
+    p: Ptr[I64] = &x
+    _ = p
+  end
+  0
+end"
+check_reject "cannot apply binary operator to nullable 'T?'" "def loop_step() -> Void
+  i: I64 = 0
+  while i < 2
+    yield i
+    i += 1
+  end
+end
+def main() -> I32
+  x: I64? = 5
+  if x != nil
+    loop_step() do |i|
+      _ = x + i
+      x = nil
+    end
+  end
+  0
+end"
+check_reject "cannot apply binary operator to nullable 'T?'" "def main() -> I32
+  x: I64? = 4
+  if x != nil and (match 1 when 1 x = nil; true else false end)
+    _ = x + 1
+  end
+  0
+end"
+check_reject "recursion" "struct InfRec[T]
+  nxt: Ptr[InfRec[Ptr[T]]]?
+end
+def use_rec[T](v: InfRec[T]) -> Void
+end
+def main() -> I32
+  x = InfRec[I64].zero()
+  use_rec(x)
+  0
+end"
+check_reject "payload enum" "@[repr(U32)]
+enum BadGenPayload[T]
+  none
+  some(T)
+end
+def main() -> I32
+  _ = BadGenPayload[I64].none
+  0
+end"
+check_reject "cannot index Ptr[Void]" "def main() -> I32
+  p = Heap.alloc[U8]().as_ptr[Void]()
+  p[0] = 0.to_u8
+  0
+end"
+check_reject "arena" "class GcHolder
+  p: Ptr[I64]?
+  def initialize()
+    @p = nil
+  end
+end
+def main() -> I32
+  h = GcHolder.new()
+  ph: Ptr[GcHolder] = &h
+  with_arena(64) do |a|
+    ph.p = a.alloc[I64]()
+  end
+  0
+end"
+check_reject "undefined variable" "def bad_def(a: I64, b: I64 = a + 1) -> I64
+  b
+end
+def main() -> I32
+  0
+end"
+check_reject "help: comments in H start with '#'" "// C comment
+def main() -> I32
+  0
+end"
+check_reject "help: define functions in H with 'def" "fn foo() -> I32
+  0
+end"
+check_reject "help: H uses 'nil'" "def main() -> I32
+  x = null
+  0
+end"
+check_reject "help: String, Array, and Slice lengths use '.len'" "def main() -> I32
+  s = \"hi\"
+  s.length.to_i32
+end"
+check_reject "help: String, Array, and Slice expose length via '.len'" "def main() -> I32
+  s = \"hi\"
+  len(s).to_i32
+end"
+check_reject "help: string interpolation in H uses '#{expr}'" "def main() -> I32
+  x = 1
+  y = \$x
+  0
+end"
+check_reject "help: use an explicit Bool comparison" "def main() -> I32
+  n: I64 = 1
+  if n
+    return 1
+  end
+  0
+end"
+check_reject "help: H requires explicit integer conversions between I64 and I32" "def main() -> I32
+  y: I64 = 1
+  x: I32 = y
+  x
+end"
+check_reject "help: H does not implicitly convert I64 to String" "def main() -> I32
+  s: String = 42
+  0
+end"
+check_reject "help: 'const' bindings and function parameters cannot be reassigned" "def f(p: I64) -> I64
+  p = 2
+  p
+end
+def main() -> I32
+  0
+end"
+echo "  110 negative SPEC, soundness, and diagnostic cases passed"
 
 # CLI flag & tool regression checks (--emit-llvm -o, --emit-c-header, hlcheck/hlrun strict flags)
 cat << 'EOF' > "$TMP_DIR/cli_emit_test.hln"
@@ -1133,8 +1753,8 @@ fi
 
 echo "=== 9. Systems ABI, --no-gc libraries, inline/external asm, and negative typecheck gates ==="
 ver_out="$("$HLC" --version)"
-if [ "$ver_out" != "hlc 0.3.4" ]; then
-  echo "FAIL: expected 'hlc 0.3.4' from --version, got '$ver_out'" >&2
+if [ "$ver_out" != "hlc 0.4.0" ]; then
+  echo "FAIL: expected 'hlc 0.4.0' from --version, got '$ver_out'" >&2
   exit 1
 fi
 
@@ -1404,8 +2024,8 @@ echo "  --no-gc static-lib (.a), shared (.so), .rodata COM vtable, win64 ABI, na
 echo "=== 10. Verified TLS 1.3 client & SHA-256 package manager (hlpkg seed/pin/sync/drop + hl-lsp) ==="
 HLPKG="$BUILD_DIR/bin/hlpkg"
 pkg_ver="$("$HLPKG" --version)"
-if [ "$pkg_ver" != "hlpkg 0.3.4" ]; then
-  echo "FAIL: expected 'hlpkg 0.3.4' from --version, got '$pkg_ver'" >&2
+if [ "$pkg_ver" != "hlpkg 0.4.0" ]; then
+  echo "FAIL: expected 'hlpkg 0.4.0' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
 if command -v openssl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
@@ -2631,7 +3251,17 @@ def main() -> I32
     sl[1] = 23
     sum = sl[0] + sl[1]
   end
-  if c_has_nogc and sum == 42 and "a" == "a"
+  spill: I64 = 0
+  with_arena(64) do |sp|
+    i: I64 = 0
+    while i < 20
+      b = sp.alloc_slice[I64](64)
+      b[0] = i + 1
+      spill += b[0]
+      i += 1
+    end
+  end
+  if c_has_nogc and sum == 42 and spill == 210 and "a" == "a"
     puts("c_nogc_ok")
     return 0
   end
@@ -2641,6 +3271,11 @@ EOF
 c_nogc_out="$("$NOLLVM_HLC" --backend c --no-gc --run "$TMP_DIR/c_nogc_chk.hln")"
 if [ "$c_nogc_out" != "c_nogc_ok" ]; then
   echo "FAIL: C backend --no-gc got '$c_nogc_out'" >&2
+  exit 1
+fi
+ll_nogc_out="$("$HLC" --no-gc --run "$TMP_DIR/c_nogc_chk.hln")"
+if [ "$ll_nogc_out" != "c_nogc_ok" ]; then
+  echo "FAIL: LLVM backend --no-gc arena spill got '$ll_nogc_out'" >&2
   exit 1
 fi
 
@@ -2661,5 +3296,762 @@ fi
 grep -Fq "bitcast size mismatch" "$TMP_DIR/c_bitcast.err"
 
 echo "  NO_LLVM=1 cold-start C-backend bootstrap & --backend c execution passed"
+
+echo "=== 16. Pre-freeze 0.4.0 negative diagnostics, C/C++ bitfield ABI & --emit-c-header priv checks ==="
+check_reject_multi() {
+  needle="$1"
+  entry="$2"
+  if "$HLC" "$entry" --runtime "$RT" -o "$TMP_DIR/neg_multi_bin" 2>"$TMP_DIR/neg_multi.err"; then
+    echo "FAIL: expected multi-module rejection ($needle) for $entry" >&2
+    exit 1
+  fi
+  if ! grep -Fq -- "$needle" "$TMP_DIR/neg_multi.err"; then
+    echo "FAIL: missing needle '$needle' in multi-module stderr:" >&2
+    cat "$TMP_DIR/neg_multi.err" >&2
+    exit 1
+  fi
+}
+
+cat << 'EOF' > "$TMP_DIR/priv_mod_neg.hln"
+priv const priv_num: I64 = 77
+
+priv struct SecretRec
+  x: I64
+end
+
+priv enum SecretTag
+  only
+end
+
+priv interface SecretIface
+  def ping() -> I64
+end
+
+struct HalfOpen
+  pub_x: I64
+  priv secret_y: I64
+
+  priv def secret_step() -> I64
+    @secret_y + 1
+  end
+end
+
+def mk_half(x: I64) -> HalfOpen
+  HalfOpen.new(x, x + 1)
+end
+
+priv def secret_fn() -> I64
+  99
+end
+EOF
+
+cat << 'EOF' > "$TMP_DIR/priv_main_1.hln"
+import "priv_mod_neg" as pm
+def main() -> I32
+  _ = pm.secret_fn()
+  0
+end
+EOF
+check_reject_multi "cannot call private function" "$TMP_DIR/priv_main_1.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_2.hln"
+import "priv_mod_neg" as pm
+def main() -> I32
+  _ = pm.priv_num
+  0
+end
+EOF
+check_reject_multi "cannot access private global" "$TMP_DIR/priv_main_2.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_3.hln"
+import "priv_mod_neg" as pm
+def bad_ty(s: pm.SecretRec) -> I64
+  s.x
+end
+def main() -> I32
+  0
+end
+EOF
+check_reject_multi "cannot access private type" "$TMP_DIR/priv_main_3.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_4.hln"
+import "priv_mod_neg" as pm
+def bad_en(t: pm.SecretTag) -> I64
+  0
+end
+def main() -> I32
+  0
+end
+EOF
+check_reject_multi "cannot access private enum" "$TMP_DIR/priv_main_4.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_5.hln"
+import "priv_mod_neg" as pm
+def bad_if(x: pm.SecretIface) -> I64
+  x.ping()
+end
+def main() -> I32
+  0
+end
+EOF
+check_reject_multi "cannot access private interface" "$TMP_DIR/priv_main_5.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_6.hln"
+import "priv_mod_neg" as pm
+def main() -> I32
+  h = pm.HalfOpen.zero()
+  _ = h
+  0
+end
+EOF
+check_reject_multi "private fields" "$TMP_DIR/priv_main_6.hln"
+
+cat << 'EOF' > "$TMP_DIR/priv_main_7.hln"
+import "priv_mod_neg" as pm
+interface Stepper
+  def secret_step() -> I64
+end
+def run_step(s: Stepper) -> I64
+  s.secret_step()
+end
+def main() -> I32
+  h = pm.mk_half(5)
+  _ = run_step(&h)
+  0
+end
+EOF
+check_reject_multi "is private and cannot satisfy interface" "$TMP_DIR/priv_main_7.hln"
+
+check_reject "allocates a GC box and is forbidden in @[nogc]; pass '&val' for zero-alloc" "interface CounterView
+  def get() -> I64
+end
+struct ValCounter < CounterView
+  n: I64
+  @[nogc]
+  def get() -> I64
+    @n
+  end
+end
+@[nogc]
+def bad_box() -> I64
+  vc = ValCounter.new(5)
+  iv: CounterView = vc
+  iv.get()
+end
+def main() -> I32
+  _ = bad_box()
+  0
+end"
+
+check_reject "cannot return stack-allocated capturing closure from function" "@[nogc]
+def escape_ret() -> Fn(I64) -> I64
+  bias: I64 = 10
+  fn(x: I64) -> I64 do
+    x + bias
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "stack-allocated capturing closure cannot escape" "g_cb: Fn(I64) -> I64? = nil
+@[nogc]
+def escape_global() -> Void
+  k: I64 = 3
+  g_cb = fn(x: I64) -> I64 do
+    x + k
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "stack-allocated capturing closure created inside loop cannot outlive" "@[nogc]
+def escape_loop() -> I64
+  saved: Fn(I64) -> I64 = fn(x: I64) -> I64 do
+    x
+  end
+  i: I64 = 0
+  while i < 2
+    saved = fn(x: I64) -> I64 do
+      x + i
+    end
+    i += 1
+  end
+  saved(1)
+end
+def main() -> I32
+  _ = escape_loop()
+  0
+end"
+
+check_reject "cannot pass closure with GC allocations" "def gc_helper(x: I64) -> I64
+  s = \"v=#{x}\"
+  s.len.to_i64
+end
+@[nogc]
+def call_cb(f: Fn(I64) -> I64) -> I64
+  f(1)
+end
+@[nogc]
+def caller() -> I64
+  call_cb(&gc_helper)
+end
+def main() -> I32
+  0
+end"
+
+check_reject "has multiple variants wrapping" "enum DupWrap
+  first(I64)
+  second(I64)
+end
+enum InnerRes[T, E]
+  ok(T)
+  err(E)
+end
+def get_i64() -> InnerRes[I64, I64]
+  InnerRes[I64, I64].err(1)
+end
+def bad_wrap() -> InnerRes[I64, DupWrap]
+  v = get_i64()?
+  InnerRes[I64, DupWrap].ok(v)
+end
+def main() -> I32
+  0
+end"
+
+check_reject "Simd[T, N] element type" "def main() -> I32
+  _ = Simd[String, 4].zero()
+  0
+end"
+
+check_reject "power of two between 1 and 64" "def main() -> I32
+  _ = Simd[F32, 3].zero()
+  0
+end"
+
+check_reject "out of bounds" "def main() -> I32
+  v = Simd[I32, 4].splat(1)
+  _ = v.shuffle(9, 0, 0, 0)
+  0
+end"
+
+check_reject "use integer or float SIMD elements" "def main() -> I32
+  bs: StaticArray[Bool, 4] = [true, false, true, false]
+  _ = Simd[Bool, 4].load(&bs[0])
+  0
+end"
+
+check_reject "exceeds" "struct BadBfWide
+  a: U8 : 9
+end
+def main() -> I32
+  0
+end"
+
+check_reject "bitfield width cannot be negative" "struct BadBfNeg
+  a: U32 : -1
+end
+def main() -> I32
+  0
+end"
+
+check_reject "zero-width bitfield ': 0' cannot have a field name" "struct BadBfZeroNamed
+  a: U32 : 0
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cannot take '&' address of bitfield" "struct BfAddr
+  a: U32 : 5
+end
+def main() -> I32
+  s = BfAddr.zero()
+  _ = &s.a
+  0
+end"
+
+check_reject "cannot compute offsetof bitfield" "struct BfOff
+  a: U32 : 5
+end
+def main() -> I32
+  _ = offsetof[BfOff](a)
+  0
+end"
+
+check_reject "cannot use field_parent_ptr on bitfield" "struct BfParent
+  a: U32 : 5
+end
+def main() -> I32
+  s = BfParent.zero()
+  _ = field_parent_ptr[BfParent](&s, a)
+  0
+end"
+
+check_reject "not 'class'" "class BadBfClass
+  a: U32 : 3
+end
+def main() -> I32
+  0
+end"
+
+check_reject "compile-time constant" "def runtime_only() -> I64
+  7
+end
+def main() -> I32
+  a: StaticArray[I64, runtime_only()] = [1]
+  _ = a
+  0
+end"
+
+check_reject "compile-time constant" "def runtime_only() -> I64
+  7
+end
+static_assert(runtime_only() == 7, \"not const\")
+def main() -> I32
+  0
+end"
+
+# C bitfield ABI parity & --emit-c-header priv omission
+cat << 'EOF' > "$TMP_DIR/bf_abi_h.hln"
+priv const secret_mask: U32 = 0xAA
+
+priv enum HiddenEnum
+  hx = 1
+end
+
+priv struct HiddenState
+  secret: U64
+end
+
+priv def hidden_fn(s: HiddenState) -> U64
+  s.secret
+end
+
+@[repr(U8)]
+enum BfKind
+  zero_k = 0
+  one_k = 1
+  six_k = 6
+end
+
+struct SysVBitPack
+  flag: Bool : 1
+  kind: BfKind : 3
+  signed_v: I32 : 7
+  hi: U16 : 5
+  : U32 : 0
+  tail: U8
+end
+
+union UnionBits
+  raw: U32
+  nib: U32 : 4
+end
+
+@[packed]
+struct PackedBit16
+  a: U16 : 5
+  b: U16 : 6
+  c: U16 : 5
+end
+
+@[export]
+def h_sizeof_pack() -> U64
+  sizeof[SysVBitPack]().to_u64
+end
+
+@[export]
+def h_alignof_pack() -> U64
+  alignof[SysVBitPack]().to_u64
+end
+
+@[export]
+def h_sizeof_ubits() -> U64
+  sizeof[UnionBits]().to_u64
+end
+
+@[export]
+def h_sizeof_packed16() -> U64
+  sizeof[PackedBit16]().to_u64
+end
+
+@[export]
+def h_bf_roundtrip(p: Ptr[SysVBitPack], u: Ptr[UnionBits]) -> I32
+  if !p.flag or p.kind != BfKind.six_k or p.signed_v != -19 or p.hi != 21 or p.tail != 0x5A
+    return -10
+  end
+  if u.nib != 0xD
+    return -20
+  end
+  p.flag = false
+  p.kind = BfKind.one_k
+  p.signed_v = 27
+  p.hi = 9
+  p.tail = 0x33
+  u.nib = 0x6
+  42
+end
+EOF
+
+"$HLC" -c --no-gc --freestanding --emit-c-header "$TMP_DIR/bf_abi_h.h" "$TMP_DIR/bf_abi_h.hln" -o "$TMP_DIR/bf_abi_h.o"
+grep -Fq ': 1;' "$TMP_DIR/bf_abi_h.h"
+grep -Fq ': 3;' "$TMP_DIR/bf_abi_h.h"
+grep -Fq ': 7;' "$TMP_DIR/bf_abi_h.h"
+grep -Fq ': 0;' "$TMP_DIR/bf_abi_h.h"
+if grep -Fq "HiddenState" "$TMP_DIR/bf_abi_h.h" || grep -Fq "HiddenEnum" "$TMP_DIR/bf_abi_h.h" || grep -Fq "hidden_fn" "$TMP_DIR/bf_abi_h.h" || grep -Fq "secret_mask" "$TMP_DIR/bf_abi_h.h"; then
+  echo "FAIL: --emit-c-header leaked priv declaration into public C header" >&2
+  cat "$TMP_DIR/bf_abi_h.h" >&2
+  exit 1
+fi
+
+cat << 'EOF' > "$TMP_DIR/bf_abi_c.c"
+#include <stdio.h>
+#include <stdint.h>
+#include <stdbool.h>
+#include "bf_abi_h.h"
+
+int main(void) {
+  if (sizeof(SysVBitPack) != h_sizeof_pack()) return 1;
+  if (_Alignof(SysVBitPack) != h_alignof_pack()) return 2;
+  if (sizeof(UnionBits) != h_sizeof_ubits()) return 3;
+  if (sizeof(PackedBit16) != h_sizeof_packed16()) return 4;
+
+  SysVBitPack s = {0};
+  s.flag = true;
+  s.kind = E_main__BfKind_six_k;
+  s.signed_v = -19;
+  s.hi = 21;
+  s.tail = 0x5A;
+
+  UnionBits u = {0};
+  u.raw = 0x1234ABCDu;
+
+  int32_t rc = h_bf_roundtrip(&s, &u);
+  if (rc != 42) return 5;
+  if (s.flag != false || s.kind != E_main__BfKind_one_k || s.signed_v != 27 || s.hi != 9 || s.tail != 0x33) return 6;
+  if (u.nib != 0x6 || u.raw != 0x1234ABC6u) return 7;
+  printf("c_bf_abi_ok size=%zu align=%zu\n", sizeof(SysVBitPack), _Alignof(SysVBitPack));
+  return 0;
+}
+EOF
+
+gcc -std=c11 -Wall -Wextra -Werror -I"$TMP_DIR" "$TMP_DIR/bf_abi_c.c" "$TMP_DIR/bf_abi_h.o" -o "$TMP_DIR/bf_abi_gcc"
+bf_gcc_out="$("$TMP_DIR/bf_abi_gcc")"
+echo "$bf_gcc_out" | grep -Fq "c_bf_abi_ok"
+if command -v clang >/dev/null 2>&1; then
+  clang -std=c11 -Wall -Wextra -Werror -I"$TMP_DIR" "$TMP_DIR/bf_abi_c.c" "$TMP_DIR/bf_abi_h.o" -o "$TMP_DIR/bf_abi_clang"
+  bf_clang_out="$("$TMP_DIR/bf_abi_clang")"
+  if [ "$bf_clang_out" != "$bf_gcc_out" ]; then
+    echo "FAIL: clang vs gcc bitfield ABI mismatch: '$bf_clang_out' != '$bf_gcc_out'" >&2
+    exit 1
+  fi
+fi
+
+# hl-bindgen-cpp POD bitfield struct live C++ compile/link/execute test
+cat << 'EOF' > "$TMP_DIR/cpp_bf.hpp"
+#pragma once
+#include <cstdint>
+
+struct RegFlags {
+  uint32_t active : 1;
+  uint32_t mode : 3;
+  int32_t delta : 5;
+  uint32_t : 0;
+  uint8_t tail;
+};
+
+RegFlags cpp_make_reg(uint32_t active, uint32_t mode, int32_t delta, uint8_t tail);
+int32_t cpp_read_reg(const RegFlags* r);
+EOF
+
+cat << 'EOF' > "$TMP_DIR/cpp_bf_impl.cpp"
+#include "cpp_bf.hpp"
+
+RegFlags cpp_make_reg(uint32_t active, uint32_t mode, int32_t delta, uint8_t tail) {
+  RegFlags r{};
+  r.active = active;
+  r.mode = mode;
+  r.delta = delta;
+  r.tail = tail;
+  return r;
+}
+
+int32_t cpp_read_reg(const RegFlags* r) {
+  return (int32_t)(r->active ? 1000 : 0) + (int32_t)r->mode * 100 + r->delta + (int32_t)r->tail;
+}
+EOF
+
+"$BUILD_DIR/bin/hl-bindgen-cpp" "$TMP_DIR/cpp_bf.hpp" \
+  --out-cpp "$TMP_DIR/cpp_bf_shim.cpp" \
+  --out-hl "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq '@[repr(C)]' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq 'active: U32 : 1' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq 'mode: U32 : 3' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq 'delta: I32 : 5' "$TMP_DIR/cpp_bf_bind.hln"
+grep -Fq '_: U32 : 0' "$TMP_DIR/cpp_bf_bind.hln"
+g++ -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_impl.cpp" -o "$TMP_DIR/cpp_bf_impl.o"
+g++ -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_shim.cpp" -o "$TMP_DIR/cpp_bf_shim.o"
+
+cat << 'EOF' > "$TMP_DIR/cpp_bf_main.hln"
+import "cpp_bf_bind" as cb
+
+def main() -> I32
+  r = cb.cpp_make_reg(1, 5, -9, 12)
+  if r.active != 1 or r.mode != 5 or r.delta != -9 or r.tail != 12
+    puts("cpp_bf_mismatch")
+    return 1
+  end
+  r.delta = 11
+  sum = cb.cpp_read_reg(&r)
+  if sum != 1523
+    puts("cpp_bf_sum_bad")
+    return 2
+  end
+  puts("cpp_bf_ok")
+  0
+end
+EOF
+
+cpp_bf_out="$("$HLC" run --runtime "$RT" "$TMP_DIR/cpp_bf_main.hln" "$TMP_DIR/cpp_bf_shim.o" "$TMP_DIR/cpp_bf_impl.o" -lstdc++)"
+if [ "$cpp_bf_out" != "cpp_bf_ok" ]; then
+  echo "FAIL: hl-bindgen-cpp bitfield live test got '$cpp_bf_out'" >&2
+  exit 1
+fi
+echo "  Pre-freeze 0.4.0 negative diagnostics, C/C++ bitfield ABI & --emit-c-header priv checks passed"
+
+# Negative diagnostics for @[weak], bitwise/unary operator overloads, and contextual type aliases
+check_reject "@[weak] cannot be combined with 'priv'" "@[weak]
+priv def w_priv() -> I32
+  1
+end
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be applied to 'extern'" "@[weak]
+extern \"C\" def puts(s: Ptr[U8]) -> I32
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be used on compile-time 'const'" "@[weak]
+const W_C: I32 = 5
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be applied directly to a generic function" "@[weak]
+def w_gen[T](x: T) -> T
+  x
+end
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] cannot be applied to a 'yield' function" "@[weak]
+def w_iter() -> Void
+  yield(1)
+end
+def main() -> I32
+  0
+end"
+
+check_reject "@[weak] can only be applied to top-level functions and module globals" "@[weak]
+struct BadWeakStruct
+  x: I32
+end
+def main() -> I32
+  0
+end"
+
+check_reject "operator overloads must be defined inside a 'struct' or 'class'" "def ~() -> I32
+  1
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cannot be 'mut def'" "struct BadMutNot
+  v: U32
+  mut def ~() -> BadMutNot
+    BadMutNot.new(@v)
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "unary operator '~' expects 0 parameters" "struct BadArityNot
+  v: U32
+  def ~(x: U32) -> BadArityNot
+    BadArityNot.new(x)
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "operator '-' expects 0 (unary) or 1 (binary) parameter" "struct BadArityMinus
+  v: U32
+  def -(a: U32, b: U32) -> BadArityMinus
+    BadArityMinus.new(a - b)
+  end
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cannot call non-@[nogc] operator '~'" "struct GcNotOp
+  v: I64
+  def ~() -> GcNotOp
+    GcNotOp.new(~@v)
+  end
+end
+@[nogc]
+def use_gc_not(x: GcNotOp) -> GcNotOp
+  ~x
+end
+def main() -> I32
+  0
+end"
+
+check_reject "cyclic type alias" "type LoopA = LoopB
+type LoopB = LoopA
+def main() -> I32
+  0
+end"
+
+check_reject "cyclic type alias" "type SelfPtrLoop = Ptr[SelfPtrLoop]
+def main() -> I32
+  0
+end"
+
+check_reject "type alias cannot redefine built-in type" "type I32 = I64
+def main() -> I32
+  0
+end"
+
+check_reject "duplicate type declaration" "struct DupBox
+  x: I32
+end
+type DupBox = I32
+def main() -> I32
+  0
+end"
+
+check_reject "requires type arguments" "type GenAlias[T] = Array[T]
+def main() -> I32
+  x: GenAlias = GenAlias[I32].new()
+  0
+end"
+
+check_reject "expects 1 type argument" "type GenAlias2[T] = Ptr[T]
+def f(p: GenAlias2[I32, I64]) -> Void
+end
+def main() -> I32
+  0
+end"
+
+cat << 'EOF' > "$TMP_DIR/priv_alias_dep.hln"
+priv type HiddenAlias = I64
+EOF
+cat << 'EOF' > "$TMP_DIR/priv_alias_user.hln"
+import "priv_alias_dep" as pa
+def main() -> I32
+  x: pa.HiddenAlias = 1
+  x.to_i32
+end
+EOF
+if "$HLC" "$TMP_DIR/priv_alias_user.hln" -o "$TMP_DIR/priv_alias_user" >"$TMP_DIR/priv_alias_user.err" 2>&1; then
+  echo "FAIL: expected private type alias access to fail" >&2
+  exit 1
+fi
+grep -Fq "cannot access private type alias" "$TMP_DIR/priv_alias_user.err"
+
+# Live @[weak] symbol emission & C strong-override link test (-O0 and -O2) + --emit-c check
+cat << 'EOF' > "$TMP_DIR/weak_obj.hln"
+@[weak]
+@[export]
+h_weak_num: I32 = 11
+
+@[weak]
+@[export]
+def h_weak_fn(x: I32) -> I32
+  x + 1
+end
+
+def main() -> I32
+  if h_weak_fn(5) + h_weak_num == 149
+    return 0
+  end
+  if h_weak_fn(5) + h_weak_num == 17
+    return 10
+  end
+  1
+end
+EOF
+
+"$HLC" --emit-c "$TMP_DIR/weak_obj.hln" -o "$TMP_DIR/weak_obj_emitted.c"
+grep -Fq "__attribute__((weak))" "$TMP_DIR/weak_obj_emitted.c"
+
+cat << 'EOF' > "$TMP_DIR/strong_override.c"
+#include <stdint.h>
+int32_t h_weak_num = 99;
+int32_t h_weak_fn(int32_t x) { return x * 10; }
+EOF
+gcc -std=c11 -O2 -c "$TMP_DIR/strong_override.c" -o "$TMP_DIR/strong_override.o"
+
+for wopt in -O0 -O2; do
+  "$HLC" -c "$wopt" "$TMP_DIR/weak_obj.hln" -o "$TMP_DIR/weak_obj_${wopt}.o"
+  nm -g "$TMP_DIR/weak_obj_${wopt}.o" | grep -Eq '\bW h_weak_fn$'
+  nm -g "$TMP_DIR/weak_obj_${wopt}.o" | grep -Eq '\bV h_weak_num$|\bW h_weak_num$'
+  "$HLC" "$wopt" --runtime "$RT" "$TMP_DIR/weak_obj.hln" -o "$TMP_DIR/weak_default_${wopt}"
+  set +e
+  "$TMP_DIR/weak_default_${wopt}"
+  wrc=$?
+  set -e
+  if [ "$wrc" -ne 10 ]; then
+    echo "FAIL: weak default ($wopt) expected exit 10, got $wrc" >&2
+    exit 1
+  fi
+  "$HLC" "$wopt" --runtime "$RT" "$TMP_DIR/weak_obj.hln" "$TMP_DIR/strong_override.o" -o "$TMP_DIR/weak_overridden_${wopt}"
+  "$TMP_DIR/weak_overridden_${wopt}"
+done
+
+# hl-lsp documentSymbol / definition / hover on contextual type alias
+cat << 'EOF' > "$TMP_DIR/lsp_alias.hln"
+type MyWord = U64
+def use_word(w: MyWord) -> MyWord
+  w + 1
+end
+EOF
+python3 - "$BUILD_DIR/bin/hl-lsp" "$TMP_DIR/lsp_alias.hln" << 'PY'
+import json, pathlib, subprocess, sys
+
+lsp_bin, fpath = sys.argv[1], sys.argv[2]
+uri = pathlib.Path(fpath).as_uri()
+text = pathlib.Path(fpath).read_text()
+
+def rpc_msg(obj):
+    b = json.dumps(obj).encode("utf-8")
+    return f"Content-Length: {len(b)}\r\n\r\n".encode("ascii") + b
+
+payload = b"".join([
+    rpc_msg({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"processId": None, "rootUri": None, "capabilities": {}}}),
+    rpc_msg({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+    rpc_msg({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "h", "version": 1, "text": text}}}),
+    rpc_msg({"jsonrpc": "2.0", "id": 2, "method": "textDocument/documentSymbol", "params": {"textDocument": {"uri": uri}}}),
+    rpc_msg({"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover", "params": {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 17}}}),
+    rpc_msg({"jsonrpc": "2.0", "method": "shutdown", "params": None}),
+    rpc_msg({"jsonrpc": "2.0", "method": "exit", "params": None}),
+])
+proc = subprocess.run([lsp_bin], input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+out = proc.stdout.decode(errors="replace")
+assert '"MyWord"' in out, f"Expected MyWord in documentSymbol:\n{out}"
+assert "type MyWord = U64" in out, f"Expected hover 'type MyWord = U64', got:\n{out}"
+PY
+echo "  @[weak] override, bitwise/unary op overloads, type aliases, and hl-lsp alias checks passed"
 
 echo "All verification suites passed (zero libgc)."

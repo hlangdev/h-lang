@@ -129,6 +129,74 @@ def mf_is_safe_pkg_name(name: String) -> Bool
   true
 end
 
+def mf_is_safe_entry(p: String) -> Bool
+  if p.len == 0 or mf_is_abs(p)
+    return false
+  end
+  if p[0] == '/' or p[0] == '\\' or p[p.len - 1] == '/' or p[p.len - 1] == '\\'
+    return false
+  end
+  i: Usize = 0
+  while i < p.len
+    b = p[i]
+    if b == 0 or b == ':'
+      return false
+    end
+    i += 1
+  end
+  start: Usize = 0
+  j: Usize = 0
+  while j <= p.len
+    is_end = (j == p.len)
+    if is_end or p[j] == '/' or p[j] == '\\'
+      if j == start
+        return false
+      end
+      seg = p.slice(start, j).to_string
+      if seg == "." or seg == ".."
+        return false
+      end
+      start = j + 1
+    end
+    j += 1
+  end
+  true
+end
+
+def mf_is_safe_subdir(sub: String) -> Bool
+  if sub.len == 0
+    return false
+  end
+  if sub[0] == '/' or sub[0] == '\\' or sub[sub.len - 1] == '/' or sub[sub.len - 1] == '\\'
+    return false
+  end
+  i: Usize = 0
+  while i < sub.len
+    b = sub[i]
+    if b <= 32 or b == 127 or b == '\\' or b == ':' or b == 34 or b == 39
+      return false
+    end
+    i += 1
+  end
+  start: Usize = 0
+  j: Usize = 0
+  while j <= sub.len
+    is_end = (j == sub.len)
+    if is_end or sub[j] == '/'
+      if j == start
+        return false
+      end
+      seg = sub.slice(start, j).to_string
+      if seg == "." or seg == ".."
+        return false
+      end
+      start = j + 1
+    end
+    j += 1
+  end
+  true
+end
+
 def mf_sanitize_cache_name(name: String) -> String
   if mf_is_safe_pkg_name(name)
     return name
@@ -289,6 +357,7 @@ class DepSpec
   github: String
   tag: String
   rev: String
+  subdir: String
 
   def initialize(
     @name: String,
@@ -298,7 +367,8 @@ class DepSpec
     @url: String,
     @github: String,
     @tag: String,
-    @rev: String
+    @rev: String,
+    @subdir: String
   )
   end
 end
@@ -477,8 +547,9 @@ class LockEntry
   name: String
   url: String
   sha256: String
+  subdir: String
 
-  def initialize(@name: String, @url: String, @sha256: String)
+  def initialize(@name: String, @url: String, @sha256: String, @subdir: String)
   end
 end
 
@@ -502,17 +573,33 @@ class LockFileData
     nil
   end
 
-  def upsert(name: String, url: String, sha256: String) -> Void
+  def find_sha_by_url(url: String) -> String
+    i: Usize = 0
+    while i < @entries.len
+      if @entries[i].url == url and @entries[i].sha256.len == 64
+        return @entries[i].sha256
+      end
+      i += 1
+    end
+    ""
+  end
+
+  def upsert_ex(name: String, url: String, sha256: String, subdir: String) -> Void
     i: Usize = 0
     while i < @entries.len
       if @entries[i].name == name
         @entries[i].url = url
         @entries[i].sha256 = sha256
+        @entries[i].subdir = subdir
         return
       end
       i += 1
     end
-    @entries.push(LockEntry.new(name, url, sha256))
+    @entries.push(LockEntry.new(name, url, sha256, subdir))
+  end
+
+  def upsert(name: String, url: String, sha256: String) -> Void
+    self.upsert_ex(name, url, sha256, "")
   end
 
   def remove_name(name: String) -> Void
@@ -579,6 +666,7 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
   gh_val = ""
   tag_val = ""
   rev_val = ""
+  sub_val = ""
 
   pi: Usize = 0
   while pi < pairs.len
@@ -600,6 +688,11 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
         tag_val = v
       elsif k == "rev"
         rev_val = v
+      elsif k == "subdir"
+        if !mf_is_safe_subdir(v)
+          return nil
+        end
+        sub_val = v
       else
         return nil
       end
@@ -607,12 +700,19 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
     pi += 1
   end
 
+  if p_val.len > 0 and (gh_val.len > 0 or u_val.len > 0 or tag_val.len > 0 or rev_val.len > 0)
+    return nil
+  end
+  if gh_val.len > 0 and u_val.len > 0
+    return nil
+  end
+
   if p_val.len > 0
     resolved = p_val
     if dir_path.len > 0 and dir_path != "." and !mf_is_abs(p_val)
       resolved = mf_join_dir(dir_path, p_val)
     end
-    return DepSpec.new(dep_name, 0, resolved, p_val, "", "", "", "")
+    return DepSpec.new(dep_name, 0, resolved, p_val, "", "", "", "", sub_val)
   end
 
   if gh_val.len > 0
@@ -620,11 +720,11 @@ def parse_inline_dep_table(dep_name: String, dir_path: String, body: String) -> 
     if u.len == 0
       return nil
     end
-    return DepSpec.new(dep_name, 1, "", "", u, gh_val, tag_val, rev_val)
+    return DepSpec.new(dep_name, 1, "", "", u, gh_val, tag_val, rev_val, sub_val)
   end
 
   if u_val.len > 0
-    return DepSpec.new(dep_name, 1, "", "", u_val, "", "", "")
+    return DepSpec.new(dep_name, 1, "", "", u_val, "", "", "", sub_val)
   end
 
   nil
@@ -643,7 +743,7 @@ def mf_parse_dep_kv(dep_name: String, dclean: String, rhs_raw: String) -> DepSpe
   if dclean != "." and !mf_is_abs(v)
     dep_p = mf_join_dir(dclean, v)
   end
-  DepSpec.new(dep_name, 0, dep_p, v, "", "", "", "")
+  DepSpec.new(dep_name, 0, dep_p, v, "", "", "", "", "")
 end
 
 def mf_select_link_section(cfg: ManifestData, sec: String) -> LinkSection?
@@ -785,25 +885,14 @@ def load_manifest_data(dir_path: String) -> ManifestData
             elsif k == "entry"
               if mf_is_abs(v)
                 cfg.err_msg = "absolute 'entry' path '#{v}' is not allowed in #{mpath}"
+              elsif !mf_is_safe_entry(v)
+                cfg.err_msg = "unsafe 'entry' path '#{v}' in #{mpath}"
               else
-                has_nul = false
-                ei_v: Usize = 0
-                while ei_v < v.len
-                  if v[ei_v] == 0
-                    has_nul = true
-                    break
-                  end
-                  ei_v += 1
-                end
-                if has_nul or v == ".." or mf_starts_with(v, "../") or mf_starts_with(v, "..\\")
-                  cfg.err_msg = "unsafe 'entry' path '#{v}' in #{mpath}"
+                cfg.raw_entry = v
+                if dclean != "."
+                  cfg.entry = mf_join_dir(dclean, v)
                 else
-                  cfg.raw_entry = v
-                  if dclean != "."
-                    cfg.entry = mf_join_dir(dclean, v)
-                  else
-                    cfg.entry = v
-                  end
+                  cfg.entry = v
                 end
               end
             elsif k == "opt"
@@ -852,6 +941,7 @@ def load_lockfile(dir_path: String) -> LockFileData
     cur_name = ""
     cur_url = ""
     cur_sha = ""
+    cur_subdir = ""
     lines = mf_split_lines(src)
     i: Usize = 0
     while i < lines.len
@@ -862,33 +952,26 @@ def load_lockfile(dir_path: String) -> LockFileData
       end
       if ln == "[[package]]"
         if in_pkg and cur_name.len > 0 and cur_url.len > 0 and cur_sha.len > 0
-          lf.entries.push(LockEntry.new(cur_name, cur_url, cur_sha))
+          lf.entries.push(LockEntry.new(cur_name, cur_url, cur_sha, cur_subdir))
         end
         in_pkg = true
         cur_name = ""
         cur_url = ""
         cur_sha = ""
+        cur_subdir = ""
         i += 1
         next
       end
       if ln[0] == '['
         if in_pkg and cur_name.len > 0 and cur_url.len > 0 and cur_sha.len > 0
-          lf.entries.push(LockEntry.new(cur_name, cur_url, cur_sha))
+          lf.entries.push(LockEntry.new(cur_name, cur_url, cur_sha, cur_subdir))
         end
         in_pkg = false
         i += 1
         next
       end
       if in_pkg
-        eq_i: I64 = -1
-        j: Usize = 0
-        while j < ln.len
-          if ln[j] == '='
-            eq_i = j.to_i64
-            break
-          end
-          j += 1
-        end
+        eq_i = mf_find_unquoted_eq(ln)
         if eq_i > 0
           k = mf_trim(ln.slice(0, eq_i.to_usize).to_string)
           v = mf_unquote(ln.slice(eq_i.to_usize + 1, ln.len).to_string)
@@ -898,13 +981,15 @@ def load_lockfile(dir_path: String) -> LockFileData
             cur_url = v
           elsif k == "sha256"
             cur_sha = v
+          elsif k == "subdir"
+            cur_subdir = v
           end
         end
       end
       i += 1
     end
     if in_pkg and cur_name.len > 0 and cur_url.len > 0 and cur_sha.len > 0
-      lf.entries.push(LockEntry.new(cur_name, cur_url, cur_sha))
+      lf.entries.push(LockEntry.new(cur_name, cur_url, cur_sha, cur_subdir))
     end
   end
   lf
@@ -938,6 +1023,9 @@ def format_lockfile(lf: LockFileData) -> String
     out = out + "name = \"#{mf_escape_toml(e.name)}\"\n"
     out = out + "url = \"#{mf_escape_toml(e.url)}\"\n"
     out = out + "sha256 = \"#{mf_escape_toml(e.sha256)}\"\n"
+    if e.subdir.len > 0
+      out = out + "subdir = \"#{mf_escape_toml(e.subdir)}\"\n"
+    end
     k += 1
   end
   out
@@ -992,6 +1080,108 @@ def cached_pkg_dir(cache_root: String, name: String, sha256: String) -> String
   mf_join_dir(cache_root, "#{safe_n}-#{prefix}")
 end
 
+def mf_infer_cache_name_from_url(dep_url: String, fallback: String) -> String
+  if dep_url.len == 0
+    return fallback
+  end
+  gh_rest = ""
+  if mf_starts_with(dep_url, "https://github.com/")
+    gh_rest = dep_url.slice(19, dep_url.len).to_string
+  elsif mf_starts_with(dep_url, "http://github.com/")
+    gh_rest = dep_url.slice(18, dep_url.len).to_string
+  end
+  if gh_rest.len > 0
+    sl1: I64 = -1
+    i1: Usize = 0
+    while i1 < gh_rest.len
+      if gh_rest[i1] == '/'
+        sl1 = i1.to_i64
+        break
+      end
+      i1 += 1
+    end
+    if sl1 > 0 and sl1.to_usize + 1 < gh_rest.len
+      after_owner = gh_rest.slice(sl1.to_usize + 1, gh_rest.len).to_string
+      sl2 = after_owner.len
+      i2: Usize = 0
+      while i2 < after_owner.len
+        if after_owner[i2] == '/' or after_owner[i2] == '?' or after_owner[i2] == '#'
+          sl2 = i2
+          break
+        end
+        i2 += 1
+      end
+      repo = after_owner.slice(0, sl2).to_string
+      if mf_ends_with(repo, ".git") and repo.len > 4
+        repo = repo.slice(0, repo.len - 4).to_string
+      end
+      if repo.len > 0
+        return mf_sanitize_cache_name(repo)
+      end
+    end
+  end
+
+  clean = dep_url
+  cut_i = clean.len
+  ci: Usize = 0
+  while ci < clean.len
+    if clean[ci] == '?' or clean[ci] == '#'
+      cut_i = ci
+      break
+    end
+    ci += 1
+  end
+  clean = clean.slice(0, cut_i).to_string
+  clean = mf_strip_slash(clean)
+  base_start: Usize = 0
+  bi = clean.len
+  while bi > 0
+    bi -= 1
+    if clean[bi] == '/' or clean[bi] == '\\'
+      base_start = bi + 1
+      break
+    end
+  end
+  base = clean.slice(base_start, clean.len).to_string
+  if mf_ends_with(base, ".tar.gz") and base.len > 7
+    base = base.slice(0, base.len - 7).to_string
+  elsif mf_ends_with(base, ".tgz") and base.len > 4
+    base = base.slice(0, base.len - 4).to_string
+  elsif mf_ends_with(base, ".zip") and base.len > 4
+    base = base.slice(0, base.len - 4).to_string
+  elsif mf_ends_with(base, ".tar") and base.len > 4
+    base = base.slice(0, base.len - 4).to_string
+  end
+  di: Usize = 0
+  while di < base.len
+    if base[di] == '-' and di + 1 < base.len
+      if (base[di + 1] == 'v' and di + 2 < base.len and base[di + 2] >= '0' and base[di + 2] <= '9') or (base[di + 1] >= '0' and base[di + 1] <= '9')
+        if di > 0
+          base = base.slice(0, di).to_string
+        end
+        break
+      end
+    end
+    di += 1
+  end
+  if base.len > 0
+    return mf_sanitize_cache_name(base)
+  end
+  mf_sanitize_cache_name(fallback)
+end
+
+def mf_cache_key_name(dep_name: String, dep_url: String, subdir: String) -> String
+  if subdir.len > 0 and dep_url.len > 0
+    return mf_infer_cache_name_from_url(dep_url, dep_name)
+  end
+  dep_name
+end
+
+def cached_pkg_dir_ex(cache_root: String, name: String, url: String, subdir: String, sha256: String) -> String
+  key_name = mf_cache_key_name(name, url, subdir)
+  cached_pkg_dir(cache_root, key_name, sha256)
+end
+
 def mf_hex_eq_ci(a: String, b: String) -> Bool
   if a.len != b.len
     return false
@@ -1037,15 +1227,22 @@ end
 
 def format_dep_toml_line(d: DepSpec) -> String
   if d.kind == 0
+    if d.subdir.len > 0
+      return "#{d.name} = { path = \"#{mf_escape_toml(d.raw_local_path)}\", subdir = \"#{mf_escape_toml(d.subdir)}\" }"
+    end
     return "#{d.name} = \"#{mf_escape_toml(d.raw_local_path)}\""
+  end
+  sub_part = ""
+  if d.subdir.len > 0
+    sub_part = ", subdir = \"#{mf_escape_toml(d.subdir)}\""
   end
   if d.github.len > 0
     if d.tag.len > 0
-      return "#{d.name} = { github = \"#{mf_escape_toml(d.github)}\", tag = \"#{mf_escape_toml(d.tag)}\" }"
+      return "#{d.name} = { github = \"#{mf_escape_toml(d.github)}\", tag = \"#{mf_escape_toml(d.tag)}\"#{sub_part} }"
     end
-    return "#{d.name} = { github = \"#{mf_escape_toml(d.github)}\", rev = \"#{mf_escape_toml(d.rev)}\" }"
+    return "#{d.name} = { github = \"#{mf_escape_toml(d.github)}\", rev = \"#{mf_escape_toml(d.rev)}\"#{sub_part} }"
   end
-  "#{d.name} = { url = \"#{mf_escape_toml(d.url)}\" }"
+  "#{d.name} = { url = \"#{mf_escape_toml(d.url)}\"#{sub_part} }"
 end
 
 def mf_format_link_section_toml(header: String, sec: LinkSection) -> String
@@ -1114,7 +1311,7 @@ def format_manifest_toml(cfg: ManifestData) -> String
     out = out + "\n[patch]\n"
     i: Usize = 0
     while i < cfg.patches.len
-      out = out + "#{cfg.patches[i].name} = \"#{mf_escape_toml(cfg.patches[i].raw_local_path)}\"\n"
+      out = out + format_dep_toml_line(cfg.patches[i]) + "\n"
       i += 1
     end
   end
@@ -1338,17 +1535,49 @@ def collect_cached_dep_dirs(root_dir: String, out_names: Array[String], out_dirs
       resolved_dir = ""
       patch = root_mf.find_patch(d.name)
       if patch != nil
-        if os.is_dir(patch.local_path)
-          resolved_dir = patch.local_path
+        cand_p = patch.local_path
+        if patch.subdir.len > 0
+          if mf_is_safe_subdir(patch.subdir)
+            cand_p = mf_join_dir(cand_p, patch.subdir)
+          else
+            cand_p = ""
+          end
+        end
+        if cand_p.len > 0 and os.is_dir(cand_p)
+          resolved_dir = cand_p
         end
       elsif d.kind == 0
-        resolved_dir = d.local_path
+        cand_l = d.local_path
+        if d.subdir.len > 0
+          if mf_is_safe_subdir(d.subdir)
+            cand_l = mf_join_dir(cand_l, d.subdir)
+          else
+            cand_l = ""
+          end
+        end
+        if cand_l.len > 0 and os.is_dir(cand_l)
+          resolved_dir = cand_l
+        end
       else
         le = lf.find_by_name(d.name)
-        if le != nil and le.url == d.url
-          cand = cached_pkg_dir(cache_root, d.name, le.sha256)
-          if is_pkg_cached_for_sha(cand, le.sha256)
-            resolved_dir = cand
+        if le != nil and le.url == d.url and (le.subdir == "" or le.subdir == d.subdir)
+          if d.subdir.len == 0 or mf_is_safe_subdir(d.subdir)
+            cand = cached_pkg_dir_ex(cache_root, d.name, d.url, d.subdir, le.sha256)
+            if !is_pkg_cached_for_sha(cand, le.sha256) and d.subdir.len > 0
+              cand_fb = cached_pkg_dir(cache_root, d.name, le.sha256)
+              if is_pkg_cached_for_sha(cand_fb, le.sha256)
+                cand = cand_fb
+              end
+            end
+            if is_pkg_cached_for_sha(cand, le.sha256)
+              eff = cand
+              if d.subdir.len > 0
+                eff = mf_join_dir(cand, d.subdir)
+              end
+              if os.is_dir(eff)
+                resolved_dir = eff
+              end
+            end
           end
         end
       end
@@ -1384,4 +1613,171 @@ def collect_cached_dep_dirs(root_dir: String, out_names: Array[String], out_dirs
       di += 1
     end
   end
+end
+
+def mf_normalize_safe_import_rel(raw: String) -> String?
+  if raw.len == 0
+    return nil
+  end
+  stem = raw
+  if mf_ends_with(raw, ".hln")
+    if raw.len <= 4
+      return nil
+    end
+    stem = raw.slice(0, raw.len - 4).to_string
+  end
+  if !mf_is_safe_subdir(stem)
+    return nil
+  end
+  stem
+end
+
+def mf_resolve_monorepo_pkg_import(dd: String, pkg_name: String, rest_sub_raw: String) -> String?
+  if !mf_is_safe_pkg_name(pkg_name)
+    return nil
+  end
+  if rest_sub_raw.len == 0
+    cand_pkg_lib = mf_join_dir(dd, "#{pkg_name}/lib.hln")
+    if os.file_exists(cand_pkg_lib)
+      return cand_pkg_lib
+    end
+    cand_pkg_slib = mf_join_dir(dd, "#{pkg_name}/src/lib.hln")
+    if os.file_exists(cand_pkg_slib)
+      return cand_pkg_slib
+    end
+    cand_pkg_mod = mf_join_dir(dd, "#{pkg_name}/#{pkg_name}.hln")
+    if os.file_exists(cand_pkg_mod)
+      return cand_pkg_mod
+    end
+    cand_pkg_smod = mf_join_dir(dd, "#{pkg_name}/src/#{pkg_name}.hln")
+    if os.file_exists(cand_pkg_smod)
+      return cand_pkg_smod
+    end
+    return nil
+  end
+  safe_rel = mf_normalize_safe_import_rel(rest_sub_raw)
+  if safe_rel == nil
+    return nil
+  end
+  sub_hln = "#{safe_rel}.hln"
+  cand_pkg_sub = mf_join_dir(dd, "#{pkg_name}/#{sub_hln}")
+  if os.file_exists(cand_pkg_sub)
+    return cand_pkg_sub
+  end
+  cand_pkg_src_sub = mf_join_dir(dd, "#{pkg_name}/src/#{sub_hln}")
+  if os.file_exists(cand_pkg_src_sub)
+    return cand_pkg_src_sub
+  end
+  nil
+end
+
+def mf_resolve_dep_import_path(dep_names: Array[String], dep_dirs: Array[String], imp_path: String) -> String?
+  di: Usize = 0
+  while di < dep_names.len and di < dep_dirs.len
+    dn = dep_names[di]
+    dd = mf_strip_slash(dep_dirs[di])
+    if imp_path == dn
+      cand_lib = mf_join_dir(dd, "lib.hln")
+      if os.file_exists(cand_lib)
+        return cand_lib
+      end
+      cand_src_lib = mf_join_dir(dd, "src/lib.hln")
+      if os.file_exists(cand_src_lib)
+        return cand_src_lib
+      end
+      cand_mod = mf_join_dir(dd, "#{dn}.hln")
+      if os.file_exists(cand_mod)
+        return cand_mod
+      end
+      cand_src_mod = mf_join_dir(dd, "src/#{dn}.hln")
+      if os.file_exists(cand_src_mod)
+        return cand_src_mod
+      end
+      cand_main = mf_join_dir(dd, "main.hln")
+      if os.file_exists(cand_main)
+        return cand_main
+      end
+      cand_src_main = mf_join_dir(dd, "src/main.hln")
+      if os.file_exists(cand_src_main)
+        return cand_src_main
+      end
+    elsif mf_starts_with(imp_path, "#{dn}/")
+      raw_rel = imp_path.slice(dn.len + 1, imp_path.len).to_string
+      norm_rel = mf_normalize_safe_import_rel(raw_rel)
+      if norm_rel != nil
+        sub_hln = "#{norm_rel}.hln"
+        cand_sub = mf_join_dir(dd, sub_hln)
+        if os.file_exists(cand_sub)
+          return cand_sub
+        end
+        cand_src_sub = mf_join_dir(dd, "src/#{sub_hln}")
+        if os.file_exists(cand_src_sub)
+          return cand_src_sub
+        end
+        sl_idx: I64 = -1
+        ri: Usize = 0
+        while ri < norm_rel.len
+          if norm_rel[ri] == '/'
+            sl_idx = ri.to_i64
+            break
+          end
+          ri += 1
+        end
+        if sl_idx < 0
+          mono_hit = mf_resolve_monorepo_pkg_import(dd, norm_rel, "")
+          if mono_hit != nil
+            return mono_hit
+          end
+        elsif sl_idx > 0 and sl_idx.to_usize + 1 < norm_rel.len
+          pkg_seg = norm_rel.slice(0, sl_idx.to_usize).to_string
+          after_seg = norm_rel.slice(sl_idx.to_usize + 1, norm_rel.len).to_string
+          mono_hit = mf_resolve_monorepo_pkg_import(dd, pkg_seg, after_seg)
+          if mono_hit != nil
+            return mono_hit
+          end
+        end
+      end
+    end
+    di += 1
+  end
+
+  # Monorepo transitive subpackage sibling imports: when a monorepo root dir is
+  # present in dep_dirs (both <dd>/h.toml and <dd>/<first_seg>/h.toml exist),
+  # allow sibling subpackages to import "<pkg>" or "<pkg>/<submod>".
+  imp_norm = mf_normalize_safe_import_rel(imp_path)
+  if imp_norm != nil
+    sl_idx: I64 = -1
+    ri: Usize = 0
+    while ri < imp_norm.len
+      if imp_norm[ri] == '/'
+        sl_idx = ri.to_i64
+        break
+      end
+      ri += 1
+    end
+    first_seg = ""
+    after_first = ""
+    if sl_idx < 0
+      if !mf_ends_with(imp_path, ".hln")
+        first_seg = imp_norm
+      end
+    elsif sl_idx > 0 and sl_idx.to_usize + 1 < imp_norm.len
+      first_seg = imp_norm.slice(0, sl_idx.to_usize).to_string
+      after_first = imp_norm.slice(sl_idx.to_usize + 1, imp_norm.len).to_string
+    end
+    if first_seg.len > 0
+      di = 0
+      while di < dep_dirs.len
+        dd = mf_strip_slash(dep_dirs[di])
+        if dd.len > 0 and os.file_exists(mf_join_dir(dd, "h.toml")) and os.file_exists(mf_join_dir(dd, "#{first_seg}/h.toml"))
+          sib_hit = mf_resolve_monorepo_pkg_import(dd, first_seg, after_first)
+          if sib_hit != nil
+            return sib_hit
+          end
+        end
+        di += 1
+      end
+    end
+  end
+  nil
 end

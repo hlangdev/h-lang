@@ -138,10 +138,10 @@ def test_http_server_and_client() -> Void
     defer srv.close()
     port = srv.local_port()
     w = thread.spawn(fn() -> Void do
-      for _ in 0..3
-        _ = srv.serve_one(&api_handler)
-      end
-    end)
+        for _ in 0..3
+          _ = srv.serve_one(&api_handler)
+        end
+      end)
 
     r1 = http.http_get("127.0.0.1", port, "/ping")
     match r1
@@ -184,33 +184,33 @@ def test_tcp_binary_bytes() -> Void
     defer ln.close()
     port = ln.local_port()
     srv = thread.spawn(fn() -> Void do
-      ares = ln.accept()
-      match ares
-      when .ok(c)
-        defer c.close()
-        buf = Array[U8].new()
-        for _ in 0..8
-          buf.push(0)
-        end
-        got: Usize = 0
-        while got < 8
-          rr = c.read_bytes(buf.as_slice.slice(got, 8))
-          match rr
-          when .ok(n)
-            if n == 0
+        ares = ln.accept()
+        match ares
+        when .ok(c)
+          defer c.close()
+          buf = Array[U8].new()
+          for _ in 0..8
+            buf.push(0)
+          end
+          got: Usize = 0
+          while got < 8
+            rr = c.read_bytes(buf.as_slice.slice(got, 8))
+            match rr
+            when .ok(n)
+              if n == 0
+                break
+              end
+              got += n
+            when .err(_)
               break
             end
-            got += n
-          when .err(_)
-            break
           end
+          if got > 0
+            _ = c.write_bytes(buf.as_slice.slice(0, got))
+          end
+        when .err(_)
         end
-        if got > 0
-          _ = c.write_bytes(buf.as_slice.slice(0, got))
-        end
-      when .err(_)
-      end
-    end)
+      end)
 
     cres = net.tcp_connect("127.0.0.1", port)
     match cres
@@ -296,8 +296,8 @@ end
 
 def spawn_conn_worker(conn: HttpConn, gate: Channel[I64]) -> Thread
   thread.spawn(fn() -> Void do
-    handle_concurrent_conn(conn, gate)
-  end)
+      handle_concurrent_conn(conn, gate)
+    end)
 end
 
 def test_http_query_headers_binary_and_sse() -> Void
@@ -327,22 +327,22 @@ def test_http_query_headers_binary_and_sse() -> Void
     defer gate.destroy()
 
     accept_loop = thread.spawn(fn() -> Void do
-      workers = Array[Thread].new()
-      for _ in 0..3
-        ares = srv.accept_conn()
-        match ares
-        when .ok(c)
-          workers.push(spawn_conn_worker(c, gate))
-        when .err(_)
-          break
+        workers = Array[Thread].new()
+        for _ in 0..3
+          ares = srv.accept_conn()
+          match ares
+          when .ok(c)
+            workers.push(spawn_conn_worker(c, gate))
+          when .err(_)
+            break
+          end
         end
-      end
-      i: Usize = 0
-      while i < workers.len
-        _ = workers[i].join()
-        i += 1
-      end
-    end)
+        i: Usize = 0
+        while i < workers.len
+          _ = workers[i].join()
+          i += 1
+        end
+      end)
 
     # Open raw TCP connection for SSE stream
     sse_res = net.tcp_connect("127.0.0.1", port)
@@ -423,5 +423,99 @@ def test_http_query_headers_binary_and_sse() -> Void
     test.assert(accept_loop.join(), "concurrent accept loop join")
   when .err(e)
     test.fail("concurrent http_listen err: #{e}")
+  end
+end
+
+def test_http_smuggling_and_dos_guards() -> Void
+  # Transfer-Encoding + Content-Length & non-chunked TE rejection in parse_request/parse_response/inspect_wire_headers
+  test.assert(result.is_err(http.parse_request("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\nhello")), "parse_request rejects TE:chunked + CL")
+  test.assert(result.is_err(http.parse_request("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip\r\nContent-Length: 5\r\n\r\nhello")), "parse_request rejects TE:gzip + CL")
+  test.assert(result.is_err(http.parse_request("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: identity\r\n\r\n")), "parse_request rejects non-chunked TE")
+  test.assert(result.is_err(http.parse_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nContent-Length: 5\r\n\r\nhello")), "parse_response rejects TE:gzip + CL")
+  test.assert(result.is_err(http.parse_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n")), "parse_response rejects non-chunked TE")
+  test.assert(result.is_err(http.parse_request("HTTP/1.1 200 OK\r\nHost: a\r\n\r\n")), "parse_request rejects HTTP/ status line")
+  test.assert(result.is_err(http.parse_request("GET / HTTP/1.1\r\nHost: a\r\nContent-Length: 18446744073709551616\r\n\r\n")), "parse_request rejects u64-overflowing Content-Length")
+
+  s_te_cl = "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nContent-Length: 5"
+  wh_te_cl = http.inspect_wire_headers(s_te_cl.slice(0, s_te_cl.len))
+  test.assert(wh_te_cl.err_msg.len > 0, "inspect_wire_headers rejects TE:gzip + CL")
+  s_te_only = "HTTP/1.1 200 OK\r\nTransfer-Encoding: identity"
+  wh_te_only = http.inspect_wire_headers(s_te_only.slice(0, s_te_only.len))
+  test.assert(wh_te_only.err_msg.len > 0, "inspect_wire_headers rejects non-chunked TE")
+
+  # Header-line smuggling: bare LF, embedded bare CR, trailing CR before CRLFCRLF, and NUL
+  test.assert(result.is_err(http.parse_request("GET / HTTP/1.1\nHost: a\r\n\r\n")), "parse_request rejects bare LF in request line")
+  test.assert(result.is_err(http.parse_request("GET / HTTP/1.1\r\nHost: a\nX-Evil: 1\r\n\r\n")), "parse_request rejects bare LF in header")
+  test.assert(result.is_err(http.parse_request("GET / HTTP/1.1\r\nHost: a\rX-Evil: 1\r\n\r\n")), "parse_request rejects embedded bare CR in header")
+  test.assert(result.is_err(http.parse_request("GET / HTTP/1.1\r\nHost: a\r\r\n\r\n")), "parse_request rejects trailing bare CR before terminator")
+  test.assert(result.is_err(http.parse_response("HTTP/1.1 200 OK\nContent-Length: 0\r\n\r\n")), "parse_response rejects bare LF in status line")
+  test.assert(result.is_err(http.parse_response("HTTP/1.1 200 OK\r\nX-Test: a\rb\r\nContent-Length: 0\r\n\r\n")), "parse_response rejects embedded bare CR in header")
+
+  # WireRecvState message size limit
+  ws = WireRecvState.new(32)
+  big_wire = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n"
+  test.assert(result.is_err(ws.feed(big_wire.slice(0, big_wire.len), "GET")), "WireRecvState rejects payload exceeding max_bytes")
+
+  # Server stream guards against 1xx spoofing, TE smuggling, bare CR/LF, and max_bytes
+  sres = http.http_listen()
+  test.assert(result.is_ok(sres), "smuggling server listen ok")
+  match sres
+  when .ok(srv)
+    defer srv.close()
+    port = srv.local_port()
+
+    payloads = [
+      "HTTP/1.1 100 Continue\r\n\r\nGET / HTTP/1.1\r\nHost: x\r\n\r\n",
+      "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: identity\r\n\r\n",
+      "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\nContent-Length: 5\r\n\r\nhello",
+      "GET / HTTP/1.1\nHost: x\r\n\r\n",
+      "GET / HTTP/1.1\r\nHost: x\rInjected: 1\r\n\r\n"
+    ]
+
+    cli_th = thread.spawn(fn() -> Void do
+        pi: Usize = 0
+        while pi < payloads.len
+          cres = net.tcp_connect("127.0.0.1", port)
+          match cres
+          when .ok(c)
+            _ = c.write_str(payloads[pi])
+            c.close()
+          when .err(_)
+          end
+          pi += 1
+        end
+        # Sixth connection sends a body larger than a 64-byte read_http_stream cap
+        cres6 = net.tcp_connect("127.0.0.1", port)
+        match cres6
+        when .ok(c6)
+          _ = c6.write_str("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 80\r\n\r\n01234567890123456789012345678901234567890123456789012345678901234567890123456789")
+          c6.close()
+        when .err(_)
+        end
+      end)
+
+    for idx in 0..5
+      ares = srv.accept_conn()
+      match ares
+      when .ok(hc)
+        defer hc.close()
+        test.assert(result.is_err(hc.read_request()), "server rejects smuggled request #{idx}")
+      when .err(e)
+        test.fail("accept smuggling conn #{idx} failed: #{e}")
+      end
+    end
+
+    ares6 = srv.accept_conn()
+    match ares6
+    when .ok(hc6)
+      defer hc6.close()
+      test.assert(result.is_err(http.read_http_stream(hc6.stream, "", false, 64)), "read_http_stream enforces max_bytes cap")
+    when .err(e)
+      test.fail("accept conn 6 failed: #{e}")
+    end
+
+    test.assert(cli_th.join(), "smuggling client thread join")
+  when .err(e)
+    test.fail("smuggling listen failed: #{e}")
   end
 end

@@ -1,0 +1,1563 @@
+# TOML 1.0 parser and serializer.
+
+import result
+import math
+
+enum TomlValue
+  tnull
+  tbool(Bool)
+  tint(I64)
+  tfloat(F64)
+  tstr(String)
+  tarr(Array[TomlValue])
+  ttable(Array[TomlEntry])
+end
+
+class TomlEntry
+  key: String
+  val: TomlValue
+
+  def initialize(@key: String, @val: TomlValue)
+  end
+end
+
+def t_null() -> TomlValue
+  TomlValue.tnull
+end
+
+def t_bool(b: Bool) -> TomlValue
+  TomlValue.tbool(b)
+end
+
+def t_int(n: I64) -> TomlValue
+  TomlValue.tint(n)
+end
+
+def t_float(n: F64) -> TomlValue
+  TomlValue.tfloat(n)
+end
+
+def t_str(s: String) -> TomlValue
+  TomlValue.tstr(s)
+end
+
+def t_arr(xs: Array[TomlValue]) -> TomlValue
+  TomlValue.tarr(xs)
+end
+
+def t_table(entries: Array[TomlEntry]) -> TomlValue
+  TomlValue.ttable(entries)
+end
+
+def as_bool(v: TomlValue) -> Bool?
+  match v
+  when .tbool(b)
+    b
+  else
+    nil
+  end
+end
+
+def as_i64(v: TomlValue) -> I64?
+  match v
+  when .tint(n)
+    n
+  else
+    nil
+  end
+end
+
+def as_f64(v: TomlValue) -> F64?
+  match v
+  when .tfloat(n)
+    n
+  else
+    nil
+  end
+end
+
+def as_str(v: TomlValue) -> String?
+  match v
+  when .tstr(s)
+    s
+  else
+    nil
+  end
+end
+
+def as_arr(v: TomlValue) -> Array[TomlValue]?
+  match v
+  when .tarr(xs)
+    xs
+  else
+    nil
+  end
+end
+
+def as_table(v: TomlValue) -> Array[TomlEntry]?
+  match v
+  when .ttable(es)
+    es
+  else
+    nil
+  end
+end
+
+def get(v: TomlValue, key: String) -> TomlValue?
+  es = as_table(v)
+  if es == nil
+    return nil
+  end
+  i: Usize = 0
+  while i < es.len
+    if es[i].key == key
+      return es[i].val
+    end
+    i += 1
+  end
+  nil
+end
+
+def split_dotted_path(path: String) -> Array[String]?
+  if path.len == 0
+    return nil
+  end
+  parts = Array[String].new()
+  i: Usize = 0
+  while i <= path.len
+    if i == path.len
+      return nil
+    end
+    c = path[i]
+    if c == '"' or c == 39
+      q = c
+      i += 1
+      buf = Array[U8].new()
+      closed = false
+      while i < path.len
+        ch = path[i]
+        i += 1
+        if ch == q
+          closed = true
+          break
+        end
+        if q == '"' and ch == '\\' and i < path.len
+          esc = path[i]
+          i += 1
+          if esc == 'n'
+            buf.push('\n')
+          elsif esc == 'r'
+            buf.push('\r')
+          elsif esc == 't'
+            buf.push('\t')
+          else
+            buf.push(esc)
+          end
+        else
+          buf.push(ch)
+        end
+      end
+      if !closed
+        return nil
+      end
+      parts.push(buf.as_slice.to_string)
+      if i == path.len
+        break
+      end
+      if path[i] != '.'
+        return nil
+      end
+      i += 1
+    else
+      start = i
+      while i < path.len and path[i] != '.'
+        i += 1
+      end
+      if i == start
+        return nil
+      end
+      parts.push(path.slice(start, i).to_string)
+      if i == path.len
+        break
+      end
+      i += 1
+    end
+  end
+  parts
+end
+
+def get_path(v: TomlValue, path: String) -> TomlValue?
+  parts = split_dotted_path(path)
+  if parts == nil
+    return nil
+  end
+  cur = v
+  i: Usize = 0
+  while i < parts.len
+    nxt = get(cur, parts[i])
+    if nxt == nil
+      return nil
+    end
+    cur = nxt
+    i += 1
+  end
+  cur
+end
+
+def get_str(v: TomlValue, key: String) -> String?
+  val = get(v, key)
+  if val == nil
+    return nil
+  end
+  as_str(val)
+end
+
+def get_i64(v: TomlValue, key: String) -> I64?
+  val = get(v, key)
+  if val == nil
+    return nil
+  end
+  as_i64(val)
+end
+
+def get_f64(v: TomlValue, key: String) -> F64?
+  val = get(v, key)
+  if val == nil
+    return nil
+  end
+  as_f64(val)
+end
+
+def get_bool(v: TomlValue, key: String) -> Bool?
+  val = get(v, key)
+  if val == nil
+    return nil
+  end
+  as_bool(val)
+end
+
+def get_arr(v: TomlValue, key: String) -> Array[TomlValue]?
+  val = get(v, key)
+  if val == nil
+    return nil
+  end
+  as_arr(val)
+end
+
+def get_table(v: TomlValue, key: String) -> Array[TomlEntry]?
+  val = get(v, key)
+  if val == nil
+    return nil
+  end
+  as_table(val)
+end
+
+const toml_node_scalar: U8 = 0
+const toml_node_arr: U8 = 1
+const toml_node_aot: U8 = 2
+const toml_node_table: U8 = 3
+
+class TomlNode
+  kind: U8
+  scalar: TomlValue
+  items: Array[TomlNode]
+  keys: Array[String]
+  vals: Array[TomlNode]
+  explicit_header: Bool
+  dotted_defined: Bool
+  inline_closed: Bool
+
+  def initialize(kind: U8)
+    @kind = kind
+    @scalar = TomlValue.tnull
+    @items = Array[TomlNode].new()
+    @keys = Array[String].new()
+    @vals = Array[TomlNode].new()
+    @explicit_header = false
+    @dotted_defined = false
+    @inline_closed = false
+  end
+
+  def find_idx(key: String) -> I64
+    i: Usize = 0
+    while i < @keys.len
+      if @keys[i] == key
+        return i.to_i64
+      end
+      i += 1
+    end
+    -1
+  end
+
+  def get_child(key: String) -> TomlNode?
+    idx = self.find_idx(key)
+    if idx < 0
+      return nil
+    end
+    @vals[idx.to_usize]
+  end
+
+  def put_new(key: String, child: TomlNode) -> Bool
+    if self.find_idx(key) >= 0
+      return false
+    end
+    @keys.push(key)
+    @vals.push(child)
+    true
+  end
+
+  def to_value() -> TomlValue
+    if @kind == toml_node_scalar
+      return @scalar
+    elsif @kind == toml_node_arr or @kind == toml_node_aot
+      out = Array[TomlValue].new()
+      i: Usize = 0
+      while i < @items.len
+        out.push(@items[i].to_value())
+        i += 1
+      end
+      return TomlValue.tarr(out)
+    end
+    entries = Array[TomlEntry].new()
+    i: Usize = 0
+    while i < @keys.len
+      entries.push(TomlEntry.new(@keys[i], @vals[i].to_value()))
+      i += 1
+    end
+    TomlValue.ttable(entries)
+  end
+end
+
+@[nogc]
+def toml_is_bare_key_char(c: U8) -> Bool
+  (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_' or c == '-'
+end
+
+@[nogc]
+def toml_is_ws(c: U8) -> Bool
+  c == ' ' or c == '\t'
+end
+
+@[nogc]
+def toml_is_invalid_ctrl(c: U8) -> Bool
+  (c < 0x20 and c != '\t') or c == 0x7F
+end
+
+@[nogc]
+def toml_hex_val(c: U8) -> I32
+  if c >= '0' and c <= '9'
+    return (c - '0').to_i32
+  end
+  if c >= 'a' and c <= 'f'
+    return (c - 'a').to_i32 + 10
+  end
+  if c >= 'A' and c <= 'F'
+    return (c - 'A').to_i32 + 10
+  end
+  -1
+end
+
+def push_utf8_cp_toml(out: Array[U8], cp: U32) -> Result[Bool, String]
+  if (cp >= 0xD800 and cp <= 0xDFFF) or cp > 0x10FFFF
+    return Result[Bool, String].err("invalid Unicode scalar value in TOML string escape")
+  end
+  if cp <= 0x7F
+    out.push(cp.to_u8)
+  elsif cp <= 0x7FF
+    out.push((0xC0 | ((cp >> 6) & 0x1F)).to_u8)
+    out.push((0x80 | (cp & 0x3F)).to_u8)
+  elsif cp <= 0xFFFF
+    out.push((0xE0 | ((cp >> 12) & 0x0F)).to_u8)
+    out.push((0x80 | ((cp >> 6) & 0x3F)).to_u8)
+    out.push((0x80 | (cp & 0x3F)).to_u8)
+  else
+    out.push((0xF0 | ((cp >> 18) & 0x07)).to_u8)
+    out.push((0x80 | ((cp >> 12) & 0x3F)).to_u8)
+    out.push((0x80 | ((cp >> 6) & 0x3F)).to_u8)
+    out.push((0x80 | (cp & 0x3F)).to_u8)
+  end
+  Result[Bool, String].ok(true)
+end
+
+def parse_toml_int_digits(tok: String, start: Usize, base: U64) -> Result[U64, String]
+  if start >= tok.len
+    return Result[U64, String].err("missing digits in TOML integer '#{tok}'")
+  end
+  if tok[start] == '_' or tok[tok.len - 1] == '_'
+    return Result[U64, String].err("leading or trailing '_' in TOML integer '#{tok}'")
+  end
+  acc: U64 = 0
+  prev_under = false
+  i = start
+  while i < tok.len
+    c = tok[i]
+    if c == '_'
+      if prev_under
+        return Result[U64, String].err("consecutive '_' in TOML integer '#{tok}'")
+      end
+      prev_under = true
+      i += 1
+      next
+    end
+    prev_under = false
+    d = toml_hex_val(c)
+    if d < 0 or d.to_u64 >= base
+      return Result[U64, String].err("invalid digit in TOML integer '#{tok}'")
+    end
+    du = d.to_u64
+    if acc > (0xFFFFFFFFFFFFFFFF - du) / base
+      return Result[U64, String].err("TOML integer overflow in '#{tok}'")
+    end
+    acc = acc * base + du
+    i += 1
+  end
+  Result[U64, String].ok(acc)
+end
+
+def toml_pow10(n: I64) -> F64
+  pow10: F64 = 1.0
+  base10: F64 = 10.0
+  rem = n
+  while rem > 0
+    if (rem & 1) != 0
+      pow10 *= base10
+    end
+    rem = rem >> 1
+    if rem > 0
+      base10 *= base10
+    end
+  end
+  pow10
+end
+
+def parse_toml_number(tok: String) -> Result[TomlValue, String]
+  if tok == "true"
+    return Result[TomlValue, String].ok(TomlValue.tbool(true))
+  elsif tok == "false"
+    return Result[TomlValue, String].ok(TomlValue.tbool(false))
+  elsif tok == "inf" or tok == "+inf"
+    return Result[TomlValue, String].ok(TomlValue.tfloat(math.f64_pos_inf()))
+  elsif tok == "-inf"
+    return Result[TomlValue, String].ok(TomlValue.tfloat(-math.f64_pos_inf()))
+  elsif tok == "nan" or tok == "+nan" or tok == "-nan"
+    return Result[TomlValue, String].ok(TomlValue.tfloat(math.f64_nan()))
+  end
+
+  if tok.len >= 2 and tok[0] == '0'
+    p1 = tok[1]
+    if p1 == 'x' or p1 == 'o' or p1 == 'b'
+      base: U64 = 16
+      if p1 == 'o'
+        base = 8
+      elsif p1 == 'b'
+        base = 2
+      end
+      uv = parse_toml_int_digits(tok, 2, base)?
+      if uv > 0x7FFFFFFFFFFFFFFF
+        return Result[TomlValue, String].err("TOML integer out of signed I64 range: '#{tok}'")
+      end
+      return Result[TomlValue, String].ok(TomlValue.tint(uv.to_i64))
+    end
+  end
+
+  has_float_marker = false
+  fi: Usize = 0
+  while fi < tok.len
+    if tok[fi] == '.' or tok[fi] == 'e' or tok[fi] == 'E'
+      has_float_marker = true
+      break
+    end
+    fi += 1
+  end
+
+  if !has_float_marker
+    pos: Usize = 0
+    neg = false
+    if pos < tok.len and (tok[pos] == '+' or tok[pos] == '-')
+      neg = tok[pos] == '-'
+      pos += 1
+    end
+    if pos >= tok.len
+      return Result[TomlValue, String].err("invalid TOML token '#{tok}'")
+    end
+    if tok[pos] == '0' and pos + 1 < tok.len
+      return Result[TomlValue, String].err("leading zero in TOML integer '#{tok}'")
+    end
+    uv = parse_toml_int_digits(tok, pos, 10)?
+    if neg
+      if uv > 0x8000000000000000
+        return Result[TomlValue, String].err("TOML integer underflow: '#{tok}'")
+      end
+      if uv == 0x8000000000000000
+        return Result[TomlValue, String].ok(TomlValue.tint((0.to_u64 - uv).to_i64))
+      end
+      return Result[TomlValue, String].ok(TomlValue.tint(-(uv.to_i64)))
+    end
+    if uv > 0x7FFFFFFFFFFFFFFF
+      return Result[TomlValue, String].err("TOML integer overflow: '#{tok}'")
+    end
+    return Result[TomlValue, String].ok(TomlValue.tint(uv.to_i64))
+  end
+
+  # TOML float parsing
+  pos: Usize = 0
+  neg = false
+  if pos < tok.len and (tok[pos] == '+' or tok[pos] == '-')
+    neg = tok[pos] == '-'
+    pos += 1
+  end
+  if pos >= tok.len or tok[pos] < '0' or tok[pos] > '9'
+    return Result[TomlValue, String].err("invalid TOML float '#{tok}'")
+  end
+  int_start = pos
+  val: F64 = 0.0
+  int_extra_exp: I64 = 0
+  prev_under = false
+  int_digits: Usize = 0
+  while pos < tok.len and ((tok[pos] >= '0' and tok[pos] <= '9') or tok[pos] == '_')
+    c = tok[pos]
+    if c == '_'
+      if prev_under or int_digits == 0
+        return Result[TomlValue, String].err("invalid '_' in TOML float '#{tok}'")
+      end
+      prev_under = true
+    else
+      prev_under = false
+      if int_digits < 250
+        val = val * 10.0 + (c - '0').to_f64
+      elsif int_extra_exp < 100000
+        int_extra_exp += 1
+      end
+      int_digits += 1
+    end
+    pos += 1
+  end
+  if prev_under or int_digits == 0
+    return Result[TomlValue, String].err("invalid integer part in TOML float '#{tok}'")
+  end
+  if tok[int_start] == '0' and int_digits > 1
+    return Result[TomlValue, String].err("leading zero in TOML float '#{tok}'")
+  end
+
+  if pos < tok.len and tok[pos] == '.'
+    pos += 1
+    if pos >= tok.len or tok[pos] < '0' or tok[pos] > '9'
+      return Result[TomlValue, String].err("expected digit after '.' in TOML float '#{tok}'")
+    end
+    frac: F64 = 0.0
+    frac_pow: F64 = 1.0
+    prev_under_f = false
+    while pos < tok.len and ((tok[pos] >= '0' and tok[pos] <= '9') or tok[pos] == '_')
+      c = tok[pos]
+      if c == '_'
+        if prev_under_f
+          return Result[TomlValue, String].err("consecutive '_' in TOML float '#{tok}'")
+        end
+        prev_under_f = true
+      else
+        prev_under_f = false
+        if frac_pow < 100000000000000000000.0
+          frac = frac * 10.0 + (c - '0').to_f64
+          frac_pow *= 10.0
+        end
+      end
+      pos += 1
+    end
+    if prev_under_f
+      return Result[TomlValue, String].err("trailing '_' in TOML float '#{tok}'")
+    end
+    val += frac / frac_pow
+  end
+
+  exp_neg = false
+  exp: I64 = 0
+  if pos < tok.len and (tok[pos] == 'e' or tok[pos] == 'E')
+    pos += 1
+    if pos < tok.len and (tok[pos] == '+' or tok[pos] == '-')
+      exp_neg = tok[pos] == '-'
+      pos += 1
+    end
+    if pos >= tok.len or tok[pos] < '0' or tok[pos] > '9'
+      return Result[TomlValue, String].err("expected digit in TOML float exponent '#{tok}'")
+    end
+    prev_under_e = false
+    while pos < tok.len and ((tok[pos] >= '0' and tok[pos] <= '9') or tok[pos] == '_')
+      c = tok[pos]
+      if c == '_'
+        if prev_under_e
+          return Result[TomlValue, String].err("consecutive '_' in TOML float exponent '#{tok}'")
+        end
+        prev_under_e = true
+      else
+        prev_under_e = false
+        if exp < 100000
+          exp = exp * 10 + (c - '0').to_i64
+        end
+      end
+      pos += 1
+    end
+    if prev_under_e
+      return Result[TomlValue, String].err("trailing '_' in TOML float exponent '#{tok}'")
+    end
+  end
+
+  if pos != tok.len
+    return Result[TomlValue, String].err("invalid TOML float '#{tok}'")
+  end
+
+  signed_exp: I64 = exp
+  if exp_neg
+    signed_exp = -exp
+  end
+  signed_exp += int_extra_exp
+  eff_neg = false
+  eff_exp: I64 = signed_exp
+  if signed_exp < 0
+    eff_neg = true
+    eff_exp = -signed_exp
+  end
+  if eff_exp > 1000
+    eff_exp = 1000
+  end
+  if val != 0.0 and eff_exp > 0
+    if eff_neg
+      while eff_exp > 0 and val != 0.0
+        step = eff_exp
+        if step > 308
+          step = 308
+        end
+        val /= toml_pow10(step)
+        eff_exp -= step
+      end
+    else
+      while eff_exp > 0 and !math.is_inf_f64(val)
+        step = eff_exp
+        if step > 308
+          step = 308
+        end
+        val *= toml_pow10(step)
+        eff_exp -= step
+      end
+    end
+  end
+
+  if math.is_inf_f64(val) or math.is_nan_f64(val)
+    return Result[TomlValue, String].err("TOML float out of F64 range '#{tok}'")
+  end
+  if neg
+    val = -val
+  end
+  Result[TomlValue, String].ok(TomlValue.tfloat(val))
+end
+
+class TomlParser
+  src: String
+  pos: Usize
+  depth: I32
+
+  def initialize(@src: String)
+    @pos = 0
+    @depth = 0
+  end
+
+  def peek() -> U8
+    if @pos >= @src.len
+      return 0
+    end
+    @src[@pos]
+  end
+
+  def peek_at(off: Usize) -> U8
+    idx = @pos + off
+    if idx >= @src.len
+      return 0
+    end
+    @src[idx]
+  end
+
+  def skip_ws() -> Void
+    while @pos < @src.len and toml_is_ws(@src[@pos])
+      @pos += 1
+    end
+  end
+
+  def consume_newline() -> Result[Bool, String]
+    if @pos >= @src.len
+      return Result[Bool, String].ok(false)
+    end
+    c = @src[@pos]
+    if c == '\n'
+      @pos += 1
+      return Result[Bool, String].ok(true)
+    end
+    if c == '\r'
+      if @pos + 1 < @src.len and @src[@pos + 1] == '\n'
+        @pos += 2
+        return Result[Bool, String].ok(true)
+      end
+      return Result[Bool, String].err("bare '\\r' without '\\n' at offset #{@pos}")
+    end
+    Result[Bool, String].ok(false)
+  end
+
+  def skip_comment() -> Result[Bool, String]
+    if self.peek() != '#'
+      return Result[Bool, String].ok(true)
+    end
+    @pos += 1
+    while @pos < @src.len
+      c = @src[@pos]
+      if c == '\n' or c == '\r'
+        break
+      end
+      if toml_is_invalid_ctrl(c)
+        return Result[Bool, String].err("invalid control character in TOML comment at offset #{@pos}")
+      end
+      @pos += 1
+    end
+    Result[Bool, String].ok(true)
+  end
+
+  def skip_ws_comment_newlines() -> Result[Bool, String]
+    while @pos < @src.len
+      self.skip_ws()
+      if self.peek() == '#'
+        _ = self.skip_comment()?
+      end
+      nl = self.consume_newline()?
+      if !nl
+        break
+      end
+    end
+    Result[Bool, String].ok(true)
+  end
+
+  def expect_line_end() -> Result[Bool, String]
+    self.skip_ws()
+    if self.peek() == '#'
+      _ = self.skip_comment()?
+    end
+    if @pos >= @src.len
+      return Result[Bool, String].ok(true)
+    end
+    nl = self.consume_newline()?
+    if !nl
+      return Result[Bool, String].err("unexpected trailing token at offset #{@pos}")
+    end
+    Result[Bool, String].ok(true)
+  end
+
+  def parse_escape_into(out: Array[U8], allow_line_ending_ws: Bool) -> Result[Bool, String]
+    if @pos >= @src.len
+      return Result[Bool, String].err("unterminated escape sequence at offset #{@pos}")
+    end
+    esc = @src[@pos]
+    @pos += 1
+    if esc == '"'
+      out.push('"')
+    elsif esc == '\\'
+      out.push('\\')
+    elsif esc == 'b'
+      out.push(8)
+    elsif esc == 'f'
+      out.push(12)
+    elsif esc == 'n'
+      out.push('\n')
+    elsif esc == 'r'
+      out.push('\r')
+    elsif esc == 't'
+      out.push('\t')
+    elsif esc == 'u' or esc == 'U'
+      digits: Usize = 4
+      if esc == 'U'
+        digits = 8
+      end
+      if @pos + digits > @src.len
+        return Result[Bool, String].err("truncated \\#{esc} escape at offset #{@pos}")
+      end
+      cp: U32 = 0
+      k: Usize = 0
+      while k < digits
+        hv = toml_hex_val(@src[@pos + k])
+        if hv < 0
+          return Result[Bool, String].err("invalid hex digit in \\#{esc} escape")
+        end
+        cp = (cp << 4) | hv.to_u32
+        k += 1
+      end
+      @pos += digits
+      _ = push_utf8_cp_toml(out, cp)?
+    elsif allow_line_ending_ws and (esc == ' ' or esc == '\t' or esc == '\n' or esc == '\r')
+      if esc == '\r'
+        if @pos >= @src.len or @src[@pos] != '\n'
+          return Result[Bool, String].err("bare '\\r' in line-ending backslash escape")
+        end
+        @pos += 1
+      elsif esc == ' ' or esc == '\t'
+        self.skip_ws()
+        nl = self.consume_newline()?
+        if !nl
+          return Result[Bool, String].err("invalid character after line-ending backslash at offset #{@pos}")
+        end
+      end
+      while @pos < @src.len
+        self.skip_ws()
+        nl = self.consume_newline()?
+        if !nl
+          break
+        end
+      end
+    else
+      return Result[Bool, String].err("invalid escape '\\#{esc}' in TOML string")
+    end
+    Result[Bool, String].ok(true)
+  end
+
+  def parse_basic_string_single() -> Result[String, String]
+    if self.peek() != '"'
+      return Result[String, String].err("expected '\"' at offset #{@pos}")
+    end
+    @pos += 1
+    out = Array[U8].new()
+    while @pos < @src.len
+      c = @src[@pos]
+      @pos += 1
+      if c == '"'
+        return Result[String, String].ok(out.as_slice.to_string)
+      end
+      if c == '\\'
+        _ = self.parse_escape_into(out, false)?
+      elsif c == '\n' or c == '\r' or toml_is_invalid_ctrl(c)
+        return Result[String, String].err("invalid character in TOML basic string at offset #{@pos - 1}")
+      else
+        out.push(c)
+      end
+    end
+    Result[String, String].err("unterminated TOML basic string")
+  end
+
+  def parse_basic_string_multi() -> Result[String, String]
+    @pos += 3
+    _ = self.consume_newline()?
+    out = Array[U8].new()
+    while @pos < @src.len
+      c = @src[@pos]
+      if c == '"'
+        qcount: Usize = 0
+        while @pos < @src.len and @src[@pos] == '"' and qcount < 6
+          @pos += 1
+          qcount += 1
+        end
+        if qcount >= 6
+          return Result[String, String].err("too many consecutive quotes in multiline TOML string")
+        end
+        if qcount >= 3
+          extra = qcount - 3
+          ei: Usize = 0
+          while ei < extra
+            out.push('"')
+            ei += 1
+          end
+          return Result[String, String].ok(out.as_slice.to_string)
+        end
+        qi: Usize = 0
+        while qi < qcount
+          out.push('"')
+          qi += 1
+        end
+        next
+      end
+      if c == '\\'
+        @pos += 1
+        _ = self.parse_escape_into(out, true)?
+      elsif c == '\r'
+        nl = self.consume_newline()?
+        if !nl
+          return Result[String, String].err("bare '\\r' in multiline TOML string")
+        end
+        out.push('\n')
+      elsif c == '\n'
+        @pos += 1
+        out.push('\n')
+      elsif toml_is_invalid_ctrl(c)
+        return Result[String, String].err("invalid control character in multiline TOML string")
+      else
+        @pos += 1
+        out.push(c)
+      end
+    end
+    Result[String, String].err("unterminated multiline TOML basic string")
+  end
+
+  def parse_literal_string_single() -> Result[String, String]
+    if self.peek() != 39
+      return Result[String, String].err("expected '\'' at offset #{@pos}")
+    end
+    @pos += 1
+    out = Array[U8].new()
+    while @pos < @src.len
+      c = @src[@pos]
+      @pos += 1
+      if c == 39
+        return Result[String, String].ok(out.as_slice.to_string)
+      end
+      if c == '\n' or c == '\r' or toml_is_invalid_ctrl(c)
+        return Result[String, String].err("invalid character in TOML literal string at offset #{@pos - 1}")
+      end
+      out.push(c)
+    end
+    Result[String, String].err("unterminated TOML literal string")
+  end
+
+  def parse_literal_string_multi() -> Result[String, String]
+    @pos += 3
+    _ = self.consume_newline()?
+    out = Array[U8].new()
+    while @pos < @src.len
+      c = @src[@pos]
+      if c == 39
+        qcount: Usize = 0
+        while @pos < @src.len and @src[@pos] == 39 and qcount < 6
+          @pos += 1
+          qcount += 1
+        end
+        if qcount >= 6
+          return Result[String, String].err("too many consecutive quotes in multiline TOML literal string")
+        end
+        if qcount >= 3
+          extra = qcount - 3
+          ei: Usize = 0
+          while ei < extra
+            out.push(39)
+            ei += 1
+          end
+          return Result[String, String].ok(out.as_slice.to_string)
+        end
+        qi: Usize = 0
+        while qi < qcount
+          out.push(39)
+          qi += 1
+        end
+        next
+      end
+      if c == '\r'
+        nl = self.consume_newline()?
+        if !nl
+          return Result[String, String].err("bare '\\r' in multiline TOML literal string")
+        end
+        out.push('\n')
+      elsif c == '\n'
+        @pos += 1
+        out.push('\n')
+      elsif toml_is_invalid_ctrl(c)
+        return Result[String, String].err("invalid control character in multiline TOML literal string")
+      else
+        @pos += 1
+        out.push(c)
+      end
+    end
+    Result[String, String].err("unterminated multiline TOML literal string")
+  end
+
+  def parse_simple_key() -> Result[String, String]
+    c = self.peek()
+    if c == '"'
+      if self.peek_at(1) == '"' and self.peek_at(2) == '"'
+        return Result[String, String].err("multiline string cannot be used as TOML key")
+      end
+      return self.parse_basic_string_single()
+    end
+    if c == 39
+      if self.peek_at(1) == 39 and self.peek_at(2) == 39
+        return Result[String, String].err("multiline literal string cannot be used as TOML key")
+      end
+      return self.parse_literal_string_single()
+    end
+    start = @pos
+    while @pos < @src.len and toml_is_bare_key_char(@src[@pos])
+      @pos += 1
+    end
+    if @pos == start
+      return Result[String, String].err("expected TOML key at offset #{@pos}")
+    end
+    Result[String, String].ok(@src.slice(start, @pos).to_string)
+  end
+
+  def parse_key_path() -> Result[Array[String], String]
+    parts = Array[String].new()
+    while true
+      self.skip_ws()
+      k = self.parse_simple_key()?
+      parts.push(k)
+      self.skip_ws()
+      if self.peek() == '.'
+        @pos += 1
+        next
+      end
+      break
+    end
+    Result[Array[String], String].ok(parts)
+  end
+
+  def insert_dotted_kv(tbl: TomlNode, path: Array[String], val: TomlNode) -> Result[Bool, String]
+    cur = tbl
+    i: Usize = 0
+    while i + 1 < path.len
+      seg = path[i]
+      existing = cur.get_child(seg)
+      if existing == nil
+        sub = TomlNode.new(toml_node_table)
+        sub.dotted_defined = true
+        _ = cur.put_new(seg, sub)
+        cur = sub
+      elsif existing != nil
+        if existing.kind != toml_node_table
+          return Result[Bool, String].err("key '#{seg}' is not a table")
+        end
+        if existing.inline_closed or existing.explicit_header
+          return Result[Bool, String].err("cannot add key to closed or explicitly defined table '#{seg}'")
+        end
+        existing.dotted_defined = true
+        cur = existing
+      end
+      i += 1
+    end
+    leaf = path[path.len - 1]
+    if !cur.put_new(leaf, val)
+      return Result[Bool, String].err("duplicate TOML key '#{leaf}'")
+    end
+    Result[Bool, String].ok(true)
+  end
+
+  def parse_value() -> Result[TomlNode, String]
+    if @depth >= 256
+      return Result[TomlNode, String].err("TOML nesting depth exceeded maximum (256)")
+    end
+    self.skip_ws()
+    if @pos >= @src.len
+      return Result[TomlNode, String].err("unexpected end of TOML input while parsing value")
+    end
+    c = self.peek()
+    if c == '"'
+      s = ""
+      if self.peek_at(1) == '"' and self.peek_at(2) == '"'
+        s = self.parse_basic_string_multi()?
+      else
+        s = self.parse_basic_string_single()?
+      end
+      n = TomlNode.new(toml_node_scalar)
+      n.scalar = TomlValue.tstr(s)
+      return Result[TomlNode, String].ok(n)
+    end
+    if c == 39
+      s = ""
+      if self.peek_at(1) == 39 and self.peek_at(2) == 39
+        s = self.parse_literal_string_multi()?
+      else
+        s = self.parse_literal_string_single()?
+      end
+      n = TomlNode.new(toml_node_scalar)
+      n.scalar = TomlValue.tstr(s)
+      return Result[TomlNode, String].ok(n)
+    end
+    if c == '['
+      @pos += 1
+      @depth += 1
+      arr = TomlNode.new(toml_node_arr)
+      _ = self.skip_ws_comment_newlines()?
+      if self.peek() == ']'
+        @pos += 1
+        @depth -= 1
+        return Result[TomlNode, String].ok(arr)
+      end
+      while true
+        _ = self.skip_ws_comment_newlines()?
+        if self.peek() == ']'
+          @pos += 1
+          @depth -= 1
+          return Result[TomlNode, String].ok(arr)
+        end
+        item = self.parse_value()?
+        arr.items.push(item)
+        _ = self.skip_ws_comment_newlines()?
+        if self.peek() == ','
+          @pos += 1
+          _ = self.skip_ws_comment_newlines()?
+          if self.peek() == ']'
+            @pos += 1
+            @depth -= 1
+            return Result[TomlNode, String].ok(arr)
+          end
+        elsif self.peek() == ']'
+          @pos += 1
+          @depth -= 1
+          return Result[TomlNode, String].ok(arr)
+        else
+          @depth -= 1
+          return Result[TomlNode, String].err("expected ',' or ']' in TOML array at offset #{@pos}")
+        end
+      end
+    end
+    if c == 123
+      @pos += 1
+      @depth += 1
+      tbl = TomlNode.new(toml_node_table)
+      tbl.inline_closed = true
+      self.skip_ws()
+      if self.peek() == 125
+        @pos += 1
+        @depth -= 1
+        return Result[TomlNode, String].ok(tbl)
+      end
+      while true
+        self.skip_ws()
+        kpath = self.parse_key_path()?
+        self.skip_ws()
+        if self.peek() != '='
+          @depth -= 1
+          return Result[TomlNode, String].err("expected '=' in inline TOML table at offset #{@pos}")
+        end
+        @pos += 1
+        v = self.parse_value()?
+        _ = self.insert_dotted_kv(tbl, kpath, v)?
+        self.skip_ws()
+        if self.peek() == ','
+          @pos += 1
+          self.skip_ws()
+          if self.peek() == 125
+            @depth -= 1
+            return Result[TomlNode, String].err("trailing comma not allowed in inline TOML table at offset #{@pos}")
+          end
+        elsif self.peek() == 125
+          @pos += 1
+          @depth -= 1
+          return Result[TomlNode, String].ok(tbl)
+        else
+          @depth -= 1
+          return Result[TomlNode, String].err("expected ',' or '}' in inline TOML table at offset #{@pos}")
+        end
+      end
+    end
+
+    start = @pos
+    while @pos < @src.len
+      ch = @src[@pos]
+      if toml_is_ws(ch) or ch == '#' or ch == ',' or ch == ']' or ch == 125 or ch == '\n' or ch == '\r'
+        break
+      end
+      @pos += 1
+    end
+    if @pos == start
+      return Result[TomlNode, String].err("unexpected character in TOML value at offset #{@pos}")
+    end
+    tok = @src.slice(start, @pos).to_string
+    val = parse_toml_number(tok)?
+    n = TomlNode.new(toml_node_scalar)
+    n.scalar = val
+    Result[TomlNode, String].ok(n)
+  end
+
+  def navigate_header_parent(root: TomlNode, path: Array[String]) -> Result[TomlNode, String]
+    cur = root
+    i: Usize = 0
+    while i + 1 < path.len
+      seg = path[i]
+      existing = cur.get_child(seg)
+      if existing == nil
+        sub = TomlNode.new(toml_node_table)
+        _ = cur.put_new(seg, sub)
+        cur = sub
+      elsif existing != nil
+        if existing.kind == toml_node_table
+          if existing.inline_closed
+            return Result[TomlNode, String].err("cannot extend inline table '#{seg}'")
+          end
+          cur = existing
+        elsif existing.kind == toml_node_aot
+          if existing.items.len == 0
+            return Result[TomlNode, String].err("empty array of tables '#{seg}'")
+          end
+          cur = existing.items[existing.items.len - 1]
+        else
+          return Result[TomlNode, String].err("key '#{seg}' is not a table")
+        end
+      end
+      i += 1
+    end
+    Result[TomlNode, String].ok(cur)
+  end
+
+  def open_std_table(root: TomlNode, path: Array[String]) -> Result[TomlNode, String]
+    parent = self.navigate_header_parent(root, path)?
+    leaf = path[path.len - 1]
+    existing = parent.get_child(leaf)
+    if existing == nil
+      tbl = TomlNode.new(toml_node_table)
+      tbl.explicit_header = true
+      _ = parent.put_new(leaf, tbl)
+      return Result[TomlNode, String].ok(tbl)
+    end
+    if existing != nil
+      if existing.kind != toml_node_table
+        return Result[TomlNode, String].err("cannot redefine non-table '#{leaf}' as [table]")
+      end
+      if existing.explicit_header or existing.dotted_defined or existing.inline_closed
+        return Result[TomlNode, String].err("duplicate or sealed TOML table '[#{leaf}]'")
+      end
+      existing.explicit_header = true
+      return Result[TomlNode, String].ok(existing)
+    end
+    Result[TomlNode, String].err("unreachable")
+  end
+
+  def open_aot_table(root: TomlNode, path: Array[String]) -> Result[TomlNode, String]
+    parent = self.navigate_header_parent(root, path)?
+    leaf = path[path.len - 1]
+    existing = parent.get_child(leaf)
+    if existing == nil
+      aot = TomlNode.new(toml_node_aot)
+      elem = TomlNode.new(toml_node_table)
+      elem.explicit_header = true
+      aot.items.push(elem)
+      _ = parent.put_new(leaf, aot)
+      return Result[TomlNode, String].ok(elem)
+    end
+    if existing != nil
+      if existing.kind != toml_node_aot
+        return Result[TomlNode, String].err("cannot append [[#{leaf}]] to non-array-of-tables")
+      end
+      elem = TomlNode.new(toml_node_table)
+      elem.explicit_header = true
+      existing.items.push(elem)
+      return Result[TomlNode, String].ok(elem)
+    end
+    Result[TomlNode, String].err("unreachable")
+  end
+
+  def parse_document() -> Result[TomlValue, String]
+    root = TomlNode.new(toml_node_table)
+    cur = root
+    while @pos < @src.len
+      _ = self.skip_ws_comment_newlines()?
+      if @pos >= @src.len
+        break
+      end
+      if self.peek() == '['
+        @pos += 1
+        is_aot = false
+        if self.peek() == '['
+          is_aot = true
+          @pos += 1
+        end
+        kpath = self.parse_key_path()?
+        self.skip_ws()
+        if self.peek() != ']'
+          return Result[TomlValue, String].err("expected ']' in TOML table header at offset #{@pos}")
+        end
+        @pos += 1
+        if is_aot
+          if self.peek() != ']'
+            return Result[TomlValue, String].err("expected ']]' in TOML array-of-tables header at offset #{@pos}")
+          end
+          @pos += 1
+        end
+        _ = self.expect_line_end()?
+        if is_aot
+          cur = self.open_aot_table(root, kpath)?
+        else
+          cur = self.open_std_table(root, kpath)?
+        end
+        next
+      end
+      kpath = self.parse_key_path()?
+      self.skip_ws()
+      if self.peek() != '='
+        return Result[TomlValue, String].err("expected '=' after TOML key at offset #{@pos}")
+      end
+      @pos += 1
+      val = self.parse_value()?
+      _ = self.expect_line_end()?
+      _ = self.insert_dotted_kv(cur, kpath, val)?
+    end
+    Result[TomlValue, String].ok(root.to_value())
+  end
+end
+
+def parse(src: String) -> Result[TomlValue, String]
+  p = TomlParser.new(src)
+  p.parse_document()
+end
+
+def push_str_bytes_toml(out: Array[U8], s: String) -> Void
+  i: Usize = 0
+  while i < s.len
+    out.push(s[i])
+    i += 1
+  end
+end
+
+@[nogc]
+def toml_hex_lower(n: U8) -> U8
+  if n < 10
+    return '0' + n
+  end
+  'a' + (n - 10)
+end
+
+def escape_toml_str_into(s: String, out: Array[U8]) -> Void
+  out.push('"')
+  i: Usize = 0
+  while i < s.len
+    c = s[i]
+    if c == '"'
+      out.push('\\')
+      out.push('"')
+    elsif c == '\\'
+      out.push('\\')
+      out.push('\\')
+    elsif c == 8
+      out.push('\\')
+      out.push('b')
+    elsif c == 12
+      out.push('\\')
+      out.push('f')
+    elsif c == '\n'
+      out.push('\\')
+      out.push('n')
+    elsif c == '\r'
+      out.push('\\')
+      out.push('r')
+    elsif c == '\t'
+      out.push('\\')
+      out.push('t')
+    elsif c < 32 or c == 127
+      out.push('\\')
+      out.push('u')
+      out.push('0')
+      out.push('0')
+      out.push(toml_hex_lower((c >> 4) & 0x0F))
+      out.push(toml_hex_lower(c & 0x0F))
+    else
+      out.push(c)
+    end
+    i += 1
+  end
+  out.push('"')
+end
+
+def format_toml_key(k: String) -> String
+  if k.len == 0
+    return "\"\""
+  end
+  bare = true
+  i: Usize = 0
+  while i < k.len
+    if !toml_is_bare_key_char(k[i])
+      bare = false
+      break
+    end
+    i += 1
+  end
+  if bare
+    return k
+  end
+  out = Array[U8].new()
+  escape_toml_str_into(k, out)
+  out.as_slice.to_string
+end
+
+def format_toml_float(f: F64) -> String
+  if math.is_nan_f64(f)
+    return "nan"
+  end
+  if math.is_inf_f64(f)
+    if f < 0.0
+      return "-inf"
+    end
+    return "inf"
+  end
+  s = "#{f}"
+  has_dot_or_exp = false
+  i: Usize = 0
+  while i < s.len
+    if s[i] == '.' or s[i] == 'e' or s[i] == 'E'
+      has_dot_or_exp = true
+      break
+    end
+    i += 1
+  end
+  if !has_dot_or_exp
+    return "#{s}.0"
+  end
+  s
+end
+
+def is_aot_value(v: TomlValue) -> Bool
+  xs = as_arr(v)
+  if xs == nil or xs.len == 0
+    return false
+  end
+  i: Usize = 0
+  while i < xs.len
+    if as_table(xs[i]) == nil
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def stringify_inline_into(v: TomlValue, out: Array[U8], depth: I32) -> Void
+  if depth > 256
+    push_str_bytes_toml(out, "{}")
+    return
+  end
+  match v
+  when .tnull
+    push_str_bytes_toml(out, "\"\"")
+  when .tbool(b)
+    if b
+      push_str_bytes_toml(out, "true")
+    else
+      push_str_bytes_toml(out, "false")
+    end
+  when .tint(n)
+    push_str_bytes_toml(out, "#{n}")
+  when .tfloat(f)
+    push_str_bytes_toml(out, format_toml_float(f))
+  when .tstr(s)
+    escape_toml_str_into(s, out)
+  when .tarr(xs)
+    out.push('[')
+    i: Usize = 0
+    while i < xs.len
+      if i > 0
+        push_str_bytes_toml(out, ", ")
+      end
+      stringify_inline_into(xs[i], out, depth + 1)
+      i += 1
+    end
+    out.push(']')
+  when .ttable(es)
+    out.push(123)
+    first = true
+    i: Usize = 0
+    while i < es.len
+      match es[i].val
+      when .tnull
+        i += 1
+        next
+      else
+        if first
+          out.push(' ')
+          first = false
+        else
+          push_str_bytes_toml(out, ", ")
+        end
+        push_str_bytes_toml(out, format_toml_key(es[i].key))
+        push_str_bytes_toml(out, " = ")
+        stringify_inline_into(es[i].val, out, depth + 1)
+      end
+      i += 1
+    end
+    if !first
+      out.push(' ')
+    end
+    out.push(125)
+  end
+end
+
+def stringify_table_section(entries: Array[TomlEntry], prefix: String, out: Array[U8], depth: I32) -> Void
+  if depth > 256
+    return
+  end
+  # Emit scalar and regular-array keys first so they belong to the current table
+  i: Usize = 0
+  while i < entries.len
+    e = entries[i]
+    is_sec = as_table(e.val) != nil or is_aot_value(e.val)
+    if !is_sec
+      match e.val
+      when .tnull
+        i += 1
+        next
+      else
+        push_str_bytes_toml(out, format_toml_key(e.key))
+        push_str_bytes_toml(out, " = ")
+        stringify_inline_into(e.val, out, depth + 1)
+        out.push('\n')
+      end
+    end
+    i += 1
+  end
+
+  # Emit nested [subtables] and [[arrays.of.tables]]
+  i = 0
+  while i < entries.len
+    e = entries[i]
+    kfmt = format_toml_key(e.key)
+    full_path = kfmt
+    if prefix.len > 0
+      full_path = "#{prefix}.#{kfmt}"
+    end
+    sub = as_table(e.val)
+    if sub != nil
+      has_direct = false
+      si: Usize = 0
+      while si < sub.len
+        sv = sub[si].val
+        if as_table(sv) == nil and !is_aot_value(sv)
+          match sv
+          when .tnull
+            si += 1
+            next
+          else
+            has_direct = true
+            break
+          end
+        end
+        si += 1
+      end
+      if has_direct or sub.len == 0
+        if out.len > 0
+          out.push('\n')
+        end
+        out.push('[')
+        push_str_bytes_toml(out, full_path)
+        out.push(']')
+        out.push('\n')
+      end
+      stringify_table_section(sub, full_path, out, depth + 1)
+    elsif is_aot_value(e.val)
+      xs = as_arr(e.val)
+      if xs != nil
+        ai: Usize = 0
+        while ai < xs.len
+          elem_tbl = as_table(xs[ai])
+          if elem_tbl != nil
+            if out.len > 0
+              out.push('\n')
+            end
+            push_str_bytes_toml(out, "[[")
+            push_str_bytes_toml(out, full_path)
+            push_str_bytes_toml(out, "]]\n")
+            stringify_table_section(elem_tbl, full_path, out, depth + 1)
+          end
+          ai += 1
+        end
+      end
+    end
+    i += 1
+  end
+end
+
+def stringify(v: TomlValue) -> String
+  out = Array[U8].new()
+  tbl = as_table(v)
+  if tbl != nil
+    stringify_table_section(tbl, "", out, 0)
+    return out.as_slice.to_string
+  end
+  stringify_inline_into(v, out, 0)
+  out.as_slice.to_string
+end

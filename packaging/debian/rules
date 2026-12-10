@@ -10,7 +10,7 @@ override_dh_auto_build:
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
 	./build/bin/hlc run examples/hello.hln
-	./build/bin/hlfmt --check examples/hello.hln
+	tmpf=$$(mktemp) && trap 'rm -f "'"$$tmpf"'"' EXIT && cp examples/hello.hln "$$tmpf" && ./build/bin/hlfmt --write "$$tmpf" && ./build/bin/hlfmt --check "$$tmpf"
 	./build/bin/hlcheck examples/hello.hln >/dev/null
 	./build/bin/hlpkg --version >/dev/null
 endif

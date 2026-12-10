@@ -4,7 +4,7 @@
 set -eu
 
 MODE="both"
-VERSION="0.3.4"
+VERSION="0.4.0"
 SERIES="noble"
 PPA_REV="1"
 OUT_DIR="dist-deb"
@@ -12,7 +12,7 @@ SIGN_KEY=""
 USE_WORKTREE=0
 ORIG_OVERRIDE=""
 NO_ORIG=0
-MAINTAINER_NAME="${DEBFULLNAME:-Buntos}"
+MAINTAINER_NAME="${DEBFULLNAME:-Buntatoes}"
 MAINTAINER_EMAIL="${DEBEMAIL:-}"
 
 while [ "$#" -gt 0 ]; do
@@ -43,7 +43,7 @@ Usage: ./scripts/build-deb.sh [options]
 
 Options:
   --mode <source|binary|both>  Package artifacts to build (default: both)
-  --version <ver>              Upstream version (default: 0.3.4)
+  --version <ver>              Upstream version (default: 0.4.0)
   --series <codename>          Ubuntu target series (default: noble)
   --ppa-rev <n>                PPA upload revision number (default: 1)
   --out <dir>                  Output directory (default: dist-deb)
@@ -51,7 +51,7 @@ Options:
   --worktree                   Archive tracked working-tree files instead of git HEAD (for local testing)
   --orig <path>                Reuse an existing .orig.tar.gz (for multi-series PPA uploads)
   --no-orig                    Omit .orig.tar.gz from _source.changes (-sd, when already in PPA)
-  --maintainer-name <name>     Maintainer display name (default: $DEBFULLNAME or Buntos)
+  --maintainer-name <name>     Maintainer display name (default: $DEBFULLNAME or Buntatoes)
   --maintainer-email <email>   Maintainer email (default: $DEBEMAIL; required for signed/PPA uploads)
 EOF
       exit 0
@@ -86,6 +86,10 @@ mkdir -p "$OUT_DIR"
 
 echo "=== 1. Preparing upstream orig tarball (${ORIG_TAR}) ==="
 if [ -n "$ORIG_OVERRIDE" ]; then
+  case "$ORIG_OVERRIDE" in
+    /*) ;;
+    *) ORIG_OVERRIDE="$(CDPATH= cd -- "$(dirname -- "$ORIG_OVERRIDE")" && pwd)/$(basename -- "$ORIG_OVERRIDE")" ;;
+  esac
   if [ "$ORIG_OVERRIDE" != "$ORIG_TAR" ]; then
     cp "$ORIG_OVERRIDE" "$ORIG_TAR"
   fi
@@ -131,12 +135,17 @@ if [ "$NO_ORIG" -eq 1 ]; then
   SRC_ORIG_FLAG="-sd"
 fi
 
+PRECLEAN_FLAG=""
+if [ "$MODE" = "source" ] && ! command -v dh >/dev/null 2>&1; then
+  PRECLEAN_FLAG="-nc"
+fi
+
 echo "=== 3. Running dpkg-buildpackage (mode=${MODE}, version=${DEB_VER}) ==="
 cd "$STAGE_DIR"
 case "$MODE" in
   source)
     # shellcheck disable=SC2086
-    dpkg-buildpackage -S $SRC_ORIG_FLAG -d $SIGN_FLAGS
+    dpkg-buildpackage -S $SRC_ORIG_FLAG $PRECLEAN_FLAG -d $SIGN_FLAGS
     ;;
   binary)
     # shellcheck disable=SC2086

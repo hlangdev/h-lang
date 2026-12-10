@@ -42,6 +42,36 @@ def nogc_embed_len() -> Usize
   raw.len
 end
 
+@[nogc]
+def nogc_fs_helpers_check(nul_str: String) -> Bool
+  if fs.fs_has_nul("clean_path")
+    return false
+  end
+  if fs.seek_set() != 0 or fs.seek_cur() != 1 or fs.seek_end() != 2
+    return false
+  end
+  if not fs.str_less_fs("a", "b")
+    return false
+  end
+  fs.fs_has_nul(nul_str)
+end
+
+def make_nul_path(prefix: String, suffix: String) -> String
+  arr = Array[U8].new()
+  i: Usize = 0
+  while i < prefix.len
+    arr.push(prefix[i])
+    i += 1
+  end
+  arr.push(0)
+  j: Usize = 0
+  while j < suffix.len
+    arr.push(suffix[j])
+    j += 1
+  end
+  arr.as_slice.to_string
+end
+
 def test_heap_slice_and_u64_literals() -> Void
   test.assert_eq(nogc_heap_slice_sum(256).to_i64, 32640, "Heap.alloc_slice zero-init + nogc sum")
 
@@ -221,6 +251,31 @@ def test_chunked_file_and_fs_extras() -> Void
   when .err(e)
     test.fail("open lines_copy: #{e}")
   end
+
+  # NUL-byte path rejection across fs APIs (must not truncate to prefix path)
+  nul_target = make_nul_path(fpath2, "extra")
+  test.assert(nogc_fs_helpers_check(nul_target), "nogc fs_has_nul, str_less_fs, and seek constants check")
+  nul_new = make_nul_path(path.join(deep, "nul_dst"), "extra")
+  nul_dir = make_nul_path(deep, "sub")
+  test.assert(result.is_err(fs.open_read(nul_target)), "open_read rejects NUL path")
+  test.assert(result.is_err(fs.open_write(nul_target)), "open_write rejects NUL path")
+  test.assert(result.is_err(fs.open_rw(nul_target)), "open_rw rejects NUL path")
+  test.assert(result.is_err(fs.open_create(nul_target)), "open_create rejects NUL path")
+  test.assert(result.is_err(fs.open_append(nul_target)), "open_append rejects NUL path")
+  test.assert(result.is_err(fs.open_flags(nul_target, 1, 420)), "open_flags rejects NUL path")
+  test.assert(result.is_err(fs.read_bytes(nul_target)), "read_bytes rejects NUL path")
+  test.assert(!fs.write_bytes(nul_target, raw_lines.slice(0, raw_lines.len)), "write_bytes rejects NUL path")
+  test.assert(!fs.rename(nul_target, nul_new), "rename rejects NUL old_path")
+  test.assert(!fs.rename(fpath2, nul_new), "rename rejects NUL new_path")
+  test.assert(!fs.chmod(nul_target, 420), "chmod rejects NUL path")
+  test.assert(!fs.symlink(nul_target, path.join(base, "bad_sym")), "symlink rejects NUL target")
+  test.assert(!fs.symlink(fpath2, nul_new), "symlink rejects NUL link_path")
+  test.assert(result.is_err(fs.readlink(nul_target)), "readlink rejects NUL path")
+  test.assert(result.is_err(fs.realpath(nul_target)), "realpath rejects NUL path")
+  test.assert(!fs.rmdir(nul_dir), "rmdir rejects NUL path")
+  test.assert(!fs.mkdir_all(make_nul_path(path.join(base, "never_created"), "tail")), "mkdir_all rejects NUL path")
+  test.assert(fs.exists(fpath2), "NUL path rejections left target file untouched")
+  test.assert(!fs.exists(path.join(base, "never_created")), "mkdir_all with NUL did not create prefix dir")
 
   test.assert(fs.remove_all(base), "fs.remove_all cleans nested tree")
   test.assert(!fs.exists(base), "base removed")

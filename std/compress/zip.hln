@@ -12,6 +12,7 @@ const zip_sig_cd: U32 = 0x02014B50
 const zip_sig_eocd: U32 = 0x06054B50
 const zip_sig_z64_loc: U32 = 0x07064B50
 const zip_sig_z64_eocd: U32 = 0x06064B50
+const zip_default_max_bytes: Usize = 268435456
 
 class ZipEntry
   name: String
@@ -23,14 +24,14 @@ class ZipEntry
   is_dir: Bool
 
   def initialize(
-    @name: String,
-    @method: U16,
-    @crc32: U32,
-    @comp_size: U64,
-    @uncomp_size: U64,
-    @local_offset: U64,
-    @is_dir: Bool
-  )
+      @name: String,
+      @method: U16,
+      @crc32: U32,
+      @comp_size: U64,
+      @uncomp_size: U64,
+      @local_offset: U64,
+      @is_dir: Bool
+    )
   end
 end
 
@@ -64,14 +65,14 @@ class ZipEntryReader
   fl: FlateReader?
 
   def initialize(
-    @file: File,
-    @method: U16,
-    @want_crc: U32,
-    @want_size: U64,
-    @store_off: I64,
-    @store_rem: U64,
-    @fl: FlateReader?
-  )
+      @file: File,
+      @method: U16,
+      @want_crc: U32,
+      @want_size: U64,
+      @store_off: I64,
+      @store_rem: U64,
+      @fl: FlateReader?
+    )
     @crc = Crc32.new()
     @read_total = 0
     @verified = false
@@ -232,7 +233,10 @@ class ZipArchive
     nil
   end
 
-  def read_entry_bytes(entry: ZipEntry) -> Result[Array[U8], String]
+  def read_entry_bytes(entry: ZipEntry, max_bytes: Usize = zip_default_max_bytes) -> Result[Array[U8], String]
+    if entry.uncomp_size > max_bytes.to_u64
+      return Result[Array[U8], String].err("decompressed output exceeds limit")
+    end
     er = self.open_entry(entry)?
     defer er.close()
     out = Array[U8].new()
@@ -243,6 +247,9 @@ class ZipArchive
       if got_n == 0
         break
       end
+      if got_n > max_bytes or out.len > max_bytes - got_n
+        return Result[Array[U8], String].err("decompressed output exceeds limit")
+      end
       k: Usize = 0
       while k < got_n
         out.push(buf[k])
@@ -251,17 +258,21 @@ class ZipArchive
     end
     Result[Array[U8], String].ok(out)
   end
+
+  def read_entry_bytes_max(entry: ZipEntry, max_bytes: Usize) -> Result[Array[U8], String]
+    self.read_entry_bytes(entry, max_bytes)
+  end
 end
 
 def parse_zip64_extra(
-  extra: Slice[U8],
-  need_uncomp: Bool,
-  need_comp: Bool,
-  need_off: Bool,
-  uncomp_in: U64,
-  comp_in: U64,
-  off_in: U64
-) -> StaticArray[U64, 3]
+    extra: Slice[U8],
+    need_uncomp: Bool,
+    need_comp: Bool,
+    need_off: Bool,
+    uncomp_in: U64,
+    comp_in: U64,
+    off_in: U64
+  ) -> StaticArray[U64, 3]
   out = StaticArray[U64, 3].zero()
   out[0] = uncomp_in
   out[1] = comp_in
@@ -403,6 +414,12 @@ def open_file(path: String) -> Result[ZipArchive, String]
   if file_size < 0 or cd_off > file_size.to_u64 or cd_size > file_size.to_u64 - cd_off
     file.close()
     return Result[ZipArchive, String].err("zip central directory extends past EOF")
+  end
+  z_u: Usize = 0
+  max_usize_u64 = (~z_u).to_u64
+  if cd_size > max_usize_u64
+    file.close()
+    return Result[ZipArchive, String].err("zip central directory exceeds address space")
   end
 
   cd_buf = Heap.alloc_slice[U8](cd_size.to_usize)

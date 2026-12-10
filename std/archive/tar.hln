@@ -421,7 +421,13 @@ def extract_tar(raw: Slice[U8], dest_dir: String, strip_top_dir: Bool = true) ->
   Result[Usize, String].ok(written_files)
 end
 
-def extract_tar_gz(gz_bytes: Slice[U8], dest_dir: String, strip_top_dir: Bool = true) -> Result[Usize, String]
-  tar_bytes = gzip.decompress(gz_bytes)?
+const tar_default_max_bytes: Usize = 268435456
+
+def extract_tar_gz(gz_bytes: Slice[U8], dest_dir: String, strip_top_dir: Bool = true, max_bytes: Usize = tar_default_max_bytes) -> Result[Usize, String]
+  tar_bytes = gzip.decompress(gz_bytes, max_bytes)?
   extract_tar(tar_bytes.as_slice, dest_dir, strip_top_dir)
+end
+
+def extract_tar_gz_max(gz_bytes: Slice[U8], dest_dir: String, strip_top_dir: Bool, max_bytes: Usize) -> Result[Usize, String]
+  extract_tar_gz(gz_bytes, dest_dir, strip_top_dir, max_bytes)
 end

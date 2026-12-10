@@ -3,7 +3,6 @@ extern "C" def floor(x: F64) -> F64 = "floor"
 extern "C" def ceil(x: F64) -> F64 = "ceil"
 extern "C" def sin(x: F64) -> F64 = "sin"
 extern "C" def cos(x: F64) -> F64 = "cos"
-extern "C" def pow_f64(base: F64, exp: F64) -> F64 = "pow"
 
 @[nogc]
 def abs_i64(x: I64) -> I64
@@ -124,4 +123,808 @@ def lcm(a: I64, b: I64) -> I64
     return 0
   end
   abs_i64((a / g) * b)
+end
+
+const pi: F64 = 3.14159265358979323846
+const tau: F64 = 6.28318530717958647692
+const half_pi: F64 = 1.57079632679489661923
+const euler: F64 = 2.71828182845904523536
+const ln2: F64 = 0.69314718055994530942
+const ln10: F64 = 2.30258509299404568402
+const sqrt2: F64 = 1.41421356237309504880
+
+@[nogc]
+def f64_pos_inf() -> F64
+  bitcast[F64](0x7FF0000000000000.to_u64)
+end
+
+@[nogc]
+def f64_nan() -> F64
+  bitcast[F64](0x7FF8000000000000.to_u64)
+end
+
+@[nogc]
+def is_nan_f64(x: F64) -> Bool
+  u = bitcast[U64](x)
+  (u & 0x7FF0000000000000.to_u64) == 0x7FF0000000000000.to_u64 and (u & 0x000FFFFFFFFFFFFF.to_u64) != 0
+end
+
+@[nogc]
+def is_inf_f64(x: F64) -> Bool
+  u = bitcast[U64](x)
+  (u & 0x7FFFFFFFFFFFFFFF.to_u64) == 0x7FF0000000000000.to_u64
+end
+
+@[nogc]
+def is_finite_f64(x: F64) -> Bool
+  (bitcast[U64](x) & 0x7FF0000000000000.to_u64) != 0x7FF0000000000000.to_u64
+end
+
+@[nogc]
+def is_nan_f32(x: F32) -> Bool
+  u = bitcast[U32](x)
+  (u & 0x7F800000.to_u32) == 0x7F800000.to_u32 and (u & 0x007FFFFF.to_u32) != 0
+end
+
+@[nogc]
+def is_inf_f32(x: F32) -> Bool
+  (bitcast[U32](x) & 0x7FFFFFFF.to_u32) == 0x7F800000.to_u32
+end
+
+@[nogc]
+def is_finite_f32(x: F32) -> Bool
+  (bitcast[U32](x) & 0x7F800000.to_u32) != 0x7F800000.to_u32
+end
+
+@[nogc]
+def abs_f32(x: F32) -> F32
+  x.fabs()
+end
+
+@[nogc]
+def min_f32(a: F32, b: F32) -> F32
+  a.min(b)
+end
+
+@[nogc]
+def max_f32(a: F32, b: F32) -> F32
+  a.max(b)
+end
+
+@[nogc]
+def clamp_f32(x: F32, lo: F32, hi: F32) -> F32
+  x.max(lo).min(hi)
+end
+
+@[nogc]
+def sqrt_f64(x: F64) -> F64
+  x.sqrt()
+end
+
+@[nogc]
+def sqrt_f32(x: F32) -> F32
+  x.sqrt()
+end
+
+@[nogc]
+def floor_f64(x: F64) -> F64
+  x.floor()
+end
+
+@[nogc]
+def floor_f32(x: F32) -> F32
+  x.floor()
+end
+
+@[nogc]
+def ceil_f64(x: F64) -> F64
+  x.ceil()
+end
+
+@[nogc]
+def ceil_f32(x: F32) -> F32
+  x.ceil()
+end
+
+@[nogc]
+def round_f64(x: F64) -> F64
+  x.round()
+end
+
+@[nogc]
+def round_f32(x: F32) -> F32
+  x.round()
+end
+
+@[nogc]
+def trunc_f64(x: F64) -> F64
+  x.trunc()
+end
+
+@[nogc]
+def trunc_f32(x: F32) -> F32
+  x.trunc()
+end
+
+@[nogc]
+def lerp_f64(a: F64, b: F64, t: F64) -> F64
+  a + (b - a) * t
+end
+
+@[nogc]
+def lerp_f32(a: F32, b: F32, t: F32) -> F32
+  a + (b - a) * t
+end
+
+@[nogc]
+def smoothstep_f64(edge0: F64, edge1: F64, x: F64) -> F64
+  if edge1 == edge0
+    if x < edge0
+      return 0.0
+    end
+    return 1.0
+  end
+  t = clamp_f64((x - edge0) / (edge1 - edge0), 0.0, 1.0)
+  t * t * (3.0 - 2.0 * t)
+end
+
+@[nogc]
+def smoothstep_f32(edge0: F32, edge1: F32, x: F32) -> F32
+  if edge1 == edge0
+    if x < edge0
+      return 0.0.to_f32
+    end
+    return 1.0.to_f32
+  end
+  t = clamp_f32((x - edge0) / (edge1 - edge0), 0.0.to_f32, 1.0.to_f32)
+  t * t * (3.0.to_f32 - 2.0.to_f32 * t)
+end
+
+@[nogc]
+def deg_to_rad(deg: F64) -> F64
+  deg * 0.01745329251994329577
+end
+
+@[nogc]
+def rad_to_deg(rad: F64) -> F64
+  rad * 57.29577951308232087680
+end
+
+@[nogc]
+def deg_to_rad_f32(deg: F32) -> F32
+  deg * 0.01745329251994329577.to_f32
+end
+
+@[nogc]
+def rad_to_deg_f32(rad: F32) -> F32
+  rad * 57.29577951308232087680.to_f32
+end
+
+@[nogc]
+def fmod_f64(x: F64, y: F64) -> F64
+  if not is_finite_f64(x) or is_nan_f64(y) or y == 0.0
+    return f64_nan()
+  end
+  if is_inf_f64(y)
+    return x
+  end
+  ux_raw = bitcast[U64](x)
+  uy_raw = bitcast[U64](y)
+  sx = ux_raw & 0x8000000000000000.to_u64
+  ux = ux_raw & 0x7FFFFFFFFFFFFFFF.to_u64
+  uy = uy_raw & 0x7FFFFFFFFFFFFFFF.to_u64
+  if ux < uy
+    return x
+  end
+  if ux == uy
+    return bitcast[F64](sx)
+  end
+
+  ex = (ux >> 52).to_i64
+  ix: U64 = 0
+  if ex == 0
+    sh = ux.clz() - 11
+    ix = ux << sh
+    ex = 1 - sh.to_i64
+  else
+    ix = (ux & 0x000FFFFFFFFFFFFF.to_u64) | 0x0010000000000000.to_u64
+  end
+
+  ey = (uy >> 52).to_i64
+  iy: U64 = 0
+  if ey == 0
+    sh = uy.clz() - 11
+    iy = uy << sh
+    ey = 1 - sh.to_i64
+  else
+    iy = (uy & 0x000FFFFFFFFFFFFF.to_u64) | 0x0010000000000000.to_u64
+  end
+
+  while ex > ey
+    if ix >= iy
+      ix -= iy
+      if ix == 0
+        return bitcast[F64](sx)
+      end
+    end
+    ix = ix << 1
+    ex -= 1
+  end
+  if ix >= iy
+    ix -= iy
+    if ix == 0
+      return bitcast[F64](sx)
+    end
+  end
+
+  lz = ix.clz().to_i64 - 11
+  if lz > 0
+    ix = ix << lz.to_u64
+    ey -= lz
+  end
+
+  if ey > 0
+    return bitcast[F64](sx | (ey.to_u64 << 52) | (ix & 0x000FFFFFFFFFFFFF.to_u64))
+  end
+  rshift = 1 - ey
+  if rshift >= 64
+    return bitcast[F64](sx)
+  end
+  bitcast[F64](sx | (ix >> rshift.to_u64))
+end
+
+@[nogc]
+def fmod_f32(x: F32, y: F32) -> F32
+  fmod_f64(x.to_f64, y.to_f64).to_f32
+end
+
+@[nogc]
+def kernel_sin_f64(x: F64) -> F64
+  z = x * x
+  s1 = 0.0 - bitcast[F64](0x3FC5555555555555.to_u64) # -1/3!
+  s2 = bitcast[F64](0x3F81111111111111.to_u64)       # +1/5!
+  s3 = 0.0 - bitcast[F64](0x3F2A01A01A01A01A.to_u64) # -1/7!
+  s4 = bitcast[F64](0x3EC71DE3A556C734.to_u64)       # +1/9!
+  s5 = 0.0 - bitcast[F64](0x3E5AE64567F544E4.to_u64) # -1/11!
+  s6 = bitcast[F64](0x3DE6124613A86D09.to_u64)       # +1/13!
+  s7 = 0.0 - bitcast[F64](0x3D6AE7F3E733B81F.to_u64) # -1/15!
+  s8 = bitcast[F64](0x3CE952C77030AD4A.to_u64)       # +1/17!
+  v = s1 + z * (s2 + z * (s3 + z * (s4 + z * (s5 + z * (s6 + z * (s7 + z * s8))))))
+  x + x * z * v
+end
+
+@[nogc]
+def kernel_cos_f64(x: F64) -> F64
+  z = x * x
+  c2 = bitcast[F64](0x3FA5555555555555.to_u64)       # +1/4!
+  c3 = 0.0 - bitcast[F64](0x3F56C16C16C16C17.to_u64) # -1/6!
+  c4 = bitcast[F64](0x3EFA01A01A01A01A.to_u64)       # +1/8!
+  c5 = 0.0 - bitcast[F64](0x3E927E4FB7789F5C.to_u64) # -1/10!
+  c6 = bitcast[F64](0x3E21EED8EFF8D898.to_u64)       # +1/12!
+  c7 = 0.0 - bitcast[F64](0x3DA93974A8C07C9D.to_u64) # -1/14!
+  c8 = bitcast[F64](0x3D2AE7F3E733B81F.to_u64)       # +1/16!
+  r = c2 + z * (c3 + z * (c4 + z * (c5 + z * (c6 + z * (c7 + z * c8)))))
+  1.0 - 0.5 * z + z * z * r
+end
+
+# 1344 bits of 2/pi so trigonometry survives IEEE floats pretending to be infinite angles.
+const two_over_pi_tbl: StaticArray[U32, 42] = [
+  0xA2F9836E, 0x4E441529, 0xFC2757D1, 0xF534DDC0, 0xDB629599, 0x3C439041,
+  0xFE5163AB, 0xDEBBC561, 0xB7246E3A, 0x424DD2E0, 0x06492EEA, 0x09D1921C,
+  0xFE1DEB1C, 0xB129A73E, 0xE88235F5, 0x2EBB4484, 0xE99C7026, 0xB45F7E41,
+  0x3991D639, 0x835339F4, 0x9C845F8B, 0xBDF9283B, 0x1FF897FF, 0xDE05980F,
+  0xEF2F118B, 0x5A0A6D1F, 0x6D367ECF, 0x27CB09B7, 0x4F463F66, 0x9E5FEA2D,
+  0x7527BAC7, 0xEBE5F17B, 0x3D0739F7, 0x8A5292EA, 0x6BFB5FB1, 0x1F8D5D08,
+  0x56033046, 0xFC7B6BAB, 0xF0CFBC20, 0x9AF4361D, 0xA9E39161, 0x5EE61B08
+]
+
+@[nogc]
+def reduce_pio2_f64(x_in: F64, out_r: Ptr[F64]) -> I64
+  if not is_finite_f64(x_in)
+    out_r.* = f64_nan()
+    return 0
+  end
+  ax = x_in.fabs()
+  if ax <= 1048576.0
+    inv_pio2 = 0.63661977236758138243
+    n = (x_in * inv_pio2).round()
+    pio2_1 = 1.57079632673412561417
+    pio2_2 = bitcast[F64](0x3DD0B4611A600000.to_u64)
+    pio2_3 = bitcast[F64](0x3BA3198A2E000000.to_u64)
+    r = ((x_in - n * pio2_1) - n * pio2_2) - n * pio2_3
+    out_r.* = r
+    return n.to_i64 & 3
+  end
+
+  ux = bitcast[U64](ax)
+  exp_biased = (ux >> 52).to_i64
+  mant = (ux & 0x000FFFFFFFFFFFFF.to_u64) | 0x0010000000000000.to_u64
+  e = exp_biased - 1023 - 52
+  s: I64 = -1
+  sh: U64 = 0
+  if e >= 0
+    s = e / 32
+    sh = (e % 32).to_u64
+  else
+    sh = (e + 32).to_u64
+  end
+
+  lo32 = mant & 0xFFFFFFFF.to_u64
+  hi21 = mant >> 32
+  t0 = lo32 << sh
+  t1 = (hi21 << sh) + (t0 >> 32)
+  w = StaticArray[U64, 3].zero()
+  w[0] = t0 & 0xFFFFFFFF.to_u64
+  w[1] = t1 & 0xFFFFFFFF.to_u64
+  w[2] = t1 >> 32
+
+  out = StaticArray[U32, 7].zero()
+  carry: U64 = 0
+  p: I64 = 6
+  while p >= 0
+    lo = carry & 0xFFFFFFFF.to_u64
+    hi = carry >> 32
+    k: I64 = 0
+    while k < 3
+      j = s + k + p - 1
+      if j >= 0 and j < 42
+        prod = w[k.to_usize] * two_over_pi_tbl[j.to_usize].to_u64
+        lo += prod & 0xFFFFFFFF.to_u64
+        hi += prod >> 32
+      end
+      k += 1
+    end
+    out[p.to_usize] = (lo & 0xFFFFFFFF.to_u64).to_u32
+    carry = hi + (lo >> 32)
+    p -= 1
+  end
+
+  q = (out[0] & 3).to_i64
+  mag = StaticArray[U32, 6].zero()
+  mi_cp: Usize = 0
+  while mi_cp < 6
+    mag[mi_cp] = out[mi_cp + 1]
+    mi_cp += 1
+  end
+
+  sign_r: I64 = 1
+  if mag[0] >= 0x80000000.to_u32
+    q = (q + 1) & 3
+    sign_r = -1
+    c: U64 = 1
+    mi: I64 = 5
+    while mi >= 0
+      v = (~mag[mi.to_usize]).to_u64 + c
+      mag[mi.to_usize] = (v & 0xFFFFFFFF.to_u64).to_u32
+      c = v >> 32
+      mi -= 1
+    end
+  end
+
+  nz: I64 = -1
+  ni: Usize = 0
+  while ni < 6
+    if mag[ni] != 0
+      nz = ni.to_i64
+      break
+    end
+    ni += 1
+  end
+
+  r = 0.0
+  if nz >= 0
+    nzu = nz.to_usize
+    wa = mag[nzu].to_u64
+    wb: U64 = 0
+    if nzu + 1 < 6
+      wb = mag[nzu + 1].to_u64
+    end
+    wc: U64 = 0
+    if nzu + 2 < 6
+      wc = mag[nzu + 2].to_u64
+    end
+    wd: U64 = 0
+    if nzu + 3 < 6
+      wd = mag[nzu + 3].to_u64
+    end
+    lz = mag[nzu].clz().to_u64
+    top64: U64 = 0
+    bot32: U64 = 0
+    if lz == 0
+      top64 = (wa << 32) | wb
+      bot32 = wc
+    else
+      top64 = (wa << (32 + lz)) | (wb << lz) | (wc >> (32 - lz))
+      bot32 = ((wc << lz) | (wd >> (32 - lz))) & 0xFFFFFFFF.to_u64
+    end
+    exp_f = -32 * (nz + 1) + 31 - lz.to_i64
+    m_hi = top64 >> 11
+    rem_lo = ((top64 & 0x7FF) << 32) | bot32
+    fh = bitcast[F64](((1023 + exp_f).to_u64 << 52) | (m_hi & 0x000FFFFFFFFFFFFF.to_u64))
+    scale_lo = bitcast[F64]((1023 + exp_f - 95).to_u64 << 52)
+    fl = rem_lo.to_f64 * scale_lo
+    pio2_hi = bitcast[F64](0x3FF921FB54442D18.to_u64)
+    pio2_lo = bitcast[F64](0x3C91A62633145C07.to_u64)
+    r = fh * pio2_hi + (fh * pio2_lo + fl * pio2_hi)
+    if sign_r < 0
+      r = 0.0 - r
+    end
+  end
+
+  if x_in < 0.0
+    q = (4 - q) & 3
+    r = 0.0 - r
+  end
+  out_r.* = r
+  q
+end
+
+@[nogc]
+def sin_f64(x: F64) -> F64
+  if not is_finite_f64(x)
+    return f64_nan()
+  end
+  if x == 0.0
+    return x
+  end
+  r = 0.0
+  q = reduce_pio2_f64(x, &r)
+  if q == 0
+    return kernel_sin_f64(r)
+  elsif q == 1
+    return kernel_cos_f64(r)
+  elsif q == 2
+    return 0.0 - kernel_sin_f64(r)
+  end
+  0.0 - kernel_cos_f64(r)
+end
+
+@[nogc]
+def cos_f64(x: F64) -> F64
+  if not is_finite_f64(x)
+    return f64_nan()
+  end
+  r = 0.0
+  q = reduce_pio2_f64(x, &r)
+  if q == 0
+    return kernel_cos_f64(r)
+  elsif q == 1
+    return 0.0 - kernel_sin_f64(r)
+  elsif q == 2
+    return 0.0 - kernel_cos_f64(r)
+  end
+  kernel_sin_f64(r)
+end
+
+@[nogc]
+def tan_f64(x: F64) -> F64
+  if not is_finite_f64(x)
+    return f64_nan()
+  end
+  if x == 0.0
+    return x
+  end
+  r = 0.0
+  q = reduce_pio2_f64(x, &r)
+  s = kernel_sin_f64(r)
+  c = kernel_cos_f64(r)
+  if (q & 1) == 0
+    return s / c
+  end
+  (0.0 - c) / s
+end
+
+@[nogc]
+def atan_small_f64(z: F64) -> F64
+  z2 = z * z
+  # Alternating power series up to z^23 on |z| <= tan(pi/12) < 0.268 (< 1 ULP)
+  t11 = 1.0 / 23.0
+  t10 = (1.0 / 21.0) - z2 * t11
+  t9 = (1.0 / 19.0) - z2 * t10
+  t8 = (1.0 / 17.0) - z2 * t9
+  t7 = (1.0 / 15.0) - z2 * t8
+  t6 = (1.0 / 13.0) - z2 * t7
+  t5 = (1.0 / 11.0) - z2 * t6
+  t4 = (1.0 / 9.0) - z2 * t5
+  t3 = (1.0 / 7.0) - z2 * t4
+  t2 = (1.0 / 5.0) - z2 * t3
+  t1 = (1.0 / 3.0) - z2 * t2
+  z - z * z2 * t1
+end
+
+@[nogc]
+def atan_f64(x: F64) -> F64
+  if is_nan_f64(x)
+    return x
+  end
+  neg = x < 0.0
+  ax = x.fabs()
+  if is_inf_f64(ax)
+    res = half_pi
+    if neg
+      return 0.0 - res
+    end
+    return res
+  end
+  if ax == 0.0
+    return x
+  end
+
+  recip = false
+  if ax > 1.0
+    recip = true
+    ax = 1.0 / ax
+  end
+
+  val = 0.0
+  tan_pi12 = 0.26794919243112270647
+  if ax > tan_pi12
+    sqrt3 = 1.73205080756887729353
+    pi_6 = 0.52359877559829887308
+    z = (ax * sqrt3 - 1.0) / (ax + sqrt3)
+    val = pi_6 + atan_small_f64(z)
+  else
+    val = atan_small_f64(ax)
+  end
+
+  if recip
+    val = half_pi - val
+  end
+  if neg
+    return 0.0 - val
+  end
+  val
+end
+
+@[nogc]
+def atan2_f64(y: F64, x: F64) -> F64
+  if is_nan_f64(x) or is_nan_f64(y)
+    return f64_nan()
+  end
+  sign_y_neg = (bitcast[U64](y) >> 63) != 0
+  sign_x_neg = (bitcast[U64](x) >> 63) != 0
+  if is_inf_f64(y)
+    if is_inf_f64(x)
+      q = pi * 0.25
+      if sign_x_neg
+        q = pi * 0.75
+      end
+      if sign_y_neg
+        return 0.0 - q
+      end
+      return q
+    end
+    if sign_y_neg
+      return 0.0 - half_pi
+    end
+    return half_pi
+  end
+  if is_inf_f64(x)
+    if sign_x_neg
+      if sign_y_neg
+        return 0.0 - pi
+      end
+      return pi
+    end
+    if sign_y_neg
+      return -0.0
+    end
+    return 0.0
+  end
+  if x == 0.0
+    if y > 0.0
+      return half_pi
+    elsif y < 0.0
+      return 0.0 - half_pi
+    end
+    if sign_x_neg
+      if sign_y_neg
+        return 0.0 - pi
+      end
+      return pi
+    end
+    return y
+  end
+  a = atan_f64(y / x)
+  if x < 0.0
+    if y >= 0.0
+      return a + pi
+    end
+    return a - pi
+  end
+  a
+end
+
+@[nogc]
+def asin_f64(x: F64) -> F64
+  if is_nan_f64(x)
+    return x
+  end
+  ax = x.fabs()
+  if ax > 1.0
+    return f64_nan()
+  end
+  if ax == 0.0
+    return x
+  end
+  atan2_f64(x, ((1.0 - ax) * (1.0 + ax)).sqrt())
+end
+
+@[nogc]
+def acos_f64(x: F64) -> F64
+  if is_nan_f64(x) or x.fabs() > 1.0
+    return f64_nan()
+  end
+  2.0 * atan2_f64((0.5 * (1.0 - x)).max(0.0).sqrt(), (0.5 * (1.0 + x)).max(0.0).sqrt())
+end
+
+@[nogc]
+def exp_f64(x: F64) -> F64
+  if is_nan_f64(x)
+    return x
+  end
+  if x > 709.782712893384
+    return f64_pos_inf()
+  end
+  if x < -745.1332191019412
+    return 0.0
+  end
+  inv_ln2 = 1.44269504088896340736
+  k = (x * inv_ln2).round().to_i64
+  kf = k.to_f64
+  ln2_hi = bitcast[F64](0x3FE62E42FEE00000.to_u64)
+  ln2_lo = bitcast[F64](0x3DEA39EF35793C76.to_u64)
+  r = (x - kf * ln2_hi) - kf * ln2_lo
+  # Degree-12 Taylor polynomial on |r| <= 0.3466 (< 1 ULP)
+  p = 1.0 + r * (1.0 / 12.0)
+  p = 1.0 + r * (1.0 / 11.0) * p
+  p = 1.0 + r * (1.0 / 10.0) * p
+  p = 1.0 + r * (1.0 / 9.0) * p
+  p = 1.0 + r * (1.0 / 8.0) * p
+  p = 1.0 + r * (1.0 / 7.0) * p
+  p = 1.0 + r * (1.0 / 6.0) * p
+  p = 1.0 + r * (1.0 / 5.0) * p
+  p = 1.0 + r * (1.0 / 4.0) * p
+  p = 1.0 + r * (1.0 / 3.0) * p
+  p = 1.0 + r * 0.5 * p
+  er = 1.0 + r * p
+
+  if k >= 1024 or k <= -1022
+    k1 = k / 2
+    k2 = k - k1
+    s1 = bitcast[F64]((k1 + 1023).to_u64 << 52)
+    s2 = bitcast[F64]((k2 + 1023).to_u64 << 52)
+    return (er * s1) * s2
+  end
+  scale = bitcast[F64]((k + 1023).to_u64 << 52)
+  er * scale
+end
+
+@[nogc]
+def ln_f64(x: F64) -> F64
+  if is_nan_f64(x) or x < 0.0
+    return f64_nan()
+  end
+  if x == 0.0
+    return 0.0 - f64_pos_inf()
+  end
+  if is_inf_f64(x)
+    return x
+  end
+
+  k: I64 = 0
+  v = x
+  if (bitcast[U64](v) >> 52) == 0
+    v = v * 18014398509481984.0
+    k -= 54
+  end
+  bits = bitcast[U64](v)
+  k += ((bits >> 52) & 0x7FF).to_i64 - 1023
+  m = bitcast[F64]((bits & 0x000FFFFFFFFFFFFF.to_u64) | 0x3FF0000000000000.to_u64)
+  if m > sqrt2
+    m = m * 0.5
+    k += 1
+  end
+
+  u = (m - 1.0) / (m + 1.0)
+  u2 = u * u
+  # Series 2*u*(1 + u^2/3 + ... + u^18/19) on |u| <= 0.1716 (< 1 ULP)
+  acc = 1.0 / 19.0
+  acc = (1.0 / 17.0) + u2 * acc
+  acc = (1.0 / 15.0) + u2 * acc
+  acc = (1.0 / 13.0) + u2 * acc
+  acc = (1.0 / 11.0) + u2 * acc
+  acc = (1.0 / 9.0) + u2 * acc
+  acc = (1.0 / 7.0) + u2 * acc
+  acc = (1.0 / 5.0) + u2 * acc
+  acc = (1.0 / 3.0) + u2 * acc
+  acc = 1.0 + u2 * acc
+  ln_m = 2.0 * u * acc
+
+  kf = k.to_f64
+  ln2_hi = bitcast[F64](0x3FE62E42FEE00000.to_u64)
+  ln2_lo = bitcast[F64](0x3DEA39EF35793C76.to_u64)
+  kf * ln2_hi + (ln_m + kf * ln2_lo)
+end
+
+@[nogc]
+def pow_f64(base: F64, exp: F64) -> F64
+  if exp == 0.0
+    return 1.0
+  end
+  if is_nan_f64(base) or is_nan_f64(exp)
+    return f64_nan()
+  end
+  if base == 1.0
+    return 1.0
+  end
+  if base == 0.0
+    if exp > 0.0
+      return 0.0
+    end
+    return f64_pos_inf()
+  end
+  if base < 0.0
+    t = exp.trunc()
+    if t != exp
+      return f64_nan()
+    end
+    res = exp_f64(exp * ln_f64(0.0 - base))
+    # Negate only for odd integer exponent (large doubles are always even)
+    if t.fabs() < 9007199254740992.0 and (t.to_i64 & 1) != 0
+      return 0.0 - res
+    end
+    return res
+  end
+  exp_f64(exp * ln_f64(base))
+end
+
+@[nogc]
+def sin_f32(x: F32) -> F32
+  sin_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def cos_f32(x: F32) -> F32
+  cos_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def tan_f32(x: F32) -> F32
+  tan_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def atan_f32(x: F32) -> F32
+  atan_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def atan2_f32(y: F32, x: F32) -> F32
+  atan2_f64(y.to_f64, x.to_f64).to_f32
+end
+
+@[nogc]
+def asin_f32(x: F32) -> F32
+  asin_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def acos_f32(x: F32) -> F32
+  acos_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def exp_f32(x: F32) -> F32
+  exp_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def ln_f32(x: F32) -> F32
+  ln_f64(x.to_f64).to_f32
+end
+
+@[nogc]
+def pow_f32(base: F32, exp: F32) -> F32
+  pow_f64(base.to_f64, exp.to_f64).to_f32
 end

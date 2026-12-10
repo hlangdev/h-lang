@@ -146,6 +146,14 @@ def test_flate_dynamic_and_lz77_roundtrip() -> Void
   when .err(e)
     test.fail("flate round-trip decompress failed: #{e}")
   end
+  test.assert(result.is_ok(flate.decompress_slice(comp.as_slice, src.len)), "flate exact max_bytes succeeds")
+  match flate.decompress_slice(comp.as_slice, src.len - 1)
+  when .ok(_)
+    test.fail("flate decompress_slice must reject output exceeding max_bytes")
+  when .err(e)
+    test.assert_eq_str(e, "decompressed output exceeds limit", "flate max_bytes error")
+  end
+  test.assert(result.is_err(flate.decompress_slice_max(comp.as_slice, 100)), "flate decompress_slice_max rejects bomb")
 end
 
 def test_gzip_bzip2_and_zip_archives() -> Void
@@ -164,6 +172,15 @@ def test_gzip_bzip2_and_zip_archives() -> Void
   when .err(e)
     test.fail("gzip multi-member failed: #{e}")
   end
+  test.assert(result.is_ok(gzip.decompress(gz_bytes.as_slice, want_gz.len)), "gzip exact max_bytes succeeds")
+  match gzip.decompress_slice(gz_bytes.as_slice, want_gz.len - 1)
+  when .ok(_)
+    test.fail("gzip decompress_slice must reject output exceeding max_bytes")
+  when .err(e)
+    test.assert_eq_str(e, "decompressed output exceeds limit", "gzip max_bytes error")
+  end
+  test.assert(result.is_err(gzip.decompress_slice_max(gz_bytes.as_slice, 20)), "gzip decompress_slice_max rejects small cap")
+  test.assert(result.is_err(gzip.decompress_max(gz_bytes.as_slice, 20)), "gzip decompress_max rejects small cap")
   gz_bytes[gz_bytes.len - 5] = gz_bytes[gz_bytes.len - 5] ^ 0xFF
   test.assert(result.is_err(gzip.decompress_slice(gz_bytes.as_slice)), "gzip rejects corrupted CRC32")
 
@@ -172,9 +189,17 @@ def test_gzip_bzip2_and_zip_archives() -> Void
   match bzip2.decompress_slice(concat_bz.as_slice)
   when .ok(dec)
     test.assert_eq_str(dec.as_slice.to_string, "First bzip2 stream.Second bzip2 stream!", "bzip2 concatenated streams")
+    test.assert(result.is_ok(bzip2.decompress_slice(concat_bz.as_slice, dec.len)), "bzip2 exact max_bytes succeeds")
+    match bzip2.decompress_slice(concat_bz.as_slice, dec.len - 1)
+    when .ok(_)
+      test.fail("bzip2 decompress_slice must reject output exceeding max_bytes")
+    when .err(e)
+      test.assert_eq_str(e, "decompressed output exceeds limit", "bzip2 max_bytes error")
+    end
   when .err(e)
     test.fail("bzip2 concat failed: #{e}")
   end
+  test.assert(result.is_err(bzip2.decompress_slice_max(concat_bz.as_slice, 10)), "bzip2 decompress_slice_max rejects small cap")
   concat_bz[10] = concat_bz[10] ^ 0x01
   test.assert(result.is_err(bzip2.decompress_slice(concat_bz.as_slice)), "bzip2 rejects corrupted block CRC")
 
@@ -214,6 +239,14 @@ def test_gzip_bzip2_and_zip_archives() -> Void
           c += 1
         end
         test.assert_eq_str(ib.as_slice.to_string, want_iso, "zip deflate entry payload")
+        test.assert(result.is_ok(za.read_entry_bytes(e_iso, want_iso.len)), "zip exact max_bytes succeeds")
+        match za.read_entry_bytes(e_iso, want_iso.len - 1)
+        when .ok(_)
+          test.fail("zip read_entry_bytes must reject entry exceeding max_bytes")
+        when .err(e)
+          test.assert_eq_str(e, "decompressed output exceeds limit", "zip max_bytes error")
+        end
+        test.assert(result.is_err(za.read_entry_bytes_max(e_iso, 100)), "zip read_entry_bytes_max rejects small cap")
       when .err(e)
         test.fail("zip read_entry_bytes deflate failed: #{e}")
       end

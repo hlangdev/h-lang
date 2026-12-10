@@ -1,0 +1,404 @@
+import "std/test" as t
+import "std/cpu" as cpu
+import "std/math" as math
+import "std/unicode" as uni
+
+@[nogc]
+def test_nogc_cpu_and_unicode_calls() -> Bool
+  info = cpu.probe()
+  w = cpu.simd_width()
+  if info.logical_cores == 0 or w != info.simd_bytes
+    return false
+  end
+  if not uni.is_valid_utf8("H язык 🚀")
+    return false
+  end
+  if not uni.equal_fold("Straße", "STRASSE")
+    return false
+  end
+  if uni.to_upper_cp(0x00E9) != 0x00C9
+    return false
+  end
+  if (uni.digit_value(0x0667) ?? -1) != 7
+    return false
+  end
+  true
+end
+
+def test_cpu_live_probe() -> Void
+  cores = cpu.logical_count()
+  t.assert(cores >= 1, "logical_count >= 1")
+
+  info = cpu.probe()
+  t.assert(info.logical_cores >= 1, "CpuInfo.logical_cores >= 1")
+  t.assert_eq_u64(cpu.simd_width().to_u64, info.simd_bytes.to_u64, "simd_width matches probe")
+  t.assert_eq_str(cpu.arch(), Target.arch, "cpu.arch matches Target.arch")
+  t.assert_eq_str(cpu.os(), Target.os, "cpu.os matches Target.os")
+  t.assert_eq_u64(cpu.ptr_bits().to_u64, Target.ptr_bits.to_u64, "cpu.ptr_bits matches Target.ptr_bits")
+
+  if Target.arch == "x86_64"
+    t.assert(cpu.has_cpuid(), "x86_64 always supports cpuid")
+    t.assert(info.max_cpuid_leaf >= 1, "x86 max_cpuid_leaf >= 1")
+    t.assert(info.sse and info.sse2 and cpu.has_sse2(), "x86_64 mandates SSE/SSE2")
+    t.assert(info.simd_bytes >= 16, "x86_64 simd_bytes >= 16")
+    vid = cpu.vendor_id(info)
+    t.assert_eq_u64(vid.len.to_u64, 12, "x86 vendor_id is 12 bytes")
+
+    buf: StaticArray[U8, 16] = StaticArray[U8, 16].zero()
+    n = cpu.vendor_cstr(info, &buf[0], 16)
+    t.assert_eq_u64(n.to_u64, 12, "vendor_cstr wrote 12 bytes")
+    t.assert_eq_u64(buf[12].to_u64, 0, "vendor_cstr NUL-terminated")
+    t.assert_eq_str(String.from_bytes(&buf[0], n), vid, "vendor_cstr matches vendor_id")
+
+    c1 = cpu.rdtsc()
+    cpu.pause()
+    c2 = cpu.rdtsc()
+    t.assert(c2 >= c1 and c1 > 0, "x86_64 rdtsc monotonic")
+  elsif Target.arch == "aarch64"
+    t.assert(info.neon and cpu.has_neon(), "aarch64 mandates NEON")
+    t.assert(info.simd_bytes >= 16, "aarch64 simd_bytes >= 16")
+    t1 = cpu.rdtsc()
+    cpu.pause()
+    t2 = cpu.rdtsc()
+    t.assert(t2 >= t1, "aarch64 cntvct monotonic")
+  end
+
+  t.assert(test_nogc_cpu_and_unicode_calls(), "nogc cpu/unicode wrapper check")
+end
+
+def test_cpu_x86_xcr0_gating() -> Void
+  # Leaf 0: max=7, "GenuineIntel"
+  l0 = cpu.CpuidRegs {
+    eax: 7,
+    ebx: cpu.pack_vendor_le(0x47, 0x65, 0x6E, 0x75),
+    edx: cpu.pack_vendor_le(0x69, 0x6E, 0x65, 0x49),
+    ecx: cpu.pack_vendor_le(0x6E, 0x74, 0x65, 0x6C)
+  }
+  # Family 6, model 0xA7 (base=7, ext=0xA), stepping 1; SSE+SSE2+SSE3..AVX+AES+FMA+OSXSAVE+RDRAND
+  l1_eax: U32 = 1 | (7 << 4) | (6 << 8) | (0xA << 16)
+  l1_ecx: U32 = (1.to_u32 << 0) | (1.to_u32 << 1) | (1.to_u32 << 9) | (1.to_u32 << 12) | (1.to_u32 << 19) | (1.to_u32 << 20) | (1.to_u32 << 23) | (1.to_u32 << 25) | (1.to_u32 << 27) | (1.to_u32 << 28) | (1.to_u32 << 29) | (1.to_u32 << 30)
+  l1_edx: U32 = (1.to_u32 << 25) | (1.to_u32 << 26)
+  l1 = cpu.CpuidRegs { eax: l1_eax, ebx: 0, ecx: l1_ecx, edx: l1_edx }
+
+  # Leaf 7 subleaf 0: max_subleaf=1, BMI1+AVX2+BMI2+AVX512F+DQ+RDSEED+CD+SHA+BW+VL, ECX AVX512VNNI, EDX HYBRID
+  l7_ebx: U32 = (1.to_u32 << 3) | (1.to_u32 << 5) | (1.to_u32 << 8) | (1.to_u32 << 16) | (1.to_u32 << 17) | (1.to_u32 << 18) | (1.to_u32 << 28) | (1.to_u32 << 29) | (1.to_u32 << 30) | (1.to_u32 << 31)
+  l7 = cpu.CpuidRegs { eax: 1, ebx: l7_ebx, ecx: (1.to_u32 << 11), edx: (1.to_u32 << 15) }
+  l7_1 = cpu.CpuidRegs { eax: (1.to_u32 << 4) | (1.to_u32 << 5), ebx: 0, ecx: 0, edx: 0 }
+  l81 = cpu.CpuidRegs { eax: 0, ebx: 0, ecx: (1.to_u32 << 5), edx: 0 }
+
+  # Case 1: OSXSAVE=1, XCR0=0x03 (SSE only, YMM/ZMM disabled by OS)
+  no_avx = cpu.from_x86_leaves(l0, l1, l7, l7_1, l81, 0x03, 16)
+  t.assert(no_avx.vendor == cpu.CpuVendor.intel, "Intel vendor enum")
+  t.assert_eq_str(cpu.vendor_name(no_avx), "Intel", "Intel vendor_name")
+  t.assert_eq_str(cpu.vendor_id(no_avx), "GenuineIntel", "GenuineIntel id")
+  t.assert_eq_u64(no_avx.family.to_u64, 6, "Intel family 6")
+  t.assert_eq_u64(no_avx.model.to_u64, 0xA7, "Intel model 0xA7")
+  t.assert_eq_u64(no_avx.stepping.to_u64, 1, "stepping 1")
+  t.assert_eq_u64(no_avx.logical_cores.to_u64, 16, "cores 16")
+  t.assert(no_avx.sse4_2 and no_avx.aes and no_avx.bmi2 and no_avx.lzcnt and no_avx.hybrid, "non-XCR0 x86 flags")
+  t.assert(!no_avx.avx and !no_avx.avx2 and !no_avx.fma and !no_avx.avx_vnni and !no_avx.avx512f, "AVX/AVX2/AVX512 gated out when XCR0=0x03")
+  t.assert_eq_u64(no_avx.simd_bytes.to_u64, 16, "simd_bytes=16 when XCR0=0x03")
+
+  # Case 2: OSXSAVE=1, XCR0=0x07 (XMM + YMM enabled, ZMM disabled)
+  avx_only = cpu.from_x86_leaves(l0, l1, l7, l7_1, l81, 0x07, 8)
+  t.assert(avx_only.avx and avx_only.fma and avx_only.f16c and avx_only.avx2 and avx_only.avx_vnni, "AVX/AVX2/VNNI enabled when XCR0=0x07")
+  t.assert(!avx_only.avx512f and !avx_only.avx512vnni and !avx_only.avx512_bf16, "AVX-512 gated out when XCR0=0x07")
+  t.assert_eq_u64(avx_only.simd_bytes.to_u64, 32, "simd_bytes=32 when XCR0=0x07")
+
+  # Case 3: OSXSAVE=1, XCR0=0xE7 (AVX-512 ZMM enabled)
+  avx512 = cpu.from_x86_leaves(l0, l1, l7, l7_1, l81, 0xE7, 0)
+  t.assert_eq_u64(avx512.logical_cores.to_u64, 1, "0 cores clamped to 1")
+  t.assert(avx512.avx512f and avx512.avx512dq and avx512.avx512cd and avx512.avx512bw and avx512.avx512vl and avx512.avx512vnni and avx512.avx512_bf16, "AVX-512 flags enabled when XCR0=0xE7")
+  t.assert_eq_u64(avx512.simd_bytes.to_u64, 64, "simd_bytes=64 when XCR0=0xE7")
+
+  # Case 4: OSXSAVE=0 ignores even XCR0=0xE7
+  l1_no_osx = cpu.CpuidRegs { eax: l1_eax, ebx: 0, ecx: l1_ecx & ~(1.to_u32 << 27), edx: l1_edx }
+  gated_off = cpu.from_x86_leaves(l0, l1_no_osx, l7, l7_1, l81, 0xE7, 4)
+  t.assert(!gated_off.osxsave and gated_off.xcr0 == 0 and !gated_off.avx and !gated_off.avx512f, "OSXSAVE=0 gates AVX/AVX512")
+  t.assert_eq_u64(gated_off.simd_bytes.to_u64, 16, "simd_bytes=16 when OSXSAVE=0")
+
+  # Case 5: AMD extended family/model calculation (family 25 = 0x19 = 15 + 10, model 0x61)
+  amd_l0 = cpu.CpuidRegs {
+    eax: 1,
+    ebx: cpu.pack_vendor_le(0x41, 0x75, 0x74, 0x68),
+    edx: cpu.pack_vendor_le(0x65, 0x6E, 0x74, 0x69),
+    ecx: cpu.pack_vendor_le(0x63, 0x41, 0x4D, 0x44)
+  }
+  amd_l1 = cpu.CpuidRegs { eax: 2 | (1 << 4) | (15 << 8) | (6 << 16) | (10 << 20), ebx: 0, ecx: 0, edx: l1_edx }
+  amd = cpu.from_x86_leaves(amd_l0, amd_l1, cpu.CpuidRegs.zero(), cpu.CpuidRegs.zero(), l81, 0, 12)
+  t.assert(amd.vendor == cpu.CpuVendor.amd, "AMD vendor enum")
+  t.assert_eq_str(cpu.vendor_name(amd), "AMD", "AMD vendor_name")
+  t.assert_eq_u64(amd.family.to_u64, 25, "AMD Zen family 25")
+  t.assert_eq_u64(amd.model.to_u64, 0x61, "AMD model 0x61")
+end
+
+def test_cpu_arm_caps_decoding() -> Void
+  caps = cpu.arm_cap_neon | cpu.arm_cap_aes | cpu.arm_cap_pmull | cpu.arm_cap_sha1 | cpu.arm_cap_sha2 | cpu.arm_cap_crc32 | cpu.arm_cap_lse | cpu.arm_cap_fp16 | cpu.arm_cap_dotprod | cpu.arm_cap_sha512 | cpu.arm_cap_sha3 | cpu.arm_cap_rdm | cpu.arm_cap_sve | cpu.arm_cap_sve2 | cpu.arm_cap_i8mm | cpu.arm_cap_bf16
+  arm = cpu.from_arm_caps(caps, 0)
+  t.assert_eq_u64(arm.logical_cores.to_u64, 1, "ARM cores clamped to 1")
+  t.assert_eq_u64(arm.simd_bytes.to_u64, 16, "ARM NEON 16-byte baseline")
+  t.assert(arm.neon and arm.arm_aes and arm.arm_pmull and arm.arm_sha1 and arm.arm_sha2 and arm.crc32 and arm.lse, "ARM base crypto/crc/lse flags")
+  t.assert(arm.fp16 and arm.dotprod and arm.arm_sha512 and arm.arm_sha3 and arm.rdm and arm.sve and arm.sve2 and arm.i8mm and arm.bf16, "ARMv8.2+/SVE flags")
+end
+
+def test_unicode_utf8_codec_and_validation() -> Void
+  sample = "Aé€𝄞"
+  t.assert(uni.is_valid_utf8(sample), "valid multi-width UTF-8")
+  t.assert_eq_u64(uni.char_count(sample).to_u64, 4, "char_count == 4")
+  t.assert_eq_u64(sample.len.to_u64, 10, "byte len == 10 (1+2+3+4)")
+
+  t.assert(uni.is_char_boundary(sample, 0), "boundary 0")
+  t.assert(uni.is_char_boundary(sample, 1), "boundary 1")
+  t.assert(!uni.is_char_boundary(sample, 2), "mid 2-byte not boundary")
+  t.assert(uni.is_char_boundary(sample, 3), "boundary 3")
+  t.assert(!uni.is_char_boundary(sample, 4), "mid 3-byte not boundary")
+  t.assert(uni.is_char_boundary(sample, 6), "boundary 6")
+  t.assert(uni.is_char_boundary(sample, 10), "end boundary 10")
+  t.assert(!uni.is_char_boundary(sample, 11), "past end not boundary")
+
+  rs = uni.runes(sample)
+  t.assert_eq_u64(rs.len.to_u64, 4, "runes.len == 4")
+  t.assert_eq_u64(rs[0].to_u64, 'A'.to_u64, "rune 0 'A'")
+  t.assert_eq_u64(rs[1].to_u64, 0x00E9, "rune 1 U+00E9")
+  t.assert_eq_u64(rs[2].to_u64, 0x20AC, "rune 2 U+20AC")
+  t.assert_eq_u64(rs[3].to_u64, 0x1D11E, "rune 3 U+1D11E")
+  t.assert_eq_str(uni.from_runes(rs.as_slice), sample, "from_runes roundtrip")
+  t.assert_eq_str(uni.encode_rune(0x1F680), "🚀", "encode_rune rocket")
+  fffd: StaticArray[U8, 3] = [0xEF, 0xBF, 0xBD]
+  t.assert_eq_str(uni.encode_rune(0xD800), String.from_bytes(&fffd[0], 3), "encode_rune surrogate lossy replacement")
+
+  t.assert(!uni.is_valid_scalar(0xD800), "D800 surrogate invalid")
+  t.assert(!uni.is_valid_scalar(0xDFFF), "DFFF surrogate invalid")
+  t.assert(!uni.is_valid_scalar(0x110000), "110000 above max invalid")
+  t.assert(uni.is_valid_scalar(0x10FFFF), "10FFFF valid max")
+  t.assert_eq_u64(uni.utf8_len(0xD800).to_u64, 0, "utf8_len(surrogate) == 0")
+
+  # Invalid UTF-8 sequences & WHATWG maximal subpart recovery
+  overlong2: StaticArray[U8, 2] = [0xC0, 0xAF]
+  t.assert(!uni.is_valid_utf8_bytes(overlong2.as_slice), "overlong 2-byte rejected")
+  r_over2 = uni.decode_utf8_bytes(&overlong2[0], 2, 0)
+  t.assert(!r_over2.ok and r_over2.cp == uni.replacement_char and r_over2.size == 1, "overlong 2-byte FFFD size 1")
+
+  surr3: StaticArray[U8, 3] = [0xED, 0xA0, 0x80]
+  t.assert(!uni.is_valid_utf8_bytes(surr3.as_slice), "UTF-8 surrogate rejected")
+  r_surr = uni.decode_utf8_bytes(&surr3[0], 3, 0)
+  t.assert(!r_surr.ok and r_surr.cp == uni.replacement_char and r_surr.size == 1, "surrogate FFFD size 1")
+
+  high4: StaticArray[U8, 4] = [0xF4, 0x90, 0x80, 0x80]
+  t.assert(!uni.is_valid_utf8_bytes(high4.as_slice), ">10FFFF rejected")
+
+  trunc: StaticArray[U8, 3] = [0xE2, 0x82, 'Z']
+  r0 = uni.decode_utf8_bytes(&trunc[0], 3, 0)
+  t.assert(!r0.ok and r0.cp == uni.replacement_char and r0.size == 2, "truncated 3-byte maximal subpart = 2")
+  r1 = uni.decode_utf8_bytes(&trunc[0], 3, r0.size)
+  t.assert(r1.ok and r1.cp == 'Z'.to_u32 and r1.size == 1, "trailing Z decoded cleanly after maximal subpart")
+end
+
+def test_unicode_categories_and_digits() -> Void
+  t.assert(uni.category('A'.to_u32) == uni.Category.lu, "'A' Lu")
+  t.assert(uni.category('a'.to_u32) == uni.Category.ll, "'a' Ll")
+  t.assert(uni.category(0x01C5) == uni.Category.lt, "U+01C5 Titlecase Lt")
+  t.assert(uni.category(0x4E2D) == uni.Category.lo, "CJK '中' Lo")
+  t.assert(uni.category(0x0301) == uni.Category.mn, "Combining acute Mn")
+  t.assert(uni.category(0x0903) == uni.Category.mc, "Devanagari Visarga Mc")
+  t.assert(uni.category(0x20DD) == uni.Category.me, "Combining Enclosing Circle Me")
+  t.assert(uni.category(0x20AC) == uni.Category.sc, "Euro sign Sc")
+  t.assert(uni.category(0x2211) == uni.Category.sm, "N-Ary Summation Sm")
+  t.assert(uni.category(0x1F680) == uni.Category.so, "Rocket emoji So")
+  t.assert(uni.category(0x1D49C) == uni.Category.lu, "Math Script A Lu")
+  t.assert(uni.category(0xD800) == uni.Category.cs, "Surrogate Cs")
+  t.assert(uni.category(0xE000) == uni.Category.co, "PUA BMP Co")
+  t.assert(uni.category(0x10FFFD) == uni.Category.co, "PUA plane 16 Co")
+  t.assert(uni.category(0x10FFFE) == uni.Category.cn, "Noncharacter Cn")
+  t.assert_eq_str(uni.category_name(uni.Category.nd), "Nd", "category_name Nd")
+
+  t.assert(uni.is_upper(0x03A3) and uni.is_letter(0x03A3), "Greek Sigma upper/letter")
+  t.assert(uni.is_lower(0x044F) and uni.is_letter(0x044F), "Cyrillic ya lower/letter")
+  t.assert(uni.is_title(0x01C5) and uni.is_letter(0x01C5), "Titlecase letter")
+  t.assert(uni.is_mark(0x0301) and !uni.is_letter(0x0301), "combining mark")
+  t.assert(uni.is_symbol(0x20AC) and uni.is_punct(0x2014), "symbol and em-dash punct")
+  t.assert(uni.is_space('\t'.to_u32) and uni.is_space(0x85) and uni.is_space(0xA0) and uni.is_space(0x2003) and uni.is_space(0x3000), "Unicode White_Space")
+  t.assert(uni.is_control(0x85) and uni.is_separator(0x2028) and uni.is_separator(0x2029), "NEL control + LSEP/PSEP")
+  t.assert(uni.is_graphic(0x20) and uni.is_graphic(0x3000) and !uni.is_graphic(0x0A), "is_graphic")
+  t.assert(uni.is_print(0x20) and !uni.is_print(0x0A) and !uni.is_print(0x3000), "is_print")
+
+  # Decimal digits across scripts
+  t.assert_eq_i64((uni.digit_value('0'.to_u32) ?? -1).to_i64, 0, "ASCII 0")
+  t.assert_eq_i64((uni.digit_value('9'.to_u32) ?? -1).to_i64, 9, "ASCII 9")
+  t.assert_eq_i64((uni.digit_value(0x0660) ?? -1).to_i64, 0, "Arabic-Indic 0")
+  t.assert_eq_i64((uni.digit_value(0x0669) ?? -1).to_i64, 9, "Arabic-Indic 9")
+  t.assert_eq_i64((uni.digit_value(0x06F4) ?? -1).to_i64, 4, "Extended Arabic-Indic 4")
+  t.assert_eq_i64((uni.digit_value(0x0966 + 7) ?? -1).to_i64, 7, "Devanagari 7")
+  t.assert_eq_i64((uni.digit_value(0xFF18) ?? -1).to_i64, 8, "Fullwidth 8")
+  t.assert_eq_i64((uni.digit_value(0x1D7D3) ?? -1).to_i64, 5, "Math Bold 5")
+  t.assert(uni.is_number(0x2163) and !uni.is_digit(0x2163) and uni.digit_value(0x2163) == nil, "Roman numeral IV is Nl not Nd")
+end
+
+def test_unicode_case_mapping_and_fold() -> Void
+  # 1-to-1 codepoint mappings
+  t.assert_eq_u64(uni.to_lower_cp('A'.to_u32).to_u64, 'a'.to_u64, "lower A")
+  t.assert_eq_u64(uni.to_upper_cp('z'.to_u32).to_u64, 'Z'.to_u64, "upper z")
+  t.assert_eq_u64(uni.to_lower_cp(0x00C9).to_u64, 0x00E9, "lower É -> é")
+  t.assert_eq_u64(uni.to_upper_cp(0x03B1).to_u64, 0x0391, "upper α -> Α")
+  t.assert_eq_u64(uni.to_title_cp(0x01C6).to_u64, 0x01C5, "title ǆ -> ǅ")
+  t.assert_eq_u64(uni.to_upper_cp(0x10428).to_u64, 0x10400, "SMP Deseret upper")
+  t.assert_eq_u64(uni.fold_cp(0x212A).to_u64, 'k'.to_u64, "Kelvin sign folds to k")
+  t.assert_eq_u64(uni.fold_cp(0x03C2).to_u64, 0x03C3, "final sigma folds to sigma")
+
+  # Full multi-char String conversions
+  t.assert_eq_str(uni.to_lower("Hello WORLD! ÉΩД"), "hello world! éωд", "to_lower multi-script")
+  t.assert_eq_str(uni.to_upper("hello world! éωд"), "HELLO WORLD! ÉΩД", "to_upper multi-script")
+  i_dot_b: StaticArray[U8, 3] = ['i', 0xCC, 0x87]
+  i_dot = String.from_bytes(&i_dot_b[0], 3)
+  t.assert_eq_str(uni.to_lower("İ"), i_dot, "Turkish dotted I -> i + combining dot above")
+  t.assert_eq_str(uni.to_upper("Straße"), "STRASSE", "German eszett to_upper -> SS")
+  t.assert_eq_str(uni.to_upper("ﬁle"), "FILE", "fi ligature to_upper -> FI")
+  t.assert_eq_str(uni.casefold("ẞßΣς"), "ssssσσ", "casefold full Unicode")
+
+  # Zero-alloc full Unicode equal_fold
+  t.assert(uni.equal_fold("Hello", "hELLO"), "equal_fold ASCII")
+  t.assert(uni.equal_fold("Straße", "STRASSE"), "equal_fold ß == SS")
+  t.assert(uni.equal_fold("ẞ", "ss"), "equal_fold capital ẞ == ss")
+  t.assert(uni.equal_fold("ﬁle", "FILE"), "equal_fold ligature ﬁ == FI")
+  t.assert(uni.equal_fold("Σ", "ς"), "equal_fold Σ == ς")
+  t.assert(uni.equal_fold("Kelvin", "KELVIN"), "equal_fold Kelvin == KELVIN")
+  t.assert(uni.equal_fold("İ", i_dot), "equal_fold İ == i+dot")
+  t.assert(!uni.equal_fold("Straße", "STRAS"), "equal_fold mismatch shorter")
+  t.assert(!uni.equal_fold("abc", "abd"), "equal_fold mismatch letter")
+
+  # @[nogc] stack-buffer case mapping
+  buf: StaticArray[U8, 32] = StaticArray[U8, 32].zero()
+  n = uni.to_upper_buf("Straße", &buf[0], 32)
+  t.assert_eq_str(String.from_bytes(&buf[0], n), "STRASSE", "to_upper_buf matches to_upper")
+end
+
+@[nogc]
+def math_near(a: F64, b: F64, tol: F64) -> Bool
+  (a - b).fabs() <= tol
+end
+
+@[nogc]
+def math_rel_near(a: F64, b: F64, rel_tol: F64) -> Bool
+  if not math.is_finite_f64(a) or not math.is_finite_f64(b)
+    return false
+  end
+  (a - b).fabs() <= b.fabs() * rel_tol
+end
+
+@[nogc]
+def check_math_nogc_edge_cases() -> Bool
+  v_1e20 = bitcast[F64](0x4415AF1D78B58C40.to_u64)
+  v_1e40 = bitcast[F64](0x483D6329F1C35CA5.to_u64)
+  v_1e308 = bitcast[F64](0x7FE1CCF385EBC8A0.to_u64)
+  v_1em10 = bitcast[F64](0x3DDB7CDFD9D7BDBB.to_u64)
+  want_exp_709_5 = bitcast[F64](0x7FE81E9B4B52D0C9.to_u64)
+  want_pow2_1023_8 = bitcast[F64](0x7FEBDB8CDADBE029.to_u64)
+  want_fmod_huge = bitcast[F64](0x3DD6A81B5F2C44C4.to_u64)
+  if not math_near(math.sin_f64(v_1e20), -0.6452512852657808, 0.000000000001)
+    return false
+  end
+  if not math_near(math.cos_f64(v_1e20), 0.7639704044417283, 0.000000000001)
+    return false
+  end
+  if not math_near(math.sin_f64(v_1e40), 0.6467845884268344, 0.000000000001)
+    return false
+  end
+  if not math_rel_near(math.exp_f64(709.5), want_exp_709_5, 0.000000000001)
+    return false
+  end
+  if not math_rel_near(math.pow_f64(2.0, 1023.8), want_pow2_1023_8, 0.000000000001)
+    return false
+  end
+  if not math_near(math.fmod_f64(v_1e20, 3.1), 2.6083235479832036, 0.000000000001)
+    return false
+  end
+  if not math_rel_near(math.fmod_f64(v_1e308, v_1em10), want_fmod_huge, 0.000000000001)
+    return false
+  end
+  true
+end
+
+def test_std_math_float_and_trig() -> Void
+  t.assert(math.is_nan_f64(math.f64_nan()), "nan")
+  t.assert(math.is_inf_f64(math.f64_pos_inf()), "+inf")
+  t.assert(!math.is_finite_f64(math.f64_pos_inf()), "inf not finite")
+  t.assert(math.is_finite_f64(1.5), "1.5 finite")
+
+  t.assert(math_near(math.sin_f64(0.0), 0.0, 0.000000000000001), "sin(0)")
+  t.assert(math_near(math.cos_f64(0.0), 1.0, 0.000000000000001), "cos(0)")
+  t.assert(math_near(math.sin_f64(math.half_pi), 1.0, 0.000000000000001), "sin(pi/2)")
+  t.assert(math_near(math.cos_f64(math.half_pi), 0.0, 0.000000000000001), "cos(pi/2)")
+  t.assert(math_near(math.sin_f64(math.pi), 0.0, 0.000000000000001), "sin(pi)")
+  t.assert(math_near(math.cos_f64(math.pi), -1.0, 0.000000000000001), "cos(pi)")
+  t.assert(math_near(math.sin_f64(-1000.0), -0.8268795405320025, 0.000000000001), "sin(-1000)")
+  t.assert(math_near(math.cos_f64(1000.0), 0.562379076290703, 0.000000000001), "cos(1000)")
+  t.assert(math_near(math.tan_f64(0.75), 0.9315964599440725, 0.00000000000001), "tan(0.75)")
+
+  # Large-argument Payne-Hanek trig reduction (no out-of-range .to_i64 UB)
+  v_1e20 = bitcast[F64](0x4415AF1D78B58C40.to_u64)
+  v_1e40 = bitcast[F64](0x483D6329F1C35CA5.to_u64)
+  v_1e308 = bitcast[F64](0x7FE1CCF385EBC8A0.to_u64)
+  f32_1e20 = bitcast[F32](0x60AD78EC.to_u32)
+  t.assert(math_near(math.sin_f64(1048576.0), 0.3304931400217347, 0.00000000000001), "sin(1048576.0)")
+  t.assert(math_near(math.sin_f64(1048577.0), 0.9727535843134413, 0.00000000000001), "sin(1048577.0)")
+  t.assert(math_near(math.sin_f64(v_1e20), -0.6452512852657808, 0.00000000000001), "sin(1e20)")
+  t.assert(math_near(math.cos_f64(v_1e20), 0.7639704044417283, 0.00000000000001), "cos(1e20)")
+  t.assert(math_near(math.tan_f64(v_1e20), -0.8446024630198843, 0.00000000000001), "tan(1e20)")
+  t.assert(math_near(math.sin_f64(v_1e40), 0.6467845884268344, 0.00000000000001), "sin(1e40)")
+  t.assert(math_near(math.cos_f64(v_1e40), -0.7626727320243791, 0.00000000000001), "cos(1e40)")
+  t.assert(math_near(math.sin_f64(0.0 - v_1e40), -0.6467845884268344, 0.00000000000001), "sin(-1e40)")
+  t.assert(math_near(math.sin_f64(v_1e308), 0.4533964905016491, 0.00000000000001), "sin(1e308)")
+  t.assert(math_near(math.sin_f32(f32_1e20).to_f64, 0.6565766930580139, 0.00001), "sin_f32(1e20)")
+  t.assert(math_near(math.cos_f32(f32_1e20).to_f64, 0.7542592883110046, 0.00001), "cos_f32(1e20)")
+  t.assert(math_near(math.tan_f32(f32_1e20).to_f64, 0.8704919815063477, 0.00001), "tan_f32(1e20)")
+
+  t.assert(math_near(math.atan_f64(1.0), math.pi * 0.25, 0.000000000000001), "atan(1)")
+  t.assert(math_near(math.atan_f64(-5.0), -1.373400766945016, 0.00000000000001), "atan(-5)")
+  t.assert(math_near(math.atan2_f64(1.0, -1.0), math.pi * 0.75, 0.000000000000001), "atan2(1,-1)")
+  t.assert(math_near(math.atan2_f64(-1.0, 0.0), -math.half_pi, 0.000000000000001), "atan2(-1,0)")
+  t.assert(math_near(math.asin_f64(0.5), math.pi / 6.0, 0.000000000000001), "asin(0.5)")
+  t.assert(math_near(math.asin_f64(-1.0), -math.half_pi, 0.000000000000001), "asin(-1)")
+  t.assert(math_near(math.acos_f64(0.5), math.pi / 3.0, 0.000000000000001), "acos(0.5)")
+  t.assert(math_near(math.acos_f64(1.0), 0.0, 0.000000000000001), "acos(1)")
+  t.assert(math_near(math.acos_f64(-1.0), math.pi, 0.000000000000001), "acos(-1)")
+  t.assert(math.is_nan_f64(math.asin_f64(1.2)), "asin(>1) NaN")
+
+  t.assert(math_near(math.exp_f64(0.0), 1.0, 0.000000000000001), "exp(0)")
+  t.assert(math_near(math.exp_f64(1.0), math.euler, 0.000000000000001), "exp(1)")
+  t.assert(math_near(math.exp_f64(-20.0), bitcast[F64](0x3E21B48655F37267.to_u64), 0.0000000000000000001), "exp(-20)")
+  t.assert(math_rel_near(math.exp_f64(709.5), bitcast[F64](0x7FE81E9B4B52D0C9.to_u64), 0.00000000000001), "exp(709.5) finite k==1024")
+  t.assert(math.is_inf_f64(math.exp_f64(709.8)), "exp(709.8) overflows to +inf")
+  t.assert(math.exp_f64(-745.0) > 0.0 and math.is_finite_f64(math.exp_f64(-745.0)), "exp(-745.0) positive subnormal")
+  t.assert(math.exp_f64(-746.0) == 0.0, "exp(-746.0) underflows to 0.0")
+  t.assert(math_near(math.ln_f64(math.euler), 1.0, 0.000000000000001), "ln(e)")
+  t.assert(math_near(math.ln_f64(10.0), math.ln10, 0.00000000000001), "ln(10)")
+  t.assert(math_near(math.ln_f64(bitcast[F64](0x000012688B70E62B.to_u64)), -713.8013788281542, 0.00000000001), "ln subnormal")
+  t.assert(math_near(math.pow_f64(2.0, 10.5), 1448.1546878700494, 0.0000000001), "pow(2,10.5)")
+  t.assert(math_rel_near(math.pow_f64(2.0, 1023.8), bitcast[F64](0x7FEBDB8CDADBE029.to_u64), 0.000000000001), "pow(2,1023.8) finite")
+  t.assert(math.pow_f64(2.0, -1074.0) > 0.0 and math.is_finite_f64(math.pow_f64(2.0, -1074.0)), "pow(2,-1074) positive subnormal")
+  t.assert(math_near(math.pow_f64(-2.0, 3.0), -8.0, 0.0000000000001), "pow(-2,3)")
+  t.assert(math.is_nan_f64(math.pow_f64(-2.0, 0.5)), "pow(-2,0.5) NaN")
+
+  t.assert(math_near(math.sin_f32(1.0.to_f32).to_f64, 0.84147098, 0.000001), "sin_f32")
+  t.assert(math_near(math.cos_f32(1.0.to_f32).to_f64, 0.54030231, 0.000001), "cos_f32")
+  t.assert(math_near(math.atan2_f32(1.0.to_f32, 1.0.to_f32).to_f64, math.pi * 0.25, 0.000001), "atan2_f32")
+  t.assert(math_near(math.exp_f32(1.0.to_f32).to_f64, math.euler, 0.000002), "exp_f32")
+  t.assert(math_rel_near(math.exp_f32(88.5.to_f32).to_f64, bitcast[F32](0x7F4CDCC4.to_u32).to_f64, 0.00001), "exp_f32(88.5)")
+  t.assert(math_near(math.ln_f32(math.euler.to_f32).to_f64, 1.0, 0.000001), "ln_f32")
+  t.assert(math_near(math.pow_f32(2.0.to_f32, 3.5.to_f32).to_f64, 11.3137085, 0.00001), "pow_f32")
+  t.assert(math_rel_near(math.pow_f32(2.0.to_f32, 127.5.to_f32).to_f64, bitcast[F32](0x7F3504F3.to_u32).to_f64, 0.00001), "pow_f32(2,127.5)")
+  t.assert(math_near(math.clamp_f32(2.5.to_f32, 0.0.to_f32, 1.0.to_f32).to_f64, 1.0, 0.000001), "clamp_f32")
+  t.assert(math_near(math.smoothstep_f32(0.0.to_f32, 1.0.to_f32, 0.5.to_f32).to_f64, 0.5, 0.000001), "smoothstep")
+  t.assert(math_near(math.lerp_f64(10.0, 20.0, 0.25), 12.5, 0.000000000000001), "lerp_f64")
+  t.assert(math_near(math.fmod_f64(-5.5, 2.0), -1.5, 0.000000000000001), "fmod(-5.5,2)")
+  t.assert(math_near(math.fmod_f64(v_1e20, 3.1), 2.6083235479832036, 0.00000000000001), "fmod(1e20, 3.1)")
+  t.assert(math_near(math.fmod_f64(0.0 - v_1e20, 3.1), -2.6083235479832036, 0.00000000000001), "fmod(-1e20, 3.1)")
+  v_1em10 = bitcast[F64](0x3DDB7CDFD9D7BDBB.to_u64)
+  t.assert(math_rel_near(math.fmod_f64(v_1e308, v_1em10), bitcast[F64](0x3DD6A81B5F2C44C4.to_u64), 0.00000000000001), "fmod(1e308, 1e-10)")
+  t.assert(math_rel_near(math.fmod_f64(1.0, bitcast[F64](0x00000000000007E8.to_u64)), bitcast[F64](0x0000000000000640.to_u64), 0.001), "fmod(1.0, subnormal)")
+  t.assert(math_rel_near(math.fmod_f64(bitcast[F64](0x0000000000000005.to_u64), bitcast[F64](0x0000000000000002.to_u64)), bitcast[F64](0x0000000000000001.to_u64), 0.001), "fmod(subnormal, subnormal)")
+  neg_zero = math.fmod_f64(-0.0, 1.0)
+  t.assert_eq_u64(bitcast[U64](neg_zero), 0x8000000000000000, "fmod(-0.0, 1.0) preserves sign bit")
+  t.assert(math_near(math.fmod_f32(f32_1e20, 3.1.to_f32).to_f64, 1.3879270553588867, 0.00001), "fmod_f32(1e20, 3.1)")
+  t.assert(check_math_nogc_edge_cases(), "nogc math large-arg edge cases")
+end

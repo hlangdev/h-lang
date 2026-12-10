@@ -356,16 +356,22 @@ def format_source(src: String) -> String
       ti += 1
     end
 
+    eff_fw = fw
+    if fw == "priv" and toks.len > 1
+      eff_fw = toks[1]
+    end
     in_iface = (iface_stack.len > 0 and iface_stack[iface_stack.len - 1])
     opens_block = false
     opens_match = false
-    if (fw == "def" and !in_iface) or fw == "struct" or fw == "union" or fw == "class" or fw == "enum" or fw == "interface" or fw == "unsafe"
+    if (eff_fw == "def" and !in_iface) or eff_fw == "struct" or eff_fw == "union" or eff_fw == "class" or eff_fw == "enum" or eff_fw == "interface" or eff_fw == "unsafe"
       opens_block = true
-    elsif fw == "if" or fw == "elsif" or fw == "else" or fw == "unless" or fw == "while" or fw == "for" or fw == "when"
+    elsif eff_fw == "if" or eff_fw == "elsif" or eff_fw == "else" or eff_fw == "unless" or eff_fw == "while" or eff_fw == "for" or eff_fw == "when"
       opens_block = true
-    elsif fw == "match"
+    elsif eff_fw == "match"
       opens_match = true
-    elsif toks.len >= 2 and fw == "extern"
+    elsif toks.len >= 2 and eff_fw == "extern"
+      opens_block = false
+    elsif toks.len >= 3 and fw == "priv" and eff_fw == "extern"
       opens_block = false
     elsif do_count > end_count
       opens_block = true
@@ -388,9 +394,9 @@ def format_source(src: String) -> String
       iface_stack.push(false)
       indent += 1
     elsif opens_block
-      if fw != "elsif" and fw != "else" and fw != "when"
+      if eff_fw != "elsif" and eff_fw != "else" and eff_fw != "when"
         match_stack.push(false)
-        iface_stack.push(fw == "interface")
+        iface_stack.push(eff_fw == "interface")
       end
       indent += 1
     elsif is_dedent_end and end_count > 1

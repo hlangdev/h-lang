@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Foreign Interop — H Wiki</title>
+  <meta name="description" content="Direct C ABI compatibility, @[repr(C)], extern def, inline asm, Windows/System V ABI handling, C++ and V interop, and --emit-c-header.">
+  <meta name="theme-color" content="#c91843">
+  <link rel="canonical" href="https://h-lang.dev/wiki/foreign-interop/">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png">
+  <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144x144.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/android-chrome-192x192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="H">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://h-lang.dev/wiki/foreign-interop/">
+  <meta property="og:title" content="Foreign Interop — H Wiki">
+  <meta property="og:description" content="Direct C ABI compatibility, @[repr(C)], extern def, inline asm, Windows/System V ABI handling, C++ and V interop, and --emit-c-header.">
+  <meta property="og:image" content="https://h-lang.dev/og-preview.png?v=2">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://h-lang.dev/wiki/foreign-interop/">
+  <meta name="twitter:title" content="Foreign Interop — H Wiki">
+  <meta name="twitter:description" content="Direct C ABI compatibility, @[repr(C)], extern def, inline asm, Windows/System V ABI handling, C++ and V interop, and --emit-c-header.">
+  <meta name="twitter:image" content="https://h-lang.dev/og-preview.png?v=2">
+  <meta name="twitter:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("h-site-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="hllib-page wiki-page">
+  <a class="skip-link" href="#wiki-content">Skip to guide</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="H home">
+        <img class="brand-logo" src="/logo.png" alt="H" width="26" height="26">
+        <span class="brand-name">H</span>
+        <span class="brand-ext">.hln</span>
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="/#overview">Overview</a>
+        <a href="/hllib/">hllib</a>
+        <a href="/#benchmarks">Benchmarks</a>
+        <a href="/#install">Get Started</a>
+        <a href="/blog/">Blog</a>
+      </nav>
+      <div class="header-actions">
+        <a class="text-link" href="/wiki/" aria-current="page">Docs</a>
+        <a class="text-link" href="https://github.com/buntatoes/h-lang">GitHub</a>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+        </button>
+        <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="hllib-mobile-bar">
+    <button class="hllib-drawer-btn" id="hllib-drawer-toggle" type="button" aria-expanded="false" aria-controls="hllib-sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="15" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+      <span>Wiki Guides</span>
+    </button>
+    <span class="hllib-mobile-crumb" id="wiki-mobile-crumb">Foreign Interop</span>
+  </div>
+
+  <div class="hllib-layout">
+    <aside class="hllib-sidebar" id="hllib-sidebar" aria-label="Wiki navigation">
+      <div class="hllib-sidebar-head">
+        <div class="hllib-search-wrap">
+          <svg class="hllib-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input class="hllib-search-input" id="wiki-search" type="search" placeholder="Search wiki docs..." aria-label="Search wiki docs">
+          <kbd class="hllib-kbd" title="Press / to focus search">/</kbd>
+        </div>
+      </div>
+
+      <nav class="hllib-nav-tree" aria-label="Documentation guides">
+<a class="hllib-nav-overview" href="/wiki/">Wiki Overview</a>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Overview</span><span class="hllib-count">1</span></div>
+<a class="hllib-nav-link" href="/wiki/getting-started/"><span>Getting Started</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Language</span><span class="hllib-count">3</span></div>
+<a class="hllib-nav-link" href="/wiki/language-guide/"><span>Language Guide</span></a>
+<a class="hllib-nav-link" href="/wiki/memory-model/"><span>Memory Model</span></a>
+<a class="hllib-nav-link" href="/wiki/generics-and-interfaces/"><span>Generics &amp; Interfaces</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Libraries &amp; Interop</span><span class="hllib-count">2</span></div>
+<a class="hllib-nav-link" href="/wiki/standard-library/"><span>Standard Library</span></a>
+<a class="hllib-nav-link is-active" href="/wiki/foreign-interop/" aria-current="page"><span>Foreign Interop</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Tooling &amp; Compiler</span><span class="hllib-count">3</span></div>
+<a class="hllib-nav-link" href="/wiki/tooling-and-lsp/"><span>Tooling &amp; LSP</span></a>
+<a class="hllib-nav-link" href="/wiki/compiler-architecture/"><span>Compiler Architecture</span></a>
+<a class="hllib-nav-link" href="/wiki/benchmarks/"><span>Benchmarks</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Reference</span></div>
+<a class="hllib-nav-link" href="/hllib/"><span>hllib API Docs</span></a>
+<a class="hllib-nav-link" href="https://github.com/buntatoes/h-lang/blob/main/SPEC.md" target="_blank" rel="noopener"><span>SPEC.md</span></a>
+<a class="hllib-nav-link" href="https://github.com/buntatoes/h-lang/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span>CHANGELOG.md</span></a>
+</div>
+      </nav>
+    </aside>
+
+    <div class="hllib-backdrop" id="hllib-backdrop" aria-hidden="true"></div>
+
+    <main class="hllib-main" id="wiki-content">
+      <div class="hllib-main-inner">
+        <div id="wiki-search-results" hidden></div>
+        <article class="hllib-card wiki-prose" id="wiki-page-article">
+          <div class="wiki-doc-head">
+            <nav class="hllib-breadcrumb" aria-label="Breadcrumb">
+              <a href="/">Home</a> <span>/</span> <a href="/wiki/">Wiki</a> <span>/</span> <span>Foreign Interop</span>
+            </nav>
+            <a class="hllib-source-link" href="https://github.com/buntatoes/h-lang/blob/main/wiki/Foreign-Interop.md" target="_blank" rel="noopener">Source on GitHub &rarr;</a>
+          </div>
+<h1>Foreign Interop</h1>
+<p><strong>H</strong> calls C directly with <code>extern "C"</code> (functions and globals), exports unmangled C/Win32/COM symbols with <code>@[export]</code> and cross-ABI <code>@[callconv("...")]</code>, builds constant vtables in read-only memory without runtime constructors, and loads <code>.so</code>/<code>.dll</code> plugins at runtime through <code>std/ffi</code>. <code>hl-bindgen-cpp</code> reads a C++ header and writes a C wrapper (supporting both Itanium and MSVC ABIs, with C++ exceptions trapped at the wrapper). The header it is tested on is <code>examples/cpp_real_header/ledger.hpp</code>: a namespace, a class, overloads, an <code>enum class</code>, <code>std::string</code>, and exceptions, built with <code>g++</code>, MinGW <code>g++</code>, and MSVC <code>cl.exe /W3 /WX</code>. That is one header in this repo, not every C++ header on the system. For <strong>V</strong>, <code>std/interop/v</code> models V 0.5+ C-ABI values (<code>VString</code>, <code>VArray</code>, <code>VMap</code>) with zero-copy borrowed views, <code>hl-bindgen-v</code> generates H declarations directly from <code>.v</code> sources, and <code>hlc --emit-c-header</code> lets V code link and call freestanding H objects natively.</p>
+<hr>
+<h2 id="1-direct-extern-c-abi">1. Direct <code>extern "C"</code> ABI<a class="wiki-h-anchor" href="#1-direct-extern-c-abi" aria-label="Section link: 1. Direct extern &quot;C&quot; ABI">#</a></h2>
+<p><code>extern "C"</code> declarations bind directly to C symbols exported by C, C++ wrappers, V (<code>@[export: '...']</code>), or other C-ABI native libraries.</p>
+<h3 id="syntax">Syntax<a class="wiki-h-anchor" href="#syntax" aria-label="Section link: Syntax">#</a></h3>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code># Basic and variadic C declarations
+extern "C" def printf(fmt: Ptr[U8], ...) -&gt; I32
+
+# Local H alias mapped to an explicit C symbol name
+extern "C" def c_strlen(s: Ptr[U8]) -&gt; Usize = "strlen"
+extern "C" def c_fopen(path: Ptr[U8], mode: Ptr[U8]) -&gt; Ptr[Void]? = "fopen"
+
+# Imported C global variables
+extern "C" g_c_counter: I64 = "g_c_counter"
+extern "C" const g_c_version: U32 = "g_c_version"
+
+# Unmangled C / DLL exports, cross-ABI calling conventions, and constant COM vtables
+@[export("MyPluginCalc")]
+@[callconv("win64")]
+@[nogc]
+def plugin_calc(self_p: Ptr[Void], a: I32, b: I32) -&gt; I32
+  a * b
+end
+
+@[repr(C)]
+struct ICalcVtbl
+  calc: @[nogc] @[callconv("win64")] Fn(Ptr[Void], I32, I32) -&gt; I32
+end
+
+@[export("g_calc_vtbl")]
+const g_calc_vtbl: ICalcVtbl = ICalcVtbl.new(&amp;plugin_calc)</code></pre></figure>
+<h3 id="exports-calling-conventions--constant-vtable-placement">Exports, Calling Conventions, &amp; Constant Vtable Placement<a class="wiki-h-anchor" href="#exports-calling-conventions--constant-vtable-placement" aria-label="Section link: Exports, Calling Conventions, &amp; Constant Vtable Placement">#</a></h3>
+<ul>
+<li><strong><code>@[export]</code> / <code>@[export("ExactName")]</code>:</strong> Disables <code>&lt;mod&gt;__</code> mangling on functions and globals and marks the symbol <code>dllexport</code> when targeting Windows PE (<code>--def &lt;file.def&gt;</code> supplies PE ordinals or aliases).</li>
+<li><strong><code>@[callconv("c" | "win64" | "sysv64" | "winapi" | "stdcall" | "thiscall" | "vectorcall" | "naked")]</code>:</strong> Supported on H functions, <code>extern</code> declarations (<code>extern "win64" def ...</code>), and <code>@[nogc] @[callconv("...")] Fn(...) -&gt; R</code> function pointer types (distinct calling conventions do not implicitly mix).</li>
+<li><strong>Constant globals &amp; COM vtables:</strong> <code>const</code> structs/arrays initialized from scalar literals, <code>.rodata</code> strings, and <code>&amp;fn</code> function pointers fold to LLVM <code>constant</code> globals with zero <code>llvm.global_ctors</code> (landing in <code>.rodata</code> for scalar tables and <code>.data.rel.ro</code> when holding relocated pointers in PIC <code>.so</code> builds). C++ COM interfaces work directly via <code>@[repr(C)]</code> vtable structs and <code>field_parent_ptr</code>; non-COM C++ classes/templates still require <code>hl-bindgen-cpp</code>.</li>
+</ul>
+<h3 id="abi-rules--type-mapping">ABI Rules &amp; Type Mapping<a class="wiki-h-anchor" href="#abi-rules--type-mapping" aria-label="Section link: ABI Rules &amp; Type Mapping">#</a></h3>
+<div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
+<th style="text-align:left">H Type</th>
+<th style="text-align:left">C Equivalent</th>
+<th style="text-align:left">Notes</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left"><code>I8</code>, <code>I16</code>, <code>I32</code>, <code>I64</code>, <code>Isize</code></td>
+<td style="text-align:left"><code>int8_t</code>, <code>int16_t</code>, <code>int32_t</code>, <code>int64_t</code>, <code>ptrdiff_t</code> / <code>ssize_t</code></td>
+<td style="text-align:left">Exact width (<code>Isize</code> follows target pointer width)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>U8</code>, <code>U16</code>, <code>U32</code>, <code>U64</code>, <code>Usize</code></td>
+<td style="text-align:left"><code>uint8_t</code>, <code>uint16_t</code>, <code>uint32_t</code>, <code>uint64_t</code>, <code>size_t</code></td>
+<td style="text-align:left">Exact width (<code>Usize</code> follows target pointer width)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>F32</code>, <code>F64</code></td>
+<td style="text-align:left"><code>float</code>, <code>double</code></td>
+<td style="text-align:left">IEEE-754</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Bool</code></td>
+<td style="text-align:left"><code>bool</code> (<code>_Bool</code>)</td>
+<td style="text-align:left">1-bit LLVM <code>i1</code> with <code>zeroext</code> in C ABI parameters and returns</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Ptr[T]</code> / <code>Ptr[T]?</code></td>
+<td style="text-align:left"><code>T*</code> (non-null / nullable)</td>
+<td style="text-align:left">Target-sized pointer (8 bytes on 64-bit, NPO for <code>Ptr[T]?</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>Ptr[Void]</code> / <code>Ptr[Void]?</code></td>
+<td style="text-align:left"><code>void*</code></td>
+<td style="text-align:left">Opaque handle</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>@[repr(C)] struct S</code></td>
+<td style="text-align:left"><code>struct S</code></td>
+<td style="text-align:left">Preserves field declaration order, natural C alignment, and <code>: width</code> / <code>: 0</code> C bitfields</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>@[nogc] Fn(A) -&gt; R</code></td>
+<td style="text-align:left"><code>R (*)(A)</code></td>
+<td style="text-align:left">Raw C function pointer; <code>Fn</code> params in <code>extern "C"</code> default to raw function pointers</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>@[nogc] Fn(A, ...) -&gt; R</code></td>
+<td style="text-align:left"><code>R (*)(A, ...)</code></td>
+<td style="text-align:left">Variadic raw C function pointer (requires <code>@[nogc]</code> and at least one fixed parameter)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>VaList</code></td>
+<td style="text-align:left"><code>va_list</code></td>
+<td style="text-align:left">Opaque C variadic cursor (<code>char*</code> on Windows, <code>[1 x __va_list_tag]</code> on <code>x86_64</code> SysV64, 32-byte <code>struct.__va_list</code> on Linux <code>aarch64</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left">Plain literal <code>"fmt\n"</code></td>
+<td style="text-align:left"><code>const char*</code></td>
+<td style="text-align:left">Implicitly coerces to <code>.rodata</code> <code>Ptr[U8]</code> at compile time</td>
+</tr>
+<tr>
+<td style="text-align:left">Dynamic <code>String</code></td>
+<td style="text-align:left"><code>s.cstr</code> (<code>const char*</code>)</td>
+<td style="text-align:left"><code>O(1)</code> extraction of NUL-terminated base pointer while <code>s</code> stays live</td>
+</tr>
+</tbody></table></div>
+<p>All <code>extern "C"</code> functions are callable inside <code>@[nogc]</code> H functions without triggering GC checks. Value aggregates (<code>@[repr(C)] struct</code>, <code>union</code>, <code>String</code>, <code>Slice</code>, <code>StaticArray</code>, payload <code>enum</code>) follow target-aware C ABI lowering (<code>sysv64</code>, <code>win64</code>, <code>aapcs64</code>, <code>win32</code>, <code>sysv32</code>, and <code>arm32</code>).</p>
+<h3 id="c-variadic-function-definitions--valist">C Variadic Function Definitions &amp; <code>VaList</code><a class="wiki-h-anchor" href="#c-variadic-function-definitions--valist" aria-label="Section link: C Variadic Function Definitions &amp; VaList">#</a></h3>
+<p>Top-level non-generic H functions can accept C variadic arguments with a trailing <code>...</code> parameter (requiring at least one fixed parameter before <code>...</code>; methods and generic functions cannot use <code>...</code>):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[nogc]
+@[export]
+def sum_i32(count: I32, ...) -&gt; I64
+  ap = VaList.zero()
+  va_start(ap)
+  acc: I64 = 0
+  for _ in 0..count
+    acc += va_arg[I32](ap).to_i64
+  end
+  va_end(ap)
+  acc
+end</code></pre></figure>
+<ul>
+<li><strong><code>VaList</code> &amp; intrinsics:</strong> Initialize a cursor with <code>VaList.zero()</code>, then use <code>va_start(ap)</code> (only valid inside a variadic <code>...</code> function on a mutable local or place), <code>va_arg[T](ap)</code>, <code>va_copy(dst, src)</code>, and <code>va_end(ap)</code>.</li>
+<li><strong>C default argument promotions:</strong> At direct and indirect variadic call sites, <code>F32</code> promotes to <code>F64</code>, <code>Bool</code>/<code>U8</code>/<code>U16</code> zero-extend to <code>I32</code>, <code>I8</code>/<code>I16</code> sign-extend to <code>I32</code>, and plain string literals pass as NUL-terminated C <code>Ptr[U8]</code>. Consequently, <code>va_arg[T](ap)</code> rejects <code>Void</code>, <code>Bool</code>, <code>I8</code>, <code>I16</code>, <code>U8</code>, <code>U16</code>, and <code>F32</code> (read <code>I32</code>, <code>U32</code>, or <code>F64</code> instead), as well as <code>String</code>, <code>Array</code>, <code>Slice</code>, <code>VaList</code>, and GC <code>class</code> types (<code>Ptr[T]</code> and <code>@[repr(C)]</code> structs are accepted).</li>
+<li><strong>Target ABIs:</strong> Windows (<code>x86_64</code>, <code>i686</code>, <code>aarch64</code>) represents <code>VaList</code> as <code>char*</code> (<code>Ptr</code>), <code>x86_64</code> SysV64 uses 24-byte <code>[1 x __va_list_tag]</code> with parameter pointer decay when passing <code>VaList</code> to helpers, and Linux <code>aarch64</code> uses 32-byte AAPCS64 <code>struct.__va_list</code> with inline register/stack <code>va_arg</code> lowering. <code>--backend c</code> / <code>--emit-c</code> lowers <code>VaList</code> and <code>va_*</code> through <code>&lt;stdarg.h&gt;</code>.</li>
+<li><strong>Variadic function pointers:</strong> <code>@[nogc] Fn(fixed..., ...) -&gt; R</code> (optionally with <code>@[callconv("...")]</code>) represents a C variadic function pointer; <code>&amp;sum_i32</code> yields this type and can be invoked directly or through arbitrary callable expressions (<code>fn_table[i](...)</code>, <code>get_cb()(...)</code>).</li>
+</ul>
+<h3 id="linking-foreign-objects--libraries">Linking Foreign Objects &amp; Libraries<a class="wiki-h-anchor" href="#linking-foreign-objects--libraries" aria-label="Section link: Linking Foreign Objects &amp; Libraries">#</a></h3>
+<p>Pass object files (<code>.o</code>/<code>.obj</code>), static archives (<code>.a</code>/<code>.lib</code>), assembly files (<code>.s</code>/<code>.S</code>), library search paths (<code>-L&lt;dir&gt;</code>), and shared/static libraries (<code>-l&lt;lib&gt;</code>) directly to <code>hlc</code> (or via <code>libs</code> in <code>h.toml</code>):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">Bash</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre"><code>./build/bin/hlc main.hln my_c_lib.o -L/usr/local/lib -lz -o app</code></pre></figure>
+<h3 id="native-object-headers-symbol-prefixing--freestanding-dlls">Native Object Headers, Symbol Prefixing, &amp; Freestanding DLLs<a class="wiki-h-anchor" href="#native-object-headers-symbol-prefixing--freestanding-dlls" aria-label="Section link: Native Object Headers, Symbol Prefixing, &amp; Freestanding DLLs">#</a></h3>
+<ul>
+<li><strong><code>--emit-c-header &lt;path.h&gt;</code>:</strong> Emits a C11 header declaring public <code>@[repr(C)]</code> structs/unions (including <code>: width</code> and <code>: 0</code> bitfields), scalar enums, scalar <code>const</code> values, non-NPO <code>HlOpt_*</code> optionals, and <code>extern</code> function prototypes (including <code>@[export]</code> aliases) matching the emitted native object symbols. <code>priv</code> declarations, GC <code>class</code> types, and payload enums are omitted from the generated header.</li>
+<li><strong><code>--symbol-prefix &lt;pfx&gt;</code>:</strong> Prefixes non-<code>extern</code>, non-<code>@[export]</code> LLVM functions and globals (aside from <code>main</code> / <code>__hl_user_main</code>) so multiple freestanding <code>.o</code>/<code>.obj</code> compilation units can link together without helper collisions.</li>
+<li><strong>Freestanding Windows PE DLLs:</strong> Combining <code>--shared --no-gc --freestanding</code> with a Windows MSVC target passes <code>/DLL /NODEFAULTLIB</code> to <code>link.exe</code> / <code>lld-link</code>, alongside optional <code>--def &lt;file.def&gt;</code> and <code>-e</code> / <code>--entry &lt;sym&gt;</code>. Under <code>--freestanding</code> on Windows targets (<code>x86_64</code>, <code>i686</code>, <code>aarch64</code>), <code>hlc</code> automatically emits a weak hidden <code>_fltused</code> symbol (<code>linkonce_odr hidden global i32 1</code>, retained via <code>llvm.compiler.used</code>) if user code does not define <code>_fltused</code>.</li>
+</ul>
+<hr>
+<h2 id="2-c-interop-hl-bindgen-cpp">2. C++ Interop (<code>hl-bindgen-cpp</code>)<a class="wiki-h-anchor" href="#2-c-interop-hl-bindgen-cpp" aria-label="Section link: 2. C++ Interop (hl-bindgen-cpp)">#</a></h2>
+<p>C++ classes, templates, and exceptions cannot be called directly across a plain C ABI without handling name mangling, <code>this</code> pointers, and stack unwinding. The H tool <code>tools/hl_bindgen_cpp.hln</code> (<code>hl-bindgen-cpp</code>) reads a C++ header and writes the wrapper. It is not a full C++ compiler. The header it is tested against, <code>examples/cpp_real_header/ledger.hpp</code>, uses a namespace, a class, an overload, an <code>enum class</code>, <code>std::string</code>, and an exception. Inheritance and arbitrary standard-library types are outside that test. For a supported header, it generates:</p>
+<ol>
+<li>A C++17 <code>extern "C"</code> shim (<code>.cpp</code>) wrapping namespaces, POD <code>struct</code> types (including <code>: width</code> and <code>: 0</code> bitfields emitted as <code>@[repr(C)]</code> H structs), <code>class</code> constructors, destructors, <code>static</code> and instance methods, overloaded methods/functions, <code>enum</code>/<code>enum class</code>, <code>std::string</code>/<code>std::string_view</code>, and explicitly annotated single-parameter template functions inside <code>try</code>/<code>catch</code> guards (supporting <code>--abi itanium|msvc</code> and <code>--dll</code> export macros; global unnamespaced free functions use <code>hlcpp_</code> shim names to avoid linkage conflicts with the C++ header).</li>
+<li>An H binding module (<code>.hln</code>) with <code>extern "C"</code> declarations, enum definitions + raw mappers, error inspection helpers, and wrapper <code>class</code>es.</li>
+</ol>
+<h3 id="header-directives--cli-usage">Header Directives &amp; CLI Usage<a class="wiki-h-anchor" href="#header-directives--cli-usage" aria-label="Section link: Header Directives &amp; CLI Usage">#</a></h3>
+<p>Annotate C++ template functions with <code>// @hl-instantiate fn_name&lt;cpp_type&gt;</code> comments (or pass <code>--inst fn_name:cpp_type</code> on the command line):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">C++</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre"><code>// examples/cpp_interop/counter.hpp
+// @hl-instantiate cpp_clamp&lt;int64_t&gt;
+// @hl-instantiate cpp_clamp&lt;double&gt;
+template &lt;typename T&gt;
+T cpp_clamp(T val, T lo, T hi) {
+  if (val &lt; lo) return lo;
+  if (val &gt; hi) return hi;
+  return val;
+}
+
+class Counter {
+public:
+  Counter(int64_t initial) : value_(initial) {}
+  int64_t add(int64_t delta);
+  int64_t value() const;
+  void reset();
+private:
+  int64_t value_;
+};</code></pre></figure>
+<p>Generate the shim and bindings, compile the C++ shim, and link with <code>-lstdc++</code> (or pass <code>--abi msvc --dll</code> for MSVC <code>cl.exe</code>):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">Bash</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre"><code>./build/bin/hl-bindgen-cpp examples/cpp_real_header/ledger.hpp \
+  --out-cpp ledger_shim.cpp \
+  --out-hl examples/cpp_real_header/ledger_bind.hln
+
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I. -c ledger_shim.cpp -o ledger_shim.o
+
+./build/bin/hlc run examples/cpp_real_header/main.hln ledger_shim.o -lstdc++</code></pre></figure>
+<h3 id="exception-boundary-architecture">Exception Boundary Architecture<a class="wiki-h-anchor" href="#exception-boundary-architecture" aria-label="Section link: Exception Boundary Architecture">#</a></h3>
+<p>Every generated <code>extern "C"</code> C++ wrapper clears a <code>thread_local std::string g_hl_cpp_err</code> on entry and catches <code>const std::exception&amp;</code> so C++ exceptions never unwind across the C ABI boundary:</p>
+<ul>
+<li>On exception, <code>e.what()</code> is captured in <code>g_hl_cpp_err</code> and the wrapper returns a safe zero/null sentinel (<code>0</code>, <code>0.0</code>, <code>false</code>, or <code>nullptr</code>).</li>
+<li>The generated H module exposes <code>last_error() -&gt; String?</code> (wrapping <code>hl_cpp_last_error</code>) and <code>clear_error() -&gt; Void</code> (wrapping <code>hl_cpp_clear_error</code>).</li>
+<li>Each C++ <code>class Foo</code> generates <code>Foo_new</code>, <code>Foo_delete</code>, <code>Foo_&lt;method&gt;</code>, and an H wrapper <code>class Foo</code> holding <code>raw: Ptr[Void]</code> with <code>initialize(...)</code>, forwarding methods, and <code>destroy()</code> (pair with <code>defer obj.destroy()</code>).</li>
+</ul>
+<h3 id="c-type-mapping">C++ Type Mapping<a class="wiki-h-anchor" href="#c-type-mapping" aria-label="Section link: C++ Type Mapping">#</a></h3>
+<div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
+<th style="text-align:left">C++ Type</th>
+<th style="text-align:left">H Type</th>
+<th style="text-align:left">Template Suffix</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left"><code>void</code></td>
+<td style="text-align:left"><code>Void</code></td>
+<td style="text-align:left">—</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>bool</code></td>
+<td style="text-align:left"><code>Bool</code></td>
+<td style="text-align:left"><code>bool</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>int</code>, <code>int32_t</code></td>
+<td style="text-align:left"><code>I32</code></td>
+<td style="text-align:left"><code>i32</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>long</code></td>
+<td style="text-align:left"><code>I64</code> (<code>I32</code> with <code>--abi msvc</code>)</td>
+<td style="text-align:left"><code>i64</code> / <code>i32</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>long long</code>, <code>int64_t</code></td>
+<td style="text-align:left"><code>I64</code></td>
+<td style="text-align:left"><code>i64</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>unsigned int</code>, <code>uint32_t</code></td>
+<td style="text-align:left"><code>U32</code></td>
+<td style="text-align:left"><code>u32</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>uint64_t</code>, <code>size_t</code></td>
+<td style="text-align:left"><code>U64</code></td>
+<td style="text-align:left"><code>u64</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>float</code></td>
+<td style="text-align:left"><code>F32</code></td>
+<td style="text-align:left"><code>f32</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>double</code></td>
+<td style="text-align:left"><code>F64</code></td>
+<td style="text-align:left"><code>f64</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>const char*</code>, <code>char*</code></td>
+<td style="text-align:left"><code>Ptr[U8]</code></td>
+<td style="text-align:left"><code>ptr</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Other pointers / opaque types</td>
+<td style="text-align:left"><code>Ptr[Void]</code></td>
+<td style="text-align:left"><code>ptr</code></td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="3-bidirectional-v-interop-stdinteropv--hl-bindgen-v">3. Bidirectional V Interop (<code>std/interop/v</code> &amp; <code>hl-bindgen-v</code>)<a class="wiki-h-anchor" href="#3-bidirectional-v-interop-stdinteropv--hl-bindgen-v" aria-label="Section link: 3. Bidirectional V Interop (std/interop/v &amp; hl-bindgen-v)">#</a></h2>
+<p>H supports bidirectional native interop with <strong>V</strong> (<code>v</code> 0.5+) over the C ABI, tested against V 0.5.3 with both <code>-gc none</code> and default GC-enabled V shared libraries:</p>
+<ol>
+<li><strong>H calling V (<code>std/interop/v</code> + <code>hl-bindgen-v</code>):</strong> Bind either <code>@[export: '...']</code> V functions directly or whole V modules via <code>--emit-v-shim</code>, mapping <code>VString</code>, <code>VArray</code>, <code>VMap</code>, fixed arrays <code>[N]T</code>, enum backing reprs, <code>mut</code> parameters (<code>Ptr[T]</code>), struct methods, function-pointer callbacks, <code>?T</code> Options (<code>T?</code>), and <code>!T</code> Results (<code>Result[T, String]</code>).</li>
+<li><strong>V calling H (<code>hlc -c --no-gc --freestanding --emit-c-header</code> + <code>hl-bindgen-v --from-h</code>):</strong> Compile a freestanding H module to a native <code>.o</code> and C11 header (<code>.h</code>), and generate a ready-to-import V module with <code>#flag</code>, <code>#include</code>, <code>C.*</code> declarations, and <code>pub fn</code> wrappers.</li>
+</ol>
+<h3 id="v-abi-module-stdinteropvhln">V ABI Module (<code>std/interop/v.hln</code>)<a class="wiki-h-anchor" href="#v-abi-module-stdinteropvhln" aria-label="Section link: V ABI Module (std/interop/v.hln)">#</a></h3>
+<p><code>std/interop/v</code> defines V 0.5.3 C-ABI structs and conversion helpers (layouts match V 0.5.3 on 64-bit Linux; generic V containers or future V runtime layout changes are outside what is checked):</p>
+<ul>
+<li><code>VString</code> (<code>{ str: Ptr[U8]?, len: Isize, is_lit: Isize }</code>, 24 bytes on 64-bit)<ul>
+<li><code>string_from_h(s: String) -&gt; VString</code> / <code>string_from_cstr(p: Ptr[U8], len: Usize) -&gt; VString</code> — creates a borrowed <code>VString</code> with <code>is_lit = 1</code> so V will not free the pointer</li>
+<li><code>string_to_h(vs: VString) -&gt; String</code> — copies bytes into a GC-managed H <code>String</code></li>
+<li><code>string_ptr</code>, <code>string_len</code>, <code>string_is_empty</code>, <code>string_is_literal</code>, <code>string_eq</code>, <code>string_eq_h</code></li>
+</ul></li>
+<li><code>VArray</code> (<code>{ data: Ptr[Void]?, offset: Isize, len: Isize, cap: Isize, flags: U32, element_size: Isize }</code>, 48 bytes on 64-bit)<ul>
+<li><code>array_from_ptr[T](ptr: Ptr[T], len: Usize) -&gt; VArray</code> / <code>array_from_slice[T](s: Slice[T]) -&gt; VArray</code> — zero-copy borrowed view marked <code>nogrow | nofree</code></li>
+<li>Bounds-checked getters (<code>array_get_i64</code>, <code>array_get_i32</code>, <code>array_get_u64</code>, <code>array_get_u32</code>, <code>array_get_f64</code>, <code>array_get_f32</code>, <code>array_get_u8</code>, <code>array_get_bool</code>, <code>array_get_string</code>), mutators (<code>array_set_i64</code>, <code>array_set_f64</code>, <code>array_set_u8</code>), and converters (<code>array_to_h_i64</code>, <code>array_to_h_f64</code>, <code>array_to_h_strings</code>)</li>
+</ul></li>
+<li><code>VMap</code> / <code>VMapData</code> / <code>VDenseArray</code> (8 / 160 / 64 bytes on 64-bit)<ul>
+<li><code>map_len</code>, <code>map_slot_count</code>, <code>map_slot_alive</code>, <code>map_slot_key_ptr</code>, <code>map_slot_val_ptr</code> — live DenseArray slot inspection skipping tombstones</li>
+<li>Typed lookups: <code>map_has_string</code>, <code>map_get_string_i64</code>, <code>map_get_string_f64</code>, <code>map_get_string_string</code>, <code>map_get_i64_i64</code> (linear scan over <code>DenseArray</code> slots)</li>
+</ul></li>
+<li><code>open_lib</code> / <code>open_lib_cstr</code> / <code>init_v_gc</code> — dynamic loading of V shared libraries via <code>std/ffi</code> (<code>init_v_gc</code> invokes an exported <code>GC_init</code> symbol when initializing a GC-enabled V shared library)</li>
+</ul>
+<h3 id="v-binding-generator-hl-bindgen-v">V Binding Generator (<code>hl-bindgen-v</code>)<a class="wiki-h-anchor" href="#v-binding-generator-hl-bindgen-v" aria-label="Section link: V Binding Generator (hl-bindgen-v)">#</a></h3>
+<p><code>tools/hl_bindgen_v.hln</code> (<code>hl-bindgen-v</code>) scans a <code>.v</code> file or module directory (skipping <code>*_test.v</code>, generic declarations, and variadic functions).</p>
+<p>Direct <code>@[export: '...']</code> bindings (<code>-gc none</code> or default GC):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">Bash</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre"><code>./build/bin/hl-bindgen-v examples/v_interop/vmath.v --out-hl examples/v_interop/vmath_bind.hln
+v -shared -gc none -o libvmath examples/v_interop/vmath.v
+./build/bin/hlc examples/v_interop/main.hln -L. -lvmath -Wl,-rpath,. -o h_calls_v
+./h_calls_v</code></pre></figure>
+<p>Idiomatic V module bindings with <code>--emit-v-shim</code> (regular <code>pub fn</code>, struct methods, callbacks, <code>?T</code> Options -&gt; <code>T?</code>, <code>!T</code> Results -&gt; <code>Result[T, String]</code>, and GC-enabled V shared libraries):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">Bash</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre"><code>./build/bin/hl-bindgen-v examples/v_interop/vpkg \
+  --emit-v-shim examples/v_interop/vpkg/ledger_shim.v \
+  --out-hl examples/v_interop/ledger_bind.hln
+v -shared -o libvpkg examples/v_interop/vpkg
+./build/bin/hlc examples/v_interop/rich_main.hln -L. -lvpkg -Wl,-rpath,. -o rich_main
+./rich_main</code></pre></figure>
+<h3 id="calling-h-from-v---from-h">Calling H from V (<code>--from-h</code>)<a class="wiki-h-anchor" href="#calling-h-from-v---from-h" aria-label="Section link: Calling H from V (--from-h)">#</a></h3>
+<p>Emit a freestanding object and C11 header from H, then generate V bindings with <code>--from-h</code> (covers <code>@[repr(C)] struct</code>, <code>@[repr(...)] enum</code>, scalar <code>const</code>, and <code>@[export]</code> functions; skips generic declarations and payloaded enums):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">Bash</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre"><code>./build/bin/hlc -c --no-gc --freestanding --emit-c-header hlib.h examples/v_interop/hlib.hln -o hlib.o
+./build/bin/hl-bindgen-v --from-h examples/v_interop/hlib.hln \
+  --out-v hlib_bind.v --module main --header hlib.h --obj hlib.o
+v -o v_calls_h .
+./v_calls_h</code></pre></figure>
+<hr>
+<p>Next: <a href="/wiki/tooling-and-lsp/">Tooling and LSP</a></p>
+
+        </article>
+<nav class="hllib-pager" id="wiki-pager" aria-label="Guide navigation">
+<a class="hllib-pager-link" href="/wiki/standard-library/"><span>&larr; Previous</span><strong>Standard Library</strong></a>
+<a class="hllib-pager-link is-next" href="/wiki/tooling-and-lsp/"><span>Next &rarr;</span><strong>Tooling &amp; LSP</strong></a>
+</nav>
+      </div>
+    </main>
+
+    <aside class="hllib-toc" id="wiki-toc" aria-label="On this page">
+<div class="hllib-toc-box"><div class="hllib-toc-title">On this page</div>
+<a class="hllib-toc-sec" href="#1-direct-extern-c-abi">1. Direct extern &quot;C&quot; ABI</a>
+<a class="hllib-toc-item" href="#syntax">Syntax</a>
+<a class="hllib-toc-item" href="#exports-calling-conventions--constant-vtable-placement">Exports, Calling Conventions, &amp; Constant Vtable Placement</a>
+<a class="hllib-toc-item" href="#abi-rules--type-mapping">ABI Rules &amp; Type Mapping</a>
+<a class="hllib-toc-item" href="#c-variadic-function-definitions--valist">C Variadic Function Definitions &amp; VaList</a>
+<a class="hllib-toc-item" href="#linking-foreign-objects--libraries">Linking Foreign Objects &amp; Libraries</a>
+<a class="hllib-toc-item" href="#native-object-headers-symbol-prefixing--freestanding-dlls">Native Object Headers, Symbol Prefixing, &amp; Freestanding DLLs</a>
+<a class="hllib-toc-sec" href="#2-c-interop-hl-bindgen-cpp">2. C++ Interop (hl-bindgen-cpp)</a>
+<a class="hllib-toc-item" href="#header-directives--cli-usage">Header Directives &amp; CLI Usage</a>
+<a class="hllib-toc-item" href="#exception-boundary-architecture">Exception Boundary Architecture</a>
+<a class="hllib-toc-item" href="#c-type-mapping">C++ Type Mapping</a>
+<a class="hllib-toc-sec" href="#3-bidirectional-v-interop-stdinteropv--hl-bindgen-v">3. Bidirectional V Interop (std/interop/v &amp; hl-bindgen-v)</a>
+<a class="hllib-toc-item" href="#v-abi-module-stdinteropvhln">V ABI Module (std/interop/v.hln)</a>
+<a class="hllib-toc-item" href="#v-binding-generator-hl-bindgen-v">V Binding Generator (hl-bindgen-v)</a>
+<a class="hllib-toc-item" href="#calling-h-from-v---from-h">Calling H from V (--from-h)</a>
+</div>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-copy"><img class="footer-logo" src="/logo.png" alt="" width="20" height="20" aria-hidden="true"><span>H compiler &amp; stdlib: Apache-2.0 &middot; Website: &copy; 2026 buntatoes, All rights reserved &middot; H logo is a trademark of buntatoes.</span></p>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/wiki/">Wiki</a>
+        <a href="/hllib/">hllib</a>
+        <a href="/blog/">Blog</a>
+        <a href="https://github.com/buntatoes/h-lang">GitHub</a>
+        <a href="https://github.com/buntatoes/h-lang/releases">Releases</a>
+        <a href="https://github.com/buntatoes/h-lang/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/buntatoes/h-lang/blob/main/SPEC.md">SPEC.md</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+  <script src="/wiki/wiki-index.js"></script>
+  <script src="/wiki/wiki.js"></script>
+</body>
+</html>

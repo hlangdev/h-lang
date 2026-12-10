@@ -140,6 +140,7 @@ class Lexer
   end
 
   def read_escape_byte() -> U8
+    # Escape sequences accepted here: the noble eightfold path of byte literals.
     esc = self.advance()
     match esc
     when 'n'
@@ -159,7 +160,13 @@ class Lexer
     when '#'
       '#'
     else
-      self.set_err("invalid string escape")
+      if esc >= 32 and esc <= 126
+        arr = [esc]
+        esc_s = arr.as_slice.to_string
+        self.set_err("invalid string escape '\\#{esc_s}' (valid escapes: \\n, \\t, \\r, \\\\, \\\", \\', \\0, \\#)")
+      else
+        self.set_err("invalid string escape (byte #{esc}) (valid escapes: \\n, \\t, \\r, \\\\, \\\", \\', \\0, \\#)")
+      end
       esc
     end
   end
@@ -523,7 +530,13 @@ class Lexer
       end
       Token.new(TokenKind.slash, "/", ln, cl)
     else
-      self.set_err("unexpected character")
+      if ch >= 32 and ch <= 126
+        arr = [ch]
+        ch_s = arr.as_slice.to_string
+        self.set_err("unexpected character '#{ch_s}'")
+      else
+        self.set_err("unexpected character (byte #{ch})")
+      end
       Token.new(TokenKind.eof, "", ln, cl)
     end
   end

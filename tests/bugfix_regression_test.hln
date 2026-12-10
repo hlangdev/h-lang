@@ -471,8 +471,8 @@ def test_thread_spawn_arg_gc_safety() -> Void
   while i < 8
     box = ThreadBox.new(i * 10 + 1, "worker-#{i}")
     th = thread.spawn(fn() -> Void do
-      _ = box.val + box.tag.len.to_i64
-    end)
+        _ = box.val + box.tag.len.to_i64
+      end)
     ts.push(th)
     i += 1
   end
@@ -1106,4 +1106,106 @@ def test_compiler_codegen_and_narrowing_fixes() -> Void
   i8v: I8 = -5
   _ = audit_c_snprintf(&buf[0], 64, "%.1f:%u:%d", f32v, u8v, i8v)
   t.assert_eq_str(String.from_cstr(&buf[0]), "2.5:200:-5", "variadic C default promotions for F32/U8/I8")
+end
+
+@[repr(I32)]
+enum AuditGenCode[T]
+  ok = 10
+  fail = 20
+  neg_err = -7
+end
+
+interface AuditScoreable
+  def score() -> I64
+end
+
+struct AuditScoreItem < AuditScoreable
+  v: I64
+  def score() -> I64
+    @v * 2
+  end
+end
+
+struct AuditScoreBox[T: AuditScoreable]
+  inner: T
+end
+
+struct AuditScoreHolder
+  box: AuditScoreBox[AuditScoreItem]
+end
+
+struct AuditUfcsItem
+  v: I64
+end
+
+struct AuditUfcsBox[T: AuditScoreable]
+  inner: T
+end
+
+struct AuditUfcsHolder
+  box: AuditUfcsBox[AuditUfcsItem]
+end
+
+def score(it: AuditUfcsItem) -> I64
+  it.v * 3
+end
+
+const audit_default_seed: I64 = 17
+
+def audit_add_default_const(x: I64 = audit_default_seed) -> I64
+  x + 3
+end
+
+def audit_yield_range_twice() -> Void
+  i: I64 = 0
+  while i < 2
+    yield i
+    i += 1
+  end
+end
+
+def test_typecheck_generics_narrowing_and_enum_fixes() -> Void
+  # Generic @[repr] enum preserves explicit discriminants and from_raw/to_i32
+  t.assert_eq_i64(AuditGenCode[I64].ok.to_i32.to_i64, 10, "generic repr enum ok discriminant")
+  t.assert_eq_i64(AuditGenCode[I64].fail.to_i32.to_i64, 20, "generic repr enum fail discriminant")
+  t.assert_eq_i64(AuditGenCode[String].neg_err.to_i32.to_i64, -7, "generic repr enum negative discriminant")
+  raw_c = AuditGenCode[I64].from_raw(20)
+  t.assert(raw_c == AuditGenCode[I64].fail, "generic repr enum from_raw matches variant")
+
+  # Generic T: Interface bounds resolve cleanly in concrete struct fields (both method and UFCS)
+  sh = AuditScoreHolder.new(AuditScoreBox[AuditScoreItem].new(AuditScoreItem.new(9)))
+  t.assert_eq_i64(sh.box.inner.score(), 18, "generic bounded struct field with method conformance")
+  uh = AuditUfcsHolder.new(AuditUfcsBox[AuditUfcsItem].new(AuditUfcsItem.new(6)))
+  t.assert_eq_i64(score(uh.box.inner), 18, "generic bounded struct field with UFCS conformance")
+
+  # Taking &x on an optional (both unnarrowed and narrowed) preserves Ptr[T?]
+  opt_v: I64? = 55
+  p_raw: Ptr[I64?] = &opt_v
+  if opt_v != nil
+    t.assert_eq_i64(opt_v, 55, "optional narrowed inside branch")
+    p_narrow: Ptr[I64?] = &opt_v
+    p_narrow.* = 77
+  end
+  if opt_v != nil
+    t.assert_eq_i64(opt_v, 77, "Ptr[T?] from &opt inside narrowed branch writes container slot")
+  else
+    t.fail("opt_v unexpectedly nil after Ptr[T?] write")
+  end
+  p_raw.* = nil
+  t.assert(opt_v == nil, "Ptr[T?] mutates optional slot cleanly")
+
+  # Yield loop with checked optional and default param using module const
+  acc: I64 = 0
+  cur: I64? = 10
+  audit_yield_range_twice() do |idx|
+    if cur != nil
+      acc += cur + idx
+    end
+    if idx == 0
+      cur = nil
+    end
+  end
+  t.assert_eq_i64(acc, 10, "yield loop with explicit optional re-check")
+  t.assert_eq_i64(audit_add_default_const(), 20, "default param with module const")
+  t.assert_eq_i64(audit_add_default_const(5), 8, "default param overridden")
 end

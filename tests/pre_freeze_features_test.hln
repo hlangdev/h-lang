@@ -1,0 +1,931 @@
+import test
+import result
+import "./fixtures/vis_mod" as vlib
+
+@[nogc]
+def chk(cond: Bool, label: String) -> Void
+  test.assert(cond, label)
+end
+
+# --- 1. Constant Expressions ---
+
+@[repr(U16)]
+enum ConstCode
+  idle = 1 << 0
+  ready = (1 << 2) + (vlib.pub_base / 4)
+  masked = ~0xFFF0.to_u16
+end
+
+enum ModeKind
+  fast
+  safe
+end
+
+const c_shift = 1 << 4
+const c_bits = 3 + (c_shift / 8)
+const c_align = 16 * 2
+
+const c_mode = ModeKind.fast
+const c_lane_count = match c_mode
+when .fast
+  4
+else
+  2
+end
+
+const c_ptr_bytes = sizeof[Ptr[Void]]()
+
+@[repr(C)]
+struct ConstHdr
+  tag: U16
+  pad: U16
+  value: U64
+end
+
+const c_off_val = offsetof[ConstHdr](value)
+const c_size_hdr = sizeof[ConstHdr]()
+const c_align_hdr = alignof[ConstHdr]()
+const c_cast_u32 = bitcast[U32]((-1).to_i32)
+
+static_assert(c_shift == 16, "const shift")
+static_assert(c_bits == 5, "const arith")
+static_assert(c_lane_count == 4, "const match")
+static_assert(c_off_val == 8 and c_size_hdr == 16 and c_align_hdr == 8, "const layout")
+static_assert(c_cast_u32 == 0xFFFFFFFF, "const bitcast")
+
+@[align(c_align)]
+struct AlignedBuf
+  lanes: StaticArray[I32, c_shift / 2]
+  mask: U32 : c_bits
+  _: U32 : (32 - c_bits)
+end
+
+static_assert(alignof[AlignedBuf]() == 32, "const align attr")
+static_assert(sizeof[AlignedBuf]() == 64, "const aligned struct size")
+
+const c_simd_z = Simd[I32, c_lane_count].zero()
+const c_simd_s = Simd[I32, 4].splat(7)
+const c_simd_n = Simd[I32, 4].new(1, 2, 3, 4)
+
+@[nogc]
+def helper_const_atomic(p: Ptr[I64]) -> I64
+  p.atomic_store(99, c_bits - 1)
+  p.atomic_load(c_bits - 1)
+end
+
+def test_const_exprs_and_static_assert() -> Void
+  b = AlignedBuf.zero()
+  chk(b.lanes.len == 8, "const array len")
+  chk(ConstCode.idle.to_u16 == 1, "const enum idle")
+  chk(ConstCode.ready.to_u16 == 6, "const enum ready")
+  chk(ConstCode.masked.to_u16 == 0x000F, "const enum masked")
+  chk(vlib.PubTag.alpha.to_i32 == 17, "mod enum const")
+  chk(c_ptr_bytes == 4 or c_ptr_bytes == 8, "const sizeof ptr")
+  x: I64 = 0
+  chk(helper_const_atomic(&x) == 99, "const atomic ord")
+  chk((c_simd_z + c_simd_s + c_simd_n).reduce_add() == 38, "const simd")
+end
+
+# --- 2. Visibility (priv) ---
+
+def test_module_and_aggregate_visibility() -> Void
+  box = vlib.make_pub_box(31)
+  chk(box.pub_val == 31, "pub field")
+  chk(box.score() == 42, "pub method accessing priv field")
+  chk(box.revealed_double() == 22, "pub method calling priv method")
+  # Ensure local identifier `priv` stays valid alongside contextual modifier
+  priv: Usize = 5
+  chk(vlib.public_entry(priv) == 17, "priv param compat")
+  ev: vlib.PubEval = box
+  chk(ev.score() == 42, "cross-mod interface dispatch")
+end
+
+# --- 3. Runtime Interface Dispatch ---
+
+interface Accumulator
+  @[nogc]
+  def read() -> I64
+  @[nogc]
+  mut def add(delta: I64) -> Void
+end
+
+interface Describer
+  def desc() -> String
+end
+
+struct StackCounter < Accumulator, Describer
+  total: I64
+
+  @[nogc]
+  def read() -> I64
+    @total
+  end
+
+  @[nogc]
+  mut def add(delta: I64) -> Void
+    @total += delta
+  end
+
+  def desc() -> String
+    "counter:#{@total}"
+  end
+end
+
+class HeapCounter < Accumulator, Describer
+  total: I64
+  scale: I64
+
+  def initialize(@total: I64, @scale: I64)
+  end
+
+  @[nogc]
+  def read() -> I64
+    @total * @scale
+  end
+
+  @[nogc]
+  mut def add(delta: I64) -> Void
+    @total += delta
+  end
+
+  def desc() -> String
+    "heap:#{@total}*#{@scale}"
+  end
+end
+
+enum StatusTag
+  ok
+  fail
+end
+
+def desc(st: StatusTag) -> String
+  match st
+  when .ok
+    "tag:ok"
+  when .fail
+    "tag:fail"
+  end
+end
+
+@[nogc]
+def bump_acc(a: Accumulator, d: I64) -> I64
+  acc = a
+  acc.add(d)
+  acc.read()
+end
+
+@[nogc]
+def read_opt_acc(opt_a: Accumulator?) -> I64
+  if opt_a != nil
+    return opt_a.read()
+  end
+  -1
+end
+
+def render_all(items: Array[Describer]) -> String
+  out = ""
+  i: Usize = 0
+  while i < items.len
+    if i > 0
+      out = out + "|"
+    end
+    out = out + items[i].desc()
+    i += 1
+  end
+  out
+end
+
+def test_runtime_interface_dispatch() -> Void
+  sc = StackCounter.new(10)
+  hc = HeapCounter.new(3, 5)
+  arr = Array[Describer].new()
+  arr.push(sc)
+  arr.push(hc)
+  arr.push(StatusTag.ok)
+  chk(render_all(arr) == "counter:10|heap:3*5|tag:ok", "heterogeneous interface array")
+
+  # Value boxing creates an independent copy unless passed as &sc
+  boxed: Accumulator = sc
+  chk(boxed.read() == 10, "boxed read")
+  boxed.add(7)
+  chk(boxed.read() == 17, "boxed mut")
+  chk(sc.total == 10, "original unchanged")
+
+  # Zero-alloc mutable dispatch via Ptr[Struct] and class in @[nogc]
+  chk(bump_acc(&sc, 4) == 14, "ptr struct nogc dispatch")
+  chk(sc.total == 14, "ptr struct mutated")
+  chk(bump_acc(hc, 2) == 25, "class nogc dispatch")
+  chk(hc.total == 5, "class mutated")
+
+  # Nullable interface
+  none_acc: Accumulator? = nil
+  some_acc: Accumulator? = &sc
+  chk(read_opt_acc(none_acc) == -1, "opt iface nil")
+  chk(read_opt_acc(some_acc) == 14, "opt iface some")
+end
+
+# --- 4. Non-GC Stack Closures ---
+
+@[nogc]
+def run_twice_nogc(x: I64, cb: Fn(I64) -> I64) -> I64
+  cb(cb(x))
+end
+
+@[nogc]
+def fold_static_nogc(arr: StaticArray[I64, 4], init: I64, step: Fn(I64, I64) -> I64) -> I64
+  acc = init
+  i: Usize = 0
+  while i < arr.len
+    acc = step(acc, arr[i])
+    i += 1
+  end
+  acc
+end
+
+@[nogc]
+def test_nogc_closures_entry() -> I64
+  bias: I64 = 10
+  scale: I64 = 3
+  r1 = run_twice_nogc(2, fn(v: I64) -> I64 do
+      (v * scale) + bias
+    end)
+  local_fn = fn(k: I64) -> I64 do
+    k + bias + scale
+  end
+  arr: StaticArray[I64, 4] = [1, 2, 3, 4]
+  sum_loop: I64 = 0
+  k: I64 = 1
+  while k <= 3
+    sum_loop += fold_static_nogc(arr, 0, fn(acc: I64, el: I64) -> I64 do
+        acc + el * k
+      end)
+    k += 1
+  end
+  if r1 == 58 and local_fn(7) == 20 and sum_loop == 60
+    return r1 + local_fn(7) + sum_loop
+  end
+  -1
+end
+
+def test_nogc_stack_closures() -> Void
+  chk(test_nogc_closures_entry() == 138, "stack closures nogc")
+end
+
+# --- 5. ? Ergonomics & std/result ---
+
+struct LowErr
+  code: I64
+
+  def to_string() -> String
+    "LowErr(#{@code})"
+  end
+end
+
+struct MidErr
+  msg: String
+end
+
+def from(e: LowErr) -> MidErr
+  MidErr.new("mid:#{e.code}")
+end
+
+struct HighErr
+  code: I64
+end
+
+struct IntoSrc
+  v: I64
+
+  def into() -> HighErr
+    HighErr.new(@v * 10)
+  end
+end
+
+enum TopErr
+  low(LowErr)
+  other(String)
+end
+
+interface ErrInfo
+  def err_label() -> String
+end
+
+struct DetailErr < ErrInfo
+  label: String
+
+  def err_label() -> String
+    @label
+  end
+end
+
+def step_low(fail: Bool) -> Result[I64, LowErr]
+  if fail
+    return Result[I64, LowErr].err(LowErr.new(7))
+  end
+  Result[I64, LowErr].ok(15)
+end
+
+def step_into(fail: Bool) -> Result[I64, IntoSrc]
+  if fail
+    return Result[I64, IntoSrc].err(IntoSrc.new(4))
+  end
+  Result[I64, IntoSrc].ok(9)
+end
+
+def conv_from(fail: Bool) -> Result[I64, MidErr]
+  v = step_low(fail)?
+  Result[I64, MidErr].ok(v + 1)
+end
+
+def conv_to_string(fail: Bool) -> Result[I64, String]
+  v = step_low(fail)?
+  Result[I64, String].ok(v + 2)
+end
+
+def conv_into(fail: Bool) -> Result[I64, HighErr]
+  v = step_into(fail)?
+  Result[I64, HighErr].ok(v + 3)
+end
+
+def conv_enum_wrap(fail: Bool) -> Result[I64, TopErr]
+  v = step_low(fail)?
+  Result[I64, TopErr].ok(v + 4)
+end
+
+def conv_iface(fail: Bool) -> Result[I64, ErrInfo]
+  r = Result[I64, DetailErr].ok(20)
+  if fail
+    r = Result[I64, DetailErr].err(DetailErr.new("detail-fail"))
+  end
+  v = r?
+  Result[I64, ErrInfo].ok(v + 5)
+end
+
+def try_opt_conversions(r: Result[I64, LowErr], o: I64?) -> I64?
+  a = r?
+  b = o?
+  a + b
+end
+
+def opt_to_result_str(o: I64?) -> Result[I64, String]
+  x = o?
+  Result[I64, String].ok(x * 2)
+end
+
+def test_try_ergonomics_and_std_result() -> Void
+  r_from = conv_from(true)
+  match r_from
+  when .err(e)
+    chk(e.msg == "mid:7", "try from")
+  else
+    chk(false, "try from unexpected ok")
+  end
+
+  r_str = conv_to_string(true)
+  match r_str
+  when .err(s)
+    chk(s == "LowErr(7)", "try to_string")
+  else
+    chk(false, "try to_string unexpected ok")
+  end
+
+  r_into = conv_into(true)
+  match r_into
+  when .err(h)
+    chk(h.code == 40, "try into")
+  else
+    chk(false, "try into unexpected ok")
+  end
+
+  r_ew = conv_enum_wrap(true)
+  match r_ew
+  when .err(te)
+    match te
+    when .low(le)
+      chk(le.code == 7, "try enum wrap")
+    else
+      chk(false, "try enum wrong variant")
+    end
+  else
+    chk(false, "try enum unexpected ok")
+  end
+
+  r_if = conv_iface(true)
+  match r_if
+  when .err(ie)
+    chk(ie.err_label() == "detail-fail", "try interface err")
+  else
+    chk(false, "try interface unexpected ok")
+  end
+
+  chk(try_opt_conversions(Result[I64, LowErr].err(LowErr.new(1)), 5) == nil, "result? -> opt nil")
+  chk((try_opt_conversions(Result[I64, LowErr].ok(10), 5) ?? -1) == 15, "result? -> opt ok")
+
+  match opt_to_result_str(nil)
+  when .err(s)
+    chk(s == "unexpected nil", "opt? -> Result[T, String]")
+  else
+    chk(false, "opt? expected err")
+  end
+  chk(result.unwrap_or(opt_to_result_str(21), 0) == 42, "opt? -> Result ok")
+
+  ok1 = Result[I64, String].ok(21)
+  er1 = Result[I64, String].err("bad")
+  chk(result.is_ok(ok1) and !result.is_err(ok1), "is_ok")
+  chk(result.is_err(er1) and !result.is_ok(er1), "is_err")
+  chk((result.ok(ok1) ?? -1) == 21 and result.ok(er1) == nil, "result.ok")
+  chk((result.err_val(er1) ?? "") == "bad" and result.err_val(ok1) == nil, "result.err_val")
+  chk(result.expect(ok1, "must be ok") == 21, "result.expect")
+  chk(result.unwrap_or_else(er1, fn(e: String) -> I64 do
+        e.len.to_i64
+      end) == 3, "unwrap_or_else")
+  m1 = result.map[I64, String, I64](ok1, fn(v: I64) -> I64 do
+      v * 2
+    end)
+  chk(result.unwrap_or(m1, 0) == 42, "result.map")
+  m2 = result.map_err[I64, String, I64](er1, fn(e: String) -> I64 do
+      e.len.to_i64
+    end)
+  chk((result.err_val(m2) ?? -1) == 3, "result.map_err")
+  m3 = result.and_then[I64, String, I64](ok1, fn(v: I64) -> Result[I64, String] do
+      Result[I64, String].ok(v + 9)
+    end)
+  chk(result.unwrap_or(m3, 0) == 30, "result.and_then")
+  m4 = result.or_else[I64, String, String](er1, fn(e: String) -> Result[I64, String] do
+      Result[I64, String].ok(e.len.to_i64 + 10)
+    end)
+  chk(result.unwrap_or(m4, 0) == 13, "result.or_else")
+end
+
+# --- 6. C/C++ Bitfields ---
+
+@[repr(U8)]
+enum BfMode
+  m0 = 0
+  m1 = 1
+  m2 = 2
+  m3 = 3
+end
+
+@[repr(C)]
+struct SysVReg
+  en: Bool : 1
+  mode: BfMode : 2
+  _: U32 : 5
+  signed_off: I32 : 12
+  tag: U16 : 4
+  : U32 : 0
+  next_byte: U8
+
+  @[nogc]
+  mut def set_signed(v: I32) -> Void
+    @signed_off = v
+  end
+
+  @[nogc]
+  def get_signed() -> I32
+    @signed_off
+  end
+end
+
+@[packed]
+struct PackedBits
+  a: U16 : 5
+  b: U16 : 6
+  c: U16 : 5
+end
+
+union BitOverlay
+  raw: U32
+  lo_nibble: U32 : 4
+  en_bit: Bool : 1
+end
+
+static_assert(sizeof[PackedBits]() == 2, "packed 16 bits")
+static_assert(alignof[PackedBits]() == 1, "packed align 1")
+
+@[nogc]
+def test_bitfields_nogc(ptr: Ptr[SysVReg]) -> I64
+  ptr.en = true
+  ptr.mode = BfMode.m2
+  ptr.set_signed(-5)
+  ptr.tag = 0xD
+  ptr.next_byte = 0x7A
+  if !ptr.en or ptr.mode != BfMode.m2 or ptr.get_signed() != -5 or ptr.tag != 0xD or ptr.next_byte != 0x7A
+    return -1
+  end
+  1
+end
+
+def test_bitfields() -> Void
+  r = SysVReg.new(true, BfMode.m3, -12, 9, 42)
+  chk(r.en, "bf bool")
+  chk(r.mode == BfMode.m3, "bf enum")
+  chk(r.signed_off == -12, "bf signed")
+  chk(r.tag == 9, "bf u16")
+  chk(r.next_byte == 42, "bf after :0")
+  chk(test_bitfields_nogc(&r) == 1, "bf nogc mut")
+  chk(r.signed_off == -5, "bf ivar mutated")
+  chk(r.next_byte == 0x7A, "bf next_byte mutated")
+  chk(offsetof[SysVReg](next_byte) == 4, "bf offsetof after :0")
+  chk(sizeof[SysVReg]() == 8, "bf sizeof")
+  chk(alignof[SysVReg]() == 4, "bf alignof")
+
+  pb = PackedBits { a: 19, b: 45, c: 27 }
+  chk(pb.a == 19 and pb.b == 45 and pb.c == 27, "packed bf read")
+  raw_pb = bitcast[U16](pb)
+  chk(raw_pb == ((27.to_u16 << 11) | (45.to_u16 << 5) | 19.to_u16), "packed bf bit layout")
+
+  u = BitOverlay.zero()
+  u.raw = 0x1234567B
+  chk(u.en_bit, "union bf bool")
+  chk(u.lo_nibble == 0xB, "union bf nibble")
+  u.en_bit = false
+  chk((u.raw & 1) == 0 and u.lo_nibble == 0xA, "union bf clear bit 0")
+end
+
+# --- 7. Simd[T, N] ---
+
+@[nogc]
+def simd_kernel_nogc() -> F32
+  a = Simd[F32, 4].new(1.0, 2.0, 3.0, 4.0)
+  b = Simd[F32, 4].splat(2.0)
+  c = Simd[F32, 4].new(0.5, 0.5, 0.5, 0.5)
+  f = a.fma(b, c)
+  m = a > b
+  sel = m.select(f, b)
+  if !m.any() or m.all() or m.bitmask() != 0xC
+    return -1.0
+  end
+  sel.reduce_add()
+end
+
+@[align(16)]
+struct AlignedI32Buf8
+  data: StaticArray[I32, 8]
+end
+
+@[align(16)]
+struct AlignedI32Out4
+  data: StaticArray[I32, 4]
+end
+
+def test_simd_operations() -> Void
+  chk(simd_kernel_nogc() == 19.0, "simd nogc fma select")
+
+  buf_s = AlignedI32Buf8 { data: [10, -20, 30, -40, 5, 6, 7, 8] }
+  v0 = Simd[I32, 4].load(&buf_s.data[1])
+  chk(v0.len == 4, "simd len")
+  chk(v0[0] == -20 and v0[1] == 30 and v0[2] == -40 and v0[3] == 5, "simd unaligned load")
+  v0[1] = 35
+  neg_v0 = -v0
+  abs_v0 = v0.abs()
+  chk(neg_v0[0] == 20 and abs_v0[0] == 20 and abs_v0[2] == 40, "simd neg/abs")
+  chk(abs_v0.reduce_max() == 40, "simd reduce_max")
+  chk(abs_v0.reduce_min() == 5, "simd reduce_min")
+
+  va = Simd[I32, 4].load_aligned(&buf_s.data[0])
+  vb = Simd[I32, 4].load_aligned(&buf_s.data[4])
+  vmin = va.min(vb)
+  vmax = va.max(vb)
+  chk(vmin[0] == 5 and vmin[1] == -20 and vmax[0] == 10 and vmax[1] == 6, "simd min/max")
+
+  out_s = AlignedI32Out4.zero()
+  (va + vb).store_aligned(&out_s.data[0])
+  chk(out_s.data[0] == 15 and out_s.data[1] == -14 and out_s.data[2] == 37 and out_s.data[3] == -32, "simd store_aligned")
+
+  u = Simd[U32, 4].new(0x0F, 0xF0, 0x33, 0x55)
+  chk((~u)[0] == 0xFFFFFFF0, "simd ~")
+  sh = Simd[U32, 4].splat(1)
+  u2 = (u << sh) >> sh
+  chk(u2[0] == 0x0F, "simd shift")
+  chk(Simd[U32, 4].new(0xFF, 0x0F, 0xF0, 0xAA).reduce_and() == 0, "simd reduce_and")
+  chk(Simd[U32, 4].new(1, 2, 4, 8).reduce_or() == 15, "simd reduce_or")
+  chk(Simd[U32, 4].new(5, 3, 5, 7).reduce_xor() == 4, "simd reduce_xor")
+  chk((Simd[U32, 4].new(10, 11, 12, 13) % Simd[U32, 4].splat(4)).reduce_add() == 6, "simd mod reduce_add")
+
+  vf = Simd[F32, 4].new(4.0, 9.0, 16.0, 25.0).sqrt()
+  arr_f = vf.to_array()
+  chk(arr_f[0] == 2.0 and arr_f[1] == 3.0 and arr_f[2] == 4.0 and arr_f[3] == 5.0, "simd to_array")
+
+  rev = vf.shuffle(3, 2, 1, 0)
+  chk(rev[0] == 5.0 and rev[3] == 2.0, "simd 1-vec shuffle")
+  inter = vf.shuffle(rev, 0, 4, 1, 5)
+  chk(inter[0] == 2.0 and inter[1] == 5.0 and inter[2] == 3.0 and inter[3] == 4.0, "simd 2-vec shuffle")
+
+  vi = vf.cast[I32]()
+  chk(vi.reduce_mul() == 120, "simd cast & reduce_mul")
+  vu = vi.cast[U32]()
+  raw_f = bitcast[Simd[U32, 4]](Simd[F32, 4].splat(1.0))
+  chk(raw_f[0] == 0x3F800000 and vu[0] == 2, "simd bitcast & cast u32")
+
+  mb1 = Simd[Bool, 4].new(true, false, true, false)
+  mb2 = Simd[Bool, 4].new(false, false, true, true)
+  chk((mb1 & mb2).bitmask() == 0x4, "simd bool &")
+  chk((mb1 | mb2).bitmask() == 0xD, "simd bool |")
+  chk((mb1 ^ mb2).bitmask() == 0x9, "simd bool ^")
+  chk((!mb1).bitmask() == 0xA, "simd bool !")
+end
+
+# --- 8. Weak Linkage (@[weak]) ---
+
+@[weak]
+weak_seed: I32 = 30
+
+@[weak]
+def weak_compute(x: I32) -> I32
+  x + weak_seed
+end
+
+def test_weak_linkage_defaults() -> Void
+  chk(weak_compute(12) == 42, "weak fn default")
+  weak_seed = 50
+  chk(weak_compute(12) == 62, "weak global mutation")
+  chk(vlib.mod_weak_num == 77, "imported weak global")
+  chk(vlib.mod_weak_fn(3) == 80, "imported weak fn")
+end
+
+# --- 9. Bitwise & Unary Operator Overloading ---
+
+interface BitwiseIface
+  def &(rhs: I32) -> I32
+  def -() -> I32
+  def ~() -> I32
+end
+
+struct Mask32 < BitwiseIface
+  bits: U32
+
+  @[nogc]
+  def &(rhs: I32) -> I32
+    (@bits.to_i32 & rhs)
+  end
+
+  @[nogc]
+  def -() -> I32
+    -@bits.to_i32
+  end
+
+  @[nogc]
+  def ~() -> I32
+    (~@bits).to_i32
+  end
+end
+
+struct BitsVal
+  v: U32
+
+  @[nogc]
+  def &(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v & rhs.v)
+  end
+
+  @[nogc]
+  def |(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v | rhs.v)
+  end
+
+  @[nogc]
+  def ^(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v ^ rhs.v)
+  end
+
+  @[nogc]
+  def <<(shift: U32) -> BitsVal
+    BitsVal.new(@v << shift)
+  end
+
+  @[nogc]
+  def >>(shift: U32) -> BitsVal
+    BitsVal.new(@v >> shift)
+  end
+
+  @[nogc]
+  def -(rhs: BitsVal) -> BitsVal
+    BitsVal.new(@v - rhs.v)
+  end
+
+  @[nogc]
+  def -() -> BitsVal
+    BitsVal.new((-@v.to_i32).to_u32)
+  end
+
+  @[nogc]
+  def ~() -> BitsVal
+    BitsVal.new(~@v)
+  end
+
+  @[nogc]
+  def ==(rhs: BitsVal) -> Bool
+    @v == rhs.v
+  end
+end
+
+class BoxNum
+  v: I64
+
+  def &(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v & rhs.v)
+  end
+
+  def |(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v | rhs.v)
+  end
+
+  def ^(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v ^ rhs.v)
+  end
+
+  def <<(s: I64) -> BoxNum
+    BoxNum.new(@v << s)
+  end
+
+  def >>(s: I64) -> BoxNum
+    BoxNum.new(@v >> s)
+  end
+
+  def -(rhs: BoxNum) -> BoxNum
+    BoxNum.new(@v - rhs.v)
+  end
+
+  def -() -> BoxNum
+    BoxNum.new(-@v)
+  end
+
+  def ~() -> BoxNum
+    BoxNum.new(~@v)
+  end
+end
+
+@[nogc]
+def eval_iface_bound_ops[T: BitwiseIface](x: T) -> I32
+  (x & 0x0F) + (-x) + (~x)
+end
+
+@[nogc]
+def eval_bits_nogc(a: BitsVal, b: BitsVal) -> U32
+  c = (~a) & BitsVal.new(0xFF)
+  d = ((c | b) ^ BitsVal.new(0x0F)) << 2
+  e = d >> 1
+  mut_b = e
+  mut_b &= BitsVal.new(0x1FE)
+  mut_b |= BitsVal.new(1)
+  mut_b ^= BitsVal.new(2)
+  mut_b <<= 1
+  mut_b >>= 1
+  (-mut_b).v
+end
+
+def test_bitwise_and_unary_operator_overloads() -> Void
+  a = BitsVal.new(0xF0)
+  b = BitsVal.new(0x03)
+  chk((a & b) == BitsVal.new(0x00), "BitsVal &")
+  chk((a | b) == BitsVal.new(0xF3), "BitsVal |")
+  chk((a ^ BitsVal.new(0xFF)) == BitsVal.new(0x0F), "BitsVal ^")
+  chk((b << 4) == BitsVal.new(0x30), "BitsVal <<")
+  chk((a >> 2) == BitsVal.new(0x3C), "BitsVal >>")
+  chk((a - BitsVal.new(0x10)) == BitsVal.new(0xE0), "BitsVal binary -")
+  chk((-BitsVal.new(5)).v.to_i32 == -5, "BitsVal unary -")
+  chk((~BitsVal.new(0)).v == 0xFFFFFFFF, "BitsVal unary ~")
+
+  acc = BitsVal.new(0x0F)
+  acc |= BitsVal.new(0x30)
+  acc &= BitsVal.new(0x3C)
+  acc ^= BitsVal.new(0x04)
+  acc <<= 1
+  acc >>= 2
+  chk(acc.v == 0x1C, "BitsVal compound bitwise assigns")
+  chk(eval_bits_nogc(BitsVal.new(0xAA), BitsVal.new(0x05)).to_i32 != 0, "nogc unary/bitwise op")
+
+  m = Mask32.new(0x25)
+  chk(-m == -0x25, "Mask32 unary -")
+  chk((m & 0x0F) == 0x05, "Mask32 & I32 literal")
+  chk(~m == (~0x25.to_u32).to_i32, "Mask32 unary ~")
+  chk(eval_iface_bound_ops[Mask32](m) == (0x05 - 0x25 + (~0x25.to_u32).to_i32), "generic interface op bound")
+
+  c1 = BoxNum.new(12)
+  c2 = BoxNum.new(10)
+  chk((-c1).v == -12, "class unary -")
+  chk((~c1).v == ~12, "class unary ~")
+  chk((c1 - c2).v == 2, "class binary -")
+  chk(((c1 & c2) | BoxNum.new(1)).v == 9, "class & |")
+  chk((((c1 ^ c2) << 3) >> 1).v == 24, "class ^ << >>")
+end
+
+# --- 10. Contextual Type Aliases ---
+
+type Word = U64
+type MaybeWord = Word?
+type ByteList = Array[U8]
+type FVec4 = Simd[F32, 4]
+type StrAlias = String
+type UnaryWordFn = @[nogc] Fn(Word) -> Word
+type IntRes = Result[I64, String]
+
+struct GenPairAliasTarget[A, B]
+  first: A
+  second: B
+end
+
+type WordPair[T] = GenPairAliasTarget[Word, T]
+
+interface AliasShow
+  def tag_val() -> I64
+end
+
+type PublicShow = AliasShow
+type VlibEval = vlib.PubEvalAlias
+
+struct AliasShowImpl < PublicShow
+  v: I64
+
+  def tag_val() -> I64
+    @v
+  end
+end
+
+struct VlibAliasImpl < VlibEval
+  v: I64
+
+  def score() -> I64
+    @v + 1
+  end
+end
+
+@[cfg(linux)]
+type PlatformWord = U32
+@[cfg(not(linux))]
+type PlatformWord = U16
+
+@[nogc]
+def apply_word_fn(x: Word, f: UnaryWordFn) -> Word
+  f(x)
+end
+
+def test_contextual_type_aliases() -> Void
+  chk(sizeof[Word]() == 8 and alignof[Word]() == 8, "Word alias sizeof/alignof")
+  w: Word = 42
+  mw: MaybeWord = w
+  chk((mw ?? 0) == 42, "MaybeWord alias optional")
+  chk(bitcast[Word]((-1).to_i64) == 0xFFFFFFFFFFFFFFFF, "alias bitcast")
+
+  type = 90
+  type += 10
+  chk(type == 100, "contextual type identifier still valid")
+
+  bs = ByteList.new()
+  bs.push(65)
+  bs.push(66)
+  chk(bs.len == 2 and bs[1] == 66, "Array alias .new()")
+
+  sv = FVec4.splat(2.5)
+  chk(sv.reduce_add() == 10.0, "Simd alias .splat()")
+
+  b_bytes: StaticArray[U8, 2] = [72, 105]
+  s_hi = StrAlias.from_bytes(&b_bytes[0], 2)
+  chk(s_hi == "Hi", "String alias .from_bytes()")
+
+  dbl: UnaryWordFn = @[nogc] fn(n: Word) -> Word do
+    n * 2
+  end
+  chk(apply_word_fn(21, dbl) == 42, "fn ptr alias")
+
+  r_ok = IntRes.ok(55)
+  r_er = IntRes.err("nope")
+  matched_v: I64 = 0
+  match r_ok
+  when IntRes.ok(v)
+    matched_v = v
+  when IntRes.err(_)
+    matched_v = -1
+  end
+  chk(matched_v == 55, "Result alias match ok")
+  match r_er
+  when IntRes.ok(_)
+    chk(false, "Result alias unexpected ok")
+  when IntRes.err(msg)
+    chk(msg == "nope", "Result alias match err")
+  end
+
+  wp1 = WordPair[I64] { first: 11, second: 22 }
+  wp2 = WordPair[I64].new(33, 44)
+  chk(wp1.first == 11 and wp2.second == 44, "generic type alias literal/new")
+
+  pb1: vlib.PubBoxAlias = vlib.make_pub_box(5)
+  pp1 = vlib.PubPairAlias.new(5, 6)
+  chk(pb1.score() == 16 and pp1.x + pp1.y == 11 and vlib.PubTagAlias.alpha.to_i64 == 17, "qualified module type/enum alias")
+  pg = vlib.PubGenAlias[I32] { val: 7, tag: 9 }
+  chk(pg.val == 7 and pg.tag == 9, "qualified generic type alias")
+  chk(vlib.use_priv_alias_internally() == 16, "module internal priv type alias")
+
+  sh: PublicShow = AliasShowImpl.new(88)
+  chk(sh.tag_val() == 88, "interface type alias")
+  ve: VlibEval = VlibAliasImpl.new(19)
+  chk(ve.score() == 20, "chained imported interface type alias")
+
+  if Target.os == "linux"
+    chk(sizeof[PlatformWord]() == 4, "cfg alias linux")
+  else
+    chk(sizeof[PlatformWord]() == 2, "cfg alias non-linux")
+  end
+end

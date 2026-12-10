@@ -1,4 +1,4 @@
-.TH HL-LSP 1 "December 2026" "H 0.3.4" "User Commands"
+.TH HL-LSP 1 "December 2026" "H 0.4.0" "User Commands"
 .SH NAME
 hl-lsp \- Language Server Protocol daemon for H (.hln)
 .SH SYNOPSIS
@@ -7,7 +7,7 @@ hl-lsp \- Language Server Protocol daemon for H (.hln)
 .B hl-lsp
 implements a JSON-RPC 2.0 Language Server over standard input and output using \fIContent\-Length\fR framing bounded to 64 MiB. It embeds the H lexer, parser, manifest resolver, and \fBTypeChecker\fR directly in pure H with zero \fIlibLLVM\fR dependency.
 .PP
-Document synchronization (\fBdidOpen\fR, \fBdidChange\fR, \fBdidClose\fR) maintains unsaved overlays keyed by canonical path, resolves project roots via \fIh.toml\fR (including \fIsrc/\fR, local \fB[patch]\fR overrides, cached \fIh.lock\fR dependencies, and \fI$H_HOME/std/\fR), and publishes semantic diagnostics. Supported LSP requests include \fBinitialize\fR, \fBtextDocument/documentSymbol\fR, \fBtextDocument/definition\fR, \fBtextDocument/hover\fR, \fBtextDocument/completion\fR (triggered on \fB.\fR), \fBshutdown\fR, and \fBexit\fR.
+Document synchronization (\fBdidOpen\fR, \fBdidChange\fR, \fBdidClose\fR) maintains unsaved overlays keyed by canonical path, resolves project roots via \fIh.toml\fR (including \fIsrc/\fR, local \fB[patch]\fR overrides with optional \fBsubdir\fR, cached \fIh.lock\fR dependencies including monorepo \fBsubdir\fR entries, monorepo \fIhllibs/<pkg>\fR and sibling subpackage imports, and \fI$H_HOME/std/\fR), and publishes semantic diagnostics (type, nil, \fB@[nogc]\fR, and lexical \fBwith_arena\fR / stack-closure region checks). Supported LSP requests include \fBinitialize\fR, \fBtextDocument/documentSymbol\fR, \fBtextDocument/definition\fR, \fBtextDocument/hover\fR, \fBtextDocument/completion\fR (triggered on \fB.\fR), \fBshutdown\fR, and \fBexit\fR.
 .SH ENVIRONMENT
 .TP
 .B H_HOME

@@ -50,11 +50,11 @@ Usage: hlc [build|run|test] [file.hln|dir] [--backend <llvm|c>] [--cfg <flag>] [
 | `--sysroot <dir>`, `--sysroot=<dir>` | Passes `--sysroot` to GNU/Clang/cross compiler drivers |
 | `-I <dir>` / `-I<dir>` | Adds an extra module import search directory (repeatable) |
 | `--emit-llvm` | Verify the LLVM module and emit unoptimized LLVM IR (to `-o <path>` or stdout) without running `LLVMRunPasses` |
-| `--emit-c` | Emit a standalone ISO C11 snapshot of the checked compiler subset (used to regenerate `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`; does not lower inline `asm`, `global_asm`, `naked` functions, cross-ABI `callconv`, or hardware atomics) |
-| `--emit-c-header <path>` | Emit a C11 `.h` header matching emitted native object symbols (omits payload enums and `class`es) |
+| `--emit-c` | Emit a standalone ISO C11 snapshot of the checked compiler subset (used to regenerate `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`; rejects `Simd[T, N]`, inline `asm`, `global_asm`, `naked` functions, cross-ABI `callconv`, hardware atomics, and runtime `Interface` dispatch) |
+| `--emit-c-header <path>` | Emit a C11 `.h` header matching emitted native object symbols (emits C `: width` / `: 0` bitfields; omits `priv` top-level items, payload enums, and `class`es) |
 | `--runtime <path>` | Explicit path to the runtime object/archive (`libhl_runtime_h.o` / `libhl_runtime_nogc.a` on POSIX, `libhl_runtime_win.{a,lib}` / `libhl_runtime_nogc_win.{a,lib}` on Windows) |
 | `-l<lib>`, `-L<dir>`, `-Wl,...`, `-e`, `--entry`, `*.o`, `*.obj`, `*.a`, `*.lib`, `*.s`, `*.S` | Forwarded to the linker or archiver |
-| `-V`, `--version` | Print `hlc 0.3.4` and exit `0` |
+| `-V`, `--version` | Print `hlc 0.4.0` and exit `0` |
 | `-h`, `--help` | Print usage text and exit `0` |
 
 ### Portable Path Resolution (`H_HOME` & `os.exe_path()`)
@@ -118,7 +118,7 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ### Formatting Rules
 
-- **Indentation:** 2 spaces per block level (`def`, `mut def`, `@[...] def`, `struct`, `union`, `class`, `enum`, `interface`, `if`/`elsif`/`else`, `unless`, `while`, `for`, `do ... end`); bodyless `def` signatures inside `interface` stay unindented.
+- **Indentation:** 2 spaces per block level (`def`, `priv def`, `mut def`, `@[...] def`, `struct`, `union`, `class`, `enum`, `interface`, `if`/`elsif`/`else`, `unless`, `while`, `for`, `do ... end`); bodyless `def` signatures inside `interface` stay unindented.
 - **`match` alignment:** `when` and `else` arms align with their enclosing `match`, while arm bodies indent one level deeper.
 - **Multi-line continuation:** Lines starting with `.` or `&.` indent one extra level, trailing `\` continuations indent the next line, and open `( ... )`, `[ ... ]`, or `{ ... }` groups indent inner lines by bracket nesting depth.
 - **String/comment awareness:** Token scanning ignores keywords inside strings, character literals, and `#` comments, preserves single-line closures (`fn(x: I64) -> I64 do x * 2 end`), and rejects unknown `--flags`.
@@ -128,19 +128,19 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ## 5. Package Manager (`hlpkg`)
 
-`tools/hlpkg.hln` (`hlpkg 0.3.4`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
+`tools/hlpkg.hln` (`hlpkg 0.4.0`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
 
 | Command | Behavior |
 | :--- | :--- |
 | `hlpkg seed [name]` | Creates `h.toml`, `src/main.hln`, and `tests/` |
-| `hlpkg pin [--dev] <owner/repo@tag \| https://... \| ../path> [--name <alias>]` | Adds a runtime or `[dev-dependencies]` dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
+| `hlpkg pin [--dev] [--offline] <hllib \| owner/repo[@tag] \| https://... \| ../path> [--name <alias>]` | Adds an official `hllibs` shorthand, GitHub repo (resolving latest release/tag or `HEAD` when omitted unless `--offline`), URL, or path dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
 | `hlpkg sync [--dev] [--locked] [--offline] [dir]` | Downloads missing archives, verifies SHA-256 hashes, and extracts `.tar.gz`/`.tgz`/`.tar`/`.zip` packages into `$H_PKG_CACHE` |
-| `hlpkg update [name] [--tag <tag> \| --rev <sha>]` | Refreshes or bumps pinned remote dependencies and rewrites `h.lock` with rollback on failure |
+| `hlpkg update [name] [--tag <tag> \| --rev <sha> \| --latest]` | Refreshes or bumps pinned remote dependencies (`--latest` updates unpatched GitHub deps) and rewrites `h.lock` with rollback on failure |
 | `hlpkg tree [--dev] [--offline] [dir]` | Displays direct and transitive dependencies, `[patch]` overrides, and SHA-256 prefixes |
 | `hlpkg verify [--dev] [dir]` | Verifies `h.lock` entries, `.hl_ok` cache markers, and local path dependencies offline |
-| `hlpkg install <owner/repo@tag \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
+| `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
-| `-V`, `--version` | Prints `hlpkg 0.3.4` |
+| `-V`, `--version` | Prints `hlpkg 0.4.0` |
 
 ---
 
@@ -156,10 +156,10 @@ Diagnostics run the full multi-module typechecker (`TypeChecker.check_modules`) 
 | :--- | :--- |
 | `initialize` | Advertises `textDocumentSync: 1` (full sync), `documentSymbolProvider`, `definitionProvider`, `hoverProvider`, `completionProvider` (trigger character `.`), and server info `hl-lsp 0.1.0` |
 | `textDocument/didOpen`, `didChange`, `didClose` | Maintains a canonical-path unsaved overlay map, loads imported modules via `LspLoader` (supporting relative paths, `src/`, `[patch]` paths, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors alongside lexer/parser errors and import-line cross-file failures via `textDocument/publishDiagnostics` |
-| `textDocument/documentSymbol` | Returns outline symbols for `interface`, `enum`, `struct`, `union`, `class`, `Type.method`, `const`, module globals, `extern` declarations, and top-level `def` declarations in the open file |
-| `textDocument/definition` | Jumps to declarations across the open document and loaded imported modules (including dot-qualified `alias.sym` and `Type.member` targets) |
-| `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, generic type parameters & bounds, parameter/field/global/extern types, return types, variants) across the open document and loaded imports |
-| `textDocument/completion` | Suggests H keywords, built-in types, local/imported declarations, and dot-qualified `alias.` / `Type.` members with prefix filtering |
+| `textDocument/documentSymbol` | Returns outline symbols for `interface`, `type` aliases, `enum`, `struct`, `union`, `class`, `Type.method`, `const`, module globals, `extern` declarations, and top-level `def` declarations in the open file |
+| `textDocument/definition` | Jumps to declarations (including `type` aliases) across the open document and loaded imported modules (including dot-qualified `alias.sym` and `Type.member` targets) |
+| `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, `type` aliases, generic type parameters & bounds, parameter/field/global/extern types, return types, variants) across the open document and loaded imports |
+| `textDocument/completion` | Suggests H keywords, built-in types, `type` aliases, local/imported declarations, and dot-qualified `alias.` / `Type.` members with prefix filtering |
 | `shutdown`, `exit` | Clean protocol shutdown (`exit` returns `0` after `shutdown`, `1` otherwise) |
 
 ---
@@ -197,7 +197,7 @@ Drop `editors/neovim/h.lua` into `~/.config/nvim/after/plugin/h.lua` (or `requir
 
 ### C++ Binding Generator (`hl-bindgen-cpp`)
 
-`tools/hl_bindgen_cpp.hln` (`hl-bindgen-cpp`) generates `extern "C"` C++17 shims and H wrapper bindings:
+`tools/hl_bindgen_cpp.hln` (`hl-bindgen-cpp`) generates `extern "C"` C++17 shims and H wrapper bindings (mapping POD C++ structs with `: width` and `: 0` bitfields to `@[repr(C)]` H structs):
 
 ```bash
 hl-bindgen-cpp <header.hpp> \

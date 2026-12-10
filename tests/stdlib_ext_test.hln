@@ -1,0 +1,934 @@
+import "std/test" as test
+import base64
+import csv
+import log
+import uuid
+import toml
+import regex
+import result
+import json
+import math
+import time
+
+@[nogc]
+def check_base64_nogc() -> Bool
+  raw: StaticArray[U8, 5] = ['h', 'e', 'l', 'l', 'o']
+  enc_len = base64.encoded_len(5, true)
+  if enc_len != 8
+    return false
+  end
+  if base64.encoded_len(5, false) != 7
+    return false
+  end
+  if base64.decoded_max_len(8) != 6
+    return false
+  end
+  enc_buf = StaticArray[U8, 8].zero()
+  er = base64.encode_buf(raw.as_slice, enc_buf.as_slice, false, true)
+  match er
+  when .ok(n)
+    if n != 8
+      return false
+    end
+  when .err(_)
+    return false
+  end
+  if enc_buf[0] != 'a' or enc_buf[1] != 'G' or enc_buf[6] != '8' or enc_buf[7] != '='
+    return false
+  end
+  dec_buf = StaticArray[U8, 8].zero()
+  dr = base64.decode_buf("aGVsbG8=", dec_buf.as_slice, false)
+  match dr
+  when .ok(dn)
+    if dn != 5
+      return false
+    end
+  when .err(_)
+    return false
+  end
+  small = StaticArray[U8, 2].zero()
+  sr = base64.encode_buf(raw.as_slice, small.as_slice, false, true)
+  match sr
+  when .ok(_)
+    return false
+  when .err(_)
+  end
+  dec_buf[0] == 'h' and dec_buf[1] == 'e' and dec_buf[2] == 'l' and dec_buf[3] == 'l' and dec_buf[4] == 'o'
+end
+
+def test_base64_rfc4648_and_url() -> Void
+  # RFC 4648 Section 10 test vectors
+  test.assert_eq_str(base64.encode_str(""), "", "b64 empty")
+  test.assert_eq_str(base64.encode_str("f"), "Zg==", "b64 f")
+  test.assert_eq_str(base64.encode_str("fo"), "Zm8=", "b64 fo")
+  test.assert_eq_str(base64.encode_str("foo"), "Zm9v", "b64 foo")
+  test.assert_eq_str(base64.encode_str("foob"), "Zm9vYg==", "b64 foob")
+  test.assert_eq_str(base64.encode_str("fooba"), "Zm9vYmE=", "b64 fooba")
+  test.assert_eq_str(base64.encode_str("foobar"), "Zm9vYmFy", "b64 foobar")
+
+  test.assert_eq_str(result.unwrap_or(base64.decode_to_str(""), "ERR"), "", "b64 decode empty")
+  test.assert_eq_str(result.unwrap_or(base64.decode_to_str("Zg=="), "ERR"), "f", "b64 decode f")
+  test.assert_eq_str(result.unwrap_or(base64.decode_to_str("Zm8="), "ERR"), "fo", "b64 decode fo")
+  test.assert_eq_str(result.unwrap_or(base64.decode_to_str("Zm9vYmFy"), "ERR"), "foobar", "b64 decode foobar")
+
+  # Standard vs base64url padded & unpadded on bytes producing + (62) and / (63)
+  raw: StaticArray[U8, 4] = [0xFB, 0xEF, 0xFF, 0x3F]
+  std_enc = base64.encode(raw.as_slice)
+  url_pad = base64.encode_url(raw.as_slice)
+  url_nopad = base64.encode_url_nopad(raw.as_slice)
+  test.assert_eq_str(std_enc, "++//Pw==", "b64 std +/")
+  test.assert_eq_str(url_pad, "--__Pw==", "b64url padded -_")
+  test.assert_eq_str(url_nopad, "--__Pw", "b64url nopad")
+
+  d_url1 = base64.decode_url(url_pad)
+  test.assert(result.is_ok(d_url1), "decode_url padded ok")
+  match d_url1
+  when .ok(bs)
+    test.assert_eq_u64(bs.len.to_u64, 4, "decode_url padded len")
+    test.assert_eq_u64(bs[0].to_u64, 0xFB, "decode_url[0]")
+    test.assert_eq_u64(bs[3].to_u64, 0x3F, "decode_url[3]")
+  when .err(e)
+    test.fail("decode_url padded failed: #{e}")
+  end
+
+  d_url2 = base64.decode_url(url_nopad)
+  test.assert(result.is_ok(d_url2), "decode_url nopad ok")
+  match d_url2
+  when .ok(bs)
+    test.assert_eq_u64(bs.len.to_u64, 4, "decode_url nopad len")
+    test.assert_eq_u64(bs[1].to_u64, 0xEF, "decode_url nopad[1]")
+  when .err(e)
+    test.fail("decode_url nopad failed: #{e}")
+  end
+
+  # Reject invalid alphabets, lengths, padding, and non-zero trailing pad bits
+  test.assert(result.is_err(base64.decode("--__Pw==")), "std rejects url chars")
+  test.assert(result.is_err(base64.decode_url("++//Pw==")), "url rejects std chars")
+  test.assert(result.is_err(base64.decode("Zg")), "std rejects unpadded")
+  test.assert(result.is_err(base64.decode("a")), "reject len % 4 == 1")
+  test.assert(result.is_err(base64.decode_url("a")), "url reject len % 4 == 1")
+  test.assert(result.is_err(base64.decode_url("Zg=")), "url reject bad pad len")
+  test.assert(result.is_err(base64.decode("====")), "reject all padding")
+  test.assert(result.is_err(base64.decode("Z=g=")), "reject mid padding")
+  test.assert(result.is_err(base64.decode("Zh==")), "reject non-zero trailing pad bits (rem=2)")
+  test.assert(result.is_err(base64.decode("Zm9=")), "reject non-zero trailing pad bits (rem=3)")
+  test.assert(check_base64_nogc(), "nogc base64 helpers")
+end
+
+def test_csv_rfc4180_and_errors() -> Void
+  raw = "name,notes,score,\r\n\"Alice, B.\",\"line1\nline2\",\"100\"\r\n\"Bob \"\"The Builder\"\"\",\"plain\",42,\n"
+  res = csv.parse(raw)
+  test.assert(result.is_ok(res), "csv parse ok")
+  match res
+  when .ok(rows)
+    test.assert_eq_u64(rows.len.to_u64, 3, "csv row count")
+    test.assert_eq_u64(rows[0].len.to_u64, 4, "csv header trailing empty col")
+    test.assert_eq_str(rows[0][3], "", "csv trailing empty header")
+    test.assert_eq_str(rows[1][0], "Alice, B.", "csv quoted comma")
+    test.assert_eq_str(rows[1][1], "line1\nline2", "csv quoted newline")
+    test.assert_eq_str(rows[2][0], "Bob \"The Builder\"", "csv escaped quotes")
+    test.assert_eq_str(rows[2][2], "42", "csv unquoted field")
+    test.assert_eq_str(rows[2][3], "", "csv trailing empty value")
+
+    s = csv.stringify(rows)
+    res2 = csv.parse(s)
+    test.assert(result.is_ok(res2), "csv roundtrip parse ok")
+    match res2
+    when .ok(rows2)
+      test.assert_eq_u64(rows2.len.to_u64, 3, "csv roundtrip len")
+      test.assert_eq_str(rows2[1][1], "line1\nline2", "csv roundtrip newline")
+      test.assert_eq_str(rows2[2][0], "Bob \"The Builder\"", "csv roundtrip quotes")
+    when .err(e)
+      test.fail("csv roundtrip failed: #{e}")
+    end
+  when .err(e)
+    test.fail("csv parse failed: #{e}")
+  end
+
+  # Empty input and trailing delimiter without newline
+  e_res = csv.parse("")
+  match e_res
+  when .ok(erows)
+    test.assert_eq_u64(erows.len.to_u64, 0, "csv empty input")
+  when .err(e)
+    test.fail("csv empty failed: #{e}")
+  end
+
+  t_res = csv.parse("x,y,")
+  match t_res
+  when .ok(trows)
+    test.assert_eq_u64(trows.len.to_u64, 1, "csv no-nl 1 row")
+    test.assert_eq_u64(trows[0].len.to_u64, 3, "csv no-nl trailing empty field")
+    test.assert_eq_str(trows[0][2], "", "csv no-nl empty field value")
+  when .err(e)
+    test.fail("csv no-nl failed: #{e}")
+  end
+
+  # Headers and custom delimiter
+  d_res = csv.parse_with_headers_delim("id;city;pop\n1;\"New;York\";8000000\n", ';')
+  match d_res
+  when .ok(doc)
+    test.assert_eq_u64(doc.headers.len.to_u64, 3, "csv doc headers len")
+    test.assert_eq_u64(doc.rows.len.to_u64, 1, "csv doc rows len")
+    test.assert_eq_str(doc.row_get(0, "city") ?? "", "New;York", "csv doc row_get")
+    test.assert(doc.row_get(0, "missing") == nil, "csv doc missing col nil")
+  when .err(e)
+    test.fail("csv headers delim failed: #{e}")
+  end
+
+  row_arr = Array[String].new()
+  row_arr.push("plain")
+  row_arr.push("a,b")
+  row_arr.push("q\"u")
+  test.assert_eq_str(csv.stringify_row(row_arr), "plain,\"a,b\",\"q\"\"u\"", "csv stringify_row")
+
+  # Malformed CSV errors
+  test.assert(result.is_err(csv.parse("\"unclosed")), "csv rejects unclosed quote")
+  test.assert(result.is_err(csv.parse("\"abc\"stray,1")), "csv rejects stray char after closing quote")
+  test.assert(result.is_err(csv.parse("abc\"def,1")), "csv rejects quote in unquoted field")
+  test.assert(result.is_err(csv.parse_with_delim("a,b", '"')), "csv rejects quote as delimiter")
+end
+
+def test_logger_text_and_json() -> Void
+  # 2026-01-02T03:04:05.006Z = 1767323045006 ms
+  ts_ms: I64 = 1767323045006
+  fields = Array[LogField].new()
+  fields.push(log.field("user", "alice"))
+  fields.push(log.field("note", "hello world"))
+  fields.push(log.field("empty", ""))
+
+  tlog = Logger.new(LogLevel.warn, false, "auth")
+  test.assert(!tlog.should_log(LogLevel.debug), "min warn skips debug")
+  test.assert(!tlog.should_log(LogLevel.info), "min warn skips info")
+  test.assert(tlog.should_log(LogLevel.warn), "min warn logs warn")
+  test.assert(tlog.should_log(LogLevel.error), "min warn logs error")
+  # Verify suppressed calls are no-ops
+  tlog.debug("suppressed debug")
+  tlog.info("suppressed info")
+
+  line = tlog.format_entry_at(ts_ms, LogLevel.warn, "login failed", fields)
+  test.assert_eq_str(
+    line,
+    "2026-01-02T03:04:05.006Z [WARN] [auth] login failed user=alice note=\"hello world\" empty=\"\"",
+    "text log deterministic format"
+  )
+
+  # Empty tag, empty fields, and negative pre-1970 timestamp
+  empty_log = Logger.new(LogLevel.debug, false, "")
+  neg_line = empty_log.format_entry_at(-1, LogLevel.error, "fail", Array[LogField].new())
+  test.assert_eq_str(neg_line, "1969-12-31T23:59:59.999Z [ERROR] fail", "negative ts_ms text log")
+
+  # Epoch 0 timestamp check
+  jlog = Logger.new(LogLevel.debug, true, "api\"v1")
+  jfields = Array[LogField].new()
+  jfields.push(log.field("path", "/v1\\test"))
+  jfields.push(log.field("msg_k", "line1\nline2"))
+  jline = jlog.format_entry_at(0, LogLevel.info, "ok \"quoted\"", jfields)
+  parsed = json.parse(jline)
+  test.assert(result.is_ok(parsed), "json log line parses as valid JSON")
+  match parsed
+  when .ok(v)
+    test.assert_eq_str(json.obj_get_str(v, "ts") ?? "", "1970-01-01T00:00:00.000Z", "json log ts")
+    test.assert_eq_str(json.obj_get_str(v, "level") ?? "", "INFO", "json log level")
+    test.assert_eq_str(json.obj_get_str(v, "tag") ?? "", "api\"v1", "json log escaped tag")
+    test.assert_eq_str(json.obj_get_str(v, "msg") ?? "", "ok \"quoted\"", "json log escaped msg")
+    fobj = json.obj_get(v, "fields")
+    test.assert(fobj != nil, "json log fields object present")
+    if fobj != nil
+      test.assert_eq_str(json.obj_get_str(fobj, "path") ?? "", "/v1\\test", "json log field path")
+      test.assert_eq_str(json.obj_get_str(fobj, "msg_k") ?? "", "line1\nline2", "json log field newline")
+    end
+  when .err(e)
+    test.fail("json log parse failed: #{e}")
+  end
+
+  # Embedded NUL byte safety in format_entry_at and warn/error stderr writes
+  nul_bytes = Array[U8].new()
+  nul_bytes.push('o')
+  nul_bytes.push('k')
+  nul_bytes.push(0)
+  nul_bytes.push('t')
+  nul_bytes.push('a')
+  nul_bytes.push('i')
+  nul_bytes.push('l')
+  nul_msg = nul_bytes.as_slice.to_string
+  nul_text = empty_log.format_entry_at(0, LogLevel.warn, nul_msg, Array[LogField].new())
+  test.assert_eq_u64(nul_text.len.to_u64, 39, "text log preserves embedded NUL byte length")
+  nul_json = jlog.format_entry_at(0, LogLevel.error, nul_msg, Array[LogField].new())
+  test.assert(result.is_ok(json.parse(nul_json)), "json log escapes embedded NUL cleanly")
+  wlog = Logger.new(LogLevel.warn, false, "")
+  wlog.warn(nul_msg)
+  wlog.error(nul_msg)
+end
+
+@[nogc]
+def check_uuid_nogc() -> Bool
+  nu = uuid.nil_uuid()
+  if !nu.is_nil() or nu.version() != 0 or nu.variant() != 0
+    return false
+  end
+  pr = uuid.parse("550E8400-E29B-41D4-A716-446655440000")
+  match pr
+  when .ok(u)
+    if u.version() != 4 or u.variant() != 2
+      return false
+    end
+    buf = StaticArray[U8, 36].zero()
+    br = u.to_buf(buf.as_slice)
+    match br
+    when .ok(n)
+      if n != 36 or buf[8] != '-' or buf[14] != '4'
+        return false
+      end
+    when .err(_)
+      return false
+    end
+    pr2 = uuid.parse("{550e8400-e29b-41d4-a716-446655440000}")
+    match pr2
+    when .ok(u2)
+      return u == u2
+    when .err(_)
+      return false
+    end
+  when .err(_)
+    return false
+  end
+  false
+end
+
+def test_uuid_v4_v7_and_parse() -> Void
+  nu = uuid.nil_uuid()
+  test.assert_eq_str(nu.to_string(), "00000000-0000-0000-0000-000000000000", "nil uuid string")
+  test.assert_eq_str(nu.to_hex(), "00000000000000000000000000000000", "nil uuid hex")
+
+  r4a = uuid.v4()
+  r4b = uuid.v4()
+  test.assert(result.is_ok(r4a) and result.is_ok(r4b), "uuid v4 ok")
+  match r4a
+  when .ok(u4a)
+    test.assert_eq_u64(u4a.version().to_u64, 4, "uuid v4 version == 4")
+    test.assert_eq_u64(u4a.variant().to_u64, 2, "uuid v4 variant == 2 (RFC 4122)")
+    s = u4a.to_string()
+    test.assert_eq_u64(s.len.to_u64, 36, "uuid string len 36")
+    test.assert(s[8] == '-' and s[13] == '-' and s[18] == '-' and s[23] == '-', "uuid hyphen indices")
+    rt = uuid.parse(s)
+    match rt
+    when .ok(u_rt)
+      test.assert(u4a == u_rt, "uuid v4 roundtrip equality")
+    when .err(e)
+      test.fail("uuid parse roundtrip failed: #{e}")
+    end
+    match r4b
+    when .ok(u4b)
+      test.assert(u4a != u4b, "two uuid v4 distinct")
+    when .err(_)
+    end
+  when .err(e)
+    test.fail("uuid v4 failed: #{e}")
+  end
+
+  # Deterministic v7 timestamp bit layout check
+  r7d = uuid.v7_at(0x019425ABCDEF)
+  match r7d
+  when .ok(u7d)
+    test.assert_eq_u64(u7d.version().to_u64, 7, "uuid v7 version == 7")
+    test.assert_eq_u64(u7d.variant().to_u64, 2, "uuid v7 variant == 2")
+    test.assert_eq_u64(u7d.bytes[0].to_u64, 0x01, "v7 ts byte 0")
+    test.assert_eq_u64(u7d.bytes[1].to_u64, 0x94, "v7 ts byte 1")
+    test.assert_eq_u64(u7d.bytes[2].to_u64, 0x25, "v7 ts byte 2")
+    test.assert_eq_u64(u7d.bytes[3].to_u64, 0xAB, "v7 ts byte 3")
+    test.assert_eq_u64(u7d.bytes[4].to_u64, 0xCD, "v7 ts byte 4")
+    test.assert_eq_u64(u7d.bytes[5].to_u64, 0xEF, "v7 ts byte 5")
+  when .err(e)
+    test.fail("uuid v7_at failed: #{e}")
+  end
+
+  r7 = uuid.v7()
+  match r7
+  when .ok(u7)
+    test.assert_eq_u64(u7.version().to_u64, 7, "live uuid v7 version == 7")
+    test.assert_eq_u64(u7.variant().to_u64, 2, "live uuid v7 variant == 2")
+  when .err(e)
+    test.fail("live uuid v7 failed: #{e}")
+  end
+
+  # Bare 32-hex and braced uppercase parsing
+  p_hex = uuid.parse("550E8400E29B41D4A716446655440000")
+  p_br = uuid.parse("{550e8400-e29b-41d4-a716-446655440000}")
+  test.assert(result.is_ok(p_hex) and result.is_ok(p_br), "uuid hex and braced ok")
+  match p_hex
+  when .ok(u_h)
+    test.assert_eq_str(u_h.to_string(), "550e8400-e29b-41d4-a716-446655440000", "uuid 32-hex canonical")
+    match p_br
+    when .ok(u_b)
+      test.assert(u_h == u_b, "uuid 32-hex equals braced")
+    when .err(_)
+    end
+  when .err(_)
+  end
+
+  test.assert(result.is_err(uuid.parse("550e8400-e29b-41d4-a716-44665544000")), "uuid bad length rejected")
+  test.assert(result.is_err(uuid.parse("550e8400e-29b-41d4-a716-446655440000")), "uuid bad hyphen rejected")
+  test.assert(result.is_err(uuid.parse("550e8400-e29b-41d4-a716-44665544000g")), "uuid non-hex rejected")
+  test.assert(check_uuid_nogc(), "nogc uuid operations")
+end
+
+def test_toml_parser_and_serializer() -> Void
+  doc_src = "# Root config\n" + \
+    "title = \"H Tool \\u00E9\"\n" + \
+    "lit = 'C:\\Users\\demo\\file'\n" + \
+    "multi_b = \"\"\"\nline 1\nline 2 \\\n   joined \"\"quote\"\"\"\"\"\n" + \
+    "multi_l = '''\nraw \\n ''keep'''''\n" + \
+    "count = 1_000_000\n" + \
+    "neg = -42\n" + \
+    "hex_v = 0xdead_beef\n" + \
+    "oct_v = 0o755\n" + \
+    "bin_v = 0b1101_0110\n" + \
+    "pi = 3.14\n" + \
+    "whole_f = 2.0\n" + \
+    "sci = 5e+2\n" + \
+    "pinf = +inf\n" + \
+    "ninf = -inf\n" + \
+    "nv = nan\n" + \
+    "enabled = true\n" + \
+    "tags = [\n  \"alpha\", # comment\n  \"beta\",\n]\n" + \
+    "point = { x = 10, y.z = \"ok\" }\n" + \
+    "a.b = 7\n" + \
+    "\"site.name\".port = 8080\n\n" + \
+    "[server.tls]\n" + \
+    "strict = true\n\n" + \
+    "[server]\n" + \
+    "host = \"127.0.0.1\"\n\n" + \
+    "[[items]]\n" + \
+    "name = \"hammer\"\n" + \
+    "[items.meta]\n" + \
+    "weight = 5\n\n" + \
+    "[[items]]\n" + \
+    "name = \"nail\"\n"
+
+  res = toml.parse(doc_src)
+  test.assert(result.is_ok(res), "toml parse complex document")
+  match res
+  when .ok(v)
+    test.assert_eq_str(toml.as_str(toml.get(v, "title") ?? toml.t_null()) ?? "", "H Tool é", "toml basic string + \\u")
+    test.assert_eq_str(toml.as_str(toml.get(v, "lit") ?? toml.t_null()) ?? "", "C:\\Users\\demo\\file", "toml literal string")
+    test.assert_eq_str(toml.as_str(toml.get(v, "multi_b") ?? toml.t_null()) ?? "", "line 1\nline 2 joined \"\"quote\"\"", "toml multiline basic")
+    test.assert_eq_str(toml.as_str(toml.get(v, "multi_l") ?? toml.t_null()) ?? "", "raw \\n ''keep''", "toml multiline literal")
+    test.assert_eq_i64(toml.as_i64(toml.get(v, "count") ?? toml.t_null()) ?? 0, 1000000, "toml dec underscore")
+    test.assert_eq_i64(toml.as_i64(toml.get(v, "neg") ?? toml.t_null()) ?? 0, -42, "toml neg int")
+    test.assert_eq_i64(toml.as_i64(toml.get(v, "hex_v") ?? toml.t_null()) ?? 0, 3735928559, "toml hex int")
+    test.assert_eq_i64(toml.as_i64(toml.get(v, "oct_v") ?? toml.t_null()) ?? 0, 493, "toml oct int")
+    test.assert_eq_i64(toml.as_i64(toml.get(v, "bin_v") ?? toml.t_null()) ?? 0, 214, "toml bin int")
+    test.assert_eq_bool(toml.as_bool(toml.get(v, "enabled") ?? toml.t_null()) ?? false, true, "toml bool")
+
+    pi_v = toml.as_f64(toml.get(v, "pi") ?? toml.t_null())
+    test.assert(pi_v != nil, "toml float present")
+    if pi_v != nil
+      test.assert((pi_v - 3.14).fabs() < 0.000001, "toml pi value")
+    end
+    sci_v = toml.as_f64(toml.get(v, "sci") ?? toml.t_null())
+    test.assert(sci_v != nil, "toml sci present")
+    if sci_v != nil
+      test.assert((sci_v - 500.0).fabs() < 0.000001, "toml sci 500.0")
+    end
+    pinf_v = toml.as_f64(toml.get(v, "pinf") ?? toml.t_null())
+    ninf_v = toml.as_f64(toml.get(v, "ninf") ?? toml.t_null())
+    nan_v = toml.as_f64(toml.get(v, "nv") ?? toml.t_null())
+    test.assert(pinf_v != nil and math.is_inf_f64(pinf_v) and pinf_v > 0.0, "toml +inf")
+    test.assert(ninf_v != nil and math.is_inf_f64(ninf_v) and ninf_v < 0.0, "toml -inf")
+    test.assert(nan_v != nil and math.is_nan_f64(nan_v), "toml nan")
+
+    # Strict int vs float accessor separation
+    test.assert(toml.as_f64(toml.get(v, "count") ?? toml.t_null()) == nil, "as_f64 returns nil on tint")
+    test.assert(toml.as_i64(toml.get(v, "whole_f") ?? toml.t_null()) == nil, "as_i64 returns nil on tfloat")
+
+    tags = toml.as_arr(toml.get(v, "tags") ?? toml.t_null())
+    test.assert(tags != nil and tags.len == 2, "toml tags array len 2")
+    if tags != nil
+      test.assert_eq_str(toml.as_str(tags[0]) ?? "", "alpha", "toml tags[0]")
+      test.assert_eq_str(toml.as_str(tags[1]) ?? "", "beta", "toml tags[1]")
+    end
+
+    test.assert_eq_i64(toml.as_i64(toml.get_path(v, "point.x") ?? toml.t_null()) ?? 0, 10, "toml inline table path")
+    test.assert_eq_str(toml.as_str(toml.get_path(v, "point.y.z") ?? toml.t_null()) ?? "", "ok", "toml inline dotted path")
+    test.assert_eq_i64(toml.as_i64(toml.get_path(v, "a.b") ?? toml.t_null()) ?? 0, 7, "toml dotted path")
+    test.assert_eq_i64(toml.as_i64(toml.get_path(v, "\"site.name\".port") ?? toml.t_null()) ?? 0, 8080, "toml quoted path segment")
+    test.assert_eq_str(toml.as_str(toml.get_path(v, "server.host") ?? toml.t_null()) ?? "", "127.0.0.1", "toml super-table after subtable")
+    test.assert_eq_bool(toml.as_bool(toml.get_path(v, "server.tls.strict") ?? toml.t_null()) ?? false, true, "toml subtable")
+
+    items = toml.as_arr(toml.get(v, "items") ?? toml.t_null())
+    test.assert(items != nil and items.len == 2, "toml AOT len 2")
+    if items != nil
+      test.assert_eq_str(toml.as_str(toml.get(items[0], "name") ?? toml.t_null()) ?? "", "hammer", "toml items[0].name")
+      test.assert_eq_i64(toml.as_i64(toml.get_path(items[0], "meta.weight") ?? toml.t_null()) ?? 0, 5, "toml items[0].meta.weight")
+      test.assert_eq_str(toml.as_str(toml.get(items[1], "name") ?? toml.t_null()) ?? "", "nail", "toml items[1].name")
+    end
+
+    # Roundtrip stringify -> parse
+    ser = toml.stringify(v)
+    res2 = toml.parse(ser)
+    test.assert(result.is_ok(res2), "toml stringify roundtrip parses ok")
+    match res2
+    when .ok(v2)
+      test.assert_eq_str(toml.as_str(toml.get(v2, "title") ?? toml.t_null()) ?? "", "H Tool é", "toml rt title")
+      test.assert(toml.as_f64(toml.get(v2, "whole_f") ?? toml.t_null()) != nil, "toml rt 2.0 preserved as tfloat")
+      test.assert_eq_str(toml.as_str(toml.get_path(v2, "server.host") ?? toml.t_null()) ?? "", "127.0.0.1", "toml rt server.host")
+      items2 = toml.as_arr(toml.get(v2, "items") ?? toml.t_null())
+      test.assert(items2 != nil and items2.len == 2, "toml rt AOT len 2")
+      if items2 != nil
+        test.assert_eq_i64(toml.as_i64(toml.get_path(items2[0], "meta.weight") ?? toml.t_null()) ?? 0, 5, "toml rt items[0].meta.weight")
+      end
+    when .err(e)
+      test.fail("toml roundtrip failed: #{e}")
+    end
+  when .err(e)
+    test.fail("toml parse failed: #{e}")
+  end
+
+  # Bare keyword/numeric keys
+  kw_res = toml.parse("true = \"yes\"\n123 = 456\n127.0.0.1 = \"localhost\"\n")
+  test.assert(result.is_ok(kw_res), "toml bare keyword/numeric keys ok")
+  match kw_res
+  when .ok(kv)
+    test.assert_eq_str(toml.as_str(toml.get(kv, "true") ?? toml.t_null()) ?? "", "yes", "toml bare true key")
+    test.assert_eq_i64(toml.as_i64(toml.get(kv, "123") ?? toml.t_null()) ?? 0, 456, "toml bare 123 key")
+    test.assert_eq_str(toml.as_str(toml.get_path(kv, "127.0.0.1") ?? toml.t_null()) ?? "", "localhost", "toml dotted numeric key")
+  when .err(e)
+    test.fail("toml kw keys failed: #{e}")
+  end
+
+  # TOML validation & duplicate/syntax errors
+  test.assert(result.is_err(toml.parse("a = 1\na = 2\n")), "toml rejects duplicate key")
+  test.assert(result.is_err(toml.parse("[a]\nx = 1\n[a]\ny = 2\n")), "toml rejects duplicate table")
+  test.assert(result.is_err(toml.parse("a.b = 1\n[a]\nc = 2\n")), "toml rejects reopening dotted table")
+  test.assert(result.is_err(toml.parse("a = { b = 1 }\n[a]\nc = 2\n")), "toml rejects extending inline table via header")
+  test.assert(result.is_err(toml.parse("a = { b = 1 }\na.c = 2\n")), "toml rejects extending inline table via dotted key")
+  test.assert(result.is_err(toml.parse("[a]\nx = 1\n[[a]]\ny = 2\n")), "toml rejects [a] then [[a]]")
+  test.assert(result.is_err(toml.parse("[[a]]\nx = 1\n[a]\ny = 2\n")), "toml rejects [[a]] then [a]")
+  test.assert(result.is_err(toml.parse("a = \"unterminated")), "toml rejects unclosed string")
+  test.assert(result.is_err(toml.parse("a = \"\\uD800\"")), "toml rejects UTF-16 surrogate escape")
+  test.assert(result.is_err(toml.parse("a = 01")), "toml rejects leading zero int")
+  test.assert(result.is_err(toml.parse("a = +0x10")), "toml rejects signed hex")
+  test.assert(result.is_err(toml.parse("a = 1.")), "toml rejects trailing dot float")
+  test.assert(result.is_err(toml.parse("a = .5")), "toml rejects leading dot float")
+  test.assert(result.is_err(toml.parse("a = 1 b = 2")), "toml rejects trailing token on line")
+  test.assert(result.is_err(toml.parse("a = { x = 1, }")), "toml rejects trailing comma in inline table")
+  test.assert(result.is_err(toml.parse("a = \"bad\r\"")), "toml rejects bare CR")
+
+  # Large positive exponent with small mantissa, subnormal negative exponents, and overflow checks
+  exp_doc = "small_big_exp = 0.0001e309\n" + \
+    "tiny_big_exp = 0.0000000001e315\n" + \
+    "subnorm_a = 1e-320\n" + \
+    "subnorm_b = 100000000000000000000e-340\n" + \
+    "zero_big = 0.0e999\n"
+  exp_res = toml.parse(exp_doc)
+  test.assert(result.is_ok(exp_res), "toml parses small-mantissa large positive and subnormal negative exponents")
+  match exp_res
+  when .ok(ev)
+    p305 = toml.toml_pow10(305)
+    p308 = toml.toml_pow10(308)
+    v_sb = toml.as_f64(toml.get(ev, "small_big_exp") ?? toml.t_null())
+    test.assert(v_sb != nil, "0.0001e309 present")
+    if v_sb != nil
+      test.assert(!math.is_inf_f64(v_sb) and (v_sb / p305) > 0.99 and (v_sb / p305) < 1.01, "0.0001e309 equals ~1e305")
+    end
+    v_tb = toml.as_f64(toml.get(ev, "tiny_big_exp") ?? toml.t_null())
+    test.assert(v_tb != nil, "0.0000000001e315 present")
+    if v_tb != nil
+      test.assert(!math.is_inf_f64(v_tb) and (v_tb / p305) > 0.99 and (v_tb / p305) < 1.01, "0.0000000001e315 equals ~1e305")
+    end
+    v_sa = toml.as_f64(toml.get(ev, "subnorm_a") ?? toml.t_null())
+    test.assert(v_sa != nil, "1e-320 present")
+    if v_sa != nil
+      scaled_sa = v_sa * p308 * 1000000000000.0
+      test.assert(v_sa > 0.0 and scaled_sa > 0.99 and scaled_sa < 1.01, "1e-320 subnormal == ~1e-320")
+    end
+    v_sb2 = toml.as_f64(toml.get(ev, "subnorm_b") ?? toml.t_null())
+    test.assert(v_sb2 != nil, "1e20*1e-340 subnormal present")
+    if v_sb2 != nil
+      scaled_sb2 = v_sb2 * p308 * 1000000000000.0
+      test.assert(v_sb2 > 0.0 and scaled_sb2 > 0.99 and scaled_sb2 < 1.01, "1e20*1e-340 subnormal == ~1e-320")
+    end
+    v_zb = toml.as_f64(toml.get(ev, "zero_big") ?? toml.t_null())
+    test.assert(v_zb != nil and v_zb == 0.0, "0.0e999 equals 0.0")
+  when .err(e)
+    test.fail("toml exponent edge parse failed: #{e}")
+  end
+
+  # Huge integer mantissa with negative exponent should not overflow before dividing
+  huge_buf = Array[U8].new()
+  huge_buf.push('x')
+  huge_buf.push(' ')
+  huge_buf.push('=')
+  huge_buf.push(' ')
+  huge_buf.push('1')
+  hi: Usize = 0
+  while hi < 310
+    huge_buf.push('0')
+    hi += 1
+  end
+  huge_buf.push('e')
+  huge_buf.push('-')
+  huge_buf.push('1')
+  huge_buf.push('0')
+  huge_res = toml.parse(huge_buf.as_slice.to_string)
+  test.assert(result.is_ok(huge_res), "toml 311-digit mantissa with e-10 parses without premature overflow")
+  match huge_res
+  when .ok(hv)
+    p300 = toml.toml_pow10(300)
+    v_h = toml.as_f64(toml.get(hv, "x") ?? toml.t_null())
+    test.assert(v_h != nil and !math.is_inf_f64(v_h) and (v_h / p300) > 0.99 and (v_h / p300) < 1.01, "1e310 * 1e-10 == ~1e300")
+  when .err(e)
+    test.fail("toml huge mantissa failed: #{e}")
+  end
+
+  test.assert(result.is_err(toml.parse("x = 1e309")), "toml rejects true overflow 1e309")
+  test.assert(result.is_err(toml.parse("x = 0.0001e400")), "toml rejects overflow 0.0001e400")
+end
+
+def test_regex_features_and_redos_safety() -> Void
+  # Anchors, character classes, escapes, captures, alternation
+  r_email = regex.compile("^([a-z0-9_.-]+)@([a-z0-9-]+\\.[a-z]{2,})$")
+  test.assert(result.is_ok(r_email), "compile email regex")
+  match r_email
+  when .ok(re)
+    test.assert(re.is_match("user_1@example.org"), "email matches")
+    test.assert(!re.is_match("user_1@example.a"), "email tld {2,} rejects 1")
+    test.assert(!re.is_match("bad@host\n"), "anchor $ rejects newline")
+    m = re.find("user_1@example.org")
+    test.assert(m != nil, "email find ok")
+    if m != nil
+      test.assert_eq_u64(m.start.to_u64, 0, "email start 0")
+      test.assert_eq_u64(m.end_idx.to_u64, 18, "email end 18")
+      test.assert_eq_str(m.group(0) ?? "", "user_1@example.org", "email group 0")
+      test.assert_eq_str(m.group(1) ?? "", "user_1", "email group 1")
+      test.assert_eq_str(m.group(2) ?? "", "example.org", "email group 2")
+      test.assert(m.group(3) == nil, "email group 3 nil")
+    end
+  when .err(e)
+    test.fail("email regex compile failed: #{e}")
+  end
+
+  # Alternation leftmost-first + optional capture nil + non-capturing (?:...)
+  r_alt = regex.compile("(?:pre-)?(ab|a)(x)?")
+  match r_alt
+  when .ok(re)
+    m = re.find("ab")
+    test.assert(m != nil, "alt find ok")
+    if m != nil
+      test.assert_eq_str(m.text, "ab", "leftmost branch ab wins over a")
+      test.assert_eq_str(m.group(1) ?? "", "ab", "non-capturing didn't shift group 1")
+      test.assert(m.group(2) == nil, "unmatched optional group 2 is nil")
+    end
+  when .err(e)
+    test.fail("alt regex failed: #{e}")
+  end
+
+  r_alt2 = regex.compile("(a|ab)")
+  match r_alt2
+  when .ok(re)
+    m = re.find("ab")
+    test.assert(m != nil, "alt2 find ok")
+    if m != nil
+      test.assert_eq_str(m.text, "a", "leftmost branch a wins over ab")
+    end
+  when .err(e)
+    test.fail("alt2 regex failed: #{e}")
+  end
+
+  # Greedy vs non-greedy quantifiers (*?, +?, ??, {n,m})
+  r_ng = regex.compile("\".*?\"")
+  match r_ng
+  when .ok(re)
+    m = re.find("say \"one\" and \"two\"")
+    test.assert(m != nil, "non-greedy find ok")
+    if m != nil
+      test.assert_eq_str(m.text, "\"one\"", "non-greedy .*? stops at first quote")
+    end
+    all = re.find_all("say \"one\" and \"two\"")
+    test.assert_eq_u64(all.len.to_u64, 2, "non-greedy find_all len 2")
+    test.assert_eq_str(all[1].text, "\"two\"", "non-greedy find_all[1]")
+  when .err(e)
+    test.fail("non-greedy regex failed: #{e}")
+  end
+
+  r_plus_ng = regex.compile("a+?")
+  match r_plus_ng
+  when .ok(re)
+    m = re.find("aaaa")
+    test.assert(m != nil, "a+? find ok")
+    if m != nil
+      test.assert_eq_str(m.text, "a", "a+? matches single char")
+    end
+  when .err(e)
+    test.fail("a+? failed: #{e}")
+  end
+
+  r_q_ng = regex.compile("ab??")
+  match r_q_ng
+  when .ok(re)
+    m = re.find("ab")
+    test.assert(m != nil, "ab?? find ok")
+    if m != nil
+      test.assert_eq_str(m.text, "a", "ab?? skips optional b")
+    end
+  when .err(e)
+    test.fail("ab?? failed: #{e}")
+  end
+
+  r_range = regex.compile("^x{2,4}$")
+  match r_range
+  when .ok(re)
+    test.assert(!re.is_match("x"), "{2,4} rejects 1")
+    test.assert(re.is_match("xx"), "{2,4} matches 2")
+    test.assert(re.is_match("xxxx"), "{2,4} matches 4")
+    test.assert(!re.is_match("xxxxx"), "{2,4} rejects 5")
+  when .err(e)
+    test.fail("{2,4} failed: #{e}")
+  end
+
+  # Character classes edge cases & UTF-8
+  r_cls = regex.compile("^[]a-][^0-9]+$")
+  match r_cls
+  when .ok(re)
+    test.assert(re.is_match("]xyz"), "[]a-] matches ] and non-digit")
+    test.assert(re.is_match("-é"), "[]a-] matches - and UTF-8 char")
+    test.assert(!re.is_match("a5"), "[^0-9] rejects digit")
+  when .err(e)
+    test.fail("class edge regex failed: #{e}")
+  end
+
+  r_dot = regex.compile("a.c")
+  match r_dot
+  when .ok(re)
+    test.assert(re.is_match("aé" + "c"), "dot matches multi-byte UTF-8 codepoint")
+    test.assert(!re.is_match("a\nc"), "dot does not match newline")
+  when .err(e)
+    test.fail("dot regex failed: #{e}")
+  end
+
+  # replace, replace_all, and split
+  r_kv = regex.compile("(\\w+)=(\\d+)")
+  match r_kv
+  when .ok(re)
+    test.assert_eq_str(re.replace("a=1 b=2", "$2:$1"), "1:a b=2", "regex replace first")
+    test.assert_eq_str(re.replace_all("a=1 b=2", "[$1->$2]$$"), "[a->1]$ [b->2]$", "regex replace_all with $$")
+  when .err(e)
+    test.fail("kv regex failed: #{e}")
+  end
+
+  r_sp = regex.compile("\\s*,\\s*")
+  match r_sp
+  when .ok(re)
+    parts = re.split("one , two,three,")
+    test.assert_eq_u64(parts.len.to_u64, 4, "regex split len 4")
+    test.assert_eq_str(parts[0], "one", "split[0]")
+    test.assert_eq_str(parts[1], "two", "split[1]")
+    test.assert_eq_str(parts[2], "three", "split[2]")
+    test.assert_eq_str(parts[3], "", "split[3] trailing empty")
+  when .err(e)
+    test.fail("split regex failed: #{e}")
+  end
+
+  # Linear-time ReDoS immunity: (a+)+b against 100 'a's + 'c'
+  r_redos = regex.compile("(a+)+b")
+  match r_redos
+  when .ok(re)
+    sb = Array[U8].new()
+    ai: Usize = 0
+    while ai < 100
+      sb.push('a')
+      ai += 1
+    end
+    sb.push('c')
+    evil = sb.as_slice.to_string
+    t0 = time.monotonic_ms()
+    hit = re.is_match(evil)
+    elapsed = time.monotonic_ms() - t0
+    test.assert(!hit, "pathological (a+)+b does not match a*100+c")
+    test.assert(elapsed < 100, "linear-time Thompson NFA finishes 100-char ReDoS in <100ms")
+
+    # Positive match check too
+    sb2 = Array[U8].new()
+    ai = 0
+    while ai < 30
+      sb2.push('a')
+      ai += 1
+    end
+    sb2.push('b')
+    test.assert(re.is_match(sb2.as_slice.to_string), "pathological (a+)+b matches a*30+b")
+  when .err(e)
+    test.fail("redos regex compile failed: #{e}")
+  end
+
+  # Nullable repetition loops, nested groups, {0} and empty-match anchors
+  r_null_star = regex.compile("(a*)*b")
+  match r_null_star
+  when .ok(re)
+    test.assert(re.is_match("aaab"), "(a*)*b matches")
+    test.assert(!re.is_match("aaac"), "(a*)*b rejects safely")
+  when .err(e)
+    test.fail("(a*)*b failed: #{e}")
+  end
+
+  r_nest = regex.compile("((a+)(b+))")
+  match r_nest
+  when .ok(re)
+    m = re.find("xxaaabbb")
+    test.assert(m != nil, "nested groups find ok")
+    if m != nil
+      test.assert_eq_str(m.group(1) ?? "", "aaabbb", "nested group 1")
+      test.assert_eq_str(m.group(2) ?? "", "aaa", "nested group 2")
+      test.assert_eq_str(m.group(3) ?? "", "bbb", "nested group 3")
+    end
+  when .err(e)
+    test.fail("nested groups failed: #{e}")
+  end
+
+  r_zero = regex.compile("^a{0}b$")
+  match r_zero
+  when .ok(re)
+    test.assert(re.is_match("b"), "a{0}b matches b")
+    test.assert(!re.is_match("ab"), "a{0}b rejects ab")
+  when .err(e)
+    test.fail("a{0}b failed: #{e}")
+  end
+
+  r_empty = regex.compile("^$")
+  match r_empty
+  when .ok(re)
+    test.assert(re.is_match(""), "^$ matches empty")
+    test.assert(!re.is_match("a"), "^$ rejects a")
+  when .err(e)
+    test.fail("^$ failed: #{e}")
+  end
+
+  # Syntax errors
+  test.assert(result.is_err(regex.compile("(abc")), "regex rejects unclosed (")
+  test.assert(result.is_err(regex.compile("abc)")), "regex rejects unmatched )")
+  test.assert(result.is_err(regex.compile("[abc")), "regex rejects unclosed [")
+  test.assert(result.is_err(regex.compile("[z-a]")), "regex rejects inverted range")
+  test.assert(result.is_err(regex.compile("a{5,2}")), "regex rejects invalid {5,2}")
+  test.assert(result.is_err(regex.compile("*abc")), "regex rejects leading quantifier")
+  test.assert(result.is_err(regex.compile("a**")), "regex rejects nested quantifier")
+  test.assert(result.is_err(regex.compile("abc\\")), "regex rejects trailing backslash")
+
+  # Paren nesting depth guard
+  deep_ok = Array[U8].new()
+  di: Usize = 0
+  while di < 2048
+    deep_ok.push('(')
+    di += 1
+  end
+  deep_ok.push('a')
+  di = 0
+  while di < 2048
+    deep_ok.push(')')
+    di += 1
+  end
+  r_ok_deep = regex.compile(deep_ok.as_slice.to_string)
+  test.assert(result.is_ok(r_ok_deep), "regex allows nesting up to 2048 parens")
+  match r_ok_deep
+  when .ok(re)
+    test.assert(re.is_match("a"), "2048-deep regex matches")
+  when .err(e)
+    test.fail("2048-deep regex failed: #{e}")
+  end
+
+  deep_bad = Array[U8].new()
+  di = 0
+  while di < 2049
+    deep_bad.push('(')
+    di += 1
+  end
+  deep_bad.push('a')
+  di = 0
+  while di < 2049
+    deep_bad.push(')')
+    di += 1
+  end
+  r_bad_deep = regex.compile(deep_bad.as_slice.to_string)
+  test.assert(result.is_err(r_bad_deep), "regex rejects 2049 nested parens")
+  match r_bad_deep
+  when .ok(_)
+    test.fail("expected error for 2049 nested parens")
+  when .err(e)
+    test.assert_eq_str(e, "regex nesting too deep", "exact nesting depth error message")
+  end
+
+  # Huge repetition brace returns clean error
+  test.assert(result.is_err(regex.compile("(?:a?){15000}")), "regex rejects {15000} cleanly")
+
+  # Iterative epsilon DFS handles 15000 chained optional atoms without stack overflow
+  chain_buf = Array[U8].new()
+  ci: Usize = 0
+  while ci < 15000
+    chain_buf.push('(')
+    chain_buf.push('?')
+    chain_buf.push(':')
+    chain_buf.push('a')
+    chain_buf.push('?')
+    chain_buf.push(')')
+    ci += 1
+  end
+  r_chain = regex.compile(chain_buf.as_slice.to_string)
+  test.assert(result.is_ok(r_chain), "compile 15000 chained optional groups")
+  match r_chain
+  when .ok(re)
+    test.assert(re.is_match(""), "15000 chained optional groups match empty")
+    test.assert(re.is_match("aaaa"), "15000 chained optional groups match aaaa")
+    m_chain = re.find("aaaa")
+    test.assert(m_chain != nil, "15000 chained optional groups find ok")
+    if m_chain != nil
+      test.assert_eq_str(m_chain.text, "aaaa", "15000 chained optional groups greedy match")
+    end
+  when .err(e)
+    test.fail("15000 chained optional groups failed: #{e}")
+  end
+
+  # Many capture groups without O(N*G^2) capture cloning
+  cap_buf = Array[U8].new()
+  gi: Usize = 0
+  while gi < 2000
+    cap_buf.push('(')
+    cap_buf.push('a')
+    cap_buf.push('?')
+    cap_buf.push(')')
+    gi += 1
+  end
+  r_many_caps = regex.compile(cap_buf.as_slice.to_string)
+  test.assert(result.is_ok(r_many_caps), "compile 2000 capture groups")
+  match r_many_caps
+  when .ok(re)
+    t_caps0 = time.monotonic_ms()
+    m_caps = re.find("aaa")
+    elapsed_caps = time.monotonic_ms() - t_caps0
+    test.assert(m_caps != nil, "2000 capture groups match ok")
+    test.assert(elapsed_caps < 500, "2000 capture groups finish rapidly")
+    if m_caps != nil
+      test.assert_eq_str(m_caps.group(0) ?? "", "aaa", "2000 caps group 0")
+      test.assert_eq_str(m_caps.group(1) ?? "", "a", "2000 caps group 1")
+      test.assert_eq_str(m_caps.group(2) ?? "", "a", "2000 caps group 2")
+      test.assert_eq_str(m_caps.group(3) ?? "", "a", "2000 caps group 3")
+      test.assert_eq_str(m_caps.group(4) ?? "nil", "", "2000 caps group 4 empty")
+      test.assert_eq_str(m_caps.group(2000) ?? "nil", "", "2000 caps group 2000 empty")
+    end
+  when .err(e)
+    test.fail("2000 capture groups failed: #{e}")
+  end
+
+  # Repeated capture overwriting and alternation branch isolation
+  r_rep_cap = regex.compile("(?:(a)|(b))+")
+  match r_rep_cap
+  when .ok(re)
+    m_rc = re.find("aba")
+    test.assert(m_rc != nil, "repeated alt capture find ok")
+    if m_rc != nil
+      test.assert_eq_str(m_rc.group(0) ?? "", "aba", "repeated alt group 0")
+      test.assert_eq_str(m_rc.group(1) ?? "", "a", "repeated alt group 1 latest")
+      test.assert_eq_str(m_rc.group(2) ?? "", "b", "repeated alt group 2 preserved from prior iter")
+    end
+  when .err(e)
+    test.fail("repeated alt capture failed: #{e}")
+  end
+end

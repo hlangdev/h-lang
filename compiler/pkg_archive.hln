@@ -2326,6 +2326,17 @@ def pa_fetch_once(u: PaUrl, err: PkgErrBox) -> PaHttpResp?
   pa_decode_http_resp(acc.as_slice, err)
 end
 
+def pkg_fetch_once_url(raw_url: String, err: PkgErrBox) -> PaHttpResp?
+  u_opt = pa_parse_url(raw_url, err)
+  if u_opt == nil
+    return nil
+  end
+  if u_opt != nil
+    return pa_fetch_once(u_opt, err)
+  end
+  nil
+end
+
 def pkg_download_url(raw_url: String, err: PkgErrBox) -> Array[U8]?
   u_opt = pa_parse_url(raw_url, err)
   if u_opt == nil

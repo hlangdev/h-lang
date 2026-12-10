@@ -44,6 +44,7 @@ end
 struct HlArena
   current: Ptr[HlArenaBlock]?
   default_block_size: Usize
+  inline_blk: Ptr[HlArenaBlock]?
 end
 
 g_hl_argc: I32 = 0
@@ -462,6 +463,7 @@ def hl_arena_create(initial_cap: Usize) -> Ptr[HlArena]
   if raw != nil
     arena = raw.as_ptr[HlArena]()
     arena.default_block_size = cap
+    arena.inline_blk = nil
     arena.current = arena_new_block(nil, cap)
     return arena
   end
@@ -500,9 +502,19 @@ def hl_arena_alloc(arena: Ptr[HlArena]?, size: Usize, align: Usize) -> Ptr[Void]
         if sz > usize_max - a
           hl_panic("arena allocation size overflow")
         end
-        next_cap = arena.default_block_size
-        if sz + a > next_cap
-          next_cap = sz + a
+        def_cap = arena.default_block_size
+        if def_cap < 256
+          def_cap = 256
+        end
+        need_cap = sz + a
+        next_cap = def_cap
+        if need_cap > next_cap
+          next_cap = need_cap
+        end
+        if def_cap <= 524288
+          arena.default_block_size = def_cap * 2
+        elsif def_cap < 1048576
+          arena.default_block_size = 1048576
         end
         nblk = arena_new_block(blk, next_cap)
         arena.current = nblk
@@ -526,13 +538,18 @@ end
 @[nogc]
 def hl_arena_destroy(arena: Ptr[HlArena]?) -> Void
   if arena != nil
+    inl = arena.inline_blk
     blk = arena.current
     while blk != nil
       prev = blk.prev
-      c_free(blk.as_ptr[Void]())
+      if inl == nil or blk != inl
+        c_free(blk.as_ptr[Void]())
+      end
       blk = prev
     end
-    c_free(arena.as_ptr[Void]())
+    if inl == nil
+      c_free(arena.as_ptr[Void]())
+    end
   end
 end
 

@@ -1,0 +1,86 @@
+# Helper module for cross-module visibility and constant expression tests.
+
+const pub_base = 8
+priv const secret_seed = 11
+
+enum PubTag
+  zero = secret_seed - 11
+  alpha = pub_base * 2 + 1
+end
+
+priv enum HiddenMode
+  off = 0
+  on = 1
+end
+
+interface PubEval
+  def score() -> I64
+end
+
+priv interface PrivEval
+  def inner_score() -> I64
+end
+
+struct PubBox
+  pub_val: I64
+  priv secret: I64
+
+  def score() -> I64
+    @pub_val + @secret
+  end
+
+  priv def double_secret() -> I64
+    @secret * 2
+  end
+
+  def revealed_double() -> I64
+    self.double_secret()
+  end
+end
+
+priv struct HiddenBag
+  x: I64
+end
+
+def make_pub_box(v: I64) -> PubBox
+  PubBox.new(v, secret_seed)
+end
+
+priv def secret_helper(n: I64) -> I64
+  n + secret_seed
+end
+
+def public_entry(priv: Usize) -> I64
+  hb = HiddenBag.new(secret_helper(priv.to_i64))
+  hm = HiddenMode.on
+  hb.x + hm.to_i64
+end
+
+struct GenAliasBox[T]
+  val: T
+  tag: I64
+end
+
+struct PubPair
+  x: I64
+  y: I64
+end
+
+type PubTagAlias = PubTag
+type PubBoxAlias = PubBox
+type PubPairAlias = PubPair
+type PubGenAlias[T] = GenAliasBox[T]
+type PubEvalAlias = PubEval
+priv type SecretAliasInt = I64
+
+@[weak]
+mod_weak_num: I32 = 77
+
+@[weak]
+def mod_weak_fn(x: I32) -> I32
+  x + mod_weak_num
+end
+
+def use_priv_alias_internally() -> SecretAliasInt
+  secret_helper(5)
+end

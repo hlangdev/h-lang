@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language Guide — H Wiki</title>
+  <meta name="description" content="Complete guide to H types, Simd[T, N], bitfields, nil-safety flow typing, structs, unions, priv visibility, closures, enums, and control flow.">
+  <meta name="theme-color" content="#c91843">
+  <link rel="canonical" href="https://h-lang.dev/wiki/language-guide/">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png">
+  <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144x144.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/android-chrome-192x192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="H">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://h-lang.dev/wiki/language-guide/">
+  <meta property="og:title" content="Language Guide — H Wiki">
+  <meta property="og:description" content="Complete guide to H types, Simd[T, N], bitfields, nil-safety flow typing, structs, unions, priv visibility, closures, enums, and control flow.">
+  <meta property="og:image" content="https://h-lang.dev/og-preview.png?v=2">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://h-lang.dev/wiki/language-guide/">
+  <meta name="twitter:title" content="Language Guide — H Wiki">
+  <meta name="twitter:description" content="Complete guide to H types, Simd[T, N], bitfields, nil-safety flow typing, structs, unions, priv visibility, closures, enums, and control flow.">
+  <meta name="twitter:image" content="https://h-lang.dev/og-preview.png?v=2">
+  <meta name="twitter:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("h-site-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="hllib-page wiki-page">
+  <a class="skip-link" href="#wiki-content">Skip to guide</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="H home">
+        <img class="brand-logo" src="/logo.png" alt="H" width="26" height="26">
+        <span class="brand-name">H</span>
+        <span class="brand-ext">.hln</span>
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="/#overview">Overview</a>
+        <a href="/hllib/">hllib</a>
+        <a href="/#benchmarks">Benchmarks</a>
+        <a href="/#install">Get Started</a>
+        <a href="/blog/">Blog</a>
+      </nav>
+      <div class="header-actions">
+        <a class="text-link" href="/wiki/" aria-current="page">Docs</a>
+        <a class="text-link" href="https://github.com/buntatoes/h-lang">GitHub</a>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+        </button>
+        <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="hllib-mobile-bar">
+    <button class="hllib-drawer-btn" id="hllib-drawer-toggle" type="button" aria-expanded="false" aria-controls="hllib-sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="15" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+      <span>Wiki Guides</span>
+    </button>
+    <span class="hllib-mobile-crumb" id="wiki-mobile-crumb">Language Guide</span>
+  </div>
+
+  <div class="hllib-layout">
+    <aside class="hllib-sidebar" id="hllib-sidebar" aria-label="Wiki navigation">
+      <div class="hllib-sidebar-head">
+        <div class="hllib-search-wrap">
+          <svg class="hllib-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input class="hllib-search-input" id="wiki-search" type="search" placeholder="Search wiki docs..." aria-label="Search wiki docs">
+          <kbd class="hllib-kbd" title="Press / to focus search">/</kbd>
+        </div>
+      </div>
+
+      <nav class="hllib-nav-tree" aria-label="Documentation guides">
+<a class="hllib-nav-overview" href="/wiki/">Wiki Overview</a>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Overview</span><span class="hllib-count">1</span></div>
+<a class="hllib-nav-link" href="/wiki/getting-started/"><span>Getting Started</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Language</span><span class="hllib-count">3</span></div>
+<a class="hllib-nav-link is-active" href="/wiki/language-guide/" aria-current="page"><span>Language Guide</span></a>
+<a class="hllib-nav-link" href="/wiki/memory-model/"><span>Memory Model</span></a>
+<a class="hllib-nav-link" href="/wiki/generics-and-interfaces/"><span>Generics &amp; Interfaces</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Libraries &amp; Interop</span><span class="hllib-count">2</span></div>
+<a class="hllib-nav-link" href="/wiki/standard-library/"><span>Standard Library</span></a>
+<a class="hllib-nav-link" href="/wiki/foreign-interop/"><span>Foreign Interop</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Tooling &amp; Compiler</span><span class="hllib-count">3</span></div>
+<a class="hllib-nav-link" href="/wiki/tooling-and-lsp/"><span>Tooling &amp; LSP</span></a>
+<a class="hllib-nav-link" href="/wiki/compiler-architecture/"><span>Compiler Architecture</span></a>
+<a class="hllib-nav-link" href="/wiki/benchmarks/"><span>Benchmarks</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Reference</span></div>
+<a class="hllib-nav-link" href="/hllib/"><span>hllib API Docs</span></a>
+<a class="hllib-nav-link" href="https://github.com/buntatoes/h-lang/blob/main/SPEC.md" target="_blank" rel="noopener"><span>SPEC.md</span></a>
+<a class="hllib-nav-link" href="https://github.com/buntatoes/h-lang/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span>CHANGELOG.md</span></a>
+</div>
+      </nav>
+    </aside>
+
+    <div class="hllib-backdrop" id="hllib-backdrop" aria-hidden="true"></div>
+
+    <main class="hllib-main" id="wiki-content">
+      <div class="hllib-main-inner">
+        <div id="wiki-search-results" hidden></div>
+        <article class="hllib-card wiki-prose" id="wiki-page-article">
+          <div class="wiki-doc-head">
+            <nav class="hllib-breadcrumb" aria-label="Breadcrumb">
+              <a href="/">Home</a> <span>/</span> <a href="/wiki/">Wiki</a> <span>/</span> <span>Language Guide</span>
+            </nav>
+            <a class="hllib-source-link" href="https://github.com/buntatoes/h-lang/blob/main/wiki/Language-Guide.md" target="_blank" rel="noopener">Source on GitHub &rarr;</a>
+          </div>
+<h1>Language Guide</h1>
+<p><strong>H</strong> combines Ruby-style block syntax (<code>def ... end</code>, <code>do |x| ... end</code>) and dot-chaining with static typing, compile-time nil safety, range/collection <code>for .. in</code> loops, operator overloading, default parameter values, and ahead-of-time compilation to native code via LLVM (or C via <code>--backend c</code> for the bootstrap subset).</p>
+<hr>
+<h2 id="1-lexical-structure--casing-rules">1. Lexical Structure &amp; Casing Rules<a class="wiki-h-anchor" href="#1-lexical-structure--casing-rules" aria-label="Section link: 1. Lexical Structure &amp; Casing Rules">#</a></h2>
+<h3 id="mandatory-identifier-casing">Mandatory Identifier Casing<a class="wiki-h-anchor" href="#mandatory-identifier-casing" aria-label="Section link: Mandatory Identifier Casing">#</a></h3>
+<p>H enforces a strict lexical distinction between types and values:</p>
+<ul>
+<li><strong>Types</strong> (<code>struct</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, built-ins, and generic type parameters) <strong>must</strong> begin with an ASCII uppercase letter (<code>[A-Z][A-Za-z0-9_]*</code>): <code>I64</code>, <code>String</code>, <code>Vec2</code>, <code>Result</code>, <code>T</code>.</li>
+<li><strong>Functions, methods, variables, constants, parameters, enum variants, and fields</strong> <strong>must</strong> begin with an ASCII lowercase letter or underscore (<code>[a-z_][A-Za-z0-9_]*</code>): <code>main</code>, <code>max_items</code>, <code>dot</code>, <code>@x</code>, <code>_unused</code>.</li>
+</ul>
+<p>Because no value or constant ever starts with an uppercase letter, <code>[...]</code> is unambiguous with single-token lookahead:</p>
+<div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
+<th style="text-align:left">Context</th>
+<th style="text-align:left">Example</th>
+<th style="text-align:left">Meaning</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left">Type position (after <code>:</code>, <code>-&gt;</code>, or <code>TypeIdent</code>)</td>
+<td style="text-align:left"><code>Array[I64]</code>, <code>StaticArray[U8, 32]</code>, <code>Ptr[Void]</code></td>
+<td style="text-align:left">Generic type-argument list</td>
+</tr>
+<tr>
+<td style="text-align:left">Postfix expression followed by <code>[TypeIdent...]</code></td>
+<td style="text-align:left"><code>arena.alloc[Packet]()</code>, <code>identity[I64](42)</code></td>
+<td style="text-align:left">Generic call type arguments (must be followed by <code>(...)</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left">Postfix expression followed by lowercase/literal</td>
+<td style="text-align:left"><code>arr[0]</code>, <code>arr[i]</code>, <code>tbl["key"]</code></td>
+<td style="text-align:left">Element or overloaded index expression</td>
+</tr>
+<tr>
+<td style="text-align:left">Primary expression</td>
+<td style="text-align:left"><code>[1, 2, 3]</code></td>
+<td style="text-align:left">Array literal (<code>Array[T]</code>, or <code>StaticArray[T, N]</code> when typed)</td>
+</tr>
+</tbody></table></div>
+<h3 id="attributes-vs-instance-fields">Attributes vs. Instance Fields<a class="wiki-h-anchor" href="#attributes-vs-instance-fields" aria-label="Section link: Attributes vs. Instance Fields">#</a></h3>
+<ul>
+<li><strong>Attributes</strong> use <code>@[...]</code>: <code>@[nogc]</code>, <code>@[repr(C)]</code>.</li>
+<li><strong>Instance fields</strong> inside <code>struct</code> or <code>class</code> methods use <code>@</code> followed immediately by a lowercase identifier: <code>@x</code>, <code>@score</code>.</li>
+</ul>
+<h3 id="comments-blocks--line-continuation">Comments, Blocks &amp; Line Continuation<a class="wiki-h-anchor" href="#comments-blocks--line-continuation" aria-label="Section link: Comments, Blocks &amp; Line Continuation">#</a></h3>
+<ul>
+<li><code>#</code> starts a single-line comment.</li>
+<li>Compound blocks terminate with <code>end</code>: <code>def ... end</code>, <code>mut def ... end</code>, <code>struct ... end</code>, <code>class ... end</code>, <code>enum ... end</code>, <code>interface ... end</code>, <code>if ... elsif ... else ... end</code>, <code>unless ... end</code>, <code>while ... end</code>, <code>for ... in ... end</code>, <code>match ... when ... else ... end</code>, <code>do |...| ... end</code>.</li>
+<li><strong>Implicit return:</strong> The final expression in a non-<code>Void</code> function, method, or <code>match</code> arm is returned automatically. Explicit early exit uses <code>return</code> (or <code>return expr</code>).</li>
+<li><strong>Multi-line chaining:</strong> If the next non-blank, non-comment line begins with <code>.</code> (not <code>..</code>) or <code>&amp;.</code>: the lexer elides the newline so method/UFCS chains span multiple lines cleanly.</li>
+<li><strong>Explicit line continuation:</strong> A trailing <code>\</code> joins non-dot lines:</li>
+</ul>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>is_valid = score &gt; high_score \
+  and lives_left &gt; 0</code></pre></figure>
+<h3 id="literals">Literals<a class="wiki-h-anchor" href="#literals" aria-label="Section link: Literals">#</a></h3>
+<ul>
+<li><strong>Integers:</strong> Decimal (<code>42</code>, <code>1_000_000</code>, up to <code>18446744073709551615</code> for <code>U64</code>/<code>Usize</code>) and hexadecimal (<code>0xFF</code>, <code>0x10_20</code>, up to <code>0xFFFFFFFFFFFFFFFF</code>). Unannotated integer literals default to <code>I64</code>, and adapt automatically to the expected integer type in typed bindings, parameters, returns, ranges, and comparisons.</li>
+<li><strong>Floats:</strong> Decimal with fractional part (<code>3.14</code>, <code>1_000.5</code>). Default to <code>F64</code> and adapt to <code>F32</code> when expected.</li>
+<li><strong>Characters:</strong> Single-quoted ASCII byte literals (<code>'a'</code>, <code>'\n'</code>, <code>'\0'</code>, <code>'\\'</code>, <code>'\''</code>) producing <code>U8</code>.</li>
+<li><strong>Strings &amp; UTF-16:</strong><ul>
+<li>Plain literals (<code>"hello\n"</code>) contain no <code>#{...}</code> interpolation, live in <code>.rodata</code>, are valid inside <code>@[nogc]</code>, and coerce implicitly to <code>Ptr[U8]</code> for C APIs.</li>
+<li>Interpolated strings (<code>"x=#{x}, ok=#{flag}"</code>) evaluate embedded expressions and allocate a GC-managed <code>String</code>. Supported escape sequences: <code>\n</code>, <code>\t</code>, <code>\r</code>, <code>\\</code>, <code>\"</code>, <code>\'</code>, <code>\0</code>, <code>\#</code>.</li>
+<li><code>utf16("literal")</code> produces a compile-time NUL-terminated UTF-16LE <code>Slice[U16]</code> (or <code>Ptr[U16]</code> when expected by type) in <code>.rodata</code> and is valid inside <code>@[nogc]</code> and <code>const</code> globals.</li>
+</ul></li>
+</ul>
+<hr>
+<h2 id="2-built-in-types--numeric-conversions">2. Built-in Types &amp; Numeric Conversions<a class="wiki-h-anchor" href="#2-built-in-types--numeric-conversions" aria-label="Section link: 2. Built-in Types &amp; Numeric Conversions">#</a></h2>
+<div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
+<th style="text-align:left">Category</th>
+<th style="text-align:left">Types</th>
+<th style="text-align:left">Notes</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left">Signed integers</td>
+<td style="text-align:left"><code>I8</code>, <code>I16</code>, <code>I32</code>, <code>I64</code>, <code>Isize</code></td>
+<td style="text-align:left">Two's complement (<code>Isize</code> is pointer-width: 64-bit or 32-bit depending on target)</td>
+</tr>
+<tr>
+<td style="text-align:left">Unsigned integers</td>
+<td style="text-align:left"><code>U8</code>, <code>U16</code>, <code>U32</code>, <code>U64</code>, <code>Usize</code></td>
+<td style="text-align:left"><code>Usize</code> is pointer-width (<code>64</code>-bit on <code>x86_64</code>/<code>aarch64</code>, <code>32</code>-bit on <code>arm</code>/<code>x86</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left">Floating point</td>
+<td style="text-align:left"><code>F32</code>, <code>F64</code></td>
+<td style="text-align:left">IEEE-754 single and double precision</td>
+</tr>
+<tr>
+<td style="text-align:left">Boolean &amp; Void</td>
+<td style="text-align:left"><code>Bool</code>, <code>Void</code></td>
+<td style="text-align:left"><code>true</code>, <code>false</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Text</td>
+<td style="text-align:left"><code>String</code></td>
+<td style="text-align:left">Immutable 16-byte <code>{ ptr, len }</code> NUL-terminated view</td>
+</tr>
+<tr>
+<td style="text-align:left">Collections</td>
+<td style="text-align:left"><code>Array[T]</code>, <code>Slice[T]</code>, <code>StaticArray[T, N]</code></td>
+<td style="text-align:left"><code>Array[T]</code> is GC-backed; <code>Slice[T]</code> is <code>{ ptr, len }</code>; <code>StaticArray[T, N]</code> is inline unboxed</td>
+</tr>
+<tr>
+<td style="text-align:left">SIMD vectors</td>
+<td style="text-align:left"><code>Simd[T, N]</code></td>
+<td style="text-align:left">Built-in <code>&lt;N x T&gt;</code> vector (<code>Bool</code>, integers, <code>F32</code>, <code>F64</code>; power-of-two <code>1 &lt;= N &lt;= 64</code>; LLVM backend, <code>@[nogc]</code>/<code>--freestanding</code> safe)</td>
+</tr>
+<tr>
+<td style="text-align:left">Pointers &amp; Allocators</td>
+<td style="text-align:left"><code>Ptr[T]</code>, <code>Arena</code></td>
+<td style="text-align:left">Non-nullable by default (<code>Ptr[T]?</code> for nullable pointers)</td>
+</tr>
+<tr>
+<td style="text-align:left">Function types</td>
+<td style="text-align:left"><code>Fn(A, B) -&gt; R</code>, <code>@[nogc] Fn(A, B) -&gt; R</code>, <code>@[nogc] Fn(A, ...) -&gt; R</code></td>
+<td style="text-align:left">Fat closure <code>{ fn_ptr, env_ptr }</code> vs raw C function pointer (optionally variadic with at least one fixed parameter)</td>
+</tr>
+<tr>
+<td style="text-align:left">Variadic cursor</td>
+<td style="text-align:left"><code>VaList</code></td>
+<td style="text-align:left">Opaque C-ABI variadic argument list initialized via <code>VaList.zero()</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Nullable</td>
+<td style="text-align:left"><code>T?</code></td>
+<td style="text-align:left">Wraps any type <code>T</code>; only <code>T?</code> accepts <code>nil</code></td>
+</tr>
+</tbody></table></div>
+<p>H does not perform silent lossy numeric conversions. Use explicit cast methods on any numeric value:</p>
+<ul>
+<li>Signed: <code>.to_i8</code>, <code>.to_i16</code>, <code>.to_i32</code>, <code>.to_i64</code>, <code>.to_isize</code></li>
+<li>Unsigned: <code>.to_u8</code>, <code>.to_u16</code>, <code>.to_u32</code>, <code>.to_u64</code>, <code>.to_usize</code></li>
+<li>Floating-point: <code>.to_f32</code>, <code>.to_f64</code></li>
+</ul>
+<h3 id="primitive-bit--float-math-intrinsics">Primitive Bit &amp; Float Math Intrinsics<a class="wiki-h-anchor" href="#primitive-bit--float-math-intrinsics" aria-label="Section link: Primitive Bit &amp; Float Math Intrinsics">#</a></h3>
+<p>Integer and floating-point primitives expose <code>@[nogc]</code> built-in methods (parentheses are optional on zero-argument methods):</p>
+<ul>
+<li><strong>Integers (<code>I8..I64</code>, <code>U8..U64</code>, <code>Isize</code>, <code>Usize</code>):</strong> <code>.clz()</code>, <code>.ctz()</code>, <code>.popcount()</code>, <code>.bswap()</code>, <code>.bit_reverse()</code>, <code>.rotl(n)</code>, <code>.rotr(n)</code> (where <code>n</code> is an integer shift amount). <code>0.clz()</code> and <code>0.ctz()</code> return the receiver's bit width, and <code>.bswap()</code> on <code>I8</code>/<code>U8</code> returns the input unchanged.</li>
+<li><strong>Floats (<code>F32</code>, <code>F64</code>):</strong> <code>.sqrt()</code>, <code>.fabs()</code>, <code>.abs()</code>, <code>.floor()</code>, <code>.ceil()</code>, <code>.trunc()</code>, <code>.round()</code>, <code>.copysign(s)</code>, <code>.min(b)</code>, <code>.max(b)</code>.</li>
+<li><strong>Freestanding lowering:</strong> In LLVM builds, <code>.floor()</code>, <code>.ceil()</code>, <code>.trunc()</code>, and <code>.round()</code> emit LLVM hardware intrinsics on <code>aarch64</code> and SSE4.1+ <code>x86_64</code> CPUs (<code>--cpu</code> matching <code>v2</code>/<code>v3</code>/<code>v4</code>/<code>sse4</code>/<code>avx</code>/modern microarchitectures), and lower inline via IEEE-754 bit manipulation with zero <code>libm</code> calls on baseline <code>x86_64</code>, <code>i686</code>, and <code>arm</code>. <code>.min()</code> and <code>.max()</code> lower inline via <code>fcmp</code> and <code>select</code> on 32-bit <code>x86</code>. Under <code>--backend c</code>, integer bit methods emit <code>static inline</code> helpers and non-freestanding float methods emit <code>&lt;math.h&gt;</code> calls (float intrinsics are not emitted under <code>--backend c --freestanding</code>).</li>
+</ul>
+<h3 id="built-in-simd-t-n-vectors">Built-in <code>Simd[T, N]</code> Vectors<a class="wiki-h-anchor" href="#built-in-simd-t-n-vectors" aria-label="Section link: Built-in Simd[T, N] Vectors">#</a></h3>
+<p><code>Simd[T, N]</code> is a first-class fixed-width vector value type lowered to LLVM <code>&lt;N x T&gt;</code> (<code>Bool</code>, <code>I8..I64</code>, <code>Isize</code>, <code>U8..U64</code>, <code>Usize</code>, <code>F32</code>, <code>F64</code>, with a compile-time power-of-two lane count <code>1 &lt;= N &lt;= 64</code>). It is allocation-free (<code>@[nogc]</code> and <code>--freestanding</code> safe) on the LLVM backend and rejected with a clear diagnostic by <code>--backend c</code>:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[nogc]
+def dot4(a_ptr: Ptr[F32], b_ptr: Ptr[F32]) -&gt; F32
+  a = Simd[F32, 4].load(a_ptr)
+  b = Simd[F32, 4].load(b_ptr)
+  (a * b).reduce_add()
+end</code></pre></figure>
+<ul>
+<li><strong>Constructors &amp; loads/stores:</strong> <code>.zero()</code>, <code>.splat(x)</code>, <code>.new(v0, ...)</code>, <code>.load(ptr)</code>, <code>.load_aligned(ptr)</code> (numeric/scalar elements; <code>Simd[Bool, N]</code> does not load/store directly), <code>.store(ptr)</code>, <code>.store_aligned(ptr)</code>, and <code>.to_array() -&gt; StaticArray[T, N]</code>.</li>
+<li><strong>Elementwise ops &amp; lane access:</strong> Indexing (<code>v[i]</code>, <code>v[i] = x</code>), <code>.len</code>, unary <code>-</code>/<code>~</code>/<code>!</code>, binary <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>, and comparisons (<code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>) returning <code>Simd[Bool, N]</code>.</li>
+<li><strong>Reductions, math &amp; shuffles:</strong> <code>.reduce_add()</code>, <code>.reduce_mul()</code>, <code>.reduce_min()</code>, <code>.reduce_max()</code>, <code>.reduce_and()</code>, <code>.reduce_or()</code>, <code>.reduce_xor()</code>, <code>.any()</code>, <code>.all()</code>, <code>.bitmask()</code>, <code>.min(other)</code>, <code>.max(other)</code>, <code>.abs()</code>, <code>.sqrt()</code>, <code>.fma(b, c)</code>, <code>.select(t, f)</code> on <code>Simd[Bool, N]</code>, 1- or 2-vector <code>.shuffle(idx...)</code> with compile-time constant lane indices, <code>.cast[U]()</code>, and equal-bit-width <code>bitcast</code>.</li>
+</ul>
+<h3 id="type-aliases-type-name--target">Type Aliases (<code>type Name = Target</code>)<a class="wiki-h-anchor" href="#type-aliases-type-name--target" aria-label="Section link: Type Aliases (type Name = Target)">#</a></h3>
+<p>Top-level <code>type</code> aliases give a PascalCase name (with optional generic type parameters and interface bounds) to an existing type, supporting <code>priv</code>, <code>@[cfg(...)]</code>, constructors (<code>.new</code>, <code>.zero()</code>, <code>{ ... }</code>), <code>enum</code> pattern matching, and <code>interface</code> targets:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>type Word = U64
+type IntResult = Result[I64, String]
+type Pair[T] = GenPair[Word, T]
+priv type SecretKey = Ptr[U8]</code></pre></figure>
+<p>Aliases resolve transparently during typechecking, reject cycles (such as <code>type A = B; type B = A</code>) and built-in shadowing at compile time, and use contextual parsing so lowercase identifiers named <code>type</code> remain valid.</p>
+<hr>
+<h2 id="3-bindings-globals--operators">3. Bindings, Globals &amp; Operators<a class="wiki-h-anchor" href="#3-bindings-globals--operators" aria-label="Section link: 3. Bindings, Globals &amp; Operators">#</a></h2>
+<h3 id="local-variables--constants">Local Variables &amp; Constants<a class="wiki-h-anchor" href="#local-variables--constants" aria-label="Section link: Local Variables &amp; Constants">#</a></h3>
+<p>Local variables are mutable by default; <code>const</code> creates an immutable binding that rejects reassignment and <code>mut def</code> method calls:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>count = 0          # inferred I64, mutable
+count += 1
+
+limit: Usize = 64  # explicit type annotation
+const max_retries = 3</code></pre></figure>
+<p>Assigning to <code>_</code> explicitly discards an expression result (<code>_ = fs.remove(path)</code>).</p>
+<h3 id="module-level-globals">Module-Level Globals<a class="wiki-h-anchor" href="#module-level-globals" aria-label="Section link: Module-Level Globals">#</a></h3>
+<p>Mutable top-level globals require an explicit type annotation and initializer, while <code>const</code> infers its type from the initializer when omitted:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>g_counter: I64 = 0
+const max_items = 64</code></pre></figure>
+<h3 id="operators">Operators<a class="wiki-h-anchor" href="#operators" aria-label="Section link: Operators">#</a></h3>
+<div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
+<th style="text-align:left">Group</th>
+<th style="text-align:left">Operators</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left">Arithmetic</td>
+<td style="text-align:left"><code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, unary <code>-</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Compound assignment</td>
+<td style="text-align:left"><code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>, <code>&lt;&lt;=</code>, <code>&gt;&gt;=</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Bitwise</td>
+<td style="text-align:left"><code>&amp;</code>, <code>|</code>, <code>^</code>, <code>~</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Comparison</td>
+<td style="text-align:left"><code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Logical (short-circuiting, strict <code>Bool</code>)</td>
+<td style="text-align:left"><code>and</code> / <code>&amp;&amp;</code>, <code>or</code> / <code>||</code>, <code>!</code> / <code>not</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Ranges (in <code>for ... in</code>)</td>
+<td style="text-align:left"><code>..</code> (exclusive upper bound), <code>..=</code> (inclusive upper bound)</td>
+</tr>
+<tr>
+<td style="text-align:left">Nil handling &amp; propagation</td>
+<td style="text-align:left"><code>??</code> (nil-coalescing), <code>&amp;.</code> (safe navigation), <code>?</code> (postfix try/unwrap)</td>
+</tr>
+<tr>
+<td style="text-align:left">Pointer dereference &amp; function ref</td>
+<td style="text-align:left"><code>.*</code> (explicit deref), <code>&amp;fn_name</code> (function value)</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="4-control-flow-for--in-loops--ranges">4. Control Flow, <code>for ... in</code> Loops &amp; Ranges<a class="wiki-h-anchor" href="#4-control-flow-for--in-loops--ranges" aria-label="Section link: 4. Control Flow, for ... in Loops &amp; Ranges">#</a></h2>
+<h3 id="conditionals--while">Conditionals &amp; <code>while</code><a class="wiki-h-anchor" href="#conditionals--while" aria-label="Section link: Conditionals &amp; while">#</a></h3>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>if score &gt;= 90
+  puts("A")
+elsif score &gt;= 80
+  puts("B")
+else
+  puts("C")
+end
+
+unless ready
+  return 1
+end
+
+i = 0
+while i &lt; 10
+  i += 1
+  if i == 3
+    next
+  elsif i == 7
+    break
+  end
+end</code></pre></figure>
+<p><code>if</code>, <code>elsif</code>, <code>unless</code>, and <code>while</code> conditions <strong>must</strong> have non-nullable type <code>Bool</code>.</p>
+<h3 id="for--in-ranges--collections"><code>for ... in</code> Ranges &amp; Collections<a class="wiki-h-anchor" href="#for--in-ranges--collections" aria-label="Section link: for ... in Ranges &amp; Collections">#</a></h3>
+<p><code>for ... in</code> lowers directly to an indexed loop with zero heap allocation (<code>@[nogc]</code>-safe) and supports <code>break</code>, <code>next</code>, <code>defer</code>, and <code>_</code> when the loop variable is unused:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code># Exclusive range: 0, 1, 2, 3, 4
+for i in 0..5
+  puts("#{i}")
+end
+
+# Inclusive range: 1, 2, 4, 5 (plain literal 0/1 adapts to the opposite bound's integer type)
+for i in 1..=5
+  if i == 3
+    next
+  end
+  total += i
+end
+
+# Discard loop counter
+for _ in 0..steps
+  step()
+end
+
+# Iterate collections directly (Array[T], Slice[T], StaticArray[T, N] -&gt; T; String -&gt; U8)
+for item in [2, 4, 6, 8]
+  sum += item
+end
+
+for ch in "hello"
+  if ch == 'l'
+    count += 1
+  end
+end</code></pre></figure>
+<p>When one bound of a range is a plain integer literal (e.g., <code>for i in 0..arr.len</code>), it adapts automatically to the other bound's integer type (<code>Usize</code> in this example).</p>
+<hr>
+<h2 id="5-nil-safety-bool-rule--flow-narrowing">5. Nil Safety, <code>Bool?</code> Rule &amp; Flow Narrowing<a class="wiki-h-anchor" href="#5-nil-safety-bool-rule--flow-narrowing" aria-label="Section link: 5. Nil Safety, Bool? Rule &amp; Flow Narrowing">#</a></h2>
+<h3 id="non-nullable-by-default">Non-Nullable by Default<a class="wiki-h-anchor" href="#non-nullable-by-default" aria-label="Section link: Non-Nullable by Default">#</a></h3>
+<p>A plain type <code>T</code> can never hold <code>nil</code>. To permit absence, write <code>T?</code>:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>def find_even_above(limit: I64) -&gt; I64?
+  for i in 1..=limit
+    if i % 2 == 0 and i &gt; 6
+      return i
+    end
+  end
+  nil
+end</code></pre></figure>
+<p>Comparing a non-nullable value to <code>nil</code> is a compile-time error, as is accessing <code>.field</code> or <code>.method</code> directly on <code>T?</code> without unwrapping or using <code>&amp;.</code>.</p>
+<h3 id="nil-coalescing---the-bool-rule">Nil-Coalescing (<code>??</code>) &amp; the <code>Bool?</code> Rule<a class="wiki-h-anchor" href="#nil-coalescing---the-bool-rule" aria-label="Section link: Nil-Coalescing (??) &amp; the Bool? Rule">#</a></h3>
+<p><code>expr ?? fallback</code> unwraps <code>expr: T?</code> to <code>T</code> strictly when <code>expr != nil</code>. Only <code>nil</code> evaluates <code>fallback</code> (short-circuiting):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>flag: Bool? = false
+resolved = flag ?? true        # evaluates to false (flag is not nil)
+missing: Bool? = nil
+defaulted = missing ?? true    # evaluates to true</code></pre></figure>
+<p>Boolean operators (<code>and</code>, <code>&amp;&amp;</code>, <code>or</code>, <code>||</code>, <code>!</code>, <code>not</code>) and branch conditions (<code>if</code>, <code>unless</code>, <code>while</code>) reject <code>Bool?</code> at compile time. Explicitly resolve the nullability instead:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>if flag == true
+  puts("explicitly true")
+end
+
+if (flag ?? false) or fallback_ready
+  puts("active")
+end</code></pre></figure>
+<h3 id="safe-navigation">Safe Navigation (<code>&amp;.</code>)<a class="wiki-h-anchor" href="#safe-navigation" aria-label="Section link: Safe Navigation (&amp;.)">#</a></h3>
+<p><code>recv&amp;.member</code> evaluates <code>member</code> (field read, method call, or UFCS chain) only when <code>recv != nil</code>, returning <code>U?</code> (or <code>Void</code> for <code>Void</code> methods) and <code>nil</code> otherwise:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>active&amp;.add_score(15)
+mentor_name = active
+  &amp;.mentor
+  &amp;.name ?? "no-mentor"</code></pre></figure>
+<h3 id="flow-sensitive-narrowing">Flow-Sensitive Narrowing<a class="wiki-h-anchor" href="#flow-sensitive-narrowing" aria-label="Section link: Flow-Sensitive Narrowing">#</a></h3>
+<p>The compiler automatically narrows local variables from <code>T?</code> to <code>T</code> across:</p>
+<ol>
+<li><strong>Positive/negative branches:</strong><figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>if user != nil
+  puts(user.name)   # user narrowed to User
+end
+
+if user == nil
+  puts("missing")
+else
+  puts(user.name)   # user narrowed to User in else branch
+end</code></pre></figure></li>
+<li><strong>Negation &amp; <code>unless</code>:</strong> <code>unless x == nil</code> narrows <code>x</code> to <code>T</code>.</li>
+<li><strong>Compound <code>and</code> / <code>or</code> conditions:</strong><figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>if a != nil and b != nil
+  sum = a + b       # both a and b narrowed to I64
+end
+
+if a != nil and a.len &gt; 0
+  puts(a)           # RHS of `and` sees a narrowed to String
+end
+
+if a == nil or a.len == 0
+  return
+end</code></pre></figure></li>
+<li><strong><code>while x != nil</code> loops:</strong> <code>x</code> is narrowed to <code>T</code> inside the loop body.</li>
+<li><strong>Post-early-exit narrowing:</strong> When one branch of an <code>if</code> terminates (<code>return</code>, <code>break</code>, <code>next</code>), the opposite narrowing persists for the remainder of the enclosing block:<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>def narrow_early(a: I64?, b: I64?) -&gt; I64
+  if a == nil or b == nil
+    return -1
+  end
+  a + b   # both a and b are narrowed to I64 here
+end</code></pre></figure></li>
+</ol>
+<hr>
+<h2 id="6-structs-classes-operator-overloading--default-parameters">6. Structs, Classes, Operator Overloading &amp; Default Parameters<a class="wiki-h-anchor" href="#6-structs-classes-operator-overloading--default-parameters" aria-label="Section link: 6. Structs, Classes, Operator Overloading &amp; Default Parameters">#</a></h2>
+<h3 id="structs--classes">Structs &amp; Classes<a class="wiki-h-anchor" href="#structs--classes" aria-label="Section link: Structs &amp; Classes">#</a></h3>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[repr(C)]
+struct Vec2
+  x: F64
+  y: F64
+
+  @[nogc]
+  def dot(other: Vec2) -&gt; F64
+    @x * other.x + @y * other.y
+  end
+
+  @[nogc]
+  mut def scale(factor: F64) -&gt; Void
+    @x *= factor
+    @y *= factor
+  end
+end
+
+class Player
+  name: String
+  score: I64
+  mentor: Player?
+
+  def initialize(@name: String, @score: I64)
+    @mentor = nil
+  end
+
+  def add_score(points: I64) -&gt; Void
+    @score += points
+  end
+end</code></pre></figure>
+<ul>
+<li><strong>Construction:</strong> <code>Vec2.new(3.0, 4.0)</code> constructs a <code>struct</code> directly from its fields in declaration order, <code>Vec2.zero()</code> zero-initializes it, and <code>Player.new("Lin", 100)</code> allocates a <code>class</code> on the GC heap and runs <code>initialize(...)</code> if defined (otherwise initializes fields positionally).</li>
+<li><strong>Named and partial <code>struct</code> / <code>union</code> literals (<code>Type { field: val, ... }</code>):</strong> Value <code>struct</code> and <code>union</code> types also support brace initialization in arbitrary field order (<code>Vec2 { y: 4.0, x: 3.0 }</code>), partial field lists (<code>Vec2 { x: 3.0 }</code>), and empty literals (<code>Vec2 {}</code>), zero-initializing any omitted fields. Duplicate or unknown fields are compile-time errors, <code>union</code> literals may specify at most one field, and <code>{ ... }</code> is rejected on <code>class</code> types. Module-level <code>const</code> globals fold struct literals (including padded/aligned structs, nested structs, and <code>StaticArray</code> fields) and empty <code>Union {}</code> literals at compile time; non-zero union <code>const</code> globals fall back to runtime global initialization.</li>
+<li><strong><code>@field</code> shorthand:</strong> Parameters prefixed with <code>@</code> (such as <code>@name: String</code>) automatically assign directly to the corresponding instance field before the method body runs. This shorthand is valid on <code>class</code> methods (including <code>initialize</code>) and <code>mut def</code> methods of value <code>struct</code>s, and is rejected on free functions and non-<code>mut</code> <code>struct</code> methods.</li>
+<li><strong>Mutation rules:</strong> <code>struct</code> methods cannot assign to <code>@field</code> unless declared <code>mut def</code> (including <code>mut def []=</code>). <code>class</code> methods receive a GC reference pointer and may mutate fields directly. See <a href="/wiki/memory-model/">Memory Model</a> for ABI details.</li>
+</ul>
+<h3 id="operator-overloading">Operator Overloading<a class="wiki-h-anchor" href="#operator-overloading" aria-label="Section link: Operator Overloading">#</a></h3>
+<p>Both <code>struct</code> and <code>class</code> types (and <code>interface</code> signatures) can overload arithmetic, bitwise, shift, unary, comparison, and indexing operators as methods (and annotate them <code>@[nogc]</code> for zero-allocation math; compound assignments like <code>+=</code> and <code>&amp;=</code> dispatch through the matching binary operator):</p>
+<div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
+<th style="text-align:left">Syntax</th>
+<th style="text-align:left">Overloadable Operators</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left">Unary</td>
+<td style="text-align:left"><code>def -()</code> (negation, 0 parameters), <code>def ~()</code> (bitwise NOT, 0 parameters)</td>
+</tr>
+<tr>
+<td style="text-align:left">Binary arithmetic</td>
+<td style="text-align:left"><code>def +(rhs)</code>, <code>def -(rhs)</code> (1 parameter), <code>def *(rhs)</code>, <code>def /(rhs)</code>, <code>def %(rhs)</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Binary bitwise &amp; shift</td>
+<td style="text-align:left"><code>def &amp;(rhs)</code>, <code>def |(rhs)</code>, <code>def ^(rhs)</code>, <code>def &lt;&lt;(shift)</code>, <code>def &gt;&gt;(shift)</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Equality</td>
+<td style="text-align:left"><code>def ==(rhs) -&gt; Bool</code> (<code>!=</code> is derived automatically by negating <code>==</code>, or may be defined explicitly as <code>def !=(rhs) -&gt; Bool</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left">Ordering</td>
+<td style="text-align:left"><code>def &lt;(rhs) -&gt; Bool</code>, <code>def &lt;=(rhs) -&gt; Bool</code>, <code>def &gt;(rhs) -&gt; Bool</code>, <code>def &gt;=(rhs) -&gt; Bool</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Indexing</td>
+<td style="text-align:left"><code>def [](key) -&gt; V</code>, <code>mut def []=(key, val) -&gt; Void</code> (or <code>def []=(key, val)</code> on <code>class</code>)</td>
+</tr>
+</tbody></table></div>
+<p>On value <code>struct</code>s, <code>mut def</code> is allowed only on <code>[]=</code> and rejected on unary/binary operator methods.</p>
+<p>Example with an unboxed <code>@[nogc]</code> vector and a string-indexed <code>class</code>:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[repr(C)]
+struct Vec3
+  x: F64
+  y: F64
+  z: F64
+
+  @[nogc]
+  def +(o: Vec3) -&gt; Vec3
+    Vec3.new(@x + o.x, @y + o.y, @z + o.z)
+  end
+
+  @[nogc]
+  def *(s: F64) -&gt; Vec3
+    Vec3.new(@x * s, @y * s, @z * s)
+  end
+
+  @[nogc]
+  def ==(o: Vec3) -&gt; Bool
+    @x == o.x and @y == o.y and @z == o.z
+  end
+end
+
+class Table
+  keys: Array[String]
+  vals: Array[I64]
+
+  def initialize(seed_k: String = "k0", seed_v: I64 = 7)
+    @keys = [seed_k]
+    @vals = [seed_v]
+  end
+
+  def [](key: String) -&gt; I64
+    for i in 0..@keys.len
+      if @keys[i] == key
+        return @vals[i]
+      end
+    end
+    -1
+  end
+
+  def []=(key: String, val: I64) -&gt; Void
+    for i in 0..@keys.len
+      if @keys[i] == key
+        @vals[i] = val
+        return
+      end
+    end
+    @keys.push(key)
+    @vals.push(val)
+  end
+end
+
+t = Table.new()
+t["x"] = 99
+v = t["x"]         # 99</code></pre></figure>
+<h3 id="default-parameter-values">Default Parameter Values<a class="wiki-h-anchor" href="#default-parameter-values" aria-label="Section link: Default Parameter Values">#</a></h3>
+<p>Functions, methods, and <code>initialize</code> constructors accept default expressions on trailing parameters. Omitted trailing arguments are filled in at call sites during type checking and code generation:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>def connect(host: String = "127.0.0.1", port: U16 = 8080) -&gt; String
+  "#{host}:#{port}"
+end
+
+a = connect()                        # "127.0.0.1:8080"
+b = connect("example.com")           # "example.com:8080"
+c = connect("example.com", 9000)     # "example.com:9000"</code></pre></figure>
+<hr>
+<h2 id="7-ufcs-dot-chaining-fn-do-blocks--closures">7. UFCS Dot-Chaining, <code>&amp;fn</code>, <code>do</code> Blocks &amp; Closures<a class="wiki-h-anchor" href="#7-ufcs-dot-chaining-fn-do-blocks--closures" aria-label="Section link: 7. UFCS Dot-Chaining, &amp;fn, do Blocks &amp; Closures">#</a></h2>
+<h3 id="uniform-function-call-syntax-ufcs">Uniform Function Call Syntax (UFCS)<a class="wiki-h-anchor" href="#uniform-function-call-syntax-ufcs" aria-label="Section link: Uniform Function Call Syntax (UFCS)">#</a></h3>
+<p>Any expression <code>recv.name(args...)</code> resolves in strict precedence order:</p>
+<ol>
+<li>Built-in members on primitives, <code>String</code>, <code>Array</code>, <code>Slice</code>, <code>StaticArray</code>, <code>Ptr</code>, and <code>Arena</code>.</li>
+<li>Direct fields and member methods on <code>recv</code>'s <code>struct</code> or <code>class</code> (member methods always shadow free functions).</li>
+<li>Top-level free functions <code>def name(first: T, ...)</code> (concrete or generic) visible in the current module or its imports. If multiple imported modules define <code>name</code>, the call is an ambiguity error and must be qualified as <code>alias.name(recv, ...)</code>.</li>
+</ol>
+<p>Chained calls with zero extra arguments may omit parentheses:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>def double(n: I64) -&gt; I64
+  n * 2
+end
+
+def add_offset(n: I64, offset: I64) -&gt; I64
+  n + offset
+end
+
+total = 10
+  .double
+  .add_offset(5)</code></pre></figure>
+<h3 id="function-values-fn--indirect-calls">Function Values (<code>&amp;fn</code>) &amp; Indirect Calls<a class="wiki-h-anchor" href="#function-values-fn--indirect-calls" aria-label="Section link: Function Values (&amp;fn) &amp; Indirect Calls">#</a></h3>
+<p>Prefix <code>&amp;</code> produces a first-class function value without invoking the function (<code>&amp;double</code> or <code>&amp;mod_alias.fn_name</code>). Local <code>Fn</code> variables always require <code>(...)</code> to call, so referencing <code>op</code> by name never triggers an accidental call:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>def apply_twice(n: I64, op: Fn(I64) -&gt; I64) -&gt; I64
+  op(op(n))
+end
+
+res = apply_twice(10, &amp;double)</code></pre></figure>
+<p>Arbitrary expressions evaluating to a function or closure type <code>Fn(...) -&gt; R</code> (including <code>@[nogc]</code> and variadic <code>@[nogc] Fn(fixed..., ...) -&gt; R</code> function pointers) can be called directly with <code>(args...)</code>, such as <code>ops[i](11, 22)</code>, <code>get_handler()(x)</code>, or <code>(&amp;double)(5)</code>.</p>
+<p>Taking <code>&amp;</code> of a <code>@[nogc]</code> function produces type <code>@[nogc] Fn(...) -&gt; R</code> (a raw C-ABI function pointer), which coerces automatically to a general <code>Fn(...) -&gt; R</code> when passed to a higher-order function.</p>
+<p>Prefix <code>&amp;</code> also takes the typed <code>Ptr[T]</code> address of addressable lvalues (<code>&amp;local_var</code>, <code>&amp;global_var</code>, <code>&amp;arr[i]</code>, <code>&amp;rec.field</code>). Taking <code>&amp;</code> of an rvalue temporary is rejected at compile time.</p>
+<h3 id="zero-overhead-do-blocks--yield">Zero-Overhead <code>do</code> Blocks &amp; <code>yield</code><a class="wiki-h-anchor" href="#zero-overhead-do-blocks--yield" aria-label="Section link: Zero-Overhead do Blocks &amp; yield">#</a></h3>
+<p>Non-escaping <code>do |...| ... end</code> blocks are inlined at compile time with zero heap allocation and work inside <code>@[nogc]</code> functions:</p>
+<ul>
+<li><strong>Built-in iterators:</strong> <code>n.times do |i| ... end</code> on integers; <code>xs.each do |v| ... end</code> and <code>xs.each_with_index do |v, i| ... end</code> on <code>Array[T]</code>, <code>Slice[T]</code>, and <code>StaticArray[T, N]</code>.</li>
+<li><strong>User-defined <code>yield</code> functions:</strong> Any function or method whose body contains <code>yield(...)</code> is compile-time inlined into each call site:</li>
+</ul>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[nogc]
+def repeat_scaled(base: I64) -&gt; Void
+  yield(base)
+  yield(base * 2)
+  yield(base * 3)
+end
+
+sum = 0
+repeat_scaled(10) do |x|
+  sum += x
+end</code></pre></figure>
+<p>Functions using <code>yield</code> cannot be referenced with <code>&amp;fn_name</code>, and uncalled <code>yield</code> functions/methods are still typechecked.</p>
+<h3 id="first-class-closures-fn---r-do--end">First-Class Closures (<code>fn(...) -&gt; R do ... end</code>)<a class="wiki-h-anchor" href="#first-class-closures-fn---r-do--end" aria-label="Section link: First-Class Closures (fn(...) -&gt; R do ... end)">#</a></h3>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code># Stateless closure: compiles to a raw function pointer, legal in @[nogc]
+sq = fn(x: I64) -&gt; I64 do x * x end
+
+# Capturing closure: captures `offset` by value into a GC-allocated environment
+def make_adder(offset: I64) -&gt; Fn(I64) -&gt; I64
+  fn(x: I64) -&gt; I64 do
+    x + offset
+  end
+end</code></pre></figure>
+<p>Stateless closures whose body performs no GC operations automatically have type <code>@[nogc] Fn(...) -&gt; R</code> and require zero heap allocation. Outside <code>@[nogc]</code> functions, capturing closures allocate their environment with the H collector. Inside <code>@[nogc]</code> functions and <code>--no-gc</code> builds (including <code>--freestanding</code>), capturing <code>fn(...) -&gt; R do ... end</code> closures stack-allocate their capture environment (<code>alloca</code>) when non-escaping (checked by <code>compiler/region.hln</code> so they cannot return, enter globals/heap objects, or outlive loops/outer scopes), while passing a closure or <code>&amp;fn</code> into a <code>@[nogc] Fn</code> parameter enforces allocation-free bodies at the call site. <code>@[nogc] fn(...)</code> explicitly forbids any variable capture so it keeps the 8-byte C function pointer ABI.</p>
+<hr>
+<h2 id="8-payload-enums-repr-enums--exhaustive-match">8. Payload <code>enum</code>s, <code>@[repr(...)]</code> Enums &amp; Exhaustive <code>match</code><a class="wiki-h-anchor" href="#8-payload-enums-repr-enums--exhaustive-match" aria-label="Section link: 8. Payload enums, @[repr(...)] Enums &amp; Exhaustive match">#</a></h2>
+<p>Enums support both C-ABI integer-backed discriminants and algebraic sum types with per-variant typed payloads:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>enum Color
+  red
+  green
+  blue
+end
+
+@[repr(U32)]
+enum Status
+  ok = 0
+  busy = 0x10
+  err_io = 0x80000005
+end
+
+enum Token
+  eof
+  ident(String)
+  int_lit(I64)
+  op(U8)
+end</code></pre></figure>
+<ul>
+<li><strong>Payloadless integer-backed enums (<code>@[repr(...)]</code>):</strong> Attach <code>@[repr(U8 | I8 | U16 | I16 | U32 | I32 | U64 | I64 | Usize | Isize)]</code> to control the exact C-ABI backing integer width and signedness, assign explicit integer discriminants (<code>variant = value</code>), convert integers with <code>Status.from_raw(raw_val)</code>, and cast back with <code>.to_u32</code> / <code>.to_i64</code> / etc.</li>
+<li><strong>Construction:</strong> Construct variants with <code>EnumName.variant</code> or <code>EnumName.variant(args...)</code>.</li>
+</ul>
+<p><code>match</code> works as either a statement or a value-producing expression:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>def describe_token(tok: Token) -&gt; String
+  match tok
+  when .eof
+    "eof"
+  when .ident(name)
+    "id(#{name})"
+  when .int_lit(val)
+    "int(#{val})"
+  when .op(ch)
+    match ch
+    when '+', '-'
+      "op(addsub)"
+    else
+      "op(other)"
+    end
+  end
+end</code></pre></figure>
+<p><code>match</code> rules:</p>
+<ul>
+<li><strong>Enum exhaustiveness:</strong> Matching on an <code>enum</code> without an <code>else</code> branch requires every variant to be covered exactly once. Missing or duplicate variants are compile-time errors.</li>
+<li><strong>Shorthand &amp; destructuring:</strong> Use <code>.variant</code>, <code>EnumName.variant</code>, or module-qualified <code>mod.EnumName.variant</code>, destructure payloads with <code>.variant(a, b)</code> (or <code>mod.EnumName.variant(a, b)</code>), and ignore individual payload slots with <code>_</code> (e.g., <code>when .err(_)</code>).</li>
+<li><strong>Multiple patterns:</strong> A single <code>when</code> arm accepts comma-separated patterns (<code>when .red, .blue</code> or <code>when '+', '-'</code>).</li>
+<li><strong>Primitive, <code>Bool</code>, &amp; <code>String</code> matching:</strong> <code>match</code> also matches integers, <code>U8</code> character literals, <code>Bool</code>, and <code>String</code> values (using byte-wise <code>hl_str_eq_len</code>).</li>
+</ul>
+<hr>
+<h2 id="9-scoped-cleanup-defer">9. Scoped Cleanup (<code>defer</code>)<a class="wiki-h-anchor" href="#9-scoped-cleanup-defer" aria-label="Section link: 9. Scoped Cleanup (defer)">#</a></h2>
+<p><code>defer &lt;expr&gt;</code> registers an expression to run automatically when the enclosing lexical scope exits — in <strong>LIFO</strong> (reverse registration) order — regardless of whether exit occurs via fall-through, <code>return</code>, <code>break</code>, <code>next</code>, or postfix <code>?</code> propagation:</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>@[nogc]
+def work() -&gt; Void
+  ctx = llvm_context_create()
+  defer llvm_context_dispose(ctx)
+
+  mod = llvm_module_create("demo", ctx)
+  defer llvm_dispose_module(mod)
+  # On return: llvm_dispose_module(mod) runs first, then llvm_context_dispose(ctx)
+end</code></pre></figure>
+<p><code>defer</code> shares the compiler's scoped cleanup stack with <code>with_arena</code>, so interleaved <code>defer</code> statements and <code>with_arena</code> blocks tear down in strict reverse lexical order. Because <code>defer</code> runs during scope unwind, <code>?</code>, <code>return</code>, <code>break</code>, and <code>next</code> are rejected inside <code>defer</code>, and flow-narrowed variables captured by an active <code>defer</code> cannot be reassigned later in that scope.</p>
+<hr>
+<h2 id="10-modules--import">10. Modules &amp; <code>import</code><a class="wiki-h-anchor" href="#10-modules--import" aria-label="Section link: 10. Modules &amp; import">#</a></h2>
+<p>Every <code>.hln</code> file is a module. Import other modules at the top of a file (optionally gated by <code>@[cfg(...)]</code>):</p>
+<figure class="code-box wiki-code-box"><div class="code-bar"><div class="code-bar-left"><div class="code-dots" aria-hidden="true"><span class="code-dot r"></span><span class="code-dot y"></span><span class="code-dot g"></span></div><span class="hllib-code-label">H</span></div><button class="copy-btn wiki-copy-btn" type="button">Copy</button></div><pre class="code-pre" data-h-code="1"><code>import math_a                  # alias defaults to "math_a"
+import math_b as mb            # explicit alias "mb"
+import "std/str" as str        # path import with alias
+import http                    # resolves automatically from std/http.hln or $H_HOME/std/http.hln
+
+@[cfg(windows)]
+import win_helpers</code></pre></figure>
+<h3 id="resolution-order">Resolution Order<a class="wiki-h-anchor" href="#resolution-order" aria-label="Section link: Resolution Order">#</a></h3>
+<p>For <code>import target</code>, the compiler appends <code>.hln</code> if omitted and searches in strict order:</p>
+<ol>
+<li>Explicit <code>[dependencies]</code> declared in <code>h.toml</code> (<code>lib.hln</code> -&gt; <code>src/lib.hln</code> -&gt; <code>&lt;name&gt;.hln</code> -&gt; <code>src/&lt;name&gt;.hln</code> -&gt; <code>main.hln</code> -&gt; <code>src/main.hln</code>, or <code>&lt;subpath&gt;.hln</code> / <code>src/&lt;subpath&gt;.hln</code>)</li>
+<li>Relative to the importing file's directory (<code>&lt;parent_dir&gt;/&lt;target&gt;.hln</code>)</li>
+<li>Relative to the current working directory or absolute path (<code>&lt;target&gt;.hln</code>)</li>
+<li>Extra include directories supplied via <code>-I &lt;dir&gt;</code></li>
+<li>Local standard library directory (<code>std/&lt;target&gt;.hln</code>)</li>
+<li>Installed <code>$H_HOME</code> standard library directory (<code>$H_HOME/std/&lt;target&gt;.hln</code> and <code>$H_HOME/&lt;target&gt;.hln</code>, auto-detected from <code>os.exe_path()</code> or <code>$H_HOME</code>)</li>
+</ol>
+<p>Cyclic imports are detected during module loading and rejected at compile time.</p>
+<h3 id="visibility--symbol-mangling">Visibility &amp; Symbol Mangling<a class="wiki-h-anchor" href="#visibility--symbol-mangling" aria-label="Section link: Visibility &amp; Symbol Mangling">#</a></h3>
+<ul>
+<li>Top-level declarations (<code>def</code>, <code>struct</code>, <code>union</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>type</code>, <code>const</code>, globals, and <code>extern</code>) and aggregate fields or methods are public to importers by default.</li>
+<li>Adding the contextual <code>priv</code> modifier (<code>priv def helper()</code>, <code>priv struct State</code>, <code>priv secret_key: U64</code>) restricts access to the declaring module (covering module imports, field/method access, <code>struct</code> literals/<code>.zero()</code>/<code>.new()</code>, <code>enum</code> <code>match</code> arms, <code>offsetof</code>, <code>field_parent_ptr</code>, and cross-module interface conformance). Top-level <code>priv</code> items are also omitted from <code>--emit-c-header</code> C11 headers, while <code>priv</code> remains valid as a local variable or parameter identifier.</li>
+<li>Types (<code>struct</code>, <code>class</code>, <code>enum</code>, <code>interface</code>, <code>union</code>) and functions from directly imported modules are visible unqualified unless ambiguous.</li>
+<li>To avoid name collisions across imported modules, types, constructors, enum variants, and <code>match</code> patterns can be explicitly qualified by module alias: <code>mod.TypeName</code>, <code>mod.GenType[T]</code>, <code>mod.TypeName.zero()</code>, <code>mod.TypeName.new(...)</code>, <code>mod.TypeName { field: val, ... }</code>, <code>mod.GenType[T] { ... }</code>, <code>mod.EnumName.variant</code>, and <code>when mod.EnumName.variant</code>. (<code>@[nogc]</code> / <code>@[callconv(...)]</code> type attributes apply only to <code>Fn(...) -&gt; R</code>, not <code>mod.Type</code>.)</li>
+<li>Qualified calls use <code>alias.fn_name(...)</code>, qualified globals/constants use <code>alias.global_name</code>, and qualified function references use <code>&amp;alias.fn_name</code>.</li>
+<li>Non-entry module symbols are mangled as <code>&lt;module_name&gt;__&lt;symbol&gt;</code> in LLVM IR unless marked <code>@[export]</code> or <code>@[export("exact_name")]</code>, so identically named functions or types in different modules never collide at link time.</li>
+</ul>
+<hr>
+<h2 id="11-low-level-layout-conditional-compilation-assembly--atomics">11. Low-Level Layout, Conditional Compilation, Assembly, &amp; Atomics<a class="wiki-h-anchor" href="#11-low-level-layout-conditional-compilation-assembly--atomics" aria-label="Section link: 11. Low-Level Layout, Conditional Compilation, Assembly, &amp; Atomics">#</a></h2>
+<h3 id="c-abi-union-bitfields-packed-alignn--constant-expressions">C-ABI <code>union</code>, Bitfields, <code>@[packed]</code>, <code>@[align(N)]</code> &amp; Constant Expressions<a class="wiki-h-anchor" href="#c-abi-union-bitfields-packed-alignn--constant-expressions" aria-label="Section link: C-ABI union, Bitfields, @[packed], @[align(N)] &amp; Constant Expressions">#</a></h3>
+<ul>
+<li><strong><code>union Name ... end</code>:</strong> Unboxed C-ABI untagged union where every field starts at byte offset <code>0</code>, sized to the largest field rounded up to maximum field alignment (<code>TypeName.zero()</code> zero-initializes any <code>struct</code> or <code>union</code>).</li>
+<li><strong>C/C++ Bitfields (<code>: width</code> &amp; <code>: 0</code>):</strong> Value <code>struct</code> and <code>union</code> declarations support bitfield members (<code>flags: U32 : 4</code>, <code>signed_off: I32 : 7</code>, <code>active: Bool : 1</code>, <code>@[repr(...)]</code> enums), unnamed padding (<code>_: T : w</code> or <code>: T : w</code>), and zero-width alignment resets (<code>: T : 0</code> in structs, advancing to the next storage unit of <code>T</code>). Packing follows target SysV GCC/Clang or MSVC rules (and honors <code>@[packed]</code>). Bitfields are rejected in <code>class</code> types, <code>&amp;s.bf</code>, <code>offsetof</code>, and <code>field_parent_ptr</code>.</li>
+<li><strong><code>@[packed]</code> &amp; <code>@[align(N)]</code>:</strong> <code>@[packed]</code> on a <code>struct</code> emits packed 1-byte-aligned layout with zero inter-field padding; <code>@[align(N)]</code> (compile-time power-of-two <code>N</code> between <code>1</code> and <code>65536</code>) sets minimum alignment on structs or globals and pads struct size to a multiple of <code>N</code>.</li>
+<li><strong>Section, retention, weak linkage, &amp; visibility attributes:</strong> <code>@[section(".name")]</code> places functions or globals in an explicit object section, <code>@[used]</code> retains declarations via <code>llvm.compiler.used</code>, <code>@[weak]</code> emits <code>WeakAny</code> linkage on top-level non-<code>priv</code>, non-<code>extern</code>, non-generic, non-<code>yield</code> functions and mutable module globals (non-MSVC <code>__attribute__((weak))</code> under <code>--emit-c</code>; rejected on <code>const</code>) so link-time strong definitions override defaults, and <code>@[visibility("default" | "hidden" | "protected")]</code> overrides symbol visibility per declaration.</li>
+<li><strong>Compile-time constant expressions &amp; layout queries:</strong> <code>StaticArray[T, expr]</code>, <code>Simd[T, expr]</code>, bitfield <code>: expr</code>, <code>@[align(expr)]</code>, <code>const</code>, enum discriminants, atomic memory orderings, and <code>static_assert(cond, "msg")</code> evaluate compile-time constant expressions spanning <code>sizeof[T]()</code>, <code>alignof[T]()</code>, <code>offsetof[T](field)</code> (or <code>offsetof[T, field]()</code>), <code>bitcast[Dst](val)</code>, <code>Target.*</code>, <code>.to_*</code> numeric casts, cross-module <code>const</code> bindings, enums, <code>match</code>, and arithmetic/bitwise/shift/comparison/logical operators (arbitrary runtime/extern calls remain rejected). <code>field_parent_ptr[Parent](field_ptr, field) -&gt; Ptr[Parent]</code> recovers an enclosing struct pointer from a non-bitfield field pointer.</li>
+</ul>
+<h3 id="conditional-compilation-cfg--target">Conditional Compilation (<code>@[cfg(...)]</code> &amp; <code>Target.*</code>)<a class="wiki-h-anchor" href="#conditional-compilation-cfg--target" aria-label="Section link: Conditional Compilation (@[cfg(...)] &amp; Target.*)">#</a></h3>
+<ul>
+<li><strong><code>@[cfg(...)]</code>:</strong> Gates <code>import</code>, <code>extern</code>, <code>const</code>/global, <code>struct</code>/<code>union</code>/<code>class</code>, <code>enum</code>, <code>interface</code>, <code>def</code>, and top-level <code>static_assert</code> or <code>global_asm</code> declarations at load/typecheck time.<ul>
+<li>Supported key-value predicates: <code>os = "linux"|"windows"|"macos"|"freebsd"|"none"</code>, <code>arch = "x86_64"|"aarch64"|"arm"|"x86"</code> (<code>arm64</code>/<code>amd64</code>/<code>i386</code>/<code>i686</code> normalized), <code>abi = "gnu"|"msvc"|"musl"|"gnueabihf"|"none"</code>, and <code>ptr_bits = 32|64</code>.</li>
+<li>Supported shorthands &amp; combinators: <code>linux</code>, <code>windows</code>, <code>macos</code>, <code>freebsd</code>, <code>x86_64</code>, <code>aarch64</code>, <code>arm64</code>, <code>arm</code>, <code>x86</code>, <code>nogc</code>, <code>no_gc</code>, <code>freestanding</code>, custom flags passed with <code>--cfg &lt;flag&gt;</code>, and boolean combinators <code>all(...)</code>, <code>any(...)</code>, <code>not(...)</code>.</li>
+</ul></li>
+<li><strong><code>Target.*</code> introspection:</strong> Compile-time target constants usable in <code>static_assert</code> and regular expressions: <code>Target.os</code>, <code>Target.arch</code>, <code>Target.abi</code> (<code>String</code>), <code>Target.ptr_bits</code> (<code>I32</code>), and <code>Target.is_windows</code>, <code>Target.is_linux</code>, <code>Target.is_64bit</code>, <code>Target.is_freestanding</code>, <code>Target.is_nogc</code> (<code>Bool</code>).</li>
+</ul>
+<h3 id="llvm-inline--module-assembly-asm-asm_intel-asm_pure-global_asm-naked">LLVM Inline &amp; Module Assembly (<code>asm</code>, <code>asm_intel</code>, <code>asm_pure</code>, <code>global_asm</code>, <code>naked</code>)<a class="wiki-h-anchor" href="#llvm-inline--module-assembly-asm-asm_intel-asm_pure-global_asm-naked" aria-label="Section link: LLVM Inline &amp; Module Assembly (asm, asm_intel, asm_pure, global_asm, naked)">#</a></h3>
+<ul>
+<li><strong>Inline assembly:</strong> <code>asm[R](template, constraints, args...)</code> (AT&amp;T syntax on x86, standard syntax on ARM/AArch64), <code>asm_intel[R](...)</code> (Intel syntax), and <code>asm_pure[R](...)</code> (side-effect-free for optimizer CSE/DCE; omit <code>[R]</code> when returning <code>Void</code>). Multi-output constraints (e.g. <code>cpuid</code> <code>"={eax},={ebx},={ecx},={edx},..."</code>) unpack into <code>@[repr(C)]</code> structs.</li>
+<li><strong>Module-level &amp; naked assembly:</strong> Top-level <code>global_asm("...")</code> appends raw target assembly to the LLVM module, and <code>@[callconv("naked")]</code> emits zero compiler prologue/epilogue (allowing only <code>asm</code> / <code>asm_intel</code> statements inside the body). Inline/module assembly and <code>naked</code> functions target LLVM only (x86_64 and AArch64 are exercised in the test suite) and are not lowered by <code>--emit-c</code> / <code>--backend c</code>.</li>
+</ul>
+<h3 id="volatile-atomics--thread_local">Volatile, Atomics, &amp; <code>@[thread_local]</code><a class="wiki-h-anchor" href="#volatile-atomics--thread_local" aria-label="Section link: Volatile, Atomics, &amp; @[thread_local]">#</a></h3>
+<ul>
+<li><strong>MMIO / volatile access:</strong> <code>ptr.volatile_load() -&gt; T</code> and <code>ptr.volatile_store(val) -&gt; Void</code> emit <code>load volatile</code> / <code>store volatile</code>.</li>
+<li><strong>Hardware atomics &amp; <code>@[thread_local]</code>:</strong> <code>Ptr[T]</code> over integer and pointer types (<code>I8</code>/<code>U8</code> through <code>I64</code>/<code>U64</code>/<code>Usize</code> and <code>Ptr</code>) provides <code>atomic_load</code>, <code>atomic_store</code>, <code>atomic_xchg</code>, <code>atomic_add</code>, <code>atomic_sub</code>, <code>atomic_and</code>, <code>atomic_or</code>, <code>atomic_xor</code>, <code>atomic_cas</code>, and <code>atomic_cmpxchg</code> with compile-time ordering constants <code>0..4</code> (<code>std/sync</code>), paired with <code>Atomic.fence(ord)</code>, <code>Atomic.pause()</code>, and <code>@[thread_local]</code> globals.</li>
+</ul>
+<hr>
+<p>Next: <a href="/wiki/memory-model/">Memory Model</a></p>
+
+        </article>
+<nav class="hllib-pager" id="wiki-pager" aria-label="Guide navigation">
+<a class="hllib-pager-link" href="/wiki/getting-started/"><span>&larr; Previous</span><strong>Getting Started</strong></a>
+<a class="hllib-pager-link is-next" href="/wiki/memory-model/"><span>Next &rarr;</span><strong>Memory Model</strong></a>
+</nav>
+      </div>
+    </main>
+
+    <aside class="hllib-toc" id="wiki-toc" aria-label="On this page">
+<div class="hllib-toc-box"><div class="hllib-toc-title">On this page</div>
+<a class="hllib-toc-sec" href="#1-lexical-structure--casing-rules">1. Lexical Structure &amp; Casing Rules</a>
+<a class="hllib-toc-item" href="#mandatory-identifier-casing">Mandatory Identifier Casing</a>
+<a class="hllib-toc-item" href="#attributes-vs-instance-fields">Attributes vs. Instance Fields</a>
+<a class="hllib-toc-item" href="#comments-blocks--line-continuation">Comments, Blocks &amp; Line Continuation</a>
+<a class="hllib-toc-item" href="#literals">Literals</a>
+<a class="hllib-toc-sec" href="#2-built-in-types--numeric-conversions">2. Built-in Types &amp; Numeric Conversions</a>
+<a class="hllib-toc-item" href="#primitive-bit--float-math-intrinsics">Primitive Bit &amp; Float Math Intrinsics</a>
+<a class="hllib-toc-item" href="#built-in-simd-t-n-vectors">Built-in Simd[T, N] Vectors</a>
+<a class="hllib-toc-item" href="#type-aliases-type-name--target">Type Aliases (type Name = Target)</a>
+<a class="hllib-toc-sec" href="#3-bindings-globals--operators">3. Bindings, Globals &amp; Operators</a>
+<a class="hllib-toc-item" href="#local-variables--constants">Local Variables &amp; Constants</a>
+<a class="hllib-toc-item" href="#module-level-globals">Module-Level Globals</a>
+<a class="hllib-toc-item" href="#operators">Operators</a>
+<a class="hllib-toc-sec" href="#4-control-flow-for--in-loops--ranges">4. Control Flow, for ... in Loops &amp; Ranges</a>
+<a class="hllib-toc-item" href="#conditionals--while">Conditionals &amp; while</a>
+<a class="hllib-toc-item" href="#for--in-ranges--collections">for ... in Ranges &amp; Collections</a>
+<a class="hllib-toc-sec" href="#5-nil-safety-bool-rule--flow-narrowing">5. Nil Safety, Bool? Rule &amp; Flow Narrowing</a>
+<a class="hllib-toc-item" href="#non-nullable-by-default">Non-Nullable by Default</a>
+<a class="hllib-toc-item" href="#nil-coalescing---the-bool-rule">Nil-Coalescing (??) &amp; the Bool? Rule</a>
+<a class="hllib-toc-item" href="#safe-navigation">Safe Navigation (&amp;.)</a>
+<a class="hllib-toc-item" href="#flow-sensitive-narrowing">Flow-Sensitive Narrowing</a>
+<a class="hllib-toc-sec" href="#6-structs-classes-operator-overloading--default-parameters">6. Structs, Classes, Operator Overloading &amp; Default Parameters</a>
+<a class="hllib-toc-item" href="#structs--classes">Structs &amp; Classes</a>
+<a class="hllib-toc-item" href="#operator-overloading">Operator Overloading</a>
+<a class="hllib-toc-item" href="#default-parameter-values">Default Parameter Values</a>
+<a class="hllib-toc-sec" href="#7-ufcs-dot-chaining-fn-do-blocks--closures">7. UFCS Dot-Chaining, &amp;fn, do Blocks &amp; Closures</a>
+<a class="hllib-toc-item" href="#uniform-function-call-syntax-ufcs">Uniform Function Call Syntax (UFCS)</a>
+<a class="hllib-toc-item" href="#function-values-fn--indirect-calls">Function Values (&amp;fn) &amp; Indirect Calls</a>
+<a class="hllib-toc-item" href="#zero-overhead-do-blocks--yield">Zero-Overhead do Blocks &amp; yield</a>
+<a class="hllib-toc-item" href="#first-class-closures-fn---r-do--end">First-Class Closures (fn(...) -&gt; R do ... end)</a>
+<a class="hllib-toc-sec" href="#8-payload-enums-repr-enums--exhaustive-match">8. Payload enums, @[repr(...)] Enums &amp; Exhaustive match</a>
+<a class="hllib-toc-sec" href="#9-scoped-cleanup-defer">9. Scoped Cleanup (defer)</a>
+<a class="hllib-toc-sec" href="#10-modules--import">10. Modules &amp; import</a>
+<a class="hllib-toc-item" href="#resolution-order">Resolution Order</a>
+<a class="hllib-toc-item" href="#visibility--symbol-mangling">Visibility &amp; Symbol Mangling</a>
+<a class="hllib-toc-sec" href="#11-low-level-layout-conditional-compilation-assembly--atomics">11. Low-Level Layout, Conditional Compilation, Assembly, &amp; Atomics</a>
+<a class="hllib-toc-item" href="#c-abi-union-bitfields-packed-alignn--constant-expressions">C-ABI union, Bitfields, @[packed], @[align(N)] &amp; Constant Expressions</a>
+<a class="hllib-toc-item" href="#conditional-compilation-cfg--target">Conditional Compilation (@[cfg(...)] &amp; Target.*)</a>
+<a class="hllib-toc-item" href="#llvm-inline--module-assembly-asm-asm_intel-asm_pure-global_asm-naked">LLVM Inline &amp; Module Assembly (asm, asm_intel, asm_pure, global_asm, naked)</a>
+<a class="hllib-toc-item" href="#volatile-atomics--thread_local">Volatile, Atomics, &amp; @[thread_local]</a>
+</div>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-copy"><img class="footer-logo" src="/logo.png" alt="" width="20" height="20" aria-hidden="true"><span>H compiler &amp; stdlib: Apache-2.0 &middot; Website: &copy; 2026 buntatoes, All rights reserved &middot; H logo is a trademark of buntatoes.</span></p>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/wiki/">Wiki</a>
+        <a href="/hllib/">hllib</a>
+        <a href="/blog/">Blog</a>
+        <a href="https://github.com/buntatoes/h-lang">GitHub</a>
+        <a href="https://github.com/buntatoes/h-lang/releases">Releases</a>
+        <a href="https://github.com/buntatoes/h-lang/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/buntatoes/h-lang/blob/main/SPEC.md">SPEC.md</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+  <script src="/wiki/wiki-index.js"></script>
+  <script src="/wiki/wiki.js"></script>
+</body>
+</html>

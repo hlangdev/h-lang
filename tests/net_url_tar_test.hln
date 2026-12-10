@@ -25,11 +25,11 @@ def append_tar_octal(hdr: Array[U8], off: Usize, width: Usize, val: U64) -> Void
 end
 
 def append_tar_entry(
-  out: Array[U8],
-  name: String,
-  type_flag: U8,
-  payload: Slice[U8]
-) -> Void
+    out: Array[U8],
+    name: String,
+    type_flag: U8,
+    payload: Slice[U8]
+  ) -> Void
   hdr = Array[U8].new()
   i: Usize = 0
   while i < 512
@@ -224,21 +224,21 @@ def test_dns_ipv6_and_socket_timeouts() -> Void
     p6 = srv6.local_port()
     t.assert(p6 > 0, "IPv6 local_port > 0")
     th6 = thread.spawn(fn() -> Void do
-      acc = srv6.accept()
-      match acc
-      when .ok(peer)
-        msg = peer.read_str(32)
-        match msg
-        when .ok(s)
-          if s == "v6-ping"
-            _ = peer.write_str("v6-pong")
+        acc = srv6.accept()
+        match acc
+        when .ok(peer)
+          msg = peer.read_str(32)
+          match msg
+          when .ok(s)
+            if s == "v6-ping"
+              _ = peer.write_str("v6-pong")
+            end
+          when .err(_)
           end
+          peer.close()
         when .err(_)
         end
-        peer.close()
-      when .err(_)
-      end
-    end)
+      end)
 
     cli6 = net.tcp_connect("::1", p6)
     t.assert(result.is_ok(cli6), "IPv6 tcp_connect")
@@ -269,15 +269,15 @@ def test_dns_ipv6_and_socket_timeouts() -> Void
   when .ok(srv_t)
     pt = srv_t.local_port()
     th_t = thread.spawn(fn() -> Void do
-      acc_t = srv_t.accept()
-      match acc_t
-      when .ok(peer_t)
-        # Hold socket open without writing so client read hits SO_RCVTIMEO
-        time.sleep_ms(220)
-        peer_t.close()
-      when .err(_)
-      end
-    end)
+        acc_t = srv_t.accept()
+        match acc_t
+        when .ok(peer_t)
+          # Hold socket open without writing so client read hits SO_RCVTIMEO
+          time.sleep_ms(220)
+          peer_t.close()
+        when .err(_)
+        end
+      end)
 
     cli_t = net.tcp_connect_timeout("127.0.0.1", pt, 2000)
     t.assert(result.is_ok(cli_t), "tcp_connect_timeout")
@@ -340,33 +340,33 @@ def test_http_chunked_redirects_and_gzip_client() -> Void
     gz_payload = gzip.compress(raw_bin.as_slice)
 
     th = thread.spawn(fn() -> Void do
-      req_num: I32 = 0
-      while req_num < 4
-        acc = srv.accept()
-        match acc
-        when .ok(conn)
-          req_head = read_until_headers_done(conn)
-          if str.starts_with(req_head, "GET /start ")
-            resp = "HTTP/1.1 302 Found\r\nLocation: /mid\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            _ = conn.write_str(resp)
-          elsif str.starts_with(req_head, "GET /mid ")
-            resp = "HTTP/1.1 301 Moved Permanently\r\nLocation: http://127.0.0.1:#{port}/chunked\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            _ = conn.write_str(resp)
-          elsif str.starts_with(req_head, "GET /chunked ")
-            resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-Route: chunked-ok\r\nConnection: close\r\n\r\n5;ext=alpha\r\nhello\r\n7\r\n-chunk!\r\n0\r\n\r\n"
-            _ = conn.write_str(resp)
-          elsif str.starts_with(req_head, "GET /gzip-bin ")
-            hdr = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Type: application/octet-stream\r\nContent-Length: #{gz_payload.len}\r\nConnection: close\r\n\r\n"
-            _ = conn.write_str(hdr)
-            _ = conn.write_bytes(gz_payload.as_slice)
+        req_num: I32 = 0
+        while req_num < 4
+          acc = srv.accept()
+          match acc
+          when .ok(conn)
+            req_head = read_until_headers_done(conn)
+            if str.starts_with(req_head, "GET /start ")
+              resp = "HTTP/1.1 302 Found\r\nLocation: /mid\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+              _ = conn.write_str(resp)
+            elsif str.starts_with(req_head, "GET /mid ")
+              resp = "HTTP/1.1 301 Moved Permanently\r\nLocation: http://127.0.0.1:#{port}/chunked\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+              _ = conn.write_str(resp)
+            elsif str.starts_with(req_head, "GET /chunked ")
+              resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-Route: chunked-ok\r\nConnection: close\r\n\r\n5;ext=alpha\r\nhello\r\n7\r\n-chunk!\r\n0\r\n\r\n"
+              _ = conn.write_str(resp)
+            elsif str.starts_with(req_head, "GET /gzip-bin ")
+              hdr = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Type: application/octet-stream\r\nContent-Length: #{gz_payload.len}\r\nConnection: close\r\n\r\n"
+              _ = conn.write_str(hdr)
+              _ = conn.write_bytes(gz_payload.as_slice)
+            end
+            conn.close()
+          when .err(_)
+            break
           end
-          conn.close()
-        when .err(_)
-          break
+          req_num += 1
         end
-        req_num += 1
-      end
-    end)
+      end)
 
     # 1. Follow 302 -> 301 -> 200 with chunked transfer decoding
     r_redir = http.get("http://127.0.0.1:#{port}/start", 5000)
@@ -485,6 +485,112 @@ def test_tar_and_targz_extract_and_traversal_guard() -> Void
   r_evil2 = tar.extract_tar(evil_abs.as_slice, evil_dir, false)
   t.assert(result.is_err(r_evil2), "reject absolute path in tar")
   _ = fs.remove_all(evil_dir)
+
+  # Enforce uncompressed byte cap on extract_tar_gz
+  cap_dir = path.join(fs.temp_dir(), "hl_tar_cap_#{time.now_ns()}")
+  _ = fs.remove_all(cap_dir)
+  r_cap1 = tar.extract_tar_gz(gz_tar.as_slice, cap_dir, true, 100)
+  match r_cap1
+  when .ok(_)
+    t.fail("extract_tar_gz must reject archive exceeding max_bytes")
+  when .err(e)
+    t.assert_eq_str(e, "decompressed output exceeds limit", "extract_tar_gz max_bytes error")
+  end
+  t.assert(result.is_err(tar.extract_tar_gz_max(gz_tar.as_slice, cap_dir, true, 100)), "extract_tar_gz_max rejects small cap")
+  _ = fs.remove_all(cap_dir)
+end
+
+def test_http_wire_1xx_smuggling_and_gzip_cap() -> Void
+  # Build a 65 MiB gzip bomb from 65 concatenated 1 MiB zero members (~250 KiB compressed)
+  zeros_1m = Array[U8].new()
+  zi: Usize = 0
+  while zi < 1048576
+    zeros_1m.push(0)
+    zi += 1
+  end
+  gz_1m = gzip.compress(zeros_1m.as_slice)
+  gz_bomb = Array[U8].new()
+  bi: I32 = 0
+  while bi < 65
+    gi: Usize = 0
+    while gi < gz_1m.len
+      gz_bomb.push(gz_1m[gi])
+      gi += 1
+    end
+    bi += 1
+  end
+
+  ln_r = net.tcp_listen("127.0.0.1", 0)
+  t.assert(result.is_ok(ln_r), "wire security listener")
+  match ln_r
+  when .ok(srv)
+    port = srv.local_port()
+    th = thread.spawn(fn() -> Void do
+        req_n: I32 = 0
+        while req_n < 7
+          acc = srv.accept()
+          match acc
+          when .ok(conn)
+            req_head = read_until_headers_done(conn)
+            if str.starts_with(req_head, "GET /one-xx-ok ")
+              _ = conn.write_str("HTTP/1.1 100 Continue\r\nX-Info: 1\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndone")
+            elsif str.starts_with(req_head, "GET /one-xx-flood ")
+              fi: I32 = 0
+              while fi < 17
+                _ = conn.write_str("HTTP/1.1 100 Continue\r\n\r\n")
+                fi += 1
+              end
+              _ = conn.write_str("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            elsif str.starts_with(req_head, "GET /te-cl ")
+              _ = conn.write_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nContent-Length: 5\r\n\r\nhello")
+            elsif str.starts_with(req_head, "GET /te-ident ")
+              _ = conn.write_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: identity\r\nConnection: close\r\n\r\nhello")
+            elsif str.starts_with(req_head, "GET /bare-lf ")
+              _ = conn.write_str("HTTP/1.1 200 OK\nContent-Length: 2\r\n\r\nok")
+            elsif str.starts_with(req_head, "GET /bare-cr ")
+              _ = conn.write_str("HTTP/1.1 200 OK\r\nX-Bad: a\rb\r\nContent-Length: 2\r\n\r\nok")
+            elsif str.starts_with(req_head, "GET /gzip-bomb ")
+              hdr = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{gz_bomb.len}\r\nConnection: close\r\n\r\n"
+              _ = conn.write_str(hdr)
+              _ = conn.write_bytes(gz_bomb.as_slice)
+            end
+            conn.close()
+          when .err(_)
+            break
+          end
+          req_n += 1
+        end
+      end)
+
+    r1 = http.get("http://127.0.0.1:#{port}/one-xx-ok", 5000)
+    t.assert(result.is_ok(r1), "client accepts valid 100 Continue + 200 OK")
+    match r1
+    when .ok(resp)
+      t.assert_eq_i64(resp.status.to_i64, 200, "100+200 final status")
+      t.assert_eq_str(resp.body, "done", "100+200 body")
+    when .err(e)
+      t.fail("100+200 err: #{e}")
+    end
+
+    t.assert(result.is_err(http.get("http://127.0.0.1:#{port}/one-xx-flood", 5000)), "reject >16 1xx frames")
+    t.assert(result.is_err(http.get("http://127.0.0.1:#{port}/te-cl", 5000)), "reject TE:gzip + CL")
+    t.assert(result.is_err(http.get("http://127.0.0.1:#{port}/te-ident", 5000)), "reject non-chunked TE:identity")
+    t.assert(result.is_err(http.get("http://127.0.0.1:#{port}/bare-lf", 5000)), "reject bare LF response header")
+    t.assert(result.is_err(http.get("http://127.0.0.1:#{port}/bare-cr", 5000)), "reject embedded bare CR response header")
+
+    r_bomb = http.get("http://127.0.0.1:#{port}/gzip-bomb", 5000)
+    match r_bomb
+    when .ok(_)
+      t.fail("http.get must reject 65 MiB gzip bomb")
+    when .err(e)
+      t.assert_eq_str(e, "decompressed output exceeds limit", "gzip bomb capped cleanly")
+    end
+
+    _ = th.join()
+    srv.close()
+  when .err(e)
+    t.fail("wire security listener err: #{e}")
+  end
 end
 
 def test_tls_invalid_record_rejection() -> Void
@@ -494,16 +600,16 @@ def test_tls_invalid_record_rejection() -> Void
   when .ok(srv)
     port = srv.local_port()
     th = thread.spawn(fn() -> Void do
-      acc = srv.accept()
-      match acc
-      when .ok(peer)
-        _ = peer.set_timeout_ms(2000)
-        _ = peer.read_str(512)
-        _ = peer.write_str("HTTP/1.0 400 Plaintext\r\n\r\n")
-        peer.close()
-      when .err(_)
-      end
-    end)
+        acc = srv.accept()
+        match acc
+        when .ok(peer)
+          _ = peer.set_timeout_ms(2000)
+          _ = peer.read_str(512)
+          _ = peer.write_str("HTTP/1.0 400 Plaintext\r\n\r\n")
+          peer.close()
+        when .err(_)
+        end
+      end)
 
     tls_r = tls.connect("127.0.0.1", port, 3000)
     t.assert(result.is_err(tls_r), "tls.connect rejects plaintext peer")
@@ -521,14 +627,14 @@ def test_tls_handshake_timeout() -> Void
   when .ok(srv)
     port = srv.local_port()
     th = thread.spawn(fn() -> Void do
-      acc = srv.accept()
-      match acc
-      when .ok(peer)
-        time.sleep_ms(800)
-        peer.close()
-      when .err(_)
-      end
-    end)
+        acc = srv.accept()
+        match acc
+        when .ok(peer)
+          time.sleep_ms(800)
+          peer.close()
+        when .err(_)
+        end
+      end)
 
     t0 = time.now_ms()
     tls_r = tls.connect("127.0.0.1", port, 120)

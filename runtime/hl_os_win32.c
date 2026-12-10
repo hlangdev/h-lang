@@ -411,7 +411,7 @@ static BOOL CALLBACK hl_init_file_locks_cb(PINIT_ONCE once, PVOID param, PVOID *
 static CRITICAL_SECTION *hl_file_lock_for(HANDLE h) {
     InitOnceExecuteOnce(&g_file_lock_once, hl_init_file_locks_cb, NULL, NULL);
     uintptr_t v = (uintptr_t)h;
-    return &g_file_locks[((v >> 4) ^ (v >> 12)) & 15U];
+    return &g_file_locks[((v >> 2) ^ (v >> 10)) & 15U];
 }
 
 static INIT_ONCE g_proc_lock_once = INIT_ONCE_STATIC_INIT;
@@ -1958,6 +1958,41 @@ const char *hl_arch_name(void) {
 #endif
 }
 
+uint32_t hl_cpu_count(void) {
+#ifdef ALL_PROCESSOR_GROUPS
+    DWORD active = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    if (active > 0) return (uint32_t)active;
+#endif
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    return si.dwNumberOfProcessors > 0 ? (uint32_t)si.dwNumberOfProcessors : 1u;
+}
+
+uint64_t hl_cpu_arm_caps(void) {
+#if defined(_M_ARM64) || defined(__aarch64__)
+    uint64_t caps = 0;
+    if (IsProcessorFeaturePresent(19)) caps |= (1ULL << 0); /* PF_ARM_NEON_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(30)) { /* PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE */
+        caps |= (1ULL << 1) | (1ULL << 2) | (1ULL << 3) | (1ULL << 4);
+    }
+    if (IsProcessorFeaturePresent(31)) caps |= (1ULL << 5); /* PF_ARM_V8_CRC32_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(34)) caps |= (1ULL << 6); /* PF_ARM_V81_ATOMIC_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(43)) caps |= (1ULL << 8); /* PF_ARM_V82_DP_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(46)) caps |= (1ULL << 12); /* PF_ARM_SVE_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(47)) caps |= (1ULL << 13); /* PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(64)) caps |= (1ULL << 10); /* PF_ARM_SHA3_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(65)) caps |= (1ULL << 9); /* PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(66)) caps |= (1ULL << 14); /* PF_ARM_V82_I8MM_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(67)) caps |= (1ULL << 7); /* PF_ARM_V82_FP16_INSTRUCTIONS_AVAILABLE */
+    if (IsProcessorFeaturePresent(68)) caps |= (1ULL << 15); /* PF_ARM_V86_BF16_INSTRUCTIONS_AVAILABLE */
+    return caps;
+#elif defined(_M_ARM) || defined(__arm__)
+    return IsProcessorFeaturePresent(19) ? (1ULL << 0) : 0ULL;
+#else
+    return 0ULL;
+#endif
+}
+
 void hl_process_exit(int32_t code) {
     fflush(NULL);
     exit((int)code);
@@ -2050,11 +2085,11 @@ int64_t hl_file_read(int64_t handle, uint8_t *buf, size_t len) {
     DWORD cap = len > 0x40000000U ? 0x40000000U : (DWORD)len;
     DWORD got = 0;
     HANDLE h = (HANDLE)(uintptr_t)handle;
-    CRITICAL_SECTION *flk = hl_file_lock_for(h);
-    EnterCriticalSection(flk);
+    CRITICAL_SECTION *flk = (GetFileType(h) == FILE_TYPE_DISK) ? hl_file_lock_for(h) : NULL;
+    if (flk) EnterCriticalSection(flk);
     BOOL ok = ReadFile(h, buf, cap, &got, NULL);
     DWORD e = ok ? 0 : GetLastError();
-    LeaveCriticalSection(flk);
+    if (flk) LeaveCriticalSection(flk);
     if (!ok) {
         if (e == ERROR_BROKEN_PIPE || e == ERROR_HANDLE_EOF) return 0;
         return -(int64_t)e;
@@ -2096,11 +2131,11 @@ int64_t hl_file_write(int64_t handle, const uint8_t *buf, size_t len) {
     DWORD cap = len > 0x40000000U ? 0x40000000U : (DWORD)len;
     DWORD wrote = 0;
     HANDLE h = (HANDLE)(uintptr_t)handle;
-    CRITICAL_SECTION *flk = hl_file_lock_for(h);
-    EnterCriticalSection(flk);
+    CRITICAL_SECTION *flk = (GetFileType(h) == FILE_TYPE_DISK) ? hl_file_lock_for(h) : NULL;
+    if (flk) EnterCriticalSection(flk);
     BOOL ok = WriteFile(h, buf, cap, &wrote, NULL);
     DWORD err = ok ? 0 : GetLastError();
-    LeaveCriticalSection(flk);
+    if (flk) LeaveCriticalSection(flk);
     return ok ? (int64_t)wrote : (err > 0 ? -(int64_t)err : -1);
 }
 

@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compiler Architecture — H Wiki</title>
+  <meta name="description" content="Self-hosted H compiler pipeline, region checker, LLVM-C and C11 backends, BIBOP GC runtime, and 3-stage fixed-point verification.">
+  <meta name="theme-color" content="#c91843">
+  <link rel="canonical" href="https://h-lang.dev/wiki/compiler-architecture/">
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96x96.png">
+  <link rel="icon" type="image/png" sizes="144x144" href="/favicon-144x144.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/android-chrome-192x192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+  <link rel="shortcut icon" href="/favicon.ico">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="H">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://h-lang.dev/wiki/compiler-architecture/">
+  <meta property="og:title" content="Compiler Architecture — H Wiki">
+  <meta property="og:description" content="Self-hosted H compiler pipeline, region checker, LLVM-C and C11 backends, BIBOP GC runtime, and 3-stage fixed-point verification.">
+  <meta property="og:image" content="https://h-lang.dev/og-preview.png?v=2">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:url" content="https://h-lang.dev/wiki/compiler-architecture/">
+  <meta name="twitter:title" content="Compiler Architecture — H Wiki">
+  <meta name="twitter:description" content="Self-hosted H compiler pipeline, region checker, LLVM-C and C11 backends, BIBOP GC runtime, and 3-stage fixed-point verification.">
+  <meta name="twitter:image" content="https://h-lang.dev/og-preview.png?v=2">
+  <meta name="twitter:image:alt" content="H programming language (.hln) crimson geometric logo and overview">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("h-site-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="hllib-page wiki-page">
+  <a class="skip-link" href="#wiki-content">Skip to guide</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="H home">
+        <img class="brand-logo" src="/logo.png" alt="H" width="26" height="26">
+        <span class="brand-name">H</span>
+        <span class="brand-ext">.hln</span>
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Primary">
+        <a href="/#overview">Overview</a>
+        <a href="/hllib/">hllib</a>
+        <a href="/#benchmarks">Benchmarks</a>
+        <a href="/#install">Get Started</a>
+        <a href="/blog/">Blog</a>
+      </nav>
+      <div class="header-actions">
+        <a class="text-link" href="/wiki/" aria-current="page">Docs</a>
+        <a class="text-link" href="https://github.com/buntatoes/h-lang">GitHub</a>
+        <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+        </button>
+        <button class="icon-btn menu-toggle" id="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="site-nav">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="hllib-mobile-bar">
+    <button class="hllib-drawer-btn" id="hllib-drawer-toggle" type="button" aria-expanded="false" aria-controls="hllib-sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="15" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+      <span>Wiki Guides</span>
+    </button>
+    <span class="hllib-mobile-crumb" id="wiki-mobile-crumb">Compiler Architecture</span>
+  </div>
+
+  <div class="hllib-layout">
+    <aside class="hllib-sidebar" id="hllib-sidebar" aria-label="Wiki navigation">
+      <div class="hllib-sidebar-head">
+        <div class="hllib-search-wrap">
+          <svg class="hllib-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          <input class="hllib-search-input" id="wiki-search" type="search" placeholder="Search wiki docs..." aria-label="Search wiki docs">
+          <kbd class="hllib-kbd" title="Press / to focus search">/</kbd>
+        </div>
+      </div>
+
+      <nav class="hllib-nav-tree" aria-label="Documentation guides">
+<a class="hllib-nav-overview" href="/wiki/">Wiki Overview</a>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Overview</span><span class="hllib-count">1</span></div>
+<a class="hllib-nav-link" href="/wiki/getting-started/"><span>Getting Started</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Language</span><span class="hllib-count">3</span></div>
+<a class="hllib-nav-link" href="/wiki/language-guide/"><span>Language Guide</span></a>
+<a class="hllib-nav-link" href="/wiki/memory-model/"><span>Memory Model</span></a>
+<a class="hllib-nav-link" href="/wiki/generics-and-interfaces/"><span>Generics &amp; Interfaces</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Libraries &amp; Interop</span><span class="hllib-count">2</span></div>
+<a class="hllib-nav-link" href="/wiki/standard-library/"><span>Standard Library</span></a>
+<a class="hllib-nav-link" href="/wiki/foreign-interop/"><span>Foreign Interop</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Tooling &amp; Compiler</span><span class="hllib-count">3</span></div>
+<a class="hllib-nav-link" href="/wiki/tooling-and-lsp/"><span>Tooling &amp; LSP</span></a>
+<a class="hllib-nav-link is-active" href="/wiki/compiler-architecture/" aria-current="page"><span>Compiler Architecture</span></a>
+<a class="hllib-nav-link" href="/wiki/benchmarks/"><span>Benchmarks</span></a>
+</div>
+<div class="hllib-nav-section">
+<div class="hllib-nav-heading"><span>Reference</span></div>
+<a class="hllib-nav-link" href="/hllib/"><span>hllib API Docs</span></a>
+<a class="hllib-nav-link" href="https://github.com/buntatoes/h-lang/blob/main/SPEC.md" target="_blank" rel="noopener"><span>SPEC.md</span></a>
+<a class="hllib-nav-link" href="https://github.com/buntatoes/h-lang/blob/main/CHANGELOG.md" target="_blank" rel="noopener"><span>CHANGELOG.md</span></a>
+</div>
+      </nav>
+    </aside>
+
+    <div class="hllib-backdrop" id="hllib-backdrop" aria-hidden="true"></div>
+
+    <main class="hllib-main" id="wiki-content">
+      <div class="hllib-main-inner">
+        <div id="wiki-search-results" hidden></div>
+        <article class="hllib-card wiki-prose" id="wiki-page-article">
+          <div class="wiki-doc-head">
+            <nav class="hllib-breadcrumb" aria-label="Breadcrumb">
+              <a href="/">Home</a> <span>/</span> <a href="/wiki/">Wiki</a> <span>/</span> <span>Compiler Architecture</span>
+            </nav>
+            <a class="hllib-source-link" href="https://github.com/buntatoes/h-lang/blob/main/wiki/Compiler-Architecture.md" target="_blank" rel="noopener">Source on GitHub &rarr;</a>
+          </div>
+<h1>Compiler Architecture</h1>
+<p><strong>H</strong> is an ahead-of-time compiler built in H with release builds targeting <strong>Linux (<code>x86_64</code>, <code>aarch64</code>)</strong>, <strong>Windows (<code>x86_64</code>)</strong>, <strong>macOS (<code>arm64</code>)</strong>, and <strong>FreeBSD (<code>x86_64</code>)</strong>, plus LLVM cross-compilation support for ARM targets (<code>armv7a-linux-gnueabihf</code>, <code>arm-none-eabi</code>) and 32-bit <code>i686</code>/Win32. It emits LLVM IR through LLVM-C (<code>--backend llvm</code>, optional via <code>NO_LLVM=1</code> / <code>--no-llvm</code>) or C11 via <code>compiler/c_emit.hln</code> (<code>--backend c</code> for the compiler subset), and links via <code>gcc</code>, <code>clang</code>, MinGW, <code>lld-link</code>, or MSVC <code>link.exe</code>. <code>scripts/bootstrap.sh</code> probes <code>llvm-config</code> from 23 down through 19 (falling back to <code>NO_LLVM=1</code> when <code>llvm-config</code> is absent). This tree is developed with LLVM 23.</p>
+<p><code>hlc</code> runs <code>compiler/typecheck.hln</code> (no LLVM) and then either <code>compiler/codegen.hln</code> (<code>--backend llvm</code>) or <code>compiler/c_emit.hln</code> (<code>--backend c</code>). <code>hl-lsp</code> uses the same <code>TypeChecker</code>. <code>compiler/codegen.hln</code> emits LLVM IR for a program the typechecker has accepted. The collector is <code>runtime/hl_gc.hln</code>. The runtime beside it is <code>runtime/hl_runtime.hln</code>. A machine with no <code>hlc</code> builds the first one from <code>bootstrap/hlc_seed.c</code> (or <code>bootstrap/hlc_seed_nollvm.c</code> under <code>NO_LLVM=1</code>).</p>
+<hr>
+<h2 id="1-c-snapshot-vs-self-hosted-compiler">1. C Snapshot vs. Self-Hosted Compiler<a class="wiki-h-anchor" href="#1-c-snapshot-vs-self-hosted-compiler" aria-label="Section link: 1. C Snapshot vs. Self-Hosted Compiler">#</a></h2>
+<div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
+<th style="text-align:left">Component</th>
+<th style="text-align:left">C snapshot (<code>bootstrap/hlc_seed.c</code>, <code>bootstrap/hlc_seed_nollvm.c</code>, <code>runtime/hl_runtime.c</code>)</th>
+<th style="text-align:left">Self-hosted toolchain (<code>compiler/</code>, <code>runtime/*.hln</code>)</th>
+</tr></thead><tbody>
+<tr>
+<td style="text-align:left">Implementation language</td>
+<td style="text-align:left">C11 emitted by <code>hlc --emit-c</code></td>
+<td style="text-align:left">H (<code>.hln</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left">Role</td>
+<td style="text-align:left">Builds the first <code>hlc</code> on a machine with GCC or Clang (with LLVM, or zero-LLVM under <code>NO_LLVM=1</code>) and no <code>hlc</code></td>
+<td style="text-align:left">The compiler, the collector, the runtime object, and the tools</td>
+</tr>
+<tr>
+<td style="text-align:left">Language coverage</td>
+<td style="text-align:left">The compiler bootstrap subset emitted by <code>compiler/c_emit.hln</code></td>
+<td style="text-align:left">The full language, including generics, interfaces, inline <code>asm</code>, and cross-ABI interop</td>
+</tr>
+<tr>
+<td style="text-align:left">Semantic analysis</td>
+<td style="text-align:left">The emitted copy of <code>compiler/typecheck.hln</code></td>
+<td style="text-align:left"><code>compiler/typecheck.hln</code>, followed by <code>compiler/codegen.hln</code> (<code>--backend llvm</code>) or <code>compiler/c_emit.hln</code> (<code>--backend c</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left">LLVM integration</td>
+<td style="text-align:left">The same LLVM-C calls written out as C prototypes (omitted in <code>hlc_seed_nollvm.c</code>)</td>
+<td style="text-align:left"><code>compiler/llvm_c.hln</code></td>
+</tr>
+</tbody></table></div>
+<p><code>scripts/bootstrap.sh</code> probes <code>llvm-config-23</code> through <code>llvm-config-19</code>, then <code>llvm-config</code> (plus Homebrew/ports prefixes on macOS and FreeBSD). <code>-g</code> uses LLVM debug info (<code>LLVMDIBuilderInsertDeclareRecordAtEnd</code>), and this tree treats LLVM 19 as the oldest supported LLVM version when LLVM is enabled.</p>
+<hr>
+<h2 id="2-compilation-pipeline--shared-typechecker-architecture">2. Compilation Pipeline &amp; Shared Typechecker Architecture<a class="wiki-h-anchor" href="#2-compilation-pipeline--shared-typechecker-architecture" aria-label="Section link: 2. Compilation Pipeline &amp; Shared Typechecker Architecture">#</a></h2>
+<div class="wiki-mermaid"><pre class="mermaid">flowchart LR
+    Src[".hln Source + h.toml / h.lock"] --&gt; Loader["ModuleLoader (main.hln / LspLoader)"]
+    Loader --&gt; Lex["Lexer (compiler/lexer.hln)"]
+    Lex --&gt; Parse["Parser (compiler/parser.hln)"]
+    Parse --&gt; TC["Typechecker (compiler/typecheck.hln)<br/>H, no LLVM"]
+    TC --&gt;|"diagnostics, no libLLVM"| LSP["hl-lsp<br/>JSON-RPC 2.0 stdio"]
+    TC --&gt;|"--backend c / --emit-c / --emit-c-header"| CE["C Emitter (compiler/c_emit.hln)<br/>C11 snapshot or .h header"]
+    TC --&gt;|"accepted program"| CG["Codegen (compiler/codegen.hln)<br/>emits LLVM IR"]
+    CG --&gt; Opt["LLVMRunPasses<br/>default&lt;O1|O2|O3&gt;<br/>(skipped at -O0 / -g)"]
+    Opt --&gt; Obj["TargetMachine Emit (.o/.obj) + Driver Link"]</pre></div>
+<hr>
+<h2 id="3-self-hosting--fixed-point-verification">3. Self-Hosting &amp; Fixed-Point Verification<a class="wiki-h-anchor" href="#3-self-hosting--fixed-point-verification" aria-label="Section link: 3. Self-Hosting &amp; Fixed-Point Verification">#</a></h2>
+<div class="wiki-mermaid"><pre class="mermaid">flowchart LR
+    Seed["C compiler + bootstrap/hlc_seed.c"] --&gt;|"compile runtime and compiler/"| Hlc["build/bin/hlc"]
+    Hlc --&gt;|"compile compiler/ again"| Hlc2["hlc2"]
+    Hlc2 --&gt;|"compile compiler/ again"| Hlc3["hlc3"]
+    Hlc --&gt; Check{"cmp: binaries match (or .o objects on Darwin)"}
+    Hlc2 --&gt; Check
+    Hlc3 --&gt; Check</pre></div>
+<p><code>make bootstrap</code> runs that comparison (<code>cmp</code> on linked binaries on Linux/FreeBSD, or <code>cmp</code> on compiler <code>-c</code> object files on macOS where ad-hoc Mach-O code signatures embed output filenames). It also verifies that <code>hlc --emit-c compiler/</code> writes byte-for-byte identical output to <code>bootstrap/hlc_seed.c</code> (or <code>bootstrap/hlc_seed_nollvm.c</code> when <code>NO_LLVM=1</code> is set). <code>make test</code> then runs <code>scripts/test-all.sh</code>.</p>
+<hr>
+<h2 id="4-runtime-runtimehl_runtimehln-runtimehl_gchln--os-layer">4. Runtime (<code>runtime/hl_runtime.hln</code>, <code>runtime/hl_gc.hln</code> &amp; OS Layer)<a class="wiki-h-anchor" href="#4-runtime-runtimehl_runtimehln-runtimehl_gchln--os-layer" aria-label="Section link: 4. Runtime (runtime/hl_runtime.hln, runtime/hl_gc.hln &amp; OS Layer)">#</a></h2>
+<p><code>runtime/hl_runtime.hln</code> and <code>runtime/hl_gc.hln</code> export the C ABI in <code>runtime/hl_runtime.h</code>, paired with the portable OS layer (<code>runtime/hl_os.c</code> on Linux/macOS/FreeBSD, <code>runtime/hl_os_win32.c</code> on Win32), TLS client (<code>runtime/hl_tls.c</code>), dynamic shared-library bridge (<code>runtime/hl_ffi.c</code>), and minimal no-GC shim (<code>runtime/hl_nogc_rt.c</code>). Allocation in normal builds goes through <code>hl_gc_alloc</code>, <code>hl_gc_alloc_atomic</code>, and <code>hl_gc_alloc_typed</code> in <code>runtime/hl_gc.hln</code>, backed by 64 KiB BIBOP slabs, per-thread TLAB bump/slot bins (<code>HL_GC_TLAB_CAP = 256</code>), atomic scalar slabs, and 64-word field pointer bitmasks alongside conservative stack/root scanning. <code>runtime/hl_runtime.c</code> remains for <code>bootstrap/hlc_seed.c</code> and <code>NO_LLVM=1</code> C bootstrap builds. Normal programs link <code>libhl_runtime_h.o</code> (POSIX) or <code>libhl_runtime_win.{a,lib}</code> (Windows) with zero <code>libgc</code>; <code>--no-gc</code> builds link <code>libhl_runtime_nogc.a</code> / <code>libhl_runtime_nogc_win.{a,lib}</code> (zero <code>hl_gc_*</code> symbols); <code>--freestanding</code> builds link no runtime archive or libc.</p>
+<p>Exported symbol groups:</p>
+<ul>
+<li><strong>Initialization, CLI args &amp; host ID:</strong> <code>hl_init</code>, <code>hl_init_args</code> (calls <code>hl_gc_init</code>), <code>hl_nogc_set_args</code>, <code>hl_argc</code>, <code>hl_argv</code>, <code>hl_getpid</code>, <code>hl_exe_path</code>, <code>hl_os_name</code>, <code>hl_arch_name</code>, <code>hl_process_exit</code>.</li>
+<li><strong>GC allocation &amp; TLAB/STW hooks:</strong> <code>hl_gc_init</code>, <code>hl_gc_alloc</code>, <code>hl_gc_alloc_atomic</code>, <code>hl_gc_alloc_typed</code>, <code>hl_gc_notify_multithreaded</code>, <code>hl_gc_add_root</code>, <code>hl_gc_remove_root</code>, <code>hl_gc_collect</code>, <code>hl_gc_live_bytes</code>, <code>hl_gc_total_collections</code>, plus <code>hl_os_gc_stop_and_scan</code>, <code>hl_os_gc_stop_and_scan_ex</code>, <code>hl_os_gc_alloc_slab</code>, <code>hl_os_gc_free_slab</code>, and <code>hl_os_gc_tlab</code> in <code>hl_os.c</code> / <code>hl_os_win32.c</code>.</li>
+<li><strong>Growable <code>Array[T]</code> &amp; traps:</strong> <code>hl_array_new</code>, <code>hl_array_new_atomic</code>, <code>hl_array_push_slot</code>, <code>hl_array_push_slot_atomic</code>, <code>hl_array_pop_slot</code>, <code>hl_bounds_check</code>, and <code>hl_slice_check</code>.</li>
+<li><strong>Scoped bump arenas &amp; manual heap:</strong> <code>hl_arena_create</code>, <code>hl_arena_alloc</code>, <code>hl_arena_destroy</code>, <code>hl_manual_alloc</code> (<code>calloc</code>, backing <code>Heap.alloc</code> and <code>Heap.alloc_slice</code>), <code>hl_manual_free</code> (<code>free</code>).</li>
+<li><strong>String &amp; formatting helpers:</strong> <code>hl_cstr_len</code>, <code>hl_str_concat_len</code>, <code>hl_str_from_bytes</code>, <code>hl_str_eq_len</code>, <code>hl_i64_to_str_len</code>, <code>hl_u64_to_str_len</code>, <code>hl_f64_to_str_len</code>, <code>hl_bool_to_str_len</code>, <code>hl_puts</code>, <code>hl_puts_len</code>, <code>hl_eputs</code>, <code>hl_os_write_stdout</code>, <code>hl_os_write_stdout_line</code>, <code>hl_os_flush_stdout</code>, <code>hl_panic</code>.</li>
+<li><strong>64-bit File I/O, FS, Networking, TLS, Signals, CSPRNG &amp; Processes:</strong> <code>hl_file_*</code> (<code>open</code>/<code>close</code>/<code>read</code>/<code>read_at</code>/<code>write</code>/<code>write_at</code>/<code>seek</code>/<code>sync</code>/<code>handle_size</code>/<code>truncate</code>/<code>std_handle</code>/<code>is_pipe</code>), <code>hl_fs_*</code> (<code>rename</code>/<code>chmod</code>/<code>symlink</code>/<code>readlink</code>/<code>realpath</code>/<code>rmdir</code>/<code>temp_dir</code>), <code>hl_list_dir</code>, <code>hl_net_*</code> (<code>resolve</code>/<code>tcp_listen</code>/<code>tcp_connect</code>/<code>tcp_connect_ex</code>/<code>set_timeout</code>/<code>tcp_accept</code>/<code>tcp_send</code>/<code>tcp_recv</code>/<code>udp_bind</code>/<code>udp_send_to</code>/<code>udp_recv</code>/<code>local_port</code>/<code>close</code>), <code>hl_tls_*</code> (<code>connect</code>/<code>read</code>/<code>write</code>/<code>close</code>), <code>hl_os_random_bytes</code>, <code>hl_signal_*</code>, <code>hl_spawn_argv</code>, <code>hl_capture_argv</code>, and <code>hl_spawn_piped</code>.</li>
+</ul>
+<hr>
+<h2 id="5-frontend-pipeline-compiler">5. Frontend Pipeline (<code>compiler/</code>)<a class="wiki-h-anchor" href="#5-frontend-pipeline-compiler" aria-label="Section link: 5. Frontend Pipeline (compiler/)">#</a></h2>
+<h3 id="mainhln-manifesthln-pkghln-oshln--moduleloader"><code>main.hln</code>, <code>manifest.hln</code>, <code>pkg.hln</code>, <code>os.hln</code> &amp; <code>ModuleLoader</code><a class="wiki-h-anchor" href="#mainhln-manifesthln-pkghln-oshln--moduleloader" aria-label="Section link: main.hln, manifest.hln, pkg.hln, os.hln &amp; ModuleLoader">#</a></h3>
+<ul>
+<li>Detects <code>H_HOME</code> via <code>$H_HOME</code>, <code>os.exe_path()</code>, or working directory so <code>hlc</code> runs cleanly from any directory across Linux, macOS, FreeBSD, and Windows.</li>
+<li>Resolves entry points (<code>.hln</code> file, <code>&lt;dir&gt;/main.hln</code>, <code>&lt;dir&gt;/lib.hln</code>, <code>&lt;dir&gt;/src/lib.hln</code>, or <code>h.toml</code> manifest including path, GitHub, and tarball/zip dependencies in <code>h.lock</code> / <code>$H_PKG_CACHE</code>).</li>
+<li>Loads the import graph via depth-first traversal (<code>load_file</code>), skipping imports filtered out by active <code>@[cfg(...)]</code> attributes, deduplicating via <code>loaded_paths</code>, detecting cycles via <code>visiting</code>, and searching <code>[dependencies]</code> -&gt; relative dir -&gt; CWD -&gt; <code>-I</code> dirs -&gt; <code>std/</code> -&gt; <code>$H_HOME/std/</code>.</li>
+<li>Populates <code>ModuleAst</code> nodes in topological dependency order (imported modules precede importers).</li>
+</ul>
+<h3 id="lexerhln--tokenhln"><code>lexer.hln</code> &amp; <code>token.hln</code><a class="wiki-h-anchor" href="#lexerhln--tokenhln" aria-label="Section link: lexer.hln &amp; token.hln">#</a></h3>
+<ul>
+<li>Single-pass scanner classifying uppercase identifiers (<code>type_ident</code>), lowercase identifiers/keywords (<code>ident</code> / <code>kw_*</code>), range tokens (<code>..</code>, <code>..=</code>), <code>{</code>/<code>}</code> braces (used in named struct/union literals), <code>...</code> (<code>ellipsis</code>), and <code>@field</code> (<code>ivar</code>) vs <code>@[</code> (<code>attr_open</code>).</li>
+<li>Tracks nested string interpolation via <code>interp_depth</code> and <code>resume_string</code>, emitting <code>str_part</code>, embedded expression tokens, <code>interp_end</code>, and <code>str_end</code> while plain strings emit a single <code>string_lit</code>.</li>
+<li>Handles multi-line chaining by peeking ahead across whitespace/comments after <code>\n</code>: if the next token starts with <code>.</code> (not <code>..</code>) or <code>&amp;.</code>, the newline token is suppressed.</li>
+</ul>
+<h3 id="parserhln-asthln--diaghln"><code>parser.hln</code>, <code>ast.hln</code> &amp; <code>diag.hln</code><a class="wiki-h-anchor" href="#parserhln-asthln--diaghln" aria-label="Section link: parser.hln, ast.hln &amp; diag.hln">#</a></h3>
+<ul>
+<li>Recursive-descent declaration/statement parser with precedence-climbing expression parsing.</li>
+<li>Parses operator overload method names (binary <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>%</code>, <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code>, <code>&gt;&gt;</code>, <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, unary <code>-</code>/<code>~</code>, and <code>[]</code>/<code>[]=</code>) into canonical internal names (<code>__op_add</code>, ..., <code>__op_neg</code>, <code>__op_bitnot</code>, <code>__op_index</code>, <code>__op_index_set</code>), records default parameter expressions on <code>Param.default_val</code>, parses contextual <code>priv</code> modifiers and <code>type Name[T] = Target</code> aliases (<code>type_aliases</code>), module-qualified types/patterns/constructors (<code>mod.TypeName</code>, <code>mod.GenType[T]</code>, <code>mod.EnumName.variant</code>, <code>when mod.EnumName.variant</code>), named/partial struct and union literals (<code>Type { field: val, ... }</code>), trailing <code>...</code> on top-level <code>def</code>s and <code>@[nogc] Fn(..., ...)</code> types, and indirect call expressions (<code>expr(args)</code>).</li>
+<li>Resolves <code>[...]</code> ambiguity with single-token lookahead (<code>looks_like_type_arg_list</code> recognizes <code>TypeIdent</code>, <code>mod.TypeIdent</code>, <code>@[...]</code>, or <code>(TypeIdent...)</code> after <code>[</code> in postfix position for generic type arguments; anything else parses element indexing).</li>
+<li>Represents types via <code>TypeRef</code> (<code>ast.hln</code>) with structural equality (<code>type_eql</code>), deterministic name mangling (<code>type_mangle</code>), and recursive generic type substitution (<code>type_subst</code>).</li>
+<li><code>diag.hln</code> formats lexer, parser, and typechecker diagnostics with <code>file:line:col</code>, source-line extraction, aligned line-number gutter, and caret (<code>^</code>) indicator.</li>
+</ul>
+<hr>
+<h2 id="6-single-zero-llvm-typechecker-compilertypecheckhln">6. Single Zero-LLVM Typechecker (<code>compiler/typecheck.hln</code>)<a class="wiki-h-anchor" href="#6-single-zero-llvm-typechecker-compilertypecheckhln" aria-label="Section link: 6. Single Zero-LLVM Typechecker (compiler/typecheck.hln)">#</a></h2>
+<p><code>compiler/typecheck.hln</code> is the single source of truth for static semantics and has <strong>zero dependency on <code>llvm_c.hln</code> or <code>libLLVM</code></strong>. Both <code>hlc</code> (<code>compiler/main.hln</code>) and <code>hl-lsp</code> (<code>tools/hl_lsp.hln</code>) invoke <code>TypeChecker.check_modules(mods)</code> directly.</p>
+<p>Key responsibilities:</p>
+<ul>
+<li><strong>Multi-diagnostic collection:</strong> Records every error in <code>diags: Array[TcDiag]</code> (with <code>file_path</code>, <code>line</code>, <code>msg</code>, and source-formatted output) and uses an internal poison <code>@err_ty</code> to recover cleanly without cascading noise.</li>
+<li><strong>Full semantic enforcement:</strong><ul>
+<li>Type inference, literal adaptation, explicit numeric casts, and call/default-argument arity validation</li>
+<li>Compile-time nil safety, strict <code>Bool?</code> rejection on branch/logical ops, <code>??</code> and <code>&amp;.</code> typing, and flow-sensitive narrowing across <code>if</code>/<code>else</code>/<code>unless</code>/<code>while</code>/<code>and</code>/<code>or</code> and post-early-exit statements</li>
+<li><code>@[nogc]</code> call-graph, stack-allocated non-escaping <code>fn(...)</code> closure, and value-to-<code>Interface</code> boxing verification</li>
+<li>Lexical <code>with_arena</code> and <code>@[nogc]</code> stack-closure lifetime verification (<code>compiler/region.hln</code>, interprocedural escape &amp; GC/global/loop boundary checks)</li>
+<li><code>priv</code> module/aggregate visibility enforcement and transparent <code>type Name[T] = Target</code> alias resolution (with cycle and built-in-shadowing rejection)</li>
+<li>Compile-time constant evaluation (<code>sizeof</code>, <code>alignof</code>, <code>offsetof</code>, <code>bitcast</code>, <code>Target.*</code>, <code>.to_*</code> casts, <code>const</code>s, enums, <code>match</code>, operators) across <code>StaticArray</code>, <code>Simd</code>, bitfields, <code>@[align]</code>, enum discriminants, atomic orderings, and <code>static_assert</code></li>
+<li><code>const</code> immutability, <code>mut def</code> lvalue checks, and C/C++ bitfield validation (<code>struct</code>/<code>union</code> <code>: width</code> / <code>: 0</code>, rejecting <code>&amp;s.bf</code>, <code>offsetof</code>, and <code>field_parent_ptr</code>)</li>
+<li>Built-in <code>Simd[T, N]</code> type, element, power-of-two lane count (<code>1..=64</code>), operator, reduction, shuffle, cast, and equal-width <code>bitcast</code> verification</li>
+<li><code>for ... in</code> range and collection typing, plus arithmetic, bitwise, shift, unary (<code>-</code>, <code>~</code>), indexing (<code>[]</code>/<code>[]=</code>), and comparison operator overloading (including auto-derived <code>!=</code> from <code>==</code>)</li>
+<li>Exhaustive and non-duplicate <code>enum</code> <code>match</code> verification</li>
+<li>Generic template instantiation, structural type argument unification, explicit <code>&lt; Interface</code> conformance, <code>[T: Bound]</code> bounds, and runtime <code>Interface</code> vtable conformance (member + UFCS)</li>
+<li>Postfix <code>?</code> validation on <code>Result[T, E]</code> (with <code>.into()</code>, <code>from()</code>, <code>.to_string()</code>, enum wrap, and <code>Interface</code> conversions), <code>Result[T, E]?</code>, and <code>T?</code> optionals</li>
+</ul></li>
+</ul>
+<p><code>hl-lsp</code> links <code>compiler/typecheck.hln</code> and does not link <code>compiler/codegen.hln</code> or <code>libLLVM</code>. Its diagnostics are the typechecker's across open unsaved overlays and imported project modules. <code>hlc</code> runs codegen after that, and codegen can still reject a program. Hover, go-to-definition, document symbols, and dot/prefix completions inspect the parsed ASTs across the open file and loaded imports.</p>
+<hr>
+<h2 id="7-llvm-backend-compilercodegenhln">7. LLVM backend (<code>compiler/codegen.hln</code>)<a class="wiki-h-anchor" href="#7-llvm-backend-compilercodegenhln" aria-label="Section link: 7. LLVM backend (compiler/codegen.hln)">#</a></h2>
+<p><code>compiler/codegen.hln</code> primarily handles LLVM IR lowering, DWARF debug info, optimization, and object emission, while also validating target-dependent checks (<code>sizeof</code>/<code>alignof</code>/<code>offsetof</code>/<code>static_assert</code>, target <code>bitcast</code> widths, <code>Embed</code> file resolution, and LLVM IR verification) on top of <code>compiler/typecheck.hln</code>.</p>
+<h3 id="multi-pass-ir-emission">Multi-Pass IR Emission<a class="wiki-h-anchor" href="#multi-pass-ir-emission" aria-label="Section link: Multi-Pass IR Emission">#</a></h3>
+<ol>
+<li><strong>Target setup &amp; Pass 1a:</strong> Initializes <code>LLVMTargetMachine</code> and <code>LLVMTargetData</code> upfront (so <code>sizeof</code>/<code>alignof</code>/<code>offsetof</code>/<code>static_assert</code> and <code>@[align(N)]</code> tail padding match target ABI layout), emits module-level <code>global_asm</code> strings, and pre-registers interfaces, generic templates (<code>gen_enums</code>, <code>gen_aggs</code>, <code>gen_fns</code>), concrete enums, and concrete named LLVM structs (<code>LLVMStructCreateNamed</code>).</li>
+<li><strong>Pass 1b / 1c:</strong> Resolves concrete payload enum layouts (tagged storage aligned to the largest payload variant) and concrete <code>struct</code> / C-ABI <code>union</code> / C bitfield storage-unit packing (SysV GCC/Clang and MSVC rules) / <code>@[packed]</code> / <code>@[align(N)]</code> bodies (<code>LLVMStructSetBody</code>).</li>
+<li><strong>Pass 1d:</strong> Declares <code>extern</code> functions (applying explicit calling conventions and C ABI lowering in <code>classify_abi_type</code> with <code>zeroext</code> on <code>Bool</code>), runtime <code>Interface</code> vtable globals/dispatch stubs, and concrete methods/functions (applying <code>@[export]</code> unmangled names, Windows <code>dllexport</code>, <code>--symbol-prefix</code>, <code>@[visibility]</code>, <code>@[section]</code>, <code>@[used]</code>, <code>@[weak]</code> with <code>WeakAny</code> linkage, <code>@[callconv]</code>, and <code>noredzone</code> in <code>--freestanding</code> mode). Non-exported functions that are not <code>@[weak]</code> and have loop nesting depth <code>&lt; 2</code> receive <code>internal</code> linkage so LLVM can inline or eliminate them cleanly; <code>@[weak]</code> functions stay non-internalized and deeper-loop functions receive <code>hidden</code> visibility (on non-Windows targets).</li>
+<li><strong>Pass 1e:</strong> Declares module globals (<code>extern</code>, <code>@[export]</code>, <code>@[weak]</code>, <code>@[thread_local]</code>, <code>@[section]</code>, <code>@[used]</code>, <code>@[align(N)]</code>), folding constant scalar/array/struct/<code>&amp;fn</code> initializers (including named/partial <code>struct</code> literals with padding, nested structs, and <code>StaticArray</code> fields, plus empty <code>Union {}</code>; non-zero union <code>const</code> globals fall back to runtime init) directly into LLVM <code>constant</code> globals without runtime constructor code. Under <code>--freestanding</code> on Windows targets (<code>x86_64</code>, <code>i686</code>, <code>aarch64</code>), automatically emits a weak hidden <code>_fltused</code> global (<code>linkonce_odr hidden global i32 1</code> retained via <code>llvm.compiler.used</code>) if user code does not define <code>_fltused</code>.</li>
+<li><strong>Pass 2 &amp; 2b:</strong> Emits concrete and pre-monomorphized (<code>TypeChecker</code> <code>@pending_monos</code>) non-<code>yield</code> method/function bodies (including <code>Simd[T, N]</code> <code>&lt;N x T&gt;</code> vector operations/intrinsics/shuffles, read-modify-write bitfield accessors, <code>naked</code> assembly functions, inline <code>asm</code>/<code>asm_intel</code>/<code>asm_pure</code>, <code>inbounds</code> GEP2 indexing, <code>&gt; 1024</code>-byte zero-initialization <code>memset</code>, <code>noreturn</code>/<code>cold</code> runtime trap calls or <code>llvm.trap</code> in <code>--freestanding</code>, volatile/atomic instructions, target-aware <code>VaList</code> / <code>va_start</code> / <code>va_arg</code> / <code>va_copy</code> / <code>va_end</code> with C variadic promotions, indirect <code>expr(args)</code> calls, hardware integer bit intrinsics, and float math intrinsics using inline IEEE-754 bit math on targets without guaranteed SSE4.1 or <code>aarch64</code> and inline <code>fcmp</code>+<code>select</code> <code>min</code>/<code>max</code> on 32-bit <code>x86</code>).</li>
+<li><strong>Entry / library init &amp; DWARF finalization:</strong> Emits <code>main(argc, argv)</code> for executables (<code>hl_init_args</code> in normal mode, <code>hl_nogc_set_args</code> + global inits in <code>--no-gc</code>), emits <code>llvm.global_ctors</code> for <code>--shared</code> libraries only when non-constant runtime global initializers exist, omits entry trampolines for <code>-c</code>/<code>--static-lib</code>/<code>--freestanding</code>, and calls <code>LLVMDIBuilderFinalize</code>.</li>
+</ol>
+<h3 id="dual-builder-stack-slot-allocation">Dual-Builder Stack Slot Allocation<a class="wiki-h-anchor" href="#dual-builder-stack-slot-allocation" aria-label="Section link: Dual-Builder Stack Slot Allocation">#</a></h3>
+<p>Every function and closure body initializes two basic blocks (<code>entry</code> and <code>body</code>) with two LLVM builders:</p>
+<ul>
+<li><code>@alloca_builder</code> stays positioned at <code>entry</code> so every <code>alloca</code> emitted anywhere inside a function is hoisted to the function prologue, guaranteeing SSA dominance and avoiding stack growth inside loops.</li>
+<li><code>@builder</code> emits instructions starting at <code>body</code>, and <code>@alloca_builder</code> terminates <code>entry</code> with a branch to <code>body</code> when the function completes.</li>
+</ul>
+<h3 id="lowering-mechanics">Lowering Mechanics<a class="wiki-h-anchor" href="#lowering-mechanics" aria-label="Section link: Lowering Mechanics">#</a></h3>
+<ul>
+<li><strong>Scoped cleanup stack (<code>@cleanups</code> with <code>@scope_depth</code>):</strong> Tracks <code>defer</code> expressions and <code>with_arena</code> allocations so normal exits (<code>pop_and_emit_cleanups</code>) and early exits (<code>return</code>, <code>break</code>, <code>next</code>, <code>?</code> via <code>emit_cleanups_down_to</code>) execute cleanups in strict LIFO order.</li>
+<li><strong><code>for ... in</code> lowering:</strong> Lowers range loops (<code>start..stop</code>, <code>start..=stop</code>) and collection loops (<code>Array</code>, <code>Slice</code>, <code>StaticArray</code>, <code>String</code>) into zero-allocation indexed basic blocks supporting <code>break</code>, <code>next</code>, and <code>defer</code>.</li>
+<li><strong><code>yield</code> inlining &amp; closure lowering:</strong> Functions containing <code>yield</code> inline their AST directly into callers via <code>@active_yield</code>. First-class <code>fn(...)</code> closures run free-variable analysis (<code>scan_stmts_free</code> / <code>scan_expr_free</code>): zero-capture closures emit raw LLVM functions (<code>__hl_fn_N</code>), while capturing closures allocate either a stack environment (<code>alloca</code>) in <code>@[nogc]</code>/<code>--no-gc</code> functions (validated not to escape) or a GC environment struct otherwise, and emit <code>{ ptr __hl_closure_N, ptr env }</code> (with <code>__hl_raw_thunk_N</code> auto-boxing when coercing raw functions to fat <code>Fn</code>).</li>
+<li><strong>DWARF <code>DIBuilder</code> (<code>-g</code>):</strong> Sets <code>Debug Info Version = 3</code> and <code>Dwarf Version = 4</code>, creates per-module <code>DIFile</code>s, <code>DICompileUnit</code>, <code>DISubprogram</code>s, per-statement <code>DILocation</code>s, and <code>LLVMDIBuilderInsertDeclareRecordAtEnd</code> records for parameters and locals (temporarily clearing debug scope inside synthetic thunks/closures). Basic scalar and pointer types (<code>I64</code>, <code>I32</code>, <code>U8</code>, <code>F64</code>, <code>Bool</code>, <code>Ptr</code>) are emitted; composite struct/class DWARF types are not emitted yet.</li>
+</ul>
+<h3 id="llvm-optimization-passes-llvmrunpasses--object-emission">LLVM Optimization Passes (<code>LLVMRunPasses</code>) &amp; Object Emission<a class="wiki-h-anchor" href="#llvm-optimization-passes-llvmrunpasses--object-emission" aria-label="Section link: LLVM Optimization Passes (LLVMRunPasses) &amp; Object Emission">#</a></h3>
+<p>Note that <code>hlc --emit-llvm</code> emits the verified, unoptimized LLVM IR (to <code>-o &lt;path&gt;</code> or stdout) before <code>LLVMRunPasses</code> runs.</p>
+<p>In <code>emit_object_file_for_target(obj_path, opt_level, target_triple)</code>:</p>
+<ol>
+<li>Calls <code>llvm_c.initialize_targets()</code> (initializing X86, AArch64, and ARM targets), queries the selected target triple (defaulting to <code>LLVMGetDefaultTargetTriple()</code> or <code>--target</code>), constructs an <code>LLVMTargetMachine</code> (honoring <code>--cpu</code>, <code>--pic</code>/<code>--no-pic</code>/<code>--reloc</code>, PIC by default on non-Windows, <code>default</code> on Windows), and sets module target triple and data layout.</li>
+<li>Runs <code>LLVMVerifyModule</code>.</li>
+<li>When <code>opt_level &gt; 0</code>, runs LLVM's new pass manager via <code>LLVMRunPasses</code>:<ul>
+<li><code>-O1</code> -&gt; <code>"default&lt;O1&gt;"</code></li>
+<li><code>-O2</code> -&gt; <code>"default&lt;O2&gt;"</code> (default for <code>hlc build</code> / <code>hlc run</code>)</li>
+<li><code>-O3</code> -&gt; <code>"default&lt;O3&gt;"</code></li>
+<li><code>-O0</code> (and <code>-g</code> without explicit <code>-O*</code>) skips <code>LLVMRunPasses</code> to preserve unoptimized debug stepping.</li>
+</ul></li>
+<li>Calls <code>LLVMTargetMachineEmitToFile</code> to write a native <code>.o</code> / <code>.obj</code> object file, then archives <code>--static-lib</code> outputs (<code>ar</code> / <code>llvm-lib</code> / <code>lib.exe</code>) or invokes the linker directly via shell-free <code>os.run_argv</code> (<code>gcc</code>, <code>clang</code>, MinGW <code>gcc</code>, <code>lld-link</code>, or MSVC <code>link.exe</code>, forwarding <code>--shared</code>, <code>--def</code>, <code>--cc</code>, <code>--sysroot</code>, <code>-e</code>/<code>--entry</code>, and <code>--freestanding</code> <code>/NODEFAULTLIB</code>). Compiled binaries never link <code>-lgc</code>; normal builds link <code>runtime/hl_gc.hln</code>, while <code>--no-gc</code> and <code>--freestanding</code> builds omit it completely.</li>
+</ol>
+<hr>
+<h2 id="8-c-backend--header-emitter-compilerc_emithln">8. C Backend &amp; Header Emitter (<code>compiler/c_emit.hln</code>)<a class="wiki-h-anchor" href="#8-c-backend--header-emitter-compilerc_emithln" aria-label="Section link: 8. C Backend &amp; Header Emitter (compiler/c_emit.hln)">#</a></h2>
+<p><code>compiler/c_emit.hln</code> serves three roles:</p>
+<ul>
+<li><strong><code>--emit-c</code>:</strong> Emits standalone ISO C11 for the compiler bootstrap subset (<code>bootstrap/hlc_seed.c</code> and <code>bootstrap/hlc_seed_nollvm.c</code>), emitting inline <code>static inline</code> runtime and bit-manipulation helpers when <code>--no-gc</code> or <code>--freestanding</code> is enabled, designated initializers for named struct/union literals, C <code>: width</code> bitfields, non-MSVC <code>@[weak]</code> (<code>__attribute__((weak))</code>), indirect callable expressions, and <code>&lt;stdarg.h&gt;</code> <code>va_list</code> / <code>va_*</code> calls.</li>
+<li><strong><code>--backend c</code>:</strong> Compiles the compiler bootstrap subset through the emitted C11 source and the host C compiler (default when built with <code>NO_LLVM=1</code>). Emits <code>&lt;math.h&gt;</code> calls for float math methods in non-freestanding mode (float intrinsics are omitted under <code>--backend c --freestanding</code>), and rejects unsupported features (<code>Simd[T, N]</code>, inline <code>asm</code>, <code>global_asm</code>, <code>naked</code> functions, cross-ABI <code>callconv</code>, hardware atomics, and runtime <code>Interface</code> dispatch).</li>
+<li><strong><code>--emit-c-header &lt;path.h&gt;</code>:</strong> Emits a C11 header matching native LLVM-compiled H object symbols (<code>typedef enum</code>, <code>typedef struct</code>/<code>union</code> with <code>: width</code> and <code>: 0</code> bitfields, <code>HlOpt_*</code>, scalar <code>#define</code> constants, <code>extern</code> prototypes, and <code>@[export]</code> aliases; <code>priv</code> top-level items, GC <code>class</code>es, and payload enums are omitted).</li>
+</ul>
+<hr>
+<p>Return to <a href="/wiki/">Wiki Home</a></p>
+
+        </article>
+<nav class="hllib-pager" id="wiki-pager" aria-label="Guide navigation">
+<a class="hllib-pager-link" href="/wiki/tooling-and-lsp/"><span>&larr; Previous</span><strong>Tooling &amp; LSP</strong></a>
+<a class="hllib-pager-link is-next" href="/wiki/benchmarks/"><span>Next &rarr;</span><strong>Benchmarks</strong></a>
+</nav>
+      </div>
+    </main>
+
+    <aside class="hllib-toc" id="wiki-toc" aria-label="On this page">
+<div class="hllib-toc-box"><div class="hllib-toc-title">On this page</div>
+<a class="hllib-toc-sec" href="#1-c-snapshot-vs-self-hosted-compiler">1. C Snapshot vs. Self-Hosted Compiler</a>
+<a class="hllib-toc-sec" href="#2-compilation-pipeline--shared-typechecker-architecture">2. Compilation Pipeline &amp; Shared Typechecker Architecture</a>
+<a class="hllib-toc-sec" href="#3-self-hosting--fixed-point-verification">3. Self-Hosting &amp; Fixed-Point Verification</a>
+<a class="hllib-toc-sec" href="#4-runtime-runtimehl_runtimehln-runtimehl_gchln--os-layer">4. Runtime (runtime/hl_runtime.hln, runtime/hl_gc.hln &amp; OS Layer)</a>
+<a class="hllib-toc-sec" href="#5-frontend-pipeline-compiler">5. Frontend Pipeline (compiler/)</a>
+<a class="hllib-toc-item" href="#mainhln-manifesthln-pkghln-oshln--moduleloader">main.hln, manifest.hln, pkg.hln, os.hln &amp; ModuleLoader</a>
+<a class="hllib-toc-item" href="#lexerhln--tokenhln">lexer.hln &amp; token.hln</a>
+<a class="hllib-toc-item" href="#parserhln-asthln--diaghln">parser.hln, ast.hln &amp; diag.hln</a>
+<a class="hllib-toc-sec" href="#6-single-zero-llvm-typechecker-compilertypecheckhln">6. Single Zero-LLVM Typechecker (compiler/typecheck.hln)</a>
+<a class="hllib-toc-sec" href="#7-llvm-backend-compilercodegenhln">7. LLVM backend (compiler/codegen.hln)</a>
+<a class="hllib-toc-item" href="#multi-pass-ir-emission">Multi-Pass IR Emission</a>
+<a class="hllib-toc-item" href="#dual-builder-stack-slot-allocation">Dual-Builder Stack Slot Allocation</a>
+<a class="hllib-toc-item" href="#lowering-mechanics">Lowering Mechanics</a>
+<a class="hllib-toc-item" href="#llvm-optimization-passes-llvmrunpasses--object-emission">LLVM Optimization Passes (LLVMRunPasses) &amp; Object Emission</a>
+<a class="hllib-toc-sec" href="#8-c-backend--header-emitter-compilerc_emithln">8. C Backend &amp; Header Emitter (compiler/c_emit.hln)</a>
+</div>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-copy"><img class="footer-logo" src="/logo.png" alt="" width="20" height="20" aria-hidden="true"><span>H compiler &amp; stdlib: Apache-2.0 &middot; Website: &copy; 2026 buntatoes, All rights reserved &middot; H logo is a trademark of buntatoes.</span></p>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/wiki/">Wiki</a>
+        <a href="/hllib/">hllib</a>
+        <a href="/blog/">Blog</a>
+        <a href="https://github.com/buntatoes/h-lang">GitHub</a>
+        <a href="https://github.com/buntatoes/h-lang/releases">Releases</a>
+        <a href="https://github.com/buntatoes/h-lang/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/buntatoes/h-lang/blob/main/SPEC.md">SPEC.md</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+  <script src="/wiki/wiki-index.js"></script>
+  <script src="/wiki/wiki.js"></script>
+</body>
+</html>

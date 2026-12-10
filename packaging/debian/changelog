@@ -1,8 +1,36 @@
+h-lang (0.4.0-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.4.0: pre-freeze language release with compile-time constants, priv
+    visibility, runtime Interface dispatch, @[nogc] stack closures, ? error
+    conversions, C/C++ bitfields, Simd[T, N], @[weak] linkage, bitwise/unary
+    operator overloading, contextual type aliases, lexical with_arena
+    lifetime tracking, 42 stdlib modules, hlpkg hllibs/hlinfer shorthands,
+    and updated docs.
+
+ -- @MAINTAINER@  Thu, 10 Dec 2026 17:55:00 -0600
+
+h-lang (0.4.0~RC2-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.4.0~RC2: constant expressions, priv visibility, runtime Interface
+    dispatch, @[nogc] stack closures, ? error conversion, C/C++ bitfields,
+    built-in Simd[T, N], @[weak] linkage, bitwise/unary operator overloading,
+    contextual type aliases, lexical with_arena region checks, and updated docs.
+
+ -- @MAINTAINER@  Thu, 10 Dec 2026 11:24:00 -0600
+
+h-lang (0.4.0~RC1-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.4.0~RC1: lexical with_arena lifetime tracking, BIBOP/TLAB GC and
+    stdlib/compiler updates with bug fixes.
+
+ -- @MAINTAINER@  Thu, 10 Dec 2026 02:45:00 -0600
+
 h-lang (0.3.4-1~ppa1~noble1) noble; urgency=medium
 
-  * Release H 0.3.4: hlpkg lifecycle commands and manifest extensions, UNIX man pages, and compiler/runtime/stdlib/tooling fixes.
+  * Release H 0.3.4 with hlpkg commands, UNIX man pages, and compiler,
+    runtime, stdlib, and tooling fixes.
 
- -- @MAINTAINER@  Wed, 09 Dec 2026 16:15:00 -0600
+ -- @MAINTAINER@  Wed, 09 Dec 2026 16:50:00 -0600
 
 h-lang (0.3.3-1~ppa1~noble1) noble; urgency=medium
 

@@ -3,19 +3,21 @@
 hl-zbench \- compression and tensor benchmark library and CLI for H
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hl\-zbench@v0.2.0\fR \fB\-\-name\fR \fIhl_zbench\fR
+\fIhl_zbench\fR | \fIhllibs\fR
 .PP
-.B import "hl_zbench"
+\fBimport "hl_zbench"\fR
+.br
+\fBimport "hllibs/hl_zbench"\fR
 .br
 .B hl-zbench
-[\fB\-\-zip\fR|\fB\-\-tensor\fR] [\fB\-\-vs\fR] [\fB\-\-scaling\fR] [\fB\-T\fR \fIthreads\fR] [\fIfile\fR]
+[\fB\-\-zip\fR|\fB\-\-tensor\fR] [\fB\-\-vs\fR] [\fB\-\-scaling\fR] [\fB\-T\fR \fIthreads\fR] [\fIfile ...\fR]
 .SH DESCRIPTION
 .B hl-zbench
 is a benchmark library and CLI written in H for
 .BR hl-zip (3)
 and
 .BR hltensor (3)
-(MIT-CMU license). It provides deterministic compression and tensor corpora, round-trip checks, quantization and L3/cold-DRAM matrix sweeps, multi-thread scaling sweeps, \fI.safetensors\fR shard checks, and external comparisons against \fIzstd\fR, \fIlz4\fR, \fIgzip\fR, \fIbzip2\fR, and \fIxz\fR.
+(Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It provides deterministic compression and tensor corpora, round-trip checks, quantization and L3/cold-DRAM matrix sweeps, multi-thread scaling sweeps, \fI.safetensors\fR shard checks, and external comparisons against \fIzstd\fR, \fIlz4\fR, \fIgzip\fR, \fIbzip2\fR, and \fIxz\fR.
 .SH MODULES
 .TP
 .B hl_zbench
@@ -27,16 +29,20 @@ Host CPU count detection, integer range parsing, and table formatting utilities.
 .B hl_zbench/tensor_bench
 Tensor corpora (\fBBF16\fR dense/sparse, \fBFP16\fR, \fBFP32\fR), \fBHLT1\fR, byte-plane+\fBhlz\fR, and quantized GEMV/GEMM benchmark runners.
 .SH INSTALL
-Pin as a dependency inside an H project:
+Pin as a dependency inside an H project (accepts \fBhl_zbench\fR or \fBhl\-zbench\fR):
 .PP
 .RS
-hlpkg pin buntatoes/hl\-zbench@v0.2.0 \-\-name hl_zbench
+hlpkg pin hl_zbench
+.br
+hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_zbench"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_zbench\fR).
 .PP
 Install the standalone \fBhl-zbench\fR executable:
 .PP
 .RS
-hlpkg install buntatoes/hl\-zbench@v0.2.0 \-\-name hl\-zbench
+hlpkg install hl_zbench \-\-name hl\-zbench
 .RE
 .SH SEE ALSO
 .BR hllibs (3),

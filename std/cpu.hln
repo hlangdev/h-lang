@@ -1,0 +1,625 @@
+# CPU architecture, topology, and SIMD capability probing for H.
+# Pure-H inline assembly probes on x86/x86_64 (with XCR0 OS-state gating) and
+# safe OS capability queries (getauxval / sysctlbyname / IsProcessorFeaturePresent)
+# on ARM/AArch64 targets.
+
+extern "C" def c_cpu_count() -> U32 = "hl_cpu_count"
+extern "C" def c_cpu_arm_caps() -> U64 = "hl_cpu_arm_caps"
+
+struct CpuidRegs
+  eax: U32
+  ebx: U32
+  ecx: U32
+  edx: U32
+end
+
+struct SplitU64
+  lo: U32
+  hi: U32
+end
+
+@[repr(U8)]
+enum CpuVendor
+  unknown = 0
+  intel = 1
+  amd = 2
+  hygon = 3
+  via = 4
+  zhaoxin = 5
+  arm = 6
+  apple = 7
+  qualcomm = 8
+  hypervisor = 9
+end
+
+struct CpuInfo
+  vendor: CpuVendor
+  vendor_ebx: U32
+  vendor_edx: U32
+  vendor_ecx: U32
+  logical_cores: U32
+  family: U32
+  model: U32
+  stepping: U32
+  max_cpuid_leaf: U32
+  max_ext_leaf: U32
+  xcr0: U64
+  simd_bytes: U32
+
+  # x86 / x86_64 features (OS-gated via OSXSAVE + XCR0 where required)
+  sse: Bool
+  sse2: Bool
+  sse3: Bool
+  ssse3: Bool
+  sse4_1: Bool
+  sse4_2: Bool
+  popcnt: Bool
+  lzcnt: Bool
+  bmi1: Bool
+  bmi2: Bool
+  aes: Bool
+  pclmul: Bool
+  sha: Bool
+  rdrand: Bool
+  rdseed: Bool
+  osxsave: Bool
+  avx: Bool
+  fma: Bool
+  f16c: Bool
+  avx2: Bool
+  avx_vnni: Bool
+  avx512f: Bool
+  avx512dq: Bool
+  avx512cd: Bool
+  avx512bw: Bool
+  avx512vl: Bool
+  avx512vnni: Bool
+  avx512_bf16: Bool
+  hybrid: Bool
+  hypervisor: Bool
+
+  # ARM / AArch64 features
+  neon: Bool
+  arm_aes: Bool
+  arm_pmull: Bool
+  arm_sha1: Bool
+  arm_sha2: Bool
+  arm_sha3: Bool
+  arm_sha512: Bool
+  crc32: Bool
+  lse: Bool
+  fp16: Bool
+  dotprod: Bool
+  rdm: Bool
+  sve: Bool
+  sve2: Bool
+  i8mm: Bool
+  bf16: Bool
+end
+
+const arm_cap_neon: U64 = 1
+const arm_cap_aes: U64 = 2
+const arm_cap_pmull: U64 = 4
+const arm_cap_sha1: U64 = 8
+const arm_cap_sha2: U64 = 16
+const arm_cap_crc32: U64 = 32
+const arm_cap_lse: U64 = 64
+const arm_cap_fp16: U64 = 128
+const arm_cap_dotprod: U64 = 256
+const arm_cap_sha512: U64 = 512
+const arm_cap_sha3: U64 = 1024
+const arm_cap_rdm: U64 = 2048
+const arm_cap_sve: U64 = 4096
+const arm_cap_sve2: U64 = 8192
+const arm_cap_i8mm: U64 = 16384
+const arm_cap_bf16: U64 = 32768
+
+@[nogc]
+def bit_u32(val: U32, bit: U32) -> Bool
+  (val & (1.to_u32 << bit)) != 0
+end
+
+@[nogc]
+def pack_vendor_le(a: U8, b: U8, c: U8, d: U8) -> U32
+  a.to_u32 | (b.to_u32 << 8) | (c.to_u32 << 16) | (d.to_u32 << 24)
+end
+
+@[nogc]
+def classify_x86_vendor(ebx: U32, edx: U32, ecx: U32) -> CpuVendor
+  # "GenuineIntel"
+  if ebx == pack_vendor_le(0x47, 0x65, 0x6E, 0x75) and edx == pack_vendor_le(0x69, 0x6E, 0x65, 0x49) and ecx == pack_vendor_le(0x6E, 0x74, 0x65, 0x6C)
+    return CpuVendor.intel
+  end
+  # "AuthenticAMD"
+  if ebx == pack_vendor_le(0x41, 0x75, 0x74, 0x68) and edx == pack_vendor_le(0x65, 0x6E, 0x74, 0x69) and ecx == pack_vendor_le(0x63, 0x41, 0x4D, 0x44)
+    return CpuVendor.amd
+  end
+  # "HygonGenuine"
+  if ebx == pack_vendor_le(0x48, 0x79, 0x67, 0x6F) and edx == pack_vendor_le(0x6E, 0x47, 0x65, 0x6E) and ecx == pack_vendor_le(0x75, 0x69, 0x6E, 0x65)
+    return CpuVendor.hygon
+  end
+  # "CentaurHauls"
+  if ebx == pack_vendor_le(0x43, 0x65, 0x6E, 0x74) and edx == pack_vendor_le(0x61, 0x75, 0x72, 0x48) and ecx == pack_vendor_le(0x61, 0x75, 0x6C, 0x73)
+    return CpuVendor.via
+  end
+  # "  Shanghai  "
+  if ebx == pack_vendor_le(0x20, 0x20, 0x53, 0x68) and edx == pack_vendor_le(0x61, 0x6E, 0x67, 0x68) and ecx == pack_vendor_le(0x61, 0x69, 0x20, 0x20)
+    return CpuVendor.zhaoxin
+  end
+  CpuVendor.unknown
+end
+
+@[nogc]
+def arch() -> String
+  Target.arch
+end
+
+@[nogc]
+def os() -> String
+  Target.os
+end
+
+@[nogc]
+def ptr_bits() -> Usize
+  Target.ptr_bits.to_usize
+end
+
+@[nogc]
+def logical_count() -> U32
+  c = c_cpu_count()
+  if c == 0
+    return 1
+  end
+  c
+end
+
+@[cfg(arch = "x86_64")]
+@[nogc]
+def has_cpuid() -> Bool
+  true
+end
+
+@[cfg(arch = "x86")]
+@[nogc]
+def has_cpuid() -> Bool
+  changed = asm[U32](
+    "pushfl\npopl %eax\nmovl %eax, %ecx\nxorl $$0x200000, %eax\npushl %eax\npopfl\npushfl\npopl %eax\nxorl %ecx, %eax\nandl $$0x200000, %eax",
+    "={eax},~{ecx},~{dirflag},~{fpsr},~{flags}"
+  )
+  changed != 0
+end
+
+@[cfg(all(not(arch = "x86_64"), not(arch = "x86")))]
+@[nogc]
+def has_cpuid() -> Bool
+  false
+end
+
+@[cfg(arch = "x86_64")]
+@[nogc]
+def cpuid(leaf: U32, subleaf: U32) -> CpuidRegs
+  asm[CpuidRegs](
+    "cpuid",
+    "={eax},={ebx},={ecx},={edx},{eax},{ecx},~{dirflag},~{fpsr},~{flags}",
+    leaf,
+    subleaf
+  )
+end
+
+@[cfg(arch = "x86")]
+@[nogc]
+def cpuid(leaf: U32, subleaf: U32) -> CpuidRegs
+  # Preserve %ebx via %edi so 32-bit PIC GOT base stays untouched.
+  asm[CpuidRegs](
+    "xchgl %ebx, %edi\ncpuid\nxchgl %ebx, %edi",
+    "={eax},={edi},={ecx},={edx},{eax},{ecx},~{dirflag},~{fpsr},~{flags}",
+    leaf,
+    subleaf
+  )
+end
+
+@[cfg(all(not(arch = "x86_64"), not(arch = "x86")))]
+@[nogc]
+def cpuid(leaf: U32, subleaf: U32) -> CpuidRegs
+  _ = leaf
+  _ = subleaf
+  CpuidRegs.zero()
+end
+
+@[cfg(arch = "x86_64")]
+@[nogc]
+def xgetbv(index: U32) -> U64
+  asm[U64](
+    "xgetbv\nshlq $$32, %rdx\norq %rdx, %rax",
+    "={rax},{ecx},~{rdx},~{dirflag},~{fpsr},~{flags}",
+    index
+  )
+end
+
+@[cfg(arch = "x86")]
+@[nogc]
+def xgetbv(index: U32) -> U64
+  p = asm[SplitU64](
+    "xgetbv",
+    "={eax},={edx},{ecx},~{dirflag},~{fpsr},~{flags}",
+    index
+  )
+  (p.hi.to_u64 << 32) | p.lo.to_u64
+end
+
+@[cfg(all(not(arch = "x86_64"), not(arch = "x86")))]
+@[nogc]
+def xgetbv(index: U32) -> U64
+  _ = index
+  0
+end
+
+@[cfg(arch = "x86_64")]
+@[nogc]
+def rdtsc() -> U64
+  asm[U64](
+    "rdtsc\nshlq $$32, %rdx\norq %rdx, %rax",
+    "={rax},~{rdx},~{dirflag},~{fpsr},~{flags}"
+  )
+end
+
+@[cfg(arch = "x86")]
+@[nogc]
+def rdtsc() -> U64
+  p = asm[SplitU64](
+    "rdtsc",
+    "={eax},={edx},~{dirflag},~{fpsr},~{flags}"
+  )
+  (p.hi.to_u64 << 32) | p.lo.to_u64
+end
+
+@[cfg(arch = "aarch64")]
+@[nogc]
+def rdtsc() -> U64
+  asm[U64]("mrs $0, cntvct_el0", "=r")
+end
+
+@[cfg(all(not(arch = "x86_64"), not(arch = "x86"), not(arch = "aarch64")))]
+@[nogc]
+def rdtsc() -> U64
+  0
+end
+
+@[cfg(any(arch = "x86_64", arch = "x86"))]
+@[nogc]
+def pause() -> Void
+  asm_pure("pause", "~{dirflag},~{fpsr},~{flags}")
+end
+
+@[cfg(any(arch = "aarch64", arch = "arm"))]
+@[nogc]
+def pause() -> Void
+  asm_pure("yield", "")
+end
+
+@[cfg(all(not(arch = "x86_64"), not(arch = "x86"), not(arch = "aarch64"), not(arch = "arm")))]
+@[nogc]
+def pause() -> Void
+end
+
+@[nogc]
+def clamp_cores(cores: U32) -> U32
+  if cores == 0
+    return 1
+  end
+  cores
+end
+
+@[nogc]
+def from_x86_leaves(
+  l0: CpuidRegs,
+  l1: CpuidRegs,
+  l7: CpuidRegs,
+  l7_1: CpuidRegs,
+  l81: CpuidRegs,
+  xcr0_val: U64,
+  cores: U32
+) -> CpuInfo
+  out = CpuInfo.zero()
+  out.logical_cores = clamp_cores(cores)
+  out.max_cpuid_leaf = l0.eax
+  out.vendor_ebx = l0.ebx
+  out.vendor_edx = l0.edx
+  out.vendor_ecx = l0.ecx
+  out.vendor = classify_x86_vendor(l0.ebx, l0.edx, l0.ecx)
+
+  if l0.eax >= 1
+    out.stepping = l1.eax & 0xF
+    base_model = (l1.eax >> 4) & 0xF
+    base_family = (l1.eax >> 8) & 0xF
+    ext_model = (l1.eax >> 16) & 0xF
+    ext_family = (l1.eax >> 20) & 0xFF
+    if base_family == 15
+      out.family = base_family + ext_family
+    else
+      out.family = base_family
+    end
+    if base_family == 6 or base_family == 15
+      out.model = (ext_model << 4) | base_model
+    else
+      out.model = base_model
+    end
+
+    out.sse = bit_u32(l1.edx, 25)
+    out.sse2 = bit_u32(l1.edx, 26)
+    out.sse3 = bit_u32(l1.ecx, 0)
+    out.pclmul = bit_u32(l1.ecx, 1)
+    out.ssse3 = bit_u32(l1.ecx, 9)
+    out.sse4_1 = bit_u32(l1.ecx, 19)
+    out.sse4_2 = bit_u32(l1.ecx, 20)
+    out.popcnt = bit_u32(l1.ecx, 23)
+    out.aes = bit_u32(l1.ecx, 25)
+    out.osxsave = bit_u32(l1.ecx, 27)
+    out.rdrand = bit_u32(l1.ecx, 30)
+    out.hypervisor = bit_u32(l1.ecx, 31)
+  end
+
+  if out.osxsave
+    out.xcr0 = xcr0_val
+  end
+
+  avx_os_ok = out.osxsave and ((out.xcr0 & 0x6) == 0x6)
+  avx512_os_ok = out.osxsave and ((out.xcr0 & 0xE6) == 0xE6)
+
+  if l0.eax >= 1 and avx_os_ok
+    out.avx = bit_u32(l1.ecx, 28)
+    out.fma = out.avx and bit_u32(l1.ecx, 12)
+    out.f16c = out.avx and bit_u32(l1.ecx, 29)
+  end
+
+  if l0.eax >= 7
+    out.bmi1 = bit_u32(l7.ebx, 3)
+    out.bmi2 = bit_u32(l7.ebx, 8)
+    out.rdseed = bit_u32(l7.ebx, 18)
+    out.sha = bit_u32(l7.ebx, 29)
+    out.hybrid = bit_u32(l7.edx, 15)
+
+    if avx_os_ok
+      out.avx2 = out.avx and bit_u32(l7.ebx, 5)
+      if l7.eax >= 1
+        out.avx_vnni = out.avx2 and bit_u32(l7_1.eax, 4)
+      end
+    end
+
+    if avx512_os_ok
+      out.avx512f = out.avx2 and bit_u32(l7.ebx, 16)
+      if out.avx512f
+        out.avx512dq = bit_u32(l7.ebx, 17)
+        out.avx512cd = bit_u32(l7.ebx, 28)
+        out.avx512bw = bit_u32(l7.ebx, 30)
+        out.avx512vl = bit_u32(l7.ebx, 31)
+        out.avx512vnni = bit_u32(l7.ecx, 11)
+        if l7.eax >= 1
+          out.avx512_bf16 = bit_u32(l7_1.eax, 5)
+        end
+      end
+    end
+  end
+
+  out.lzcnt = bit_u32(l81.ecx, 5)
+
+  if out.avx512f
+    out.simd_bytes = 64
+  elsif out.avx2 or out.avx
+    out.simd_bytes = 32
+  elsif out.sse2 or out.sse
+    out.simd_bytes = 16
+  end
+
+  out
+end
+
+@[nogc]
+def from_arm_caps(caps: U64, cores: U32) -> CpuInfo
+  out = CpuInfo.zero()
+  out.vendor = CpuVendor.arm
+  out.logical_cores = clamp_cores(cores)
+  out.neon = (caps & arm_cap_neon) != 0
+  out.arm_aes = (caps & arm_cap_aes) != 0
+  out.arm_pmull = (caps & arm_cap_pmull) != 0
+  out.arm_sha1 = (caps & arm_cap_sha1) != 0
+  out.arm_sha2 = (caps & arm_cap_sha2) != 0
+  out.crc32 = (caps & arm_cap_crc32) != 0
+  out.lse = (caps & arm_cap_lse) != 0
+  out.fp16 = (caps & arm_cap_fp16) != 0
+  out.dotprod = (caps & arm_cap_dotprod) != 0
+  out.arm_sha512 = (caps & arm_cap_sha512) != 0
+  out.arm_sha3 = (caps & arm_cap_sha3) != 0
+  out.rdm = (caps & arm_cap_rdm) != 0
+  out.sve = (caps & arm_cap_sve) != 0
+  out.sve2 = (caps & arm_cap_sve2) != 0
+  out.i8mm = (caps & arm_cap_i8mm) != 0
+  out.bf16 = (caps & arm_cap_bf16) != 0
+  if out.neon
+    out.simd_bytes = 16
+  end
+  out
+end
+
+@[nogc]
+def probe_x86_isa(cores: U32) -> CpuInfo
+  if not has_cpuid()
+    out = CpuInfo.zero()
+    out.logical_cores = cores
+    return out
+  end
+  l0 = cpuid(0, 0)
+  l1 = CpuidRegs.zero()
+  if l0.eax >= 1
+    l1 = cpuid(1, 0)
+  end
+  l7 = CpuidRegs.zero()
+  if l0.eax >= 7
+    l7 = cpuid(7, 0)
+  end
+  l7_1 = CpuidRegs.zero()
+  if l0.eax >= 7 and l7.eax >= 1
+    l7_1 = cpuid(7, 1)
+  end
+  l80 = cpuid(0x80000000, 0)
+  ext_min: U32 = 0x80000001
+  l81 = CpuidRegs.zero()
+  if l80.eax >= ext_min
+    l81 = cpuid(ext_min, 0)
+  end
+  xcr0_val: U64 = 0
+  if l0.eax >= 1 and bit_u32(l1.ecx, 27)
+    xcr0_val = xgetbv(0)
+  end
+  info = from_x86_leaves(l0, l1, l7, l7_1, l81, xcr0_val, cores)
+  info.max_ext_leaf = l80.eax
+  info
+end
+
+@[cfg(any(arch = "x86_64", arch = "x86"))]
+@[nogc]
+def probe() -> CpuInfo
+  probe_x86_isa(logical_count())
+end
+
+@[cfg(any(arch = "aarch64", arch = "arm"))]
+@[nogc]
+def probe() -> CpuInfo
+  info = from_arm_caps(c_cpu_arm_caps(), logical_count())
+  if Target.os == "macos"
+    info.vendor = CpuVendor.apple
+  end
+  info
+end
+
+@[cfg(all(not(arch = "x86_64"), not(arch = "x86"), not(arch = "aarch64"), not(arch = "arm")))]
+@[nogc]
+def probe() -> CpuInfo
+  out = CpuInfo.zero()
+  out.logical_cores = logical_count()
+  out
+end
+
+@[nogc]
+def vendor_name(info: CpuInfo) -> String
+  match info.vendor
+    when CpuVendor.intel
+      "Intel"
+    when CpuVendor.amd
+      "AMD"
+    when CpuVendor.hygon
+      "Hygon"
+    when CpuVendor.via
+      "VIA"
+    when CpuVendor.zhaoxin
+      "Zhaoxin"
+    when CpuVendor.arm
+      "ARM"
+    when CpuVendor.apple
+      "Apple"
+    when CpuVendor.qualcomm
+      "Qualcomm"
+    when CpuVendor.hypervisor
+      "Hypervisor"
+    else
+      "Unknown"
+  end
+end
+
+@[nogc]
+def write_le32(dst: Ptr[U8], off: Usize, val: U32) -> Void
+  dst[off] = (val & 0xFF).to_u8
+  dst[off + 1] = ((val >> 8) & 0xFF).to_u8
+  dst[off + 2] = ((val >> 16) & 0xFF).to_u8
+  dst[off + 3] = ((val >> 24) & 0xFF).to_u8
+end
+
+@[nogc]
+def vendor_cstr(info: CpuInfo, buf: Ptr[U8], cap: Usize) -> Usize
+  if cap == 0
+    return 0
+  end
+  if info.vendor_ebx == 0 and info.vendor_edx == 0 and info.vendor_ecx == 0
+    buf[0] = 0
+    return 0
+  end
+  if cap < 13
+    buf[0] = 0
+    return 0
+  end
+  write_le32(buf, 0, info.vendor_ebx)
+  write_le32(buf, 4, info.vendor_edx)
+  write_le32(buf, 8, info.vendor_ecx)
+  buf[12] = 0
+  12
+end
+
+def vendor_id(info: CpuInfo) -> String
+  if info.vendor_ebx == 0 and info.vendor_edx == 0 and info.vendor_ecx == 0
+    return ""
+  end
+  buf: StaticArray[U8, 13] = StaticArray[U8, 13].zero()
+  p: Ptr[U8] = &buf[0]
+  write_le32(p, 0, info.vendor_ebx)
+  write_le32(p, 4, info.vendor_edx)
+  write_le32(p, 8, info.vendor_ecx)
+  buf[12] = 0
+  String.from_bytes(p, 12)
+end
+
+@[nogc]
+def has_sse2() -> Bool
+  probe().sse2
+end
+
+@[nogc]
+def has_sse4_2() -> Bool
+  probe().sse4_2
+end
+
+@[nogc]
+def has_avx() -> Bool
+  probe().avx
+end
+
+@[nogc]
+def has_avx2() -> Bool
+  probe().avx2
+end
+
+@[nogc]
+def has_avx512f() -> Bool
+  probe().avx512f
+end
+
+@[nogc]
+def has_fma() -> Bool
+  probe().fma
+end
+
+@[nogc]
+def has_aes() -> Bool
+  p = probe()
+  p.aes or p.arm_aes
+end
+
+@[nogc]
+def has_crc32() -> Bool
+  p = probe()
+  p.sse4_2 or p.crc32
+end
+
+@[nogc]
+def has_neon() -> Bool
+  probe().neon
+end
+
+@[nogc]
+def has_sve() -> Bool
+  probe().sve
+end
+
+@[nogc]
+def simd_width() -> U32
+  probe().simd_bytes
+end

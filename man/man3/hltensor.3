@@ -3,15 +3,17 @@
 hltensor \- tensor compression, quantization, matrix kernels, and safetensors I/O in H
 .SH SYNOPSIS
 .B hlpkg pin
-\fIbuntatoes/hltensor@v0.2.0\fR
+\fIhltensor\fR | \fIhllibs\fR
 .PP
-.B import "hltensor" as hlt
+\fBimport "hltensor" as hlt\fR
+.br
+\fBimport "hllibs/hltensor" as hlt\fR
 .br
 .B hltensor
 [\fIinspect|pack\-st|unpack\-st|eval\-st|bench\-model|generate|chat|bench\fR] ...
 .SH DESCRIPTION
 .B hltensor
-is an H library and CLI for lossless \fBBF16\fR/\fBFP16\fR/\fBFP32\fR byte-plane splitting and \fBHLT1\fR compression, block/super-block quantization (\fBQ8_0\fR, \fBQ4_0\fR, \fBQ8_K\fR, \fBQ4_K\fR, and repacked layouts), parallel GEMV/GEMM kernels via \fBQuantPool\fR (with runtime x86_64 AVX2/AVX-512 VNNI and ARM64 NEON dispatch), streaming \fI.safetensors\fR shard I/O, BPE tokenization, and Transformer decoding (MIT license).
+is an H library and CLI for lossless \fBBF16\fR/\fBFP16\fR/\fBFP32\fR byte-plane splitting and \fBHLT1\fR compression, block/super-block quantization (\fBQ8_0\fR, \fBQ4_0\fR, \fBQ8_K\fR, \fBQ4_K\fR, and repacked layouts), parallel GEMV/GEMM kernels via \fBQuantPool\fR (with runtime x86_64 AVX2/AVX-512 VNNI and ARM64 NEON dispatch), streaming \fI.safetensors\fR and \fBHLTS\fR shard I/O, BPE tokenization, and Transformer decoding (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR).
 .SH MODULES
 .TP
 .B hltensor
@@ -20,8 +22,8 @@ Unified public API (\fIsrc/lib.hln\fR).
 .B hltensor/plane\fR, \fBhltensor/tans
 \fBBF16\fR/\fBFP16\fR/\fBFP32\fR scalar/buffer conversions, byte-plane transforms, \fBPlanePool\fR, and 4-way tANS \fBHLT1\fR coding.
 .TP
-.B hltensor/quant
-\fBQ8_0\fR, \fBQ4_0\fR, \fBQ8_K\fR, \fBQ4_K\fR, repacked formats, \fBQuantPool\fR, and accuracy metrics (\fBMetricsAccum\fR).
+.B hltensor/quant\fR, \fBhltensor/simd_x86\fR, \fBhltensor/simd_arm64
+\fBQ8_0\fR, \fBQ4_0\fR, \fBQ8_K\fR, \fBQ4_K\fR, repacked formats, \fBQuantPool\fR, accuracy metrics (\fBMetricsAccum\fR), and architecture-specific SIMD kernels.
 .TP
 .B hltensor/safetensors\fR, \fBhltensor/weights\fR, \fBhltensor/tokenizer\fR, \fBhltensor/model\fR, \fBhltensor/sample
 Streaming \fI.safetensors\fR inspection/packing, HuggingFace checkpoint loading, BPE tokenizer, Transformer KV-cache decode, and token sampling.
@@ -29,13 +31,17 @@ Streaming \fI.safetensors\fR inspection/packing, HuggingFace checkpoint loading,
 Add to an H project via \fBhlpkg\fR or \fIh.toml\fR:
 .PP
 .RS
-hlpkg pin buntatoes/hltensor@v0.2.0
+hlpkg pin hltensor
+.br
+hlpkg sync \-\-locked
 .RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hltensor"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hltensor\fR).
 .PP
 To install the standalone \fBhltensor\fR CLI binary:
 .PP
 .RS
-hlpkg install buntatoes/hltensor@v0.2.0 \-\-name hltensor
+hlpkg install hltensor \-\-name hltensor
 .RE
 .SH SEE ALSO
 .BR hllibs (3),

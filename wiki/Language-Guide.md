@@ -62,6 +62,7 @@ is_valid = score > high_score \
 | Boolean & Void | `Bool`, `Void` | `true`, `false` |
 | Text | `String` | Immutable 16-byte `{ ptr, len }` NUL-terminated view |
 | Collections | `Array[T]`, `Slice[T]`, `StaticArray[T, N]` | `Array[T]` is GC-backed; `Slice[T]` is `{ ptr, len }`; `StaticArray[T, N]` is inline unboxed |
+| SIMD vectors | `Simd[T, N]` | Built-in `<N x T>` vector (`Bool`, integers, `F32`, `F64`; power-of-two `1 <= N <= 64`; LLVM backend, `@[nogc]`/`--freestanding` safe) |
 | Pointers & Allocators | `Ptr[T]`, `Arena` | Non-nullable by default (`Ptr[T]?` for nullable pointers) |
 | Function types | `Fn(A, B) -> R`, `@[nogc] Fn(A, B) -> R`, `@[nogc] Fn(A, ...) -> R` | Fat closure `{ fn_ptr, env_ptr }` vs raw C function pointer (optionally variadic with at least one fixed parameter) |
 | Variadic cursor | `VaList` | Opaque C-ABI variadic argument list initialized via `VaList.zero()` |
@@ -80,6 +81,36 @@ Integer and floating-point primitives expose `@[nogc]` built-in methods (parenth
 - **Integers (`I8..I64`, `U8..U64`, `Isize`, `Usize`):** `.clz()`, `.ctz()`, `.popcount()`, `.bswap()`, `.bit_reverse()`, `.rotl(n)`, `.rotr(n)` (where `n` is an integer shift amount). `0.clz()` and `0.ctz()` return the receiver's bit width, and `.bswap()` on `I8`/`U8` returns the input unchanged.
 - **Floats (`F32`, `F64`):** `.sqrt()`, `.fabs()`, `.abs()`, `.floor()`, `.ceil()`, `.trunc()`, `.round()`, `.copysign(s)`, `.min(b)`, `.max(b)`.
 - **Freestanding lowering:** In LLVM builds, `.floor()`, `.ceil()`, `.trunc()`, and `.round()` emit LLVM hardware intrinsics on `aarch64` and SSE4.1+ `x86_64` CPUs (`--cpu` matching `v2`/`v3`/`v4`/`sse4`/`avx`/modern microarchitectures), and lower inline via IEEE-754 bit manipulation with zero `libm` calls on baseline `x86_64`, `i686`, and `arm`. `.min()` and `.max()` lower inline via `fcmp` and `select` on 32-bit `x86`. Under `--backend c`, integer bit methods emit `static inline` helpers and non-freestanding float methods emit `<math.h>` calls (float intrinsics are not emitted under `--backend c --freestanding`).
+
+### Built-in `Simd[T, N]` Vectors
+
+`Simd[T, N]` is a first-class fixed-width vector value type lowered to LLVM `<N x T>` (`Bool`, `I8..I64`, `Isize`, `U8..U64`, `Usize`, `F32`, `F64`, with a compile-time power-of-two lane count `1 <= N <= 64`). It is allocation-free (`@[nogc]` and `--freestanding` safe) on the LLVM backend and rejected with a clear diagnostic by `--backend c`:
+
+```ruby
+@[nogc]
+def dot4(a_ptr: Ptr[F32], b_ptr: Ptr[F32]) -> F32
+  a = Simd[F32, 4].load(a_ptr)
+  b = Simd[F32, 4].load(b_ptr)
+  (a * b).reduce_add()
+end
+```
+
+- **Constructors & loads/stores:** `.zero()`, `.splat(x)`, `.new(v0, ...)`, `.load(ptr)`, `.load_aligned(ptr)` (numeric/scalar elements; `Simd[Bool, N]` does not load/store directly), `.store(ptr)`, `.store_aligned(ptr)`, and `.to_array() -> StaticArray[T, N]`.
+- **Elementwise ops & lane access:** Indexing (`v[i]`, `v[i] = x`), `.len`, unary `-`/`~`/`!`, binary `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`, `>>`, and comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) returning `Simd[Bool, N]`.
+- **Reductions, math & shuffles:** `.reduce_add()`, `.reduce_mul()`, `.reduce_min()`, `.reduce_max()`, `.reduce_and()`, `.reduce_or()`, `.reduce_xor()`, `.any()`, `.all()`, `.bitmask()`, `.min(other)`, `.max(other)`, `.abs()`, `.sqrt()`, `.fma(b, c)`, `.select(t, f)` on `Simd[Bool, N]`, 1- or 2-vector `.shuffle(idx...)` with compile-time constant lane indices, `.cast[U]()`, and equal-bit-width `bitcast`.
+
+### Type Aliases (`type Name = Target`)
+
+Top-level `type` aliases give a PascalCase name (with optional generic type parameters and interface bounds) to an existing type, supporting `priv`, `@[cfg(...)]`, constructors (`.new`, `.zero()`, `{ ... }`), `enum` pattern matching, and `interface` targets:
+
+```ruby
+type Word = U64
+type IntResult = Result[I64, String]
+type Pair[T] = GenPair[Word, T]
+priv type SecretKey = Ptr[U8]
+```
+
+Aliases resolve transparently during typechecking, reject cycles (such as `type A = B; type B = A`) and built-in shadowing at compile time, and use contextual parsing so lowercase identifiers named `type` remain valid.
 
 ---
 
@@ -114,9 +145,9 @@ const max_items = 64
 | :--- | :--- |
 | Arithmetic | `+`, `-`, `*`, `/`, `%`, unary `-` |
 | Compound assignment | `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `\|=`, `^=`, `<<=`, `>>=` |
-| Bitwise | `&`, `|`, `^`, `~`, `<<`, `>>` |
+| Bitwise | `&`, `\|`, `^`, `~`, `<<`, `>>` |
 | Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
-| Logical (short-circuiting, strict `Bool`) | `and` / `&&`, `or` / `||`, `!` / `not` |
+| Logical (short-circuiting, strict `Bool`) | `and` / `&&`, `or` / `\|\|`, `!` / `not` |
 | Ranges (in `for ... in`) | `..` (exclusive upper bound), `..=` (inclusive upper bound) |
 | Nil handling & propagation | `??` (nil-coalescing), `&.` (safe navigation), `?` (postfix try/unwrap) |
 | Pointer dereference & function ref | `.*` (explicit deref), `&fn_name` (function value) |
@@ -333,14 +364,18 @@ end
 
 ### Operator Overloading
 
-Both `struct` and `class` types can overload arithmetic, comparison, and indexing operators as regular methods (and annotate them `@[nogc]` for zero-allocation math):
+Both `struct` and `class` types (and `interface` signatures) can overload arithmetic, bitwise, shift, unary, comparison, and indexing operators as methods (and annotate them `@[nogc]` for zero-allocation math; compound assignments like `+=` and `&=` dispatch through the matching binary operator):
 
 | Syntax | Overloadable Operators |
 | :--- | :--- |
-| Binary arithmetic | `def +(rhs)`, `def -(rhs)`, `def *(rhs)`, `def /(rhs)`, `def %(rhs)` |
+| Unary | `def -()` (negation, 0 parameters), `def ~()` (bitwise NOT, 0 parameters) |
+| Binary arithmetic | `def +(rhs)`, `def -(rhs)` (1 parameter), `def *(rhs)`, `def /(rhs)`, `def %(rhs)` |
+| Binary bitwise & shift | `def &(rhs)`, `def \|(rhs)`, `def ^(rhs)`, `def <<(shift)`, `def >>(shift)` |
 | Equality | `def ==(rhs) -> Bool` (`!=` is derived automatically by negating `==`, or may be defined explicitly as `def !=(rhs) -> Bool`) |
 | Ordering | `def <(rhs) -> Bool`, `def <=(rhs) -> Bool`, `def >(rhs) -> Bool`, `def >=(rhs) -> Bool` |
 | Indexing | `def [](key) -> V`, `mut def []=(key, val) -> Void` (or `def []=(key, val)` on `class`) |
+
+On value `struct`s, `mut def` is allowed only on `[]=` and rejected on unary/binary operator methods.
 
 Example with an unboxed `@[nogc]` vector and a string-indexed `class`:
 
@@ -499,7 +534,7 @@ def make_adder(offset: I64) -> Fn(I64) -> I64
 end
 ```
 
-Stateless closures whose body performs no GC operations automatically have type `@[nogc] Fn(...) -> R` and require zero heap allocation. Capturing closures allocate their environment with the H collector and are rejected inside `@[nogc]` functions (and `@[nogc] fn(...)` closures reject any variable capture).
+Stateless closures whose body performs no GC operations automatically have type `@[nogc] Fn(...) -> R` and require zero heap allocation. Outside `@[nogc]` functions, capturing closures allocate their environment with the H collector. Inside `@[nogc]` functions and `--no-gc` builds (including `--freestanding`), capturing `fn(...) -> R do ... end` closures stack-allocate their capture environment (`alloca`) when non-escaping (checked by `compiler/region.hln` so they cannot return, enter globals/heap objects, or outlive loops/outer scopes), while passing a closure or `&fn` into a `@[nogc]` `Fn` parameter enforces allocation-free bodies at the call site. `@[nogc] fn(...)` explicitly forbids any variable capture so it keeps the 8-byte C function pointer ABI.
 
 ---
 
@@ -612,6 +647,8 @@ Cyclic imports are detected during module loading and rejected at compile time.
 
 ### Visibility & Symbol Mangling
 
+- Top-level declarations (`def`, `struct`, `union`, `class`, `enum`, `interface`, `type`, `const`, globals, and `extern`) and aggregate fields or methods are public to importers by default.
+- Adding the contextual `priv` modifier (`priv def helper()`, `priv struct State`, `priv secret_key: U64`) restricts access to the declaring module (covering module imports, field/method access, `struct` literals/`.zero()`/`.new()`, `enum` `match` arms, `offsetof`, `field_parent_ptr`, and cross-module interface conformance). Top-level `priv` items are also omitted from `--emit-c-header` C11 headers, while `priv` remains valid as a local variable or parameter identifier.
 - Types (`struct`, `class`, `enum`, `interface`, `union`) and functions from directly imported modules are visible unqualified unless ambiguous.
 - To avoid name collisions across imported modules, types, constructors, enum variants, and `match` patterns can be explicitly qualified by module alias: `mod.TypeName`, `mod.GenType[T]`, `mod.TypeName.zero()`, `mod.TypeName.new(...)`, `mod.TypeName { field: val, ... }`, `mod.GenType[T] { ... }`, `mod.EnumName.variant`, and `when mod.EnumName.variant`. (`@[nogc]` / `@[callconv(...)]` type attributes apply only to `Fn(...) -> R`, not `mod.Type`.)
 - Qualified calls use `alias.fn_name(...)`, qualified globals/constants use `alias.global_name`, and qualified function references use `&alias.fn_name`.
@@ -621,12 +658,13 @@ Cyclic imports are detected during module loading and rejected at compile time.
 
 ## 11. Low-Level Layout, Conditional Compilation, Assembly, & Atomics
 
-### C-ABI `union`, `@[packed]`, `@[align(N)]`, Symbol Attributes & Layout Queries
+### C-ABI `union`, Bitfields, `@[packed]`, `@[align(N)]` & Constant Expressions
 
-- **`union Name ... end`:** Unboxed C-ABI untagged union where every field starts at byte offset `0`, sized to the largest field rounded up to maximum field alignment (`TypeName.zero()` zero-initializes any `struct` or `union`). Sub-byte C bitfields are not implemented.
-- **`@[packed]` & `@[align(N)]`:** `@[packed]` on a `struct` emits packed 1-byte-aligned layout with zero inter-field padding; `@[align(N)]` (power-of-two `N`) sets minimum alignment on structs or globals and pads struct size to a multiple of `N`.
-- **Section, retention, & visibility attributes:** `@[section(".name")]` places functions or globals in an explicit object section, `@[used]` retains declarations via `llvm.compiler.used`, and `@[visibility("default" | "hidden" | "protected")]` overrides symbol visibility per declaration.
-- **Compile-time layout & assertions:** `sizeof[T]() -> Usize`, `alignof[T]() -> Usize`, `offsetof[T, field]() -> Usize` (or `offsetof[T]("field")`), `static_assert(cond, "msg")`, `bitcast[Dst](val)` (compile-time equal-size check), and `field_parent_ptr[Parent](field_ptr, field) -> Ptr[Parent]`.
+- **`union Name ... end`:** Unboxed C-ABI untagged union where every field starts at byte offset `0`, sized to the largest field rounded up to maximum field alignment (`TypeName.zero()` zero-initializes any `struct` or `union`).
+- **C/C++ Bitfields (`: width` & `: 0`):** Value `struct` and `union` declarations support bitfield members (`flags: U32 : 4`, `signed_off: I32 : 7`, `active: Bool : 1`, `@[repr(...)]` enums), unnamed padding (`_: T : w` or `: T : w`), and zero-width alignment resets (`: T : 0` in structs, advancing to the next storage unit of `T`). Packing follows target SysV GCC/Clang or MSVC rules (and honors `@[packed]`). Bitfields are rejected in `class` types, `&s.bf`, `offsetof`, and `field_parent_ptr`.
+- **`@[packed]` & `@[align(N)]`:** `@[packed]` on a `struct` emits packed 1-byte-aligned layout with zero inter-field padding; `@[align(N)]` (compile-time power-of-two `N` between `1` and `65536`) sets minimum alignment on structs or globals and pads struct size to a multiple of `N`.
+- **Section, retention, weak linkage, & visibility attributes:** `@[section(".name")]` places functions or globals in an explicit object section, `@[used]` retains declarations via `llvm.compiler.used`, `@[weak]` emits `WeakAny` linkage on top-level non-`priv`, non-`extern`, non-generic, non-`yield` functions and mutable module globals (non-MSVC `__attribute__((weak))` under `--emit-c`; rejected on `const`) so link-time strong definitions override defaults, and `@[visibility("default" | "hidden" | "protected")]` overrides symbol visibility per declaration.
+- **Compile-time constant expressions & layout queries:** `StaticArray[T, expr]`, `Simd[T, expr]`, bitfield `: expr`, `@[align(expr)]`, `const`, enum discriminants, atomic memory orderings, and `static_assert(cond, "msg")` evaluate compile-time constant expressions spanning `sizeof[T]()`, `alignof[T]()`, `offsetof[T](field)` (or `offsetof[T, field]()`), `bitcast[Dst](val)`, `Target.*`, `.to_*` numeric casts, cross-module `const` bindings, enums, `match`, and arithmetic/bitwise/shift/comparison/logical operators (arbitrary runtime/extern calls remain rejected). `field_parent_ptr[Parent](field_ptr, field) -> Ptr[Parent]` recovers an enclosing struct pointer from a non-bitfield field pointer.
 
 ### Conditional Compilation (`@[cfg(...)]` & `Target.*`)
 

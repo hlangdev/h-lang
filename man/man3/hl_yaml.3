@@ -1,0 +1,33 @@
+.TH HL_YAML 3 "December 2026" "H 0.1.0" "H Library Manual"
+.SH NAME
+hl_yaml \- YAML subset parser, typed value tree, and emitter for H
+.SH SYNOPSIS
+.B hlpkg pin
+\fIhl_yaml\fR | \fIhllibs\fR
+.PP
+\fBimport "hl_yaml" as yaml\fR
+.br
+\fBimport "hllibs/hl_yaml" as yaml\fR
+.SH DESCRIPTION
+.B hl_yaml
+implements a YAML subset parser, typed value model, and emitter in H (Apache-2.0 license, part of \fIbuntatoes/hllibs\fR). It supports block mappings and \fB\-\fR sequences, compact \fB\- key: val\fR lists, single-line and multiline flow collections (\fB[...]\fR and \fB{...}\fR), plain scalars (\fBnull\fR/\fB~\fR, \fBtrue\fR/\fBfalse\fR, decimal/hex/octal \fBI64\fR, \fBF64\fR, \fB.inf\fR, \fB\-.inf\fR, \fB.nan\fR), single- and double-quoted strings, literal (\fB|\fR) and folded (\fB>\fR) block scalars, \fB#\fR comments, and single-document \fB\-\-\-\fR / \fB...\fR markers. Nesting depth is bounded to 256; anchors, aliases, explicit \fB!\fR tags, and multi-document streams are not supported.
+.SH MODULES
+.TP
+.B hl_yaml
+Package module (\fIsrc/lib.hln\fR) exporting \fBYamlValue\fR (\fBynull\fR, \fBybool\fR, \fByint\fR, \fByfloat\fR, \fBystr\fR, \fByseq\fR, \fBymap\fR), \fBYamlEntry\fR, \fBparse\fR, \fBstringify\fR, constructors (\fBy_null\fR, \fBy_bool\fR, \fBy_int\fR, \fBy_float\fR, \fBy_str\fR, \fBy_seq\fR, \fBy_map\fR), and typed accessors (\fBis_null\fR, \fBas_bool\fR, \fBas_i64\fR, \fBas_f64\fR, \fBas_str\fR, \fBas_seq\fR, \fBas_map\fR, \fBmap_get\fR, \fBmap_get_str\fR, \fBmap_get_i64\fR, \fBmap_get_f64\fR, \fBmap_get_bool\fR, \fBmap_get_seq\fR, \fBmap_get_map\fR, \fBseq_len\fR, \fBseq_get\fR).
+.SH INSTALL
+Pin as a dependency inside an H project (accepts \fBhl_yaml\fR or \fBhl\-yaml\fR):
+.PP
+.RS
+hlpkg pin hl_yaml
+.br
+hlpkg sync \-\-locked
+.RE
+.PP
+Or pin the full \fBhllibs\fR monorepo (\fBhlpkg pin hllibs\fR) and import \fB"hllibs/hl_yaml"\fR, or pin a local checkout (\fBhlpkg pin ../hllibs/hl_yaml\fR).
+.SH SEE ALSO
+.BR hllibs (3),
+.BR hlpkg (1),
+.BR h-lang (7)
+.SH BUGS
+For bugs, please email dev@h-lang.dev

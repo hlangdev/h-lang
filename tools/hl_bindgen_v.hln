@@ -435,7 +435,7 @@ def map_v_enum_repr_to_h(repr_v: String) -> String
   elsif r == "isize"
     return "Isize"
   elsif r == "int"
-    return "I64"
+    return "I32"
   end
   "I32"
 end
@@ -1155,6 +1155,37 @@ def emit_v_shim_source(input_path: String, info: VModuleInfo, shim_prefix: Strin
   str.join(out, "")
 end
 
+def h_zero_init_expr(ht: String, info: VModuleInfo) -> String
+  t = str.trim(ht)
+  if str.ends_with(t, "?")
+    return "nil"
+  end
+  if t == "Bool"
+    return "false"
+  end
+  if t == "F32" or t == "F64"
+    return "0.0"
+  end
+  if t == "I8" or t == "I16" or t == "I32" or t == "I64" or t == "Isize" or t == "U8" or t == "U16" or t == "U32" or t == "U64" or t == "Usize"
+    return "0"
+  end
+  if str.starts_with(t, "Ptr[") or str.starts_with(t, "@[nogc] Fn")
+    return "bitcast[#{t}](0.to_usize)"
+  end
+  ei: Usize = 0
+  while ei < info.enums.len
+    en = info.enums[ei]
+    if to_upper_ident(en.name) == t
+      if en.variants.len > 0
+        return "#{t}.#{sanitize_h_ident(en.variants[0].name)}"
+      end
+      return "#{t}.from_raw(0)"
+    end
+    ei += 1
+  end
+  "#{t}.zero()"
+end
+
 def emit_h_bindings(
   input_path: String,
   info: VModuleInfo,
@@ -1329,18 +1360,17 @@ def emit_h_bindings(
           c_call_args.push(call_args[ci])
           ci += 1
         end
-        c_call_args.push("_hl_val")
+        c_call_args.push("&_hl_val")
         opt_ret = ret_h
         if !str.ends_with(opt_ret, "?")
           opt_ret = "#{ret_h}?"
         end
+        z_expr = h_zero_init_expr(ret_h, info)
         out.push("extern \"C\" def c_#{sym}(#{str.join(c_parts, ", ")}) -> Bool = \"#{sym}\"\n")
         out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> #{opt_ret}\n")
-        out.push("  with_arena(sizeof[#{ret_h}]() + 64) do |_hl_arena|\n")
-        out.push("    _hl_val = _hl_arena.alloc[#{ret_h}]()\n")
-        out.push("    if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
-        out.push("      return _hl_val.*\n")
-        out.push("    end\n")
+        out.push("  _hl_val: #{ret_h} = #{z_expr}\n")
+        out.push("  if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
+        out.push("    return _hl_val\n")
         out.push("  end\n")
         out.push("  nil\n")
         out.push("end\n\n")
@@ -1361,17 +1391,14 @@ def emit_h_bindings(
           c_call_args.push(call_args[ci])
           ci += 1
         end
-        c_call_args.push("_hl_err")
+        c_call_args.push("&_hl_err")
         out.push("extern \"C\" def c_#{sym}(#{str.join(c_parts, ", ")}) -> Bool = \"#{sym}\"\n")
         out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> Result[Bool, String]\n")
-        out.push("  with_arena(128) do |_hl_arena|\n")
-        out.push("    _hl_err = _hl_arena.alloc[VString]()\n")
-        out.push("    if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
-        out.push("      return Result[Bool, String].ok(true)\n")
-        out.push("    end\n")
-        out.push("    return Result[Bool, String].err(v_rt.string_to_h(_hl_err.*))\n")
+        out.push("  _hl_err = VString.zero()\n")
+        out.push("  if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
+        out.push("    return Result[Bool, String].ok(true)\n")
         out.push("  end\n")
-        out.push("  Result[Bool, String].err(\"v call failed\")\n")
+        out.push("  Result[Bool, String].err(v_rt.string_to_h(_hl_err))\n")
         out.push("end\n\n")
       else
         c_parts = Array[String].new()
@@ -1388,19 +1415,17 @@ def emit_h_bindings(
           c_call_args.push(call_args[ci])
           ci += 1
         end
-        c_call_args.push("_hl_val")
-        c_call_args.push("_hl_err")
+        c_call_args.push("&_hl_val")
+        c_call_args.push("&_hl_err")
+        z_expr = h_zero_init_expr(ret_h, info)
         out.push("extern \"C\" def c_#{sym}(#{str.join(c_parts, ", ")}) -> Bool = \"#{sym}\"\n")
         out.push("def #{h_name}(#{str.join(p_parts, ", ")}) -> Result[#{ret_h}, String]\n")
-        out.push("  with_arena(sizeof[#{ret_h}]() + 128) do |_hl_arena|\n")
-        out.push("    _hl_val = _hl_arena.alloc[#{ret_h}]()\n")
-        out.push("    _hl_err = _hl_arena.alloc[VString]()\n")
-        out.push("    if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
-        out.push("      return Result[#{ret_h}, String].ok(_hl_val.*)\n")
-        out.push("    end\n")
-        out.push("    return Result[#{ret_h}, String].err(v_rt.string_to_h(_hl_err.*))\n")
+        out.push("  _hl_val: #{ret_h} = #{z_expr}\n")
+        out.push("  _hl_err = VString.zero()\n")
+        out.push("  if c_#{sym}(#{str.join(c_call_args, ", ")})\n")
+        out.push("    return Result[#{ret_h}, String].ok(_hl_val)\n")
         out.push("  end\n")
-        out.push("  Result[#{ret_h}, String].err(\"v call failed\")\n")
+        out.push("  Result[#{ret_h}, String].err(v_rt.string_to_h(_hl_err))\n")
         out.push("end\n\n")
       end
     end
@@ -1579,6 +1604,9 @@ def map_h_type_to_v(ht_raw: String, info: HModuleInfo, for_c_decl: Bool) -> Stri
   if ht.len == 0 or ht == "Void"
     return ""
   elsif ht == "String"
+    if for_c_decl
+      return "C.HlString"
+    end
     return "string"
   elsif ht == "I8"
     return "i8"
@@ -1623,6 +1651,8 @@ def map_h_type_to_v(ht_raw: String, info: HModuleInfo, for_c_decl: Bool) -> Stri
       inner = str.trim(s_slice(inner_ht, 4, inner_ht.len - 1))
       if inner == "Void"
         return "voidptr"
+      elsif inner == "String"
+        return "&C.HlString"
       end
       return "&#{map_h_type_to_v(inner, info, for_c_decl)}"
     end
@@ -1631,7 +1661,10 @@ def map_h_type_to_v(ht_raw: String, info: HModuleInfo, for_c_decl: Bool) -> Stri
     inner = s_slice(ht, 12, ht.len - 1)
     parts = split_top_level_commas(inner)
     if parts.len == 2
-      elem_v = map_h_type_to_v(parts[0], info, for_c_decl)
+      elem_v = map_h_type_to_v(parts[0], info, true)
+      if str.trim(parts[0]) != "String" and !for_c_decl
+        elem_v = map_h_type_to_v(parts[0], info, false)
+      end
       return "[#{str.trim(parts[1])}]#{elem_v}"
     end
     return "voidptr"
@@ -1643,13 +1676,13 @@ def map_h_type_to_v(ht_raw: String, info: HModuleInfo, for_c_decl: Bool) -> Stri
       vp = Array[String].new()
       pi: Usize = 0
       while pi < p_segs.len
-        vp.push(map_h_type_to_v(p_segs[pi], info, for_c_decl))
+        vp.push(map_h_type_to_v(p_segs[pi], info, true))
         pi += 1
       end
       after = str.trim(s_slice(ht, rp_opt + 1, ht.len))
       ret_v = ""
       if str.starts_with(after, "->")
-        ret_v = map_h_type_to_v(str.trim(s_slice(after, 2, after.len)), info, for_c_decl)
+        ret_v = map_h_type_to_v(str.trim(s_slice(after, 2, after.len)), info, true)
       end
       if ret_v.len > 0
         return "fn (#{str.join(vp, ", ")}) #{ret_v}"
@@ -1977,6 +2010,59 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
   end
 end
 
+def h_type_uses_string(ht_raw: String) -> Bool
+  ht = str.trim(ht_raw)
+  if ht == "String"
+    return true
+  end
+  i: Usize = 0
+  while i < ht.len
+    if is_ident_char(ht[i])
+      s = i
+      while i < ht.len and is_ident_char(ht[i])
+        i += 1
+      end
+      if s_slice(ht, s, i) == "String"
+        return true
+      end
+    else
+      i += 1
+    end
+  end
+  false
+end
+
+def h_module_uses_string(info: HModuleInfo) -> Bool
+  si: Usize = 0
+  while si < info.structs.len
+    sd = info.structs[si]
+    fi: Usize = 0
+    while fi < sd.fields.len
+      if h_type_uses_string(sd.fields[fi].h_type)
+        return true
+      end
+      fi += 1
+    end
+    si += 1
+  end
+  fi2: Usize = 0
+  while fi2 < info.fns.len
+    f = info.fns[fi2]
+    if h_type_uses_string(f.ret_type)
+      return true
+    end
+    pi: Usize = 0
+    while pi < f.params.len
+      if h_type_uses_string(f.params[pi].h_type)
+        return true
+      end
+      pi += 1
+    end
+    fi2 += 1
+  end
+  false
+end
+
 def emit_v_bindings_from_h(
   input_path: String,
   info: HModuleInfo,
@@ -2044,6 +2130,28 @@ def emit_v_bindings_from_h(
     ei += 1
   end
 
+  if h_module_uses_string(info)
+    out.push("@[typedef]\n")
+    out.push("pub struct C.HlString {\n")
+    out.push("pub mut:\n")
+    out.push("\tptr &u8\n")
+    out.push("\tlen usize\n")
+    out.push("}\n")
+    out.push("pub type HlString = C.HlString\n\n")
+    out.push("fn hl_str_to_v(s C.HlString) string {\n")
+    out.push("\tif s.ptr == unsafe { nil } || s.len == 0 {\n")
+    out.push("\t\treturn ''\n")
+    out.push("\t}\n")
+    out.push("\treturn unsafe { tos(s.ptr, int(s.len)) }\n")
+    out.push("}\n\n")
+    out.push("fn v_str_to_hl(s string) C.HlString {\n")
+    out.push("\treturn C.HlString{\n")
+    out.push("\t\tptr: s.str\n")
+    out.push("\t\tlen: usize(s.len)\n")
+    out.push("\t}\n")
+    out.push("}\n\n")
+  end
+
   si: Usize = 0
   while si < info.structs.len
     sd = info.structs[si]
@@ -2078,6 +2186,8 @@ def emit_v_bindings_from_h(
       en_repr_opt = find_h_enum_repr(info, str.trim(p.h_type))
       if en_repr_opt != nil
         c_args.push("#{en_repr_opt}(#{pn})")
+      elsif str.trim(p.h_type) == "String"
+        c_args.push("v_str_to_hl(#{pn})")
       elsif str.starts_with(ct, "&") and ct != vt
         c_args.push("unsafe { #{ct}(voidptr(#{pn})) }")
       else
@@ -2099,6 +2209,8 @@ def emit_v_bindings_from_h(
       ret_en_opt = find_h_enum_repr(info, str.trim(f.ret_type))
       if ret_en_opt != nil
         out.push("\treturn unsafe { #{v_ret}(C.#{f.export_sym}(#{str.join(c_args, ", ")})) }\n")
+      elsif str.trim(f.ret_type) == "String"
+        out.push("\treturn hl_str_to_v(C.#{f.export_sym}(#{str.join(c_args, ", ")}))\n")
       else
         out.push("\treturn C.#{f.export_sym}(#{str.join(c_args, ", ")})\n")
       end

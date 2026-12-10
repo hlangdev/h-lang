@@ -1,4 +1,4 @@
-.TH HLPKG 1 "December 2026" "H 0.3.4" "User Commands"
+.TH HLPKG 1 "December 2026" "H 0.4.0" "User Commands"
 .SH NAME
 hlpkg \- decentralized SHA-256 package manager for H projects
 .SH SYNOPSIS
@@ -6,10 +6,10 @@ hlpkg \- decentralized SHA-256 package manager for H projects
 [\fIname\fR]
 .br
 .B hlpkg pin
-[\fB\-\-dev\fR] \fIowner/repo@tag\fR|\fIhttps://...\fR|\fI../path\fR [\fB\-\-name\fR \fIalias\fR]
+[\fB\-\-dev\fR] [\fB\-\-offline\fR] \fIhllib\fR[\fI@tag\fR]|\fIowner/repo\fR[\fI@tag\fR]|\fIhttps://...\fR|\fI../path\fR [\fB\-\-name\fR \fIalias\fR]
 .br
 .B hlpkg update
-[\fIname\fR] [\fB\-\-tag\fR \fItag\fR | \fB\-\-rev\fR \fIsha\fR]
+[\fIname\fR] [\fB\-\-tag\fR \fItag\fR | \fB\-\-rev\fR \fIsha\fR | \fB\-\-latest\fR]
 .br
 .B hlpkg sync
 [\fB\-\-dev\fR] [\fB\-\-locked\fR] [\fB\-\-offline\fR] [\fIdir\fR]
@@ -24,31 +24,31 @@ hlpkg \- decentralized SHA-256 package manager for H projects
 \fIname\fR
 .br
 .B hlpkg install
-\fIowner/repo@tag\fR|\fIhttps://...\fR|\fI./path\fR [\fB\-\-name\fR \fIbin\fR] [\fB\-\-opt\fR \fI0\-3\fR] [\fB\-\-bin\-dir\fR \fIdir\fR] [\fB\-\-runtime\fR \fIobj\fR] [\fB\-\-locked\fR] [\fB\-\-offline\fR]
+\fIhllib\fR[\fI@tag\fR]|\fIowner/repo\fR[\fI@tag\fR]|\fIhttps://...\fR|\fI./path\fR [\fB\-\-name\fR \fIbin\fR] [\fB\-\-opt\fR \fI0\-3\fR] [\fB\-\-bin\-dir\fR \fIdir\fR] [\fB\-\-runtime\fR \fIobj\fR] [\fB\-\-locked\fR] [\fB\-\-offline\fR]
 .SH DESCRIPTION
 .B hlpkg
 manages \fIh.toml\fR manifests, transitive dependency graphs, and SHA-256 verified \fIh.lock\fR files in pure H. Remote \fI.tar.gz\fR, \fI.tgz\fR, \fI.tar\fR, and \fI.zip\fR archives are verified against their \fIh.lock\fR digest and extracted atomically into \fI$H_PKG_CACHE\fR with a \fI.hl_ok\fR validation marker.
 .PP
-Manifests support \fB[dependencies]\fR, \fB[dev\-dependencies]\fR (resolved during \fBhlc test\fR or with \fB\-\-dev\fR), \fB[patch]\fR local path overrides (active without editing \fIh.lock\fR), and OS-specific \fB[link]\fR / \fB[link.linux]\fR / \fB[link.windows]\fR / \fB[link.macos]\fR / \fB[link.freebsd]\fR native library metadata.
+Manifests support \fB[dependencies]\fR, \fB[dev\-dependencies]\fR (resolved during \fBhlc test\fR or with \fB\-\-dev\fR), \fB[patch]\fR local path overrides (active without editing \fIh.lock\fR), \fBsubdir = "..."\fR monorepo subdirectory selection inside inline dependency tables and \fIh.lock\fR entries, and OS-specific \fB[link]\fR / \fB[link.linux]\fR / \fB[link.windows]\fR / \fB[link.macos]\fR / \fB[link.freebsd]\fR native library metadata.
 .SH COMMANDS
 .TP
 .B seed
 Initialize \fIh.toml\fR, \fIsrc/main.hln\fR, and \fItests/\fR in the current or named directory.
 .TP
 .B pin
-Add a GitHub tag/rev, URL archive, or local path dependency to \fIh.toml\fR (under \fB[dev\-dependencies]\fR when \fB\-\-dev\fR is passed) and update \fIh.lock\fR, rolling back \fIh.toml\fR on fetch or verification failure.
+Add an official package shorthand (\fBhlinfer\fR resolving standalone \fIbuntatoes/hlinfer\fR, or \fBhllibs\fR for the full monorepo root, or \fBhlev\fR, \fBhlgraphics\fR, \fBhlgui\fR, \fBhlshaders\fR, \fBhltensor\fR, \fBhlwin\fR, \fBhl_zip\fR/\fBhl\-zip\fR, \fBhl_zbench\fR/\fBhl\-zbench\fR, \fBhl_crypto\fR/\fBhl\-crypto\fR, \fBhl_cli\fR/\fBhl\-cli\fR, \fBhl_datetime\fR/\fBhl\-datetime\fR, \fBhl_yaml\fR/\fBhl\-yaml\fR, \fBhl_image\fR/\fBhl\-image\fR, \fBhl_sqlite\fR/\fBhl\-sqlite\fR, \fBhl_ws\fR/\fBhl\-ws\fR, \fBhl_linalg\fR/\fBhl\-linalg\fR, each resolving \fIbuntatoes/hllibs\fR with \fBsubdir\fR set to the package directory and hyphens normalized to underscores), a GitHub repository (resolving the latest release/tag or \fBHEAD\fR commit when omitted unless \fB\-\-offline\fR is set), an archive URL, or a local path dependency to \fIh.toml\fR (under \fB[dev\-dependencies]\fR when \fB\-\-dev\fR is passed) and update \fIh.lock\fR, rolling back \fIh.toml\fR on fetch or verification failure.
 .TP
 .B update
-Refresh remote URL dependencies or retarget a dependency to a new \fB\-\-tag\fR or \fB\-\-rev\fR, rewriting \fIh.lock\fR with rollback on failure.
+Refresh remote URL dependencies or retarget a dependency via \fB\-\-tag\fR, \fB\-\-rev\fR, or \fB\-\-latest\fR (updating one or all unpatched GitHub dependencies), rewriting \fIh.lock\fR with rollback on failure.
 .TP
 .B sync
 Download missing remote dependencies, validate SHA-256 checksums against \fIh.lock\fR, and populate \fI$H_PKG_CACHE\fR.
 .TP
 .B tree
-Display the resolved direct and transitive dependency tree, active \fB[patch]\fR overrides, and SHA-256 prefixes.
+Display the resolved direct and transitive dependency tree, active \fB[patch]\fR overrides, monorepo \fBsubdir\fR selections, and SHA-256 prefixes.
 .TP
 .B verify
-Verify offline that \fIh.lock\fR entries, \fI.hl_ok\fR cache markers, and local path dependencies are intact and free of source conflicts.
+Verify offline that \fIh.lock\fR entries, \fI.hl_ok\fR cache markers, monorepo \fBsubdir\fR paths, and local path dependencies are intact and free of source conflicts.
 .TP
 .B drop
 Remove a dependency from \fIh.toml\fR and prune unreferenced entries from \fIh.lock\fR.

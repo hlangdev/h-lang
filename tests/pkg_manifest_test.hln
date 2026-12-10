@@ -1,8 +1,10 @@
 import "std/test" as t
 import "std/fs" as fs
 import "std/str" as str
+import "std/env" as env
 import "../compiler/manifest" as mf
 import "../compiler/pkg_archive" as pa
+import "../compiler/pkg" as pk
 
 def clean_test_dir(p: String) -> Void
   _ = fs.remove_all(p)
@@ -216,4 +218,599 @@ def test_pkg_archive_hardening() -> Void
       t.assert_eq_str(redir.target, "/a/v2/pkg.tar.gz", "normalized redirect path")
     end
   end
+end
+
+def pk_make_pkt_line(payload: String) -> String
+  total = payload.len + 4
+  hex = "0123456789abcdef"
+  d0 = hex[(total >> 12) & 0xF]
+  d1 = hex[(total >> 8) & 0xF]
+  d2 = hex[(total >> 4) & 0xF]
+  d3 = hex[total & 0xF]
+  bytes = Array[U8].new()
+  bytes.push(d0)
+  bytes.push(d1)
+  bytes.push(d2)
+  bytes.push(d3)
+  i: Usize = 0
+  while i < payload.len
+    bytes.push(payload[i])
+    i += 1
+  end
+  bytes.as_slice.to_string
+end
+
+def test_pkg_shorthand_and_latest_ref_parsers() -> Void
+  # Bare official hllibs shorthands with explicit tag work offline
+  e1 = pa.PkgErrBox.new()
+  d1 = pk.parse_add_spec_ex("hlev@v0.1.0", "", false, e1)
+  t.assert(d1 != nil and e1.msg == nil, "bare hlev@v0.1.0 parses cleanly")
+  if d1 != nil
+    t.assert_eq_str(d1.name, "hlev", "hlev package name")
+    t.assert_eq_str(d1.github, "buntatoes/hllibs", "hlev resolved to buntatoes/hllibs")
+    t.assert_eq_str(d1.subdir, "hlev", "hlev subdir")
+    t.assert_eq_str(d1.tag, "v0.1.0", "hlev explicit tag")
+  end
+
+  e2 = pa.PkgErrBox.new()
+  d2 = pk.parse_add_spec_ex("hl-zip@v0.2.1", "", false, e2)
+  t.assert(d2 != nil and e2.msg == nil, "hl-zip@v0.2.1 parses cleanly")
+  if d2 != nil
+    t.assert_eq_str(d2.name, "hl_zip", "hl-zip sanitized ident hl_zip")
+    t.assert_eq_str(d2.github, "buntatoes/hllibs", "hl-zip github slug")
+    t.assert_eq_str(d2.subdir, "hl_zip", "hl-zip subdir hl_zip")
+  end
+
+  em = pa.PkgErrBox.new()
+  dm = pk.parse_add_spec_ex("hllibs@v0.4.0", "", false, em)
+  t.assert(dm != nil and em.msg == nil, "hllibs@v0.4.0 parses cleanly")
+  if dm != nil
+    t.assert_eq_str(dm.name, "hllibs", "hllibs root package name")
+    t.assert_eq_str(dm.github, "buntatoes/hllibs", "hllibs root github slug")
+    t.assert_eq_str(dm.subdir, "", "hllibs root has empty subdir")
+  end
+
+  ei = pa.PkgErrBox.new()
+  di = pk.parse_add_spec_ex("hlinfer@v0.1.0", "", false, ei)
+  t.assert(di != nil and ei.msg == nil, "hlinfer@v0.1.0 parses cleanly")
+  if di != nil
+    t.assert_eq_str(di.name, "hlinfer", "hlinfer package name")
+    t.assert_eq_str(di.github, "buntatoes/hlinfer", "hlinfer github slug")
+    t.assert_eq_str(di.subdir, "", "hlinfer has empty subdir")
+  end
+
+  shorts = [
+    "hlev", "hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor",
+    "hl-zip", "hl_zip", "hl-zbench", "hl_zbench",
+    "hl-crypto", "hl_crypto", "hl-cli", "hl_cli",
+    "hl-datetime", "hl_datetime", "hl-yaml", "hl_yaml",
+    "hl-image", "hl_image", "hl-sqlite", "hl_sqlite",
+    "hl-ws", "hl_ws", "hl-linalg", "hl_linalg"
+  ]
+  exp_subs = [
+    "hlev", "hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor",
+    "hl_zip", "hl_zip", "hl_zbench", "hl_zbench",
+    "hl_crypto", "hl_crypto", "hl_cli", "hl_cli",
+    "hl_datetime", "hl_datetime", "hl_yaml", "hl_yaml",
+    "hl_image", "hl_image", "hl_sqlite", "hl_sqlite",
+    "hl_ws", "hl_ws", "hl_linalg", "hl_linalg"
+  ]
+  si: Usize = 0
+  while si < shorts.len
+    se = pa.PkgErrBox.new()
+    sd = pk.parse_add_spec_ex("#{shorts[si]}@v0.4.0", "", false, se)
+    t.assert(sd != nil and se.msg == nil, "shorthand #{shorts[si]}@v0.4.0 parses cleanly")
+    if sd != nil
+      t.assert_eq_str(sd.github, "buntatoes/hllibs", "#{shorts[si]} github monorepo")
+      t.assert_eq_str(sd.subdir, exp_subs[si], "#{shorts[si]} subdir #{exp_subs[si]}")
+      t.assert_eq_str(sd.name, exp_subs[si], "#{shorts[si]} sanitized dep name")
+    end
+    si += 1
+  end
+
+  # Omitted @tag in offline mode fails deterministically without network calls
+  e3 = pa.PkgErrBox.new()
+  d3 = pk.parse_add_spec_ex("hlev", "", false, e3)
+  t.assert(d3 == nil and e3.msg != nil, "bare hlev rejected in offline mode")
+
+  e4 = pa.PkgErrBox.new()
+  d4 = pk.parse_add_spec_ex("acme/widget", "", false, e4)
+  t.assert(d4 == nil and e4.msg != nil, "owner/repo without @tag rejected in offline mode")
+
+  e5 = pa.PkgErrBox.new()
+  d5 = pk.parse_add_spec_ex("unknown_pkg_xyz", "", false, e5)
+  t.assert(d5 == nil and e5.msg != nil, "unknown bare shorthand rejected")
+
+  # Redirect Location tag extraction
+  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/buntatoes/h-lang/releases/tag/v0.3.4"), "v0.3.4", "extract v0.3.4 from Location")
+  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/buntatoes/hlev/releases"), "", "no tag when Location ends in /releases")
+  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/a/b/releases/tag/v1.0.0?foo=1"), "v1.0.0", "strip query after tag")
+
+  # Semver comparator ordering
+  t.assert(pk.pk_cmp_tags("v0.10.0", "v0.2.0") > 0, "v0.10.0 > v0.2.0")
+  t.assert(pk.pk_cmp_tags("v1.0.0", "v1.0.0-rc1") > 0, "v1.0.0 > v1.0.0-rc1")
+  t.assert(pk.pk_cmp_tags("v0.3.4", "v0.3.3") > 0, "v0.3.4 > v0.3.3")
+
+  # Git smart HTTP pkt-line parser (handles NUL capability bytes, peeled tags, and HEAD fallback)
+  sha_head = "7efc5b64b3fb8a8a388f42e0cecda13246b00dcb"
+  sha_t1 = "aae84ef5be1ce32690f1a194e59de10e902f8c46"
+  sha_t2 = "7b49f4e31b73eb44b5a0c22a834a19e63badf695"
+  # Untagged repo advertises HEAD only
+  head_only = pk_make_pkt_line("# service=git-upload-pack\n") + "0000" + \
+    pk_make_pkt_line("#{sha_head} HEAD\n") + \
+    pk_make_pkt_line("#{sha_head} refs/heads/main\n") + "0000"
+  info_head = pk.pk_parse_git_upload_pack_refs(head_only.slice(0, head_only.len))
+  t.assert_eq_str(info_head.best_tag, "", "no tags when only HEAD present")
+  t.assert_eq_str(info_head.head_sha, sha_head, "parsed HEAD sha40")
+
+  # Multi-tag repo picks highest semver tag
+  with_tags = pk_make_pkt_line("# service=git-upload-pack\n") + "0000" + \
+    pk_make_pkt_line("#{sha_t2} HEAD\n") + \
+    pk_make_pkt_line("#{sha_t1} refs/tags/v0.2.0\n") + \
+    pk_make_pkt_line("#{sha_t2} refs/tags/v0.10.0^{}\n") + \
+    pk_make_pkt_line("#{sha_t1} refs/tags/v0.9.9\n") + "0000"
+  info_tags = pk.pk_parse_git_upload_pack_refs(with_tags.slice(0, with_tags.len))
+  t.assert_eq_str(info_tags.best_tag, "v0.10.0", "selected highest semver tag v0.10.0 over v0.9.9/v0.2.0")
+end
+
+def test_subdir_safety_and_toml_lockfile_roundtrip() -> Void
+  t.assert(mf.mf_is_safe_subdir("hlwin"), "simple subdir allowed")
+  t.assert(mf.mf_is_safe_subdir("pkgs/hl_zip"), "nested subdir allowed")
+  t.assert(!mf.mf_is_safe_subdir(""), "empty subdir rejected")
+  t.assert(!mf.mf_is_safe_subdir("/hlwin"), "leading slash rejected")
+  t.assert(!mf.mf_is_safe_subdir("hlwin/"), "trailing slash rejected")
+  t.assert(!mf.mf_is_safe_subdir("\\hlwin"), "leading backslash rejected")
+  t.assert(!mf.mf_is_safe_subdir("hlwin\\sub"), "backslash rejected")
+  t.assert(!mf.mf_is_safe_subdir(".."), "dotdot rejected")
+  t.assert(!mf.mf_is_safe_subdir("."), "dot rejected")
+  t.assert(!mf.mf_is_safe_subdir("../escape"), "parent traversal rejected")
+  t.assert(!mf.mf_is_safe_subdir("a/../b"), "inner traversal rejected")
+  t.assert(!mf.mf_is_safe_subdir("a/./b"), "inner dot component rejected")
+  t.assert(!mf.mf_is_safe_subdir("a//b"), "empty path component rejected")
+  t.assert(!mf.mf_is_safe_subdir("C:evil"), "drive colon rejected")
+  t.assert(!mf.mf_is_safe_subdir("hl win"), "whitespace rejected")
+  t.assert(!mf.mf_is_safe_subdir("hl\"win"), "quote rejected")
+  t.assert(!mf.mf_is_safe_subdir("hl\nwin"), "control char rejected")
+
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_subdir_rt_test"
+  clean_test_dir(ws)
+  t.assert(fs.mkdir_all(ws), "mkdir subdir roundtrip ws")
+
+  bad_subs = ["../escape", "/abs", "tail/", "a\\\\b", "", "a b"]
+  bi: Usize = 0
+  while bi < bad_subs.len
+    bad_toml = "[package]\nname = \"app\"\n\n[dependencies]\nhlwin = { github = \"buntatoes/hllibs\", tag = \"v0.1.0\", subdir = \"#{bad_subs[bi]}\" }\n"
+    t.assert(fs.write_file("#{ws}/h.toml", bad_toml), "write bad subdir toml")
+    bm = mf.load_manifest_data(ws)
+    t.assert(bm.err_msg != nil, "reject unsafe manifest subdir '#{bad_subs[bi]}'")
+    bi += 1
+  end
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"app\"\n\n[dependencies]\nhlwin = { path = \"../mono\", subdir = 'a\\b' }\n"), "write literal single-quoted backslash subdir")
+  bm_sq = mf.load_manifest_data(ws)
+  t.assert(bm_sq.err_msg != nil, "reject single-quoted backslash subdir 'a\\b'")
+
+  # Mixed subdir + legacy deps + [patch] roundtrip
+  good_toml = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n" + \
+    "[dependencies]\n" + \
+    "legacy = { github = \"acme/legacy\", tag = \"v1.0.0\" }\n" + \
+    "hlwin = { github = \"buntatoes/hllibs\", tag = \"v0.4.0\", subdir = \"hlwin\" }\n" + \
+    "hlev = { github = \"buntatoes/hllibs\", rev = \"0123456789abcdef0123456789abcdef01234567\", subdir = \"hlev\" }\n" + \
+    "hl_zip = { url = \"https://example.com/hllibs.tar.gz\", subdir = \"hl_zip\" }\n" + \
+    "local_sub = { path = \"../mono\", subdir = \"local_sub\" }\n\n" + \
+    "[patch]\n" + \
+    "hlwin = { path = \"../local_mono\", subdir = \"hlwin\" }\n"
+  t.assert(fs.write_file("#{ws}/h.toml", good_toml), "write good subdir toml")
+  gm = mf.load_manifest_data(ws)
+  t.assert(gm.found and gm.err_msg == nil, "load good subdir toml cleanly")
+  t.assert_eq_u64(gm.deps.len.to_u64, 5, "5 deps loaded")
+  t.assert_eq_str(gm.deps[0].subdir, "", "legacy dep empty subdir")
+  t.assert_eq_str(gm.deps[1].subdir, "hlwin", "hlwin subdir")
+  t.assert_eq_str(gm.deps[2].subdir, "hlev", "hlev subdir")
+  t.assert_eq_str(gm.deps[3].subdir, "hl_zip", "hl_zip url subdir")
+  t.assert_eq_str(gm.deps[4].subdir, "local_sub", "local_sub path subdir")
+
+  fmt_toml = mf.format_manifest_toml(gm)
+  t.assert(!str.contains(fmt_toml, "legacy = { github = \"acme/legacy\", tag = \"v1.0.0\", subdir"), "legacy dep omits subdir")
+  t.assert(fs.write_file("#{ws}/h.toml", fmt_toml), "rewrite formatted subdir toml")
+  gm2 = mf.load_manifest_data(ws)
+  t.assert(gm2.found and gm2.err_msg == nil, "reloaded subdir manifest clean")
+  t.assert_eq_str(gm2.deps[1].subdir, "hlwin", "hlwin subdir preserved")
+  t.assert_eq_str(gm2.deps[3].subdir, "hl_zip", "hl_zip url subdir preserved")
+  t.assert_eq_str(gm2.deps[4].raw_local_path, "../mono", "local_sub raw path preserved")
+  t.assert_eq_str(gm2.deps[4].subdir, "local_sub", "local_sub subdir preserved")
+  gp = gm2.find_patch("hlwin")
+  t.assert(gp != nil, "patch hlwin preserved")
+  if gp != nil
+    t.assert_eq_str(gp.subdir, "hlwin", "patch subdir preserved")
+  end
+
+  # Lockfile roundtrip with and without subdir
+  lf = mf.LockFileData.new()
+  sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  lf.upsert("legacy", "https://github.com/acme/legacy/archive/refs/tags/v1.0.0.tar.gz", sha)
+  lf.upsert_ex("hlwin", "https://github.com/buntatoes/hllibs/archive/refs/tags/v0.4.0.tar.gz", sha, "hlwin")
+  lf_text = mf.format_lockfile(lf)
+  t.assert(str.contains(lf_text, "subdir = \"hlwin\""), "lockfile emits subdir for hlwin")
+  t.assert(fs.write_file("#{ws}/h.lock", lf_text), "write h.lock")
+  lf2 = mf.load_lockfile(ws)
+  t.assert(lf2.found, "lockfile loaded")
+  le_leg = lf2.find_by_name("legacy")
+  le_win = lf2.find_by_name("hlwin")
+  t.assert(le_leg != nil and le_win != nil, "both lock entries loaded")
+  if le_leg != nil
+    t.assert_eq_str(le_leg.subdir, "", "legacy lock entry empty subdir")
+  end
+  if le_win != nil
+    t.assert_eq_str(le_win.subdir, "hlwin", "hlwin lock entry subdir roundtripped")
+  end
+
+  clean_test_dir(ws)
+end
+
+def test_monorepo_subdir_resolution_and_shared_cache() -> Void
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_mono_res_test"
+  clean_test_dir(ws)
+  app = "#{ws}/app"
+  mono = "#{ws}/mono"
+  cache = "#{ws}/cache"
+  t.assert(fs.mkdir_all("#{app}/src"), "mkdir app/src")
+  t.assert(fs.mkdir_all("#{mono}/hlwin/src"), "mkdir mono/hlwin/src")
+  t.assert(fs.mkdir_all("#{mono}/hlgui/src"), "mkdir mono/hlgui/src")
+  t.assert(fs.mkdir_all(cache), "mkdir cache")
+
+  # Local path subdir deps with nested h.toml deps and [link]
+  t.assert(
+    fs.write_file("#{mono}/hlwin/h.toml", "[package]\nname = \"hlwin\"\nversion = \"0.2.0\"\n\n[link.linux]\nlibs = [\"X11\"]\n"),
+    "write mono hlwin h.toml"
+  )
+  t.assert(
+    fs.write_file("#{mono}/hlgui/h.toml", "[package]\nname = \"hlgui\"\nversion = \"0.3.0\"\n\n[dependencies]\nhlwin = \"../hlwin\"\n\n[link]\nlibs = [\"m\"]\n"),
+    "write mono hlgui h.toml"
+  )
+  t.assert(
+    fs.write_file("#{app}/h.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nhlgui = { path = \"../mono\", subdir = \"hlgui\" }\n"),
+    "write app h.toml"
+  )
+
+  names_l = Array[String].new()
+  dirs_l = Array[String].new()
+  err_l = pa.PkgErrBox.new()
+  ok_l = pk.resolve_project_dependencies_ex(app, false, true, false, false, names_l, dirs_l, err_l)
+  t.assert(ok_l and err_l.msg == nil, "local path subdir resolution succeeds")
+  t.assert_eq_u64(names_l.len.to_u64, 2, "resolved hlgui + transitive hlwin")
+  t.assert_eq_str(names_l[0], "hlgui", "first dep hlgui")
+  t.assert_eq_str(dirs_l[0], "#{app}/../mono/hlgui", "hlgui effective subdir path")
+  t.assert_eq_str(names_l[1], "hlwin", "transitive dep hlwin from eff_dir")
+
+  lflags = Array[String].new()
+  mf.collect_transitive_link_flags(app, dirs_l, "linux", lflags)
+  has_m = false
+  has_x11 = false
+  fi: Usize = 0
+  while fi < lflags.len
+    if lflags[fi] == "-lm"
+      has_m = true
+    elsif lflags[fi] == "-lX11"
+      has_x11 = true
+    end
+    fi += 1
+  end
+  t.assert(has_m and has_x11, "transitive [link] flags loaded from eff_dir manifests")
+
+  # Missing subdir fails cleanly
+  t.assert(
+    fs.write_file("#{app}/h.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nnope = { path = \"../mono\", subdir = \"missing_pkg\" }\n"),
+    "write missing subdir h.toml"
+  )
+  names_bad = Array[String].new()
+  dirs_bad = Array[String].new()
+  err_bad = pa.PkgErrBox.new()
+  t.assert(!pk.resolve_project_dependencies_ex(app, false, true, false, false, names_bad, dirs_bad, err_bad), "missing local subdir fails")
+  t.assert(err_bad.msg != nil, "missing local subdir sets error message")
+
+  # Shared tarball cache offline verification for two subdirs of buntatoes/hllibs
+  sha = "1111111111111111222222222222222233333333333333334444444444444444"
+  mono_url = "https://github.com/buntatoes/hllibs/archive/refs/tags/v0.4.0.tar.gz"
+  c_win = mf.cached_pkg_dir_ex(cache, "hlwin", mono_url, "hlwin", sha)
+  c_ev = mf.cached_pkg_dir_ex(cache, "hlev", mono_url, "hlev", sha)
+  t.assert_eq_str(c_win, c_ev, "two subdirs of buntatoes/hllibs share one cache directory")
+  t.assert(str.contains(c_win, "hllibs-1111111111111111"), "shared cache dir named after hllibs repo")
+
+  t.assert(fs.mkdir_all("#{c_win}/hlev/src"), "mkdir cached hlev/src")
+  t.assert(fs.mkdir_all("#{c_win}/hlwin/src"), "mkdir cached hlwin/src")
+  t.assert(fs.write_file("#{c_win}/.hl_ok", "#{sha}\n"), "write .hl_ok")
+  t.assert(fs.write_file("#{c_win}/hlev/h.toml", "[package]\nname = \"hlev\"\nversion = \"0.4.0\"\n\n[link.linux]\nlibs = [\"pthread\"]\n"), "write cached hlev h.toml")
+  t.assert(fs.write_file("#{c_win}/hlwin/h.toml", "[package]\nname = \"hlwin\"\nversion = \"0.4.0\"\n\n[dependencies]\nhlev = { path = \"../hlev\" }\n"), "write cached hlwin h.toml")
+
+  app2 = "#{ws}/app_cached"
+  t.assert(fs.mkdir_all(app2), "mkdir app_cached")
+  t.assert(
+    fs.write_file("#{app2}/h.toml", "[package]\nname = \"app_cached\"\nversion = \"0.1.0\"\n\n[dependencies]\nhlev = { github = \"buntatoes/hllibs\", tag = \"v0.4.0\", subdir = \"hlev\" }\nhlwin = { github = \"buntatoes/hllibs\", tag = \"v0.4.0\", subdir = \"hlwin\" }\n"),
+    "write app_cached h.toml"
+  )
+  lf_c = mf.LockFileData.new()
+  lf_c.upsert_ex("hlev", mono_url, sha, "hlev")
+  lf_c.upsert_ex("hlwin", mono_url, sha, "hlwin")
+  t.assert(fs.write_file("#{app2}/h.lock", mf.format_lockfile(lf_c)), "write app_cached h.lock")
+
+  prev_cache = env.get("H_PKG_CACHE")
+  t.assert(env.set("H_PKG_CACHE", cache), "set H_PKG_CACHE")
+
+  names_c = Array[String].new()
+  dirs_c = Array[String].new()
+  err_c = pa.PkgErrBox.new()
+  ok_c = pk.resolve_project_dependencies_ex(app2, true, true, false, false, names_c, dirs_c, err_c)
+  t.assert(ok_c and err_c.msg == nil, "locked offline shared cache subdir resolution succeeds")
+  t.assert_eq_u64(names_c.len.to_u64, 2, "two distinct entries in out_names")
+  t.assert_eq_str(dirs_c[0], "#{c_win}/hlev", "hlev resolved to eff_dir")
+  t.assert_eq_str(dirs_c[1], "#{c_win}/hlwin", "hlwin resolved to eff_dir")
+
+  names_lsp = Array[String].new()
+  dirs_lsp = Array[String].new()
+  mf.collect_cached_dep_dirs(app2, names_lsp, dirs_lsp)
+  t.assert_eq_u64(names_lsp.len.to_u64, 2, "collect_cached_dep_dirs resolves both subdirs")
+  t.assert_eq_str(dirs_lsp[0], "#{c_win}/hlev", "collect_cached_dep_dirs hlev eff_dir")
+  t.assert_eq_str(dirs_lsp[1], "#{c_win}/hlwin", "collect_cached_dep_dirs hlwin eff_dir")
+
+  cflags = Array[String].new()
+  mf.collect_transitive_link_flags(app2, dirs_c, "linux", cflags)
+  has_pt = false
+  ci: Usize = 0
+  while ci < cflags.len
+    if cflags[ci] == "-lpthread"
+      has_pt = true
+    end
+    ci += 1
+  end
+  t.assert(has_pt, "cached subdir [link.linux] collected")
+
+  # --locked rejects h.lock subdir mismatch cleanly
+  lf_bad_sub = mf.LockFileData.new()
+  lf_bad_sub.upsert_ex("hlev", mono_url, sha, "other_sub")
+  lf_bad_sub.upsert_ex("hlwin", mono_url, sha, "hlwin")
+  t.assert(fs.write_file("#{app2}/h.lock", mf.format_lockfile(lf_bad_sub)), "write mismatched subdir h.lock")
+  names_m = Array[String].new()
+  dirs_m = Array[String].new()
+  err_m = pa.PkgErrBox.new()
+  t.assert(!pk.resolve_project_dependencies_ex(app2, true, true, false, false, names_m, dirs_m, err_m), "--locked rejects subdir mismatch")
+  t.assert(err_m.msg != nil, "--locked subdir mismatch sets error message")
+
+  # Conflicting subdirs for same dep name across transitive graph fail cleanly
+  t.assert(fs.mkdir_all("#{mono}/other_sub"), "mkdir mono/other_sub")
+  t.assert(fs.mkdir_all("#{mono}/consumer_b"), "mkdir mono/consumer_b")
+  t.assert(fs.write_file("#{mono}/consumer_b/h.toml", "[package]\nname = \"consumer_b\"\nversion = \"0.1.0\"\n\n[dependencies]\nhlwin = { path = \"../\", subdir = \"other_sub\" }\n"), "write consumer_b h.toml")
+  app_conf = "#{ws}/app_conflict"
+  t.assert(fs.mkdir_all(app_conf), "mkdir app_conflict")
+  t.assert(fs.write_file("#{app_conf}/h.toml", "[package]\nname = \"app_conflict\"\nversion = \"0.1.0\"\n\n[dependencies]\nhlwin = { path = \"../mono\", subdir = \"hlwin\" }\nconsumer_b = \"../mono/consumer_b\"\n"), "write app_conflict h.toml")
+  names_cf = Array[String].new()
+  dirs_cf = Array[String].new()
+  err_cf = pa.PkgErrBox.new()
+  t.assert(!pk.resolve_project_dependencies_ex(app_conf, false, true, false, false, names_cf, dirs_cf, err_cf), "reject conflicting subdirs for same dependency name")
+  t.assert(err_cf.msg != nil, "conflicting subdirs sets error message")
+
+  if prev_cache != nil
+    _ = env.set("H_PKG_CACHE", prev_cache)
+  else
+    _ = env.unset("H_PKG_CACHE")
+  end
+  clean_test_dir(ws)
+end
+
+def test_monorepo_import_resolution() -> Void
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_mono_imp_test"
+  clean_test_dir(ws)
+  mono = "#{ws}/hllibs"
+  t.assert(fs.mkdir_all("#{mono}/hlwin/src"), "mkdir hlwin/src")
+  t.assert(fs.mkdir_all("#{mono}/pkg_rootlib"), "mkdir pkg_rootlib")
+  t.assert(fs.mkdir_all("#{mono}/pkg_named"), "mkdir pkg_named")
+  t.assert(fs.mkdir_all("#{mono}/pkg_srcnamed/src"), "mkdir pkg_srcnamed/src")
+  t.assert(fs.mkdir_all("#{mono}/pkg_direct/nested"), "mkdir pkg_direct/nested")
+  t.assert(fs.mkdir_all("#{mono}/hlwin/src/nested"), "mkdir hlwin/src/nested")
+
+  t.assert(fs.write_file("#{mono}/hlwin/src/lib.hln", "def ok() -> I32\n  1\nend\n"), "write hlwin/src/lib.hln")
+  t.assert(fs.write_file("#{mono}/hlwin/src/window.hln", "def win() -> I32\n  2\nend\n"), "write hlwin/src/window.hln")
+  t.assert(fs.write_file("#{mono}/hlwin/src/nested/deep.hln", "def dp() -> I32\n  3\nend\n"), "write hlwin/src/nested/deep.hln")
+  t.assert(fs.write_file("#{mono}/pkg_rootlib/lib.hln", "def r() -> I32\n  4\nend\n"), "write pkg_rootlib/lib.hln")
+  t.assert(fs.write_file("#{mono}/pkg_named/pkg_named.hln", "def n() -> I32\n  5\nend\n"), "write pkg_named.hln")
+  t.assert(fs.write_file("#{mono}/pkg_srcnamed/src/pkg_srcnamed.hln", "def sn() -> I32\n  6\nend\n"), "write src/pkg_srcnamed.hln")
+  t.assert(fs.write_file("#{mono}/pkg_direct/nested/sub.hln", "def ds() -> I32\n  7\nend\n"), "write pkg_direct/nested/sub.hln")
+
+  dnames = ["hllibs", "hlwin_sub"]
+  ddirs = [mono, "#{mono}/hlwin"]
+
+  p1 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/hlwin")
+  t.assert(p1 != nil, "resolve hllibs/hlwin")
+  if p1 != nil
+    t.assert_eq_str(p1, "#{mono}/hlwin/src/lib.hln", "hllibs/hlwin -> hlwin/src/lib.hln")
+  end
+
+  p2 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/hlwin/window")
+  t.assert(p2 != nil, "resolve hllibs/hlwin/window")
+  if p2 != nil
+    t.assert_eq_str(p2, "#{mono}/hlwin/src/window.hln", "hllibs/hlwin/window -> hlwin/src/window.hln")
+  end
+
+  p3 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/hlwin/nested/deep")
+  t.assert(p3 != nil, "resolve hllibs/hlwin/nested/deep")
+  if p3 != nil
+    t.assert_eq_str(p3, "#{mono}/hlwin/src/nested/deep.hln", "hllibs/hlwin/nested/deep -> hlwin/src/nested/deep.hln")
+  end
+
+  p4 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/pkg_rootlib")
+  t.assert(p4 != nil, "resolve hllibs/pkg_rootlib")
+  if p4 != nil
+    t.assert_eq_str(p4, "#{mono}/pkg_rootlib/lib.hln", "hllibs/pkg_rootlib -> pkg_rootlib/lib.hln")
+  end
+
+  p5 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/pkg_named")
+  t.assert(p5 != nil, "resolve hllibs/pkg_named")
+  if p5 != nil
+    t.assert_eq_str(p5, "#{mono}/pkg_named/pkg_named.hln", "hllibs/pkg_named -> pkg_named/pkg_named.hln")
+  end
+
+  p6 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/pkg_srcnamed")
+  t.assert(p6 != nil, "resolve hllibs/pkg_srcnamed")
+  if p6 != nil
+    t.assert_eq_str(p6, "#{mono}/pkg_srcnamed/src/pkg_srcnamed.hln", "hllibs/pkg_srcnamed -> pkg_srcnamed/src/pkg_srcnamed.hln")
+  end
+
+  p7 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/pkg_direct/nested/sub")
+  t.assert(p7 != nil, "resolve hllibs/pkg_direct/nested/sub")
+  if p7 != nil
+    t.assert_eq_str(p7, "#{mono}/pkg_direct/nested/sub.hln", "hllibs/pkg_direct/nested/sub -> pkg_direct/nested/sub.hln")
+  end
+
+  p8 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hlwin_sub")
+  t.assert(p8 != nil, "resolve subdir dep root hlwin_sub")
+  if p8 != nil
+    t.assert_eq_str(p8, "#{mono}/hlwin/src/lib.hln", "hlwin_sub -> hlwin/src/lib.hln")
+  end
+
+  p9 = mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/../../etc/passwd")
+  t.assert(p9 == nil, "reject parent traversal in monorepo import")
+
+  # Reject leading '/', '\\', ':', empty segments, and dot segments in dep imports
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs//abs/path") == nil, "reject leading / in subimport")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/\\win") == nil, "reject leading backslash in subimport")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/hlwin//window") == nil, "reject empty segment in subimport")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/hlwin/./window") == nil, "reject dot segment in subimport")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/C:evil") == nil, "reject drive colon in subimport")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/") == nil, "reject trailing slash subimport")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "hllibs/.hln") == nil, "reject bare .hln subimport")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "/abs/path") == nil, "reject bare leading / import")
+  t.assert(mf.mf_resolve_dep_import_path(dnames, ddirs, "\\\\win\\share") == nil, "reject bare backslash import")
+
+  # Transitive monorepo sibling lookup requires BOTH <dd>/h.toml and <dd>/<pkg>/h.toml
+  t.assert(fs.mkdir_all("#{mono}/hlgui/src"), "mkdir hlgui/src")
+  t.assert(fs.mkdir_all("#{mono}/hlgraphics/src"), "mkdir hlgraphics/src")
+  t.assert(fs.mkdir_all("#{mono}/hl_zip/src"), "mkdir hl_zip/src")
+  t.assert(fs.mkdir_all("#{mono}/no_manifest/src"), "mkdir no_manifest/src")
+  t.assert(fs.write_file("#{mono}/h.toml", "[package]\nname = \"hllibs\"\nversion = \"0.4.0\"\n"), "write mono root h.toml")
+  t.assert(fs.write_file("#{mono}/hlgui/h.toml", "[package]\nname = \"hlgui\"\nversion = \"0.4.0\"\n"), "write hlgui h.toml")
+  t.assert(fs.write_file("#{mono}/hlgui/src/ui.hln", "def ui() -> I32\n  1\nend\n"), "write hlgui/src/ui.hln")
+  t.assert(fs.write_file("#{mono}/hlgraphics/h.toml", "[package]\nname = \"hlgraphics\"\nversion = \"0.4.0\"\n"), "write hlgraphics h.toml")
+  t.assert(fs.write_file("#{mono}/hlgraphics/src/color.hln", "def rgb() -> I32\n  2\nend\n"), "write hlgraphics/src/color.hln")
+  t.assert(fs.write_file("#{mono}/hl_zip/h.toml", "[package]\nname = \"hl_zip\"\nversion = \"0.4.0\"\n"), "write hl_zip h.toml")
+  t.assert(fs.write_file("#{mono}/hl_zip/src/lib.hln", "def zip_ok() -> I32\n  3\nend\n"), "write hl_zip/src/lib.hln")
+  t.assert(fs.write_file("#{mono}/no_manifest/src/lib.hln", "def nope() -> I32\n  4\nend\n"), "write no_manifest/src/lib.hln")
+
+  only_mono_names = ["hllibs"]
+  only_mono_dirs = [mono]
+  sib_sub = mf.mf_resolve_dep_import_path(only_mono_names, only_mono_dirs, "hlgraphics/color")
+  t.assert(sib_sub != nil, "resolve monorepo sibling submodule hlgraphics/color")
+  if sib_sub != nil
+    t.assert_eq_str(sib_sub, "#{mono}/hlgraphics/src/color.hln", "hlgraphics/color -> hlgraphics/src/color.hln")
+  end
+
+  sib_sub_ext = mf.mf_resolve_dep_import_path(only_mono_names, only_mono_dirs, "hlgraphics/color.hln")
+  t.assert(sib_sub_ext != nil, "resolve monorepo sibling submodule hlgraphics/color.hln")
+  if sib_sub_ext != nil
+    t.assert_eq_str(sib_sub_ext, "#{mono}/hlgraphics/src/color.hln", "hlgraphics/color.hln -> hlgraphics/src/color.hln")
+  end
+
+  sib_root = mf.mf_resolve_dep_import_path(only_mono_names, only_mono_dirs, "hl_zip")
+  t.assert(sib_root != nil, "resolve monorepo sibling root hl_zip")
+  if sib_root != nil
+    t.assert_eq_str(sib_root, "#{mono}/hl_zip/src/lib.hln", "hl_zip -> hl_zip/src/lib.hln")
+  end
+
+  t.assert(mf.mf_resolve_dep_import_path(only_mono_names, only_mono_dirs, "no_manifest") == nil, "reject sibling without <pkg>/h.toml")
+  t.assert(mf.mf_resolve_dep_import_path(only_mono_names, only_mono_dirs, "hlgraphics/../hl_zip") == nil, "reject traversal in sibling lookup")
+  t.assert(mf.mf_resolve_dep_import_path(only_mono_names, only_mono_dirs, "hlgraphics//color") == nil, "reject empty segment in sibling lookup")
+
+  plain_mono = "#{ws}/plain_mono"
+  t.assert(fs.mkdir_all("#{plain_mono}/hl_zip/src"), "mkdir plain_mono/hl_zip/src")
+  t.assert(fs.write_file("#{plain_mono}/hl_zip/h.toml", "[package]\nname = \"hl_zip\"\nversion = \"0.4.0\"\n"), "write plain_mono hl_zip h.toml")
+  t.assert(fs.write_file("#{plain_mono}/hl_zip/src/lib.hln", "def p() -> I32\n  1\nend\n"), "write plain_mono hl_zip lib.hln")
+  t.assert(mf.mf_resolve_dep_import_path(["plain"], [plain_mono], "hl_zip") == nil, "reject sibling lookup without root <dd>/h.toml")
+
+  clean_test_dir(ws)
+end
+
+def test_cmd_verify_legacy_cache_fallback() -> Void
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_verify_legacy_test"
+  clean_test_dir(ws)
+  app = "#{ws}/app"
+  cache = "#{ws}/cache"
+  t.assert(fs.mkdir_all(app), "mkdir app")
+  t.assert(fs.mkdir_all(cache), "mkdir cache")
+
+  sha = "2222222222222222333333333333333344444444444444445555555555555555"
+  mono_url = "https://github.com/buntatoes/hllibs/archive/refs/tags/v0.4.0.tar.gz"
+  legacy_dir = mf.cached_pkg_dir(cache, "hl_zip", sha)
+  t.assert(fs.mkdir_all("#{legacy_dir}/hl_zip/src"), "mkdir legacy cache subdir")
+  t.assert(fs.write_file("#{legacy_dir}/.hl_ok", "#{sha}\n"), "write legacy .hl_ok")
+  t.assert(fs.write_file("#{legacy_dir}/hl_zip/h.toml", "[package]\nname = \"hl_zip\"\nversion = \"0.4.0\"\n"), "write legacy hl_zip h.toml")
+  t.assert(fs.write_file("#{legacy_dir}/hl_zip/src/lib.hln", "def z() -> I32\n  1\nend\n"), "write legacy hl_zip lib.hln")
+
+  t.assert(
+    fs.write_file("#{app}/h.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nhl_zip = { github = \"buntatoes/hllibs\", tag = \"v0.4.0\", subdir = \"hl_zip\" }\n"),
+    "write app h.toml"
+  )
+  lf = mf.LockFileData.new()
+  lf.upsert_ex("hl_zip", mono_url, sha, "hl_zip")
+  t.assert(fs.write_file("#{app}/h.lock", mf.format_lockfile(lf)), "write app h.lock")
+
+  prev_cache = env.get("H_PKG_CACHE")
+  t.assert(env.set("H_PKG_CACHE", cache), "set H_PKG_CACHE")
+
+  t.assert_eq_i64(pk.cmd_verify([app]).to_i64, 0, "cmd_verify accepts legacy per-dep cache dir for subdir dep")
+
+  # Missing .hl_ok in legacy dir must still fail verify
+  t.assert(fs.remove("#{legacy_dir}/.hl_ok"), "remove legacy .hl_ok")
+  t.assert(pk.cmd_verify([app]) != 0, "cmd_verify rejects legacy cache dir missing .hl_ok")
+
+  if prev_cache != nil
+    _ = env.set("H_PKG_CACHE", prev_cache)
+  else
+    _ = env.unset("H_PKG_CACHE")
+  end
+  clean_test_dir(ws)
+end
+
+def test_manifest_entry_validation() -> Void
+  t.assert(mf.mf_is_safe_entry("main.hln"), "simple entry filename allowed")
+  t.assert(mf.mf_is_safe_entry("src/main.hln"), "nested entry path allowed")
+  t.assert(mf.mf_is_safe_entry("a/b/c.hln"), "multi-level entry path allowed")
+
+  t.assert(!mf.mf_is_safe_entry(""), "empty entry rejected")
+  t.assert(!mf.mf_is_safe_entry("."), "dot entry rejected")
+  t.assert(!mf.mf_is_safe_entry(".."), "dotdot entry rejected")
+  t.assert(!mf.mf_is_safe_entry("./src/main.hln"), "dot segment in entry rejected")
+  t.assert(!mf.mf_is_safe_entry("src/../../outside.hln"), "inner .. traversal rejected")
+  t.assert(!mf.mf_is_safe_entry("src\\..\\..\\outside.hln"), "backslash .. traversal rejected")
+  t.assert(!mf.mf_is_safe_entry("/etc/passwd"), "leading / rejected")
+  t.assert(!mf.mf_is_safe_entry("\\win\\main.hln"), "leading \\ rejected")
+  t.assert(!mf.mf_is_safe_entry("src/main.hln/"), "trailing / rejected")
+  t.assert(!mf.mf_is_safe_entry("C:main.hln"), "drive prefix rejected")
+  t.assert(!mf.mf_is_safe_entry("C:\\main.hln"), "windows abs path rejected")
+  t.assert(!mf.mf_is_safe_entry("a//b.hln"), "empty path segment rejected")
+  t.assert(!mf.mf_is_safe_entry("a\0b.hln"), "NUL byte in entry rejected")
+
+  tmp_root = fs.temp_dir()
+  ws = "#{tmp_root}/h_entry_val_test"
+  clean_test_dir(ws)
+  t.assert(fs.mkdir_all(ws), "mkdir entry test dir")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"src/main.hln\"\n"), "write valid entry")
+  m_ok = mf.load_manifest_data(ws)
+  t.assert(m_ok.err_msg == nil, "load_manifest_data accepts src/main.hln")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"src/../../outside.hln\"\n"), "write inner traversal entry")
+  m_trav = mf.load_manifest_data(ws)
+  t.assert(m_trav.err_msg != nil, "load_manifest_data rejects src/../../outside.hln")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"\"\n"), "write empty entry")
+  m_empty = mf.load_manifest_data(ws)
+  t.assert(m_empty.err_msg != nil, "load_manifest_data rejects empty entry")
+
+  t.assert(fs.write_file("#{ws}/h.toml", "[package]\nname = \"ok\"\nentry = \"C:evil.hln\"\n"), "write drive-prefix entry")
+  m_drv = mf.load_manifest_data(ws)
+  t.assert(m_drv.err_msg != nil, "load_manifest_data rejects C:evil.hln")
+
+  clean_test_dir(ws)
 end

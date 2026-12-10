@@ -1,4 +1,4 @@
-.TH HLC 1 "December 2026" "H 0.3.4" "User Commands"
+.TH HLC 1 "December 2026" "H 0.4.0" "User Commands"
 .SH NAME
 hlc \- H programming language compiler and project runner
 .SH SYNOPSIS
@@ -15,7 +15,7 @@ hlc \- H programming language compiler and project runner
 [\fIdir\fR|\fIfile_test.hln\fR] [\fIoptions\fR]
 .SH DESCRIPTION
 .B hlc
-is the ahead-of-time compiler for H (\fI.hln\fR). It compiles source files or \fIh.toml\fR projects to native executables, relocatable object files (\fB\-c\fR), shared libraries (\fB\-\-shared\fR), static archives (\fB\-\-static\-lib\fR), LLVM IR (\fB\-\-emit\-llvm\fR), C11 headers (\fB\-\-emit\-c\-header\fR), or C11 bootstrap source (\fB\-\-emit\-c\fR).
+is the ahead-of-time compiler for H (\fI.hln\fR). It runs static type, nil-safety, \fB@[nogc]\fR, and lexical \fBwith_arena\fR / stack-closure region checks, then compiles source files or \fIh.toml\fR projects to native executables, relocatable object files (\fB\-c\fR), shared libraries (\fB\-\-shared\fR), static archives (\fB\-\-static\-lib\fR), LLVM IR (\fB\-\-emit\-llvm\fR), C11 headers (\fB\-\-emit\-c\-header\fR), or C11 bootstrap source (\fB\-\-emit\-c\fR).
 .PP
 In \fBhlc test\fR, both \fB[dependencies]\fR and \fB[dev\-dependencies]\fR from \fIh.toml\fR are resolved, and transitive \fB[link]\fR / \fB[link.<os>]\fR library metadata is merged into \fBbuild\fR and \fBtest\fR links.
 .SH OPTIONS
@@ -24,7 +24,7 @@ In \fBhlc test\fR, both \fB[dependencies]\fR and \fB[dev\-dependencies]\fR from 
 Write the compiled binary, object, archive, or emitted IR/C output to \fIpath\fR.
 .TP
 .BR \-O0 ", " \-O1 ", " \-O2 ", " \-O3
-Set optimization level (default \fB\-O0\fR unless set in \fIh.toml\fR).
+Set optimization level (default \fB\-O2\fR, or \fB\-O0\fR when \fB\-g\fR is passed without \fB\-O*\fR, unless set in \fIh.toml\fR).
 .TP
 .BR \-g
 Emit DWARF debug information.
@@ -39,10 +39,10 @@ Compile to a native shared library (\fI.so\fR or \fI.dll\fR).
 Archive compiled objects into a static library (\fI.a\fR or \fI.lib\fR).
 .TP
 .BR \-\-no\-gc
-Compile without the H garbage collector (\fIruntime/hl_gc.hln\fR). Forbids GC \fBclass\fR, \fBArray[T]\fR, and heap \fBString\fR allocations.
+Compile without the H garbage collector (\fIruntime/hl_gc.hln\fR). Enforces \fB@[nogc]\fR across user modules and forbids GC \fBclass\fR, \fBArray[T]\fR, heap \fBString\fR allocations, and value-type \fBInterface\fR boxing, while permitting region-checked \fBwith_arena\fR scopes, manual \fBHeap\fR allocations, and non-escaping stack closures (LLVM backend).
 .TP
 .BR \-\-freestanding
-Compile without CRT startup or libc runtime archives (implies \fB\-\-no\-gc\fR).
+Compile without CRT startup or libc runtime archives (implies \fB\-\-no\-gc\fR). Forbids \fBwith_arena\fR, \fBHeap\fR allocations, and \fBputs\fR (which require libc), and lowers bounds/slice traps to \fBllvm.trap\fR.
 .TP
 .BR \-\-def " " \fIfile.def\fR
 Pass a module-definition (\fI.def\fR) file when linking Windows DLL targets.
@@ -80,8 +80,11 @@ Prefix non-exported module symbols with \fIpfx\fR.
 .BR \-\-linker " " \fIgnu|msvc\fR ", " \-\-cc " " \fIbin\fR ", " \-\-sysroot " " \fIdir\fR
 Override the linker flavor, host/cross C compiler driver, or sysroot directory.
 .TP
-.BR \-\-emit\-llvm ", " \-\-emit\-c ", " \-\-emit\-c\-header " " \fIpath\fR
-Emit LLVM IR, C11 snapshot code, or a C11 header describing \fB@[export]\fR / \fB@[repr]\fR symbols.
+.BR \-\-emit\-llvm ", " \-\-emit\-c
+Emit LLVM IR or C11 snapshot code instead of a binary object.
+.TP
+.BR \-\-emit\-c\-header " " \fIpath\fR
+Emit a C11 header describing \fB@[export]\fR / \fB@[repr]\fR symbols to \fIpath\fR.
 .TP
 .BR \-\-run
 Run the compiled executable immediately after compilation.

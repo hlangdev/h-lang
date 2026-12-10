@@ -582,47 +582,9 @@ class LspLoader
     if !str.ends_with(imp_path, ".hln")
       w = "#{imp_path}.hln"
     end
-    di: Usize = 0
-    while di < @dep_names.len
-      dn = @dep_names[di]
-      dd = @dep_dirs[di]
-      if imp_path == dn
-        c_lib = "#{dd}/lib.hln"
-        if fs.exists(c_lib)
-          return c_lib
-        end
-        c_slib = "#{dd}/src/lib.hln"
-        if fs.exists(c_slib)
-          return c_slib
-        end
-        c_mod = "#{dd}/#{dn}.hln"
-        if fs.exists(c_mod)
-          return c_mod
-        end
-        c_smod = "#{dd}/src/#{dn}.hln"
-        if fs.exists(c_smod)
-          return c_smod
-        end
-        c_main = "#{dd}/main.hln"
-        if fs.exists(c_main)
-          return c_main
-        end
-        c_smain = "#{dd}/src/main.hln"
-        if fs.exists(c_smain)
-          return c_smain
-        end
-      elsif str.starts_with(imp_path, "#{dn}/")
-        sub = w.slice(dn.len + 1, w.len).to_string
-        c_sub = "#{dd}/#{sub}"
-        if fs.exists(c_sub)
-          return c_sub
-        end
-        c_ssub = "#{dd}/src/#{sub}"
-        if fs.exists(c_ssub)
-          return c_ssub
-        end
-      end
-      di += 1
+    dep_hit = manifest.mf_resolve_dep_import_path(@dep_names, @dep_dirs, imp_path)
+    if dep_hit != nil
+      return dep_hit
     end
     if parent_dir != "."
       c1 = "#{parent_dir}/#{w}"
@@ -926,6 +888,13 @@ def format_type_lsp(t: TypeRef?) -> String
     "Slice[#{format_type_lsp(t.inner)}]"
   when .static_array_t
     "StaticArray[#{format_type_lsp(t.inner)}, #{t.arr_len}]"
+  when .simd_t
+    "Simd[#{format_type_lsp(t.inner)}, #{t.arr_len}]"
+  when .iface_t
+    if t.mod_alias.len > 0
+      return "#{t.mod_alias}.#{t.name}"
+    end
+    t.name
   when .opt_t
     "#{format_type_lsp(t.inner)}?"
   when .fn_t
@@ -1097,6 +1066,13 @@ def handle_document_symbols(uri: String, text: String) -> JsonValue
     i += 1
   end
   i = 0
+  while i < m.type_aliases.len
+    tad = m.type_aliases[i]
+    c0 = find_word_col_lsp(text, tad.line - 1, tad.name)
+    syms.push(make_doc_symbol(tad.name, 23, tad.line, c0))
+    i += 1
+  end
+  i = 0
   while i < m.enums.len
     ed = m.enums[i]
     c0 = find_word_col_lsp(text, ed.line - 1, ed.name)
@@ -1242,6 +1218,13 @@ def find_def_in_mod(m: ModuleAst, word: String) -> I64
   while i < m.interfaces.len
     if m.interfaces[i].name == word
       return m.interfaces[i].line
+    end
+    i += 1
+  end
+  i = 0
+  while i < m.type_aliases.len
+    if m.type_aliases[i].name == word
+      return m.type_aliases[i].line
     end
     i += 1
   end
@@ -1393,6 +1376,13 @@ def find_hover_in_mod(m: ModuleAst, word: String) -> String
     end
     i += 1
   end
+  i = 0
+  while i < m.type_aliases.len
+    if m.type_aliases[i].name == word
+      return "type #{m.type_aliases[i].name} = #{ast.type_mangle(m.type_aliases[i].target)}"
+    end
+    i += 1
+  end
   ""
 end
 
@@ -1511,6 +1501,11 @@ def add_mod_comps(items: Array[JsonValue], seen: Array[String], m: ModuleAst, pr
     add_comp_unique(items, seen, m.interfaces[i].name, 8, pref)
     i += 1
   end
+  i = 0
+  while i < m.type_aliases.len
+    add_comp_unique(items, seen, m.type_aliases[i].name, 7, pref)
+    i += 1
+  end
 end
 
 def handle_completion(uri: String, text: String, line0: I64, col0: I64, overlay: StrMap) -> JsonValue
@@ -1596,13 +1591,13 @@ def handle_completion(uri: String, text: String, line0: I64, col0: I64, overlay:
     return json.j_arr(items)
   end
 
-  kws = ["def", "mut", "pub", "struct", "class", "union", "enum", "interface", "const", "if", "elsif", "else", "unless", "while", "for", "in", "break", "next", "match", "when", "return", "defer", "with_arena", "import", "extern", "do", "and", "or", "not", "true", "false", "nil", "unsafe", "as", "is", "self", "end"]
+  kws = ["def", "mut", "priv", "struct", "class", "union", "enum", "interface", "const", "if", "elsif", "else", "unless", "while", "for", "in", "break", "next", "match", "when", "return", "defer", "with_arena", "import", "extern", "do", "and", "or", "not", "true", "false", "nil", "unsafe", "as", "is", "self", "end"]
   i: Usize = 0
   while i < kws.len
     add_comp_unique(items, seen, kws[i], 14, pref)
     i += 1
   end
-  btys = ["I8", "I16", "I32", "I64", "Isize", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Void", "String", "Array", "Slice", "StaticArray", "Ptr", "Arena", "VaList", "Fn", "Result"]
+  btys = ["I8", "I16", "I32", "I64", "Isize", "U8", "U16", "U32", "U64", "Usize", "F32", "F64", "Bool", "Void", "String", "Array", "Slice", "StaticArray", "Simd", "Ptr", "Arena", "VaList", "Fn", "Result"]
   i = 0
   while i < btys.len
     add_comp_unique(items, seen, btys[i], 25, pref)
