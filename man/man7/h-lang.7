@@ -11,10 +11,25 @@ Key language and runtime capabilities include:
 Static typing with compile-time non-nullable defaults (\fIT?\fR opts in to \fBnil\fR), contextual \fBtype\fR aliases, flow narrowing, \fB??\fR, \fB&.\fR, exhaustive \fBmatch\fR, module/aggregate \fBpriv\fR visibility, runtime \fBInterface\fR dispatch (\fIclass\fR or \fI&val\fR zero-alloc), arithmetic/bitwise/unary operator overloading, and \fBResult[T, E]\fR with automatic \fB?\fR error conversion.
 .TP
 .B Memory models
-Collected \fBclass\fR instances and \fBArray[T]\fR managed by a stop-the-world BIBOP/TLAB mark-and-sweep collector written in H (\fIruntime/hl_gc.hln\fR, with thin C OS/TLS/FFI shims) alongside value \fBstruct\fR and \fBunion\fR types, \fBStaticArray[T, N]\fR, built-in \fBSimd[T, N]\fR vectors (LLVM backend), compile-time region-checked scoped bump arenas (\fBwith_arena\fR) and non-escaping \fB@[nogc]\fR stack closures, manual \fBHeap\fR allocation, per-function \fB@[nogc]\fR checks, collector-free \fB\-\-no\-gc\fR builds, and zero-libc \fB\-\-freestanding\fR builds.
+Collected \fBclass\fR instances, \fBArray[T]\fR, and dynamic \fBString\fR buffers managed by a stop-the-world BIBOP/TLAB mark-and-sweep collector written in H (\fIruntime/hl_gc.hln\fR, with thin C OS/TLS/FFI shims, atomic scalar slabs, and up to 64-word field pointer bitmasks) alongside unboxed \fBstruct\fR and \fBunion\fR types, \fBStaticArray[T, N]\fR, built-in \fBSimd[T, N]\fR vectors (LLVM backend), compile-time region-checked scoped bump arenas (\fBwith_arena\fR), non-escaping \fB@[nogc]\fR stack closures (LLVM backend), manual \fBHeap\fR allocation, per-function \fB@[nogc]\fR checks, collector-free \fB\-\-no\-gc\fR builds, and zero-libc \fB\-\-freestanding\fR builds.
 .TP
 .B Systems and foreign interop
 Direct \fBextern "C"\fR bindings and variadics (\fBVaList\fR), C/C++ \fB: width\fR and \fB: 0\fR bitfields, compile-time constant evaluation (\fBsizeof\fR/\fBalignof\fR/\fBoffsetof\fR/\fBbitcast\fR/\fBstatic_assert\fR), \fB@[export]\fR, \fB@[weak]\fR symbol linkage, cross-ABI \fB@[callconv]\fR, \fB@[packed]\fR, \fB@[align(N)]\fR, inline/module LLVM assembly, atomics, \fBstd/ffi\fR dynamic loading, and C++ / V binding generators (\fBhl-bindgen-cpp\fR, \fBhl-bindgen-v\fR).
+.SH MEMORY SAFETY AND ARENAS
+.PP
+H enforces compile-time lexical lifetime and GC-boundary checks without requiring lifetime or borrow annotations in function signatures:
+.TP
+.B Scoped bump arenas (\fBwith_arena\fR)
+\fBwith_arena(cap) do |a| ... end\fR works in both GC and \fB@[nogc]\fR / \fB\-\-no\-gc\fR code. Capacities up to 512 bytes use a 512-byte stack inline buffer and skip teardown calls when unspilled; larger capacities or spills allocate \fImalloc\fR blocks doubling up to 1 MiB slabs and free on any block exit (\fBend\fR, \fBreturn\fR, \fBbreak\fR, \fBnext\fR, or \fB?\fR).
+.TP
+.B Lexical containment and GC isolation
+The typechecker tracks \fBArena\fR handles, \fBa.alloc\fR / \fBa.alloc_slice\fR values, derived slices, \fBStaticArray.as_slice\fR views, and aggregates holding them across expressions, loops, \fByield\fR blocks, and interprocedural function summaries. It rejects returning arena values or handles, propagating them via \fB?\fR, assigning them to outer variables or outer pointer/\fBmut def\fR slots, leaking across loop iterations, or storing them in \fBclass\fR fields, \fBArray[T]\fR, module globals, GC closures, boxed value interfaces, or \fBHeap.free\fR / \fBHeap.free_slice\fR calls.
+.TP
+.B Stack closures (\fB@[nogc]\fR)
+Under LLVM codegen, capturing \fBfn(...)\fR closures inside \fB@[nogc]\fR, \fB\-\-no\-gc\fR, or \fB\-\-freestanding\fR functions stack-allocate their capture environment and are statically checked not to return, escape into GC or global storage, or outlive loops. \fB@[nogc] fn(...)\fR closures forbid captures; \fB\-\-backend c\fR omits closures.
+.TP
+.B Scope and limits
+Region checks do not enforce Rust-style ownership or mutable-aliasing rules for \fBHeap\fR or raw pointers. \fBPtr[T]\fR indexing and \fB.offset\fR are unchecked pointer arithmetic (while \fBArray[T]\fR, \fBSlice[T]\fR, \fBStaticArray[T, N]\fR, and \fBString\fR are bounds-checked), integer casts such as \fBto_usize\fR strip region tracking, opaque \fBextern "C"\fR returns are not tracked as arena pointers, and \fB\-\-freestanding\fR forbids \fBwith_arena\fR and \fBHeap\fR.
 .SH TOOLCHAIN
 .TP
 .BR hlc (1)

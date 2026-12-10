@@ -8,7 +8,7 @@
 
 The language is **H**. `h-lang` is the name of this repository.
 
-H was originally built for use in my own projects as a **Hybrid** compiled language designed to scale up to high-level application programming and down to low-level systems programming. Its syntax is Ruby-inspired, `nil` is checked before the program runs, and an H-written garbage collector pairs with compile-time `@[nogc]` verification, collector-free `--no-gc` builds, and `--freestanding` zero-libc output.
+H was originally built for use in my own projects as a **Hybrid** compiled language designed to scale up to high-level application programming and down to low-level systems programming. Its syntax is Ruby-inspired, `nil` is checked before the program runs, and an H-written garbage collector pairs with compile-time `@[nogc]` checks, region-checked `with_arena` scopes, collector-free `--no-gc` builds, and `--freestanding` zero-libc output.
 
 > [!NOTE]
 > **Developer's Note:** Syntax of the "H" Language will be frozen after update 0.4.0, nothing will change from the actual grammar for a very long time going forward. Also, please note that AI has been used in this Project.
@@ -18,7 +18,7 @@ H was originally built for use in my own projects as a **Hybrid** compiled langu
 - **Hybrid high-level & low-level design:** Write readable application code with classes, dynamic arrays, closures, generics, and string interpolation, or drop down to value `struct`/`union` layouts, raw `Ptr[T]`/`Slice[T]`, `@[packed]`/`@[align(N)]`, inline assembly, atomics, and volatile loads/stores in the same language.
 - **Readable syntax:** Clean `def ... end` blocks, `for ... in` loops, string interpolation (`"hello #{name}"`), and UFCS dot-chaining (`value.step_one.step_two`) with uppercase-only type names so parsing stays unambiguous.
 - **Compile-time `nil` safety:** Values cannot be `nil` unless their type ends in `?` (such as `User?`), enforced with flow narrowing, `??`, `&.`, exhaustive `match`, and `Result[T, E]` with `?`.
-- **Flexible memory management:** H-written segregated slab mark-and-sweep GC (`runtime/hl_gc.hln`) by default, per-function `@[nogc]` compile-time verification, slab arenas (`with_arena`), manual `Heap` allocation, collector-free `--no-gc` builds, and zero-libc `--freestanding` builds.
+- **Flexible memory management:** H-written segregated slab mark-and-sweep GC (`runtime/hl_gc.hln`) by default, compile-time `@[nogc]` verification, scoped bump arenas (`with_arena`) with lexical lifetime and GC-boundary checking, non-escaping `@[nogc]` stack closures (LLVM backend), manual `Heap` allocation, collector-free `--no-gc` builds, and zero-libc `--freestanding` builds.
 - **Two backends (optional LLVM):** Compiles ahead of time through LLVM-C (`-O0` through `-O3`, LLVM 19+; developed with LLVM 23) with no VM at runtime, plus optional `--backend c` / `--emit-c` (covers the compiler bootstrap subset and rejects unsupported features).
 - **Direct native object FFI & C headers:** Compile freestanding H modules to native `.o`/`.obj` files with `--symbol-prefix` isolation and `--emit-c-header` C11 headers (payload enums and classes are omitted from C headers).
 - **Cross-compilation & native libraries:** Linux `x86_64` and Windows `x86_64` are verified on push/PR CI, release archives are built and tested on Linux `x86_64`/`AArch64`, macOS `arm64`, FreeBSD `x86_64`, and Windows `x86_64`, Linux `AArch64` is also tested under `qemu-aarch64`, and `hlc` emits objects for `armv7a`, `arm-none-eabi`, `i686`, and Windows `aarch64` (native ARM32 and Windows ARM64 execution are not run in CI). Supports executables, `--shared` libraries (`.so`/`.dll`, `--def`, `-e`/`--entry`), and `--static-lib` archives (`.a`/`.lib`).
@@ -61,6 +61,34 @@ def main() -> I32
     total += i
   end
   puts("pos=(#{pos.x}, #{pos.y}) len2=#{pos.length_sq} sum=#{total}")
+  0
+end
+```
+
+## Memory Safety & Scoped Arenas
+
+Most languages commit to one memory strategy everywhere: trace every allocation with a GC, manage pointers by hand, or write lifetime and borrow annotations across function signatures. H separates application state from temporary or systems buffers instead.
+
+- **Garbage-collected application objects:** `class` instances, `Array[T]`, dynamic `String` buffers, and escaping closures are managed by H's own stop-the-world mark-and-sweep collector (`64 KiB` BIBOP slabs, per-thread TLAB bins, atomic scalar slabs, and field pointer bitmasks up to 64 words alongside conservative stack and root scanning, with no Boehm `libgc` dependency).
+- **Scoped bump arenas (`with_arena`):** `with_arena(cap) do |scratch| ... end` provides bump allocation (`scratch.alloc[T]()` and `scratch.alloc_slice[T](n)`) in both GC and `@[nogc]` or `--no-gc` code. Capacities up to 512 bytes start in a 512-byte stack buffer and skip teardown calls when they do not spill; larger capacities or spills allocate `malloc` blocks that double up to `1 MiB` slabs (or larger for a single oversized request) and free on any exit from the block (`end`, `return`, `break`, `next`, or `?`).
+- **Compile-time lifetime and GC-boundary checks:** Before code generation, the typechecker tracks `Arena` handles, arena allocations, derived slices, `StaticArray.as_slice` views, and value aggregates containing them using lexical scope depth and inferred interprocedural summaries, with no lifetime annotations required in user code. It rejects returning arena values or handles past `with_arena`, propagating them via `?`, assigning them to outer variables, storing inner-arena references into outer slots or `mut def` receivers, leaking them across loops, or moving them into `class` fields, `Array[T]`, module globals, GC closures, boxed value interfaces, or `Heap.free` / `Heap.free_slice` calls. Returning scalars or explicit heap copies (`Slice[U8].to_string`, `String.from_bytes`) stays valid.
+- **Non-escaping `@[nogc]` stack closures and opt-out modes:** Under LLVM codegen, capturing `fn(...)` closures inside `@[nogc]`, `--no-gc`, or `--freestanding` functions allocate their capture environment on the stack and are checked not to return, escape into GC or global storage, or outlive enclosing loops (`@[nogc] fn(...)` closures cannot capture outer variables; `--backend c` targets the compiler bootstrap subset and omits closures). Manual `Heap.alloc` / `Heap.free` handles long-lived non-GC buffers, while `--freestanding` drops libc and CRT startup and rejects `with_arena`, `Heap`, and `puts`.
+- **Scope and limits:** H's region pass checks lexical arena containment, stack-closure escape, and the GC boundary rather than enforcing full Rust-style ownership or mutable-aliasing rules. It does not track move or alias lifetimes for `Heap` pointers, raw `Ptr[T]` indexing and `.offset` are unchecked pointer arithmetic (unlike bounds-checked `Array[T]`, `Slice[T]`, `StaticArray[T, N]`, and `String`), integer casts such as `to_usize` strip region tracking, and opaque `extern "C"` returns are not tracked as arena-owned pointers.
+
+```ruby
+@[nogc]
+def sum_scratch(n: Usize) -> I64
+  if n == 0
+    return 0
+  end
+  with_arena(512) do |scratch|
+    buf = scratch.alloc_slice[I64](n)
+    for i in 0..n
+      buf[i] = (i + 1).to_i64
+    end
+    return buf[0] + buf[n - 1]
+    # return buf  # compile error: arena slices cannot leave with_arena
+  end
   0
 end
 ```

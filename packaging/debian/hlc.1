@@ -15,7 +15,7 @@ hlc \- H programming language compiler and project runner
 [\fIdir\fR|\fIfile_test.hln\fR] [\fIoptions\fR]
 .SH DESCRIPTION
 .B hlc
-is the ahead-of-time compiler for H (\fI.hln\fR). It compiles source files or \fIh.toml\fR projects to native executables, relocatable object files (\fB\-c\fR), shared libraries (\fB\-\-shared\fR), static archives (\fB\-\-static\-lib\fR), LLVM IR (\fB\-\-emit\-llvm\fR), C11 headers (\fB\-\-emit\-c\-header\fR), or C11 bootstrap source (\fB\-\-emit\-c\fR).
+is the ahead-of-time compiler for H (\fI.hln\fR). It runs static type, nil-safety, \fB@[nogc]\fR, and lexical \fBwith_arena\fR / stack-closure region checks, then compiles source files or \fIh.toml\fR projects to native executables, relocatable object files (\fB\-c\fR), shared libraries (\fB\-\-shared\fR), static archives (\fB\-\-static\-lib\fR), LLVM IR (\fB\-\-emit\-llvm\fR), C11 headers (\fB\-\-emit\-c\-header\fR), or C11 bootstrap source (\fB\-\-emit\-c\fR).
 .PP
 In \fBhlc test\fR, both \fB[dependencies]\fR and \fB[dev\-dependencies]\fR from \fIh.toml\fR are resolved, and transitive \fB[link]\fR / \fB[link.<os>]\fR library metadata is merged into \fBbuild\fR and \fBtest\fR links.
 .SH OPTIONS
@@ -39,10 +39,10 @@ Compile to a native shared library (\fI.so\fR or \fI.dll\fR).
 Archive compiled objects into a static library (\fI.a\fR or \fI.lib\fR).
 .TP
 .BR \-\-no\-gc
-Compile without the H garbage collector (\fIruntime/hl_gc.hln\fR). Forbids GC \fBclass\fR, \fBArray[T]\fR, and heap \fBString\fR allocations.
+Compile without the H garbage collector (\fIruntime/hl_gc.hln\fR). Enforces \fB@[nogc]\fR across user modules and forbids GC \fBclass\fR, \fBArray[T]\fR, heap \fBString\fR allocations, and value-type \fBInterface\fR boxing, while permitting region-checked \fBwith_arena\fR scopes, manual \fBHeap\fR allocations, and non-escaping stack closures (LLVM backend).
 .TP
 .BR \-\-freestanding
-Compile without CRT startup or libc runtime archives (implies \fB\-\-no\-gc\fR).
+Compile without CRT startup or libc runtime archives (implies \fB\-\-no\-gc\fR). Forbids \fBwith_arena\fR, \fBHeap\fR allocations, and \fBputs\fR (which require libc), and lowers bounds/slice traps to \fBllvm.trap\fR.
 .TP
 .BR \-\-def " " \fIfile.def\fR
 Pass a module-definition (\fI.def\fR) file when linking Windows DLL targets.
