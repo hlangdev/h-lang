@@ -2692,21 +2692,21 @@ static_assert(Target.is_nogc, "freestanding implies nogc")
 const fs_tag_val: U32 = 0x564F444B
 
 @[nogc]
-def compute_code(base: I64) -> I64
+def compute_code(base: I64, idx: Usize) -> I64
   v = base
   v <<= 1
   v |= 2
   arr = StaticArray[I64, 2].zero()
   arr[0] = v
   arr[1] = 0
-  arr[0]
+  arr[idx]
 end
 
 @[cfg(arch = "x86_64")]
 @[export("_start")]
 @[nogc]
 def entry_start() -> Void
-  code = compute_code(20)
+  code = compute_code(20, 0)
   _ = asm[I64]("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 231, code)
 end
 
@@ -2714,7 +2714,7 @@ end
 @[export("_start")]
 @[nogc]
 def entry_start() -> Void
-  code = compute_code(20)
+  code = compute_code(20, 0)
   _ = asm[I64]("svc #0", "={x0},{x8},{x0},~{memory}", 94, code)
 end
 EOF

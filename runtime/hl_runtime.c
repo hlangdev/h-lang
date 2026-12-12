@@ -140,6 +140,17 @@ void *hl_gc_alloc_typed(size_t size, uint64_t ptr_mask) {
     return hl_gc_alloc(size);
 }
 
+void *hl_gc_alloc_small(size_t cls, size_t slot_sz) {
+    if (cls >= 8) {
+        return hl_gc_alloc_atomic(slot_sz);
+    }
+    return hl_gc_alloc(slot_sz);
+}
+
+void hl_gc_set_thread_tlab(HlGcTlabView *tv) {
+    (void)tv;
+}
+
 void hl_gc_notify_multithreaded(void) {
 }
 

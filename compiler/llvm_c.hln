@@ -69,6 +69,7 @@ extern "C" def set_section(g: Ptr[Void], sec: Ptr[U8]) -> Void = "LLVMSetSection
 extern "C" def add_alias2(m: Ptr[Void], val_ty: Ptr[Void], addr_space: U32, aliasee: Ptr[Void], name: Ptr[U8]) -> Ptr[Void] = "LLVMAddAlias2"
 extern "C" def set_dll_storage_class(g: Ptr[Void], storage: I32) -> Void = "LLVMSetDLLStorageClass"
 extern "C" def set_thread_local(g: Ptr[Void], is_tl: I32) -> Void = "LLVMSetThreadLocal"
+extern "C" def set_thread_local_mode(g: Ptr[Void], mode: I32) -> Void = "LLVMSetThreadLocalMode"
 extern "C" def set_alignment(v: Ptr[Void], bytes: U32) -> Void = "LLVMSetAlignment"
 extern "C" def set_volatile(instr: Ptr[Void], is_vol: I32) -> Void = "LLVMSetVolatile"
 extern "C" def set_ordering(instr: Ptr[Void], ord: I32) -> Void = "LLVMSetOrdering"

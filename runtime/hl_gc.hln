@@ -107,12 +107,15 @@ g_hl_gc_min_addr: Usize = 0
 g_hl_gc_max_addr: Usize = 0
 g_hl_gc_collections: Usize = 0
 
-# Direct zero-call single-threaded TLAB cache (flushed when transitioning to multithreaded mode)
-g_hl_gc_st_counts: Ptr[Usize]? = nil
-g_hl_gc_st_slots: Ptr[Ptr[Void]?]? = nil
-g_hl_gc_st_bump_cur: Ptr[Usize]? = nil
-g_hl_gc_st_bump_end: Ptr[Usize]? = nil
-g_hl_gc_st_view: Ptr[HlGcTlabView]? = nil
+# Direct zero-call single-threaded TLAB cache in .bss (flushed when transitioning to multithreaded mode)
+g_hl_gc_st_counts_buf: StaticArray[Usize, 16] = StaticArray[Usize, 16].zero()
+g_hl_gc_st_slots_buf: StaticArray[Ptr[Void]?, 4096] = StaticArray[Ptr[Void]?, 4096].zero()
+g_hl_gc_st_bump_cur_buf: StaticArray[Usize, 16] = StaticArray[Usize, 16].zero()
+g_hl_gc_st_bump_end_buf: StaticArray[Usize, 16] = StaticArray[Usize, 16].zero()
+g_hl_gc_st_view_buf: HlGcTlabView = HlGcTlabView.zero()
+
+@[thread_local]
+t_hl_gc_tlab: Ptr[HlGcTlabView]? = nil
 
 # Segregated partial-only slab lists (classes 0..7 non-atomic, 8..15 atomic) and recycled 64 KiB block pool
 g_hl_gc_partial_heads: Ptr[Ptr[HlGcSlab]?]? = nil
@@ -156,49 +159,18 @@ def hl_gc__all_ones_u32() -> U32
 end
 
 @[nogc]
+def hl_gc_set_thread_tlab(tv: Ptr[HlGcTlabView]?) -> Void
+  t_hl_gc_tlab = tv
+end
+
+@[nogc]
 def hl_gc__ctz64(v: U64) -> Usize
-  if v == 0
-    return 64
-  end
-  n: Usize = 0
-  x = v
-  m32: U64 = 4294967295
-  if (x & m32) == 0
-    n += 32
-    x = x >> 32
-  end
-  if (x & 65535) == 0
-    n += 16
-    x = x >> 16
-  end
-  if (x & 255) == 0
-    n += 8
-    x = x >> 8
-  end
-  if (x & 15) == 0
-    n += 4
-    x = x >> 4
-  end
-  if (x & 3) == 0
-    n += 2
-    x = x >> 2
-  end
-  if (x & 1) == 0
-    n += 1
-  end
-  n
+  v.ctz().to_usize
 end
 
 @[nogc]
 def hl_gc__popcount64(x_in: U64) -> Usize
-  m1: U64 = 0x5555555555555555.to_u64
-  m2: U64 = 0x3333333333333333.to_u64
-  m4: U64 = 0x0F0F0F0F0F0F0F0F.to_u64
-  h01: U64 = 0x0101010101010101.to_u64
-  x = x_in - ((x_in >> 1) & m1)
-  x = (x & m2) + ((x >> 2) & m2)
-  x = (x + (x >> 4)) & m4
-  ((x * h01) >> 56).to_usize
+  x_in.popcount().to_usize
 end
 
 @[nogc]
@@ -242,12 +214,7 @@ def hl_gc__ensure_init_locked() -> Void
     hl_os_gc_init()
     ph = c_calloc(16, sizeof[Ptr[HlGcSlab]?]())
     ch = c_calloc(256, sizeof[Usize]())
-    sc = c_calloc(16, sizeof[Usize]())
-    ss = c_calloc(4096, sizeof[Ptr[Void]?]())
-    bc = c_calloc(16, sizeof[Usize]())
-    be = c_calloc(16, sizeof[Usize]())
-    sv = c_calloc(1, sizeof[HlGcTlabView]())
-    if ph == nil or ch == nil or sc == nil or ss == nil or bc == nil or be == nil or sv == nil
+    if ph == nil or ch == nil
       hl_panic("out of memory initializing GC")
     end
     if ph != nil
@@ -258,61 +225,35 @@ def hl_gc__ensure_init_locked() -> Void
       g_hl_gc_chunk_cap = 256
       g_hl_gc_chunk_mask = 255
     end
-    if sc != nil and ss != nil and bc != nil and be != nil and sv != nil
-      scp = sc.as_ptr[Usize]()
-      ssp = ss.as_ptr[Ptr[Void]?]()
-      bcp = bc.as_ptr[Usize]()
-      bep = be.as_ptr[Usize]()
-      svp = sv.as_ptr[HlGcTlabView]()
-      svp.counts = scp
-      svp.slots = ssp
-      svp.bump_cur = bcp
-      svp.bump_end = bep
-      g_hl_gc_st_counts = scp
-      g_hl_gc_st_slots = ssp
-      g_hl_gc_st_bump_cur = bcp
-      g_hl_gc_st_bump_end = bep
-      g_hl_gc_st_view = svp
-    end
+    g_hl_gc_st_view_buf.counts = g_hl_gc_st_counts_buf.as_slice.ptr
+    g_hl_gc_st_view_buf.slots = g_hl_gc_st_slots_buf.as_slice.ptr
+    g_hl_gc_st_view_buf.bump_cur = g_hl_gc_st_bump_cur_buf.as_slice.ptr
+    g_hl_gc_st_view_buf.bump_end = g_hl_gc_st_bump_end_buf.as_slice.ptr
   end
 end
 
 @[nogc]
 def hl_gc_notify_multithreaded_locked() -> Void
   hl_os_gc_set_multithreaded()
+  hl_gc__ensure_init_locked()
   if g_hl_gc_mt == 0
     g_hl_gc_mt = 1
-    sc = g_hl_gc_st_counts
-    ss = g_hl_gc_st_slots
-    bc = g_hl_gc_st_bump_cur
-    be = g_hl_gc_st_bump_end
+    sc = g_hl_gc_st_counts_buf.as_slice.ptr
+    ss = g_hl_gc_st_slots_buf.as_slice.ptr
+    bc = g_hl_gc_st_bump_cur_buf.as_slice.ptr
+    be = g_hl_gc_st_bump_end_buf.as_slice.ptr
     tv = hl_os_gc_tlab()
     if tv != nil
-      if sc != nil
-        _ = c_memcpy(tv.counts.as_ptr[Void](), sc.as_ptr[Void](), 16 * sizeof[Usize]())
-      end
-      if ss != nil
-        _ = c_memcpy(tv.slots.as_ptr[Void](), ss.as_ptr[Void](), 4096 * sizeof[Ptr[Void]?]())
-      end
-      if bc != nil
-        _ = c_memcpy(tv.bump_cur.as_ptr[Void](), bc.as_ptr[Void](), 16 * sizeof[Usize]())
-      end
-      if be != nil
-        _ = c_memcpy(tv.bump_end.as_ptr[Void](), be.as_ptr[Void](), 16 * sizeof[Usize]())
-      end
+      t_hl_gc_tlab = tv
+      _ = c_memcpy(tv.counts.as_ptr[Void](), sc.as_ptr[Void](), 16 * sizeof[Usize]())
+      _ = c_memcpy(tv.slots.as_ptr[Void](), ss.as_ptr[Void](), 4096 * sizeof[Ptr[Void]?]())
+      _ = c_memcpy(tv.bump_cur.as_ptr[Void](), bc.as_ptr[Void](), 16 * sizeof[Usize]())
+      _ = c_memcpy(tv.bump_end.as_ptr[Void](), be.as_ptr[Void](), 16 * sizeof[Usize]())
     end
-    if sc != nil
-      _ = c_memset(sc.as_ptr[Void](), 0, 16 * sizeof[Usize]())
-    end
-    if ss != nil
-      _ = c_memset(ss.as_ptr[Void](), 0, 4096 * sizeof[Ptr[Void]?]())
-    end
-    if bc != nil
-      _ = c_memset(bc.as_ptr[Void](), 0, 16 * sizeof[Usize]())
-    end
-    if be != nil
-      _ = c_memset(be.as_ptr[Void](), 0, 16 * sizeof[Usize]())
-    end
+    _ = c_memset(sc.as_ptr[Void](), 0, 16 * sizeof[Usize]())
+    _ = c_memset(ss.as_ptr[Void](), 0, 4096 * sizeof[Ptr[Void]?]())
+    _ = c_memset(bc.as_ptr[Void](), 0, 16 * sizeof[Usize]())
+    _ = c_memset(be.as_ptr[Void](), 0, 16 * sizeof[Usize]())
     if g_hl_gc_threshold < 16777216
       g_hl_gc_threshold = 16777216
     end
@@ -1214,31 +1155,24 @@ def hl_gc__collect_locked() -> Void
   hl_os_gc_stop_and_scan_ex(&hl_gc__mark_range, &hl_gc__keep_bump_range)
 
   if g_hl_gc_mt == 0
-    sc = g_hl_gc_st_counts
-    ss = g_hl_gc_st_slots
-    bc = g_hl_gc_st_bump_cur
-    be = g_hl_gc_st_bump_end
-    if sc != nil and ss != nil
-      ci: Usize = 0
-      while ci < 16
-        cnt = sc[ci]
-        if cnt > 0
-          lim = cnt
-          if lim > 256
-            lim = 256
-          end
-          sbase = hl_gc__ptr_to_usize(ss.offset((ci << 8).to_i64).as_ptr[Void]())
-          hl_gc__mark_range(sbase, sbase + lim * sizeof[Ptr[Void]?]())
+    ss = g_hl_gc_st_slots_buf.as_slice.ptr
+    ci: Usize = 0
+    while ci < 16
+      cnt = g_hl_gc_st_counts_buf[ci]
+      if cnt > 0
+        lim = cnt
+        if lim > 256
+          lim = 256
         end
-        if bc != nil and be != nil
-          bcur = bc[ci]
-          bend = be[ci]
-          if bcur != 0 and bcur < bend
-            hl_gc__keep_bump_range(bcur, bend)
-          end
-        end
-        ci += 1
+        sbase = hl_gc__ptr_to_usize(ss.offset((ci << 8).to_i64).as_ptr[Void]())
+        hl_gc__mark_range(sbase, sbase + lim * sizeof[Ptr[Void]?]())
       end
+      bcur = g_hl_gc_st_bump_cur_buf[ci]
+      bend = g_hl_gc_st_bump_end_buf[ci]
+      if bcur != 0 and bcur < bend
+        hl_gc__keep_bump_range(bcur, bend)
+      end
+      ci += 1
     end
   end
 
@@ -1472,9 +1406,12 @@ def hl_gc__alloc_small_slow(cls: Usize, atomic: Bool, mask32: U32) -> Ptr[Void]
 
   tv: Ptr[HlGcTlabView]? = nil
   if g_hl_gc_mt == 0
-    tv = g_hl_gc_st_view
+    tv = &g_hl_gc_st_view_buf
   else
     tv = hl_os_gc_tlab()
+    if tv != nil
+      t_hl_gc_tlab = tv
+    end
   end
 
   ph = g_hl_gc_partial_heads
@@ -1674,55 +1611,58 @@ end
 
 @[nogc]
 def hl_gc__alloc_small_fast(cls: Usize, slot_sz: Usize) -> Ptr[Void]?
+  c = cls & 15
   if g_hl_gc_mt == 0
-    bc = g_hl_gc_st_bump_cur
-    be = g_hl_gc_st_bump_end
-    if bc != nil and be != nil
-      cur = bc[cls]
-      nxt_b = cur + slot_sz
-      if nxt_b <= be[cls]
-        bc[cls] = nxt_b
-        return hl_gc__usize_to_ptr(cur)
-      end
+    cur = g_hl_gc_st_bump_cur_buf[c]
+    nxt_b = cur + slot_sz
+    if nxt_b <= g_hl_gc_st_bump_end_buf[c]
+      g_hl_gc_st_bump_cur_buf[c] = nxt_b
+      return hl_gc__usize_to_ptr(cur)
     end
-    sc = g_hl_gc_st_counts
-    ss = g_hl_gc_st_slots
-    if sc != nil and ss != nil
-      cnt = sc[cls]
-      if cnt > 0
-        nxt = cnt - 1
-        si = (cls << 8) + nxt
-        p = ss[si]
-        ss[si] = nil
-        sc[cls] = nxt
-        if p != nil
-          return p
-        end
+    cnt = g_hl_gc_st_counts_buf[c]
+    if cnt > 0
+      nxt = cnt - 1
+      si = (c << 8) + (nxt & 255)
+      p = g_hl_gc_st_slots_buf[si]
+      g_hl_gc_st_slots_buf[si] = nil
+      g_hl_gc_st_counts_buf[c] = nxt
+      if p != nil
+        return p
       end
     end
     return nil
   end
-  tv = hl_os_gc_tlab()
+  tv = t_hl_gc_tlab
   if tv != nil
-    cur2 = tv.bump_cur[cls]
+    cur2 = tv.bump_cur[c]
     nxt_b2 = cur2 + slot_sz
-    if nxt_b2 <= tv.bump_end[cls]
-      tv.bump_cur[cls] = nxt_b2
+    if nxt_b2 <= tv.bump_end[c]
+      tv.bump_cur[c] = nxt_b2
       return hl_gc__usize_to_ptr(cur2)
     end
-    cnt2 = tv.counts[cls]
+    cnt2 = tv.counts[c]
     if cnt2 > 0
       nxt2 = cnt2 - 1
-      si2 = (cls << 8) + nxt2
+      si2 = (c << 8) + (nxt2 & 255)
       p2 = tv.slots[si2]
       tv.slots[si2] = nil
-      tv.counts[cls] = nxt2
+      tv.counts[c] = nxt2
       if p2 != nil
         return p2
       end
     end
   end
   nil
+end
+
+@[nogc]
+def hl_gc_alloc_small(cls: Usize, slot_sz: Usize) -> Ptr[Void]
+  c = cls & 15
+  fast = hl_gc__alloc_small_fast(c, slot_sz)
+  if fast != nil
+    return fast
+  end
+  hl_gc__alloc_small_slow(c, c >= 8, 0)
 end
 
 @[nogc]

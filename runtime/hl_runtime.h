@@ -168,6 +168,8 @@ void hl_gc_init(void);
 void *hl_gc_alloc(size_t size);
 void *hl_gc_alloc_atomic(size_t size);
 void *hl_gc_alloc_typed(size_t size, uint64_t ptr_mask);
+void *hl_gc_alloc_small(size_t cls, size_t slot_sz);
+void hl_gc_set_thread_tlab(HlGcTlabView *tv);
 void hl_gc_notify_multithreaded(void);
 void hl_gc_notify_multithreaded_locked(void);
 void hl_gc_add_root(void *ptr, size_t size);

@@ -308,6 +308,571 @@ def is_zero_type_call(e: Expr) -> Bool
   e.kind == ExprKind.type_call and e.aux == "zero" and e.args.len == 0
 end
 
+def expr_const_nonneg_u64(e: Expr) -> I64
+  if e.kind == ExprKind.int_lit and e.int_val >= 0
+    return e.int_val
+  end
+  if e.kind == ExprKind.chain and e.args.len == 0
+    l = e.lhs
+    if l != nil and (e.text == "to_usize" or e.text == "to_u64" or e.text == "to_u32" or e.text == "to_u16" or e.text == "to_u8" or e.text == "to_i64" or e.text == "to_i32")
+      return expr_const_nonneg_u64(l)
+    end
+  end
+  -1
+end
+
+def expr_known_ubound(e: Expr) -> U64
+  if e.kind == ExprKind.int_lit
+    if e.int_val >= 0 and e.int_val < 9223372036854775807
+      return e.int_val.to_u64 + 1
+    end
+    return 0
+  end
+  if e.kind == ExprKind.bool_lit
+    return 2
+  end
+  if e.kind == ExprKind.binary and e.bop == BinOp.bit_and
+    l = e.lhs
+    r = e.rhs
+    best: U64 = 0
+    if l != nil
+      lv = expr_const_nonneg_u64(l)
+      if lv >= 0 and lv < 9223372036854775807
+        best = lv.to_u64 + 1
+      end
+    end
+    if r != nil
+      rv = expr_const_nonneg_u64(r)
+      if rv >= 0 and rv < 9223372036854775807
+        cand = rv.to_u64 + 1
+        if best == 0 or cand < best
+          best = cand
+        end
+      end
+    end
+    return best
+  end
+  if e.kind == ExprKind.chain and e.args.len == 0
+    l = e.lhs
+    if l != nil
+      if e.text == "to_u8"
+        sub = expr_known_ubound(l)
+        if sub > 0 and sub < 256
+          return sub
+        end
+        return 256
+      elsif e.text == "to_u16"
+        sub = expr_known_ubound(l)
+        if sub > 0 and sub < 65536
+          return sub
+        end
+        return 65536
+      elsif e.text == "to_usize" or e.text == "to_u64" or e.text == "to_u32"
+        return expr_known_ubound(l)
+      end
+    end
+  end
+  0
+end
+
+def expr_mentions_ident(e: Expr?, name: String) -> Bool
+  if e == nil
+    return false
+  end
+  if e.kind == ExprKind.ident and e.text == name
+    return true
+  end
+  if expr_mentions_ident(e.lhs, name) or expr_mentions_ident(e.rhs, name)
+    return true
+  end
+  i: Usize = 0
+  while i < e.args.len
+    if expr_mentions_ident(e.args[i], name)
+      return true
+    end
+    i += 1
+  end
+  i = 0
+  while i < e.arms.len
+    arm = e.arms[i]
+    pi: Usize = 0
+    while pi < arm.patterns.len
+      if expr_mentions_ident(arm.patterns[pi].expr, name)
+        return true
+      end
+      pi += 1
+    end
+    if stmts_mention_ident(arm.body, name)
+      return true
+    end
+    i += 1
+  end
+  if stmts_mention_ident(e.else_body, name) or stmts_mention_ident(e.cl_body, name)
+    return true
+  end
+  blk = e.block
+  if blk != nil and stmts_mention_ident(blk.body, name)
+    return true
+  end
+  false
+end
+
+def stmt_mentions_ident(st: Stmt, name: String) -> Bool
+  if st.name == name and (st.kind == StmtKind.var_assign or st.kind == StmtKind.for_s or st.kind == StmtKind.with_arena_s)
+    return true
+  end
+  if expr_mentions_ident(st.target, name) or expr_mentions_ident(st.index_expr, name) or expr_mentions_ident(st.expr, name)
+    return true
+  end
+  i: Usize = 0
+  while i < st.args.len
+    if expr_mentions_ident(st.args[i], name)
+      return true
+    end
+    i += 1
+  end
+  if stmts_mention_ident(st.then_body, name) or stmts_mention_ident(st.else_body, name)
+    return true
+  end
+  false
+end
+
+def stmts_mention_ident(body: Array[Stmt], name: String) -> Bool
+  i: Usize = 0
+  while i < body.len
+    if stmt_mentions_ident(body[i], name)
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def expr_takes_addr_of(e: Expr?, name: String) -> Bool
+  if e == nil
+    return false
+  end
+  if e.kind == ExprKind.unary and e.uop == UnaryOp.addr_of
+    l = e.lhs
+    if l != nil and l.kind == ExprKind.ident and l.text == name
+      return true
+    end
+  end
+  if expr_takes_addr_of(e.lhs, name) or expr_takes_addr_of(e.rhs, name)
+    return true
+  end
+  i: Usize = 0
+  while i < e.args.len
+    if expr_takes_addr_of(e.args[i], name)
+      return true
+    end
+    i += 1
+  end
+  i = 0
+  while i < e.arms.len
+    if stmts_take_addr_of(e.arms[i].body, name)
+      return true
+    end
+    i += 1
+  end
+  if stmts_take_addr_of(e.else_body, name) or stmts_take_addr_of(e.cl_body, name)
+    return true
+  end
+  blk = e.block
+  if blk != nil and stmts_take_addr_of(blk.body, name)
+    return true
+  end
+  false
+end
+
+def stmts_take_addr_of(body: Array[Stmt], name: String) -> Bool
+  i: Usize = 0
+  while i < body.len
+    st = body[i]
+    if expr_takes_addr_of(st.target, name) or expr_takes_addr_of(st.index_expr, name) or expr_takes_addr_of(st.expr, name)
+      return true
+    end
+    ai: Usize = 0
+    while ai < st.args.len
+      if expr_takes_addr_of(st.args[ai], name)
+        return true
+      end
+      ai += 1
+    end
+    if stmts_take_addr_of(st.then_body, name) or stmts_take_addr_of(st.else_body, name)
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def is_var_step_one(st: Stmt, vname: String, is_sub: Bool) -> Bool
+  if st.kind != StmtKind.var_assign or st.name != vname
+    return false
+  end
+  ex = st.expr
+  if ex == nil
+    return false
+  end
+  if ex.kind != ExprKind.binary
+    return false
+  end
+  want_op = BinOp.add
+  if is_sub
+    want_op = BinOp.sub
+  end
+  if ex.bop != want_op
+    return false
+  end
+  l = ex.lhs
+  r = ex.rhs
+  if l != nil
+    if r != nil
+      if l.kind == ExprKind.ident and l.text == vname and expr_const_nonneg_u64(r) == 1
+        return true
+      end
+    end
+  end
+  false
+end
+
+def sa_reads_only_initialized(e: Expr?, arr_name: String, init_hi: U64, loop_var: String, allow_loop_idx: Bool) -> Bool
+  if e == nil
+    return true
+  end
+  if e.kind == ExprKind.ident and e.text == arr_name
+    return false
+  end
+  if e.kind == ExprKind.index
+    l = e.lhs
+    r = e.rhs
+    if l != nil and l.kind == ExprKind.ident and l.text == arr_name
+      if r == nil
+        return false
+      end
+      c = expr_const_nonneg_u64(r)
+      if c >= 0 and c.to_u64 < init_hi
+        return true
+      end
+      if loop_var.len > 0
+        if allow_loop_idx and r.kind == ExprKind.ident and r.text == loop_var
+          return true
+        end
+        if r.kind == ExprKind.binary and r.bop == BinOp.sub
+          rl = r.lhs
+          rr = r.rhs
+          if rl != nil and rr != nil and rl.kind == ExprKind.ident and rl.text == loop_var
+            dc = expr_const_nonneg_u64(rr)
+            if dc >= 1 and dc.to_u64 <= init_hi
+              return true
+            end
+          end
+        end
+      end
+      return false
+    end
+  end
+  if !sa_reads_only_initialized(e.lhs, arr_name, init_hi, loop_var, allow_loop_idx)
+    return false
+  end
+  if !sa_reads_only_initialized(e.rhs, arr_name, init_hi, loop_var, allow_loop_idx)
+    return false
+  end
+  i: Usize = 0
+  while i < e.args.len
+    if !sa_reads_only_initialized(e.args[i], arr_name, init_hi, loop_var, allow_loop_idx)
+      return false
+    end
+    i += 1
+  end
+  if e.arms.len > 0 or e.else_body.len > 0 or e.cl_body.len > 0 or e.block != nil
+    if expr_mentions_ident(e, arr_name)
+      return false
+    end
+  end
+  true
+end
+
+def sa_check_seq_fill(arr_name: String, arr_len: U64, stmts: Array[Stmt], start_idx: Usize) -> Bool
+  init_hi: U64 = 0
+  loop_var = ""
+  loop_val: U64 = 0
+  has_loop_val = false
+  k = start_idx
+  while k < stmts.len
+    if init_hi >= arr_len
+      return true
+    end
+    st = stmts[k]
+    if st.kind == StmtKind.var_assign and st.name != arr_name
+      ex = st.expr
+      if ex != nil and !sa_reads_only_initialized(ex, arr_name, init_hi, "", false)
+        return false
+      end
+      c = -1
+      if ex != nil
+        c = expr_const_nonneg_u64(ex)
+      end
+      if c >= 0
+        loop_var = st.name
+        loop_val = c.to_u64
+        has_loop_val = true
+      elsif st.name == loop_var
+        has_loop_val = false
+      end
+    elsif st.kind == StmtKind.index_assign
+      tgt = st.target
+      ix = st.index_expr
+      val = st.expr
+      if tgt != nil and tgt.kind == ExprKind.ident and tgt.text == arr_name
+        if ix == nil
+          return false
+        end
+        if val == nil
+          return false
+        end
+        ic = expr_const_nonneg_u64(ix)
+        if ic < 0 or ic.to_u64 != init_hi
+          return false
+        end
+        if !sa_reads_only_initialized(val, arr_name, init_hi, "", false)
+          return false
+        end
+        init_hi += 1
+      else
+        if expr_mentions_ident(tgt, arr_name) or expr_mentions_ident(ix, arr_name) or !sa_reads_only_initialized(val, arr_name, init_hi, "", false)
+          return false
+        end
+      end
+    elsif st.kind == StmtKind.while_s
+      cond = st.expr
+      matched_loop = false
+      if has_loop_val and loop_val == init_hi and cond != nil and cond.kind == ExprKind.binary and cond.bop == BinOp.lt
+        cl = cond.lhs
+        cr = cond.rhs
+        if cl != nil and cr != nil and cl.kind == ExprKind.ident and cl.text == loop_var
+          bound_i = expr_const_nonneg_u64(cr)
+          if bound_i > 0 and bound_i.to_u64 > init_hi and bound_i.to_u64 <= arr_len
+            body = st.then_body
+            if body.len >= 2 and is_var_step_one(body[body.len - 1], loop_var, false)
+              wrote_idx = false
+              ok_body = true
+              bi: Usize = 0
+              while bi + 1 < body.len
+                bs = body[bi]
+                if bs.kind == StmtKind.break_s or bs.kind == StmtKind.next_s or bs.kind == StmtKind.return_s or bs.kind == StmtKind.yield_s or bs.kind == StmtKind.defer_s or bs.kind == StmtKind.if_s or bs.kind == StmtKind.while_s or bs.kind == StmtKind.for_s or bs.kind == StmtKind.with_arena_s
+                  ok_body = false
+                  break
+                end
+                if bs.kind == StmtKind.var_assign and bs.name == loop_var
+                  ok_body = false
+                  break
+                end
+                if expr_takes_addr_of(bs.expr, loop_var) or expr_takes_addr_of(bs.target, loop_var) or expr_takes_addr_of(bs.index_expr, loop_var)
+                  ok_body = false
+                  break
+                end
+                if bs.kind == StmtKind.index_assign
+                  bt = bs.target
+                  bix = bs.index_expr
+                  bval = bs.expr
+                  if bt != nil and bt.kind == ExprKind.ident and bt.text == arr_name
+                    if bix != nil and bix.kind == ExprKind.ident and bix.text == loop_var and sa_reads_only_initialized(bval, arr_name, init_hi, loop_var, wrote_idx)
+                      wrote_idx = true
+                    else
+                      ok_body = false
+                      break
+                    end
+                  else
+                    if expr_mentions_ident(bt, arr_name) or expr_mentions_ident(bix, arr_name) or !sa_reads_only_initialized(bval, arr_name, init_hi, loop_var, wrote_idx)
+                      ok_body = false
+                      break
+                    end
+                  end
+                elsif bs.kind == StmtKind.var_assign and bs.name == arr_name
+                  ok_body = false
+                  break
+                else
+                  if !sa_reads_only_initialized(bs.target, arr_name, init_hi, loop_var, wrote_idx) or !sa_reads_only_initialized(bs.index_expr, arr_name, init_hi, loop_var, wrote_idx) or !sa_reads_only_initialized(bs.expr, arr_name, init_hi, loop_var, wrote_idx)
+                    ok_body = false
+                    break
+                  end
+                end
+                bi += 1
+              end
+              if ok_body and wrote_idx
+                init_hi = bound_i.to_u64
+                loop_val = init_hi
+                matched_loop = true
+              end
+            end
+          end
+        end
+      end
+      if !matched_loop
+        if stmt_mentions_ident(st, arr_name)
+          return false
+        end
+        if has_loop_val and stmt_mentions_ident(st, loop_var)
+          has_loop_val = false
+        end
+      end
+    elsif st.kind == StmtKind.return_s or st.kind == StmtKind.break_s or st.kind == StmtKind.next_s or st.kind == StmtKind.yield_s
+      return false
+    else
+      if stmt_mentions_ident(st, arr_name)
+        return false
+      end
+      if has_loop_val and stmt_mentions_ident(st, loop_var)
+        has_loop_val = false
+      end
+    end
+    k += 1
+  end
+  init_hi >= arr_len
+end
+
+def is_sp_gt_zero(cond: Expr?, sp_name: String) -> Bool
+  if cond == nil
+    return false
+  end
+  if cond.kind != ExprKind.binary
+    return false
+  end
+  l = cond.lhs
+  r = cond.rhs
+  if l == nil
+    return false
+  end
+  if r == nil
+    return false
+  end
+  if cond.bop == BinOp.gt and l.kind == ExprKind.ident and l.text == sp_name and expr_const_nonneg_u64(r) == 0
+    return true
+  end
+  if cond.bop == BinOp.lt and expr_const_nonneg_u64(l) == 0 and r.kind == ExprKind.ident and r.text == sp_name
+    return true
+  end
+  false
+end
+
+def sa_verify_stack_stmts(body: Array[Stmt], start_idx: Usize, arr_name: String, sp_name: String, sp_pos_in: Bool) -> Bool
+  sp_gt0 = sp_pos_in
+  j = start_idx
+  while j < body.len
+    st = body[j]
+    # Push pattern: arr[sp] = rhs; sp += 1
+    if st.kind == StmtKind.index_assign
+      tgt = st.target
+      ix = st.index_expr
+      val = st.expr
+      if tgt != nil and tgt.kind == ExprKind.ident and tgt.text == arr_name
+        if ix != nil and ix.kind == ExprKind.ident and ix.text == sp_name and !expr_mentions_ident(val, arr_name) and !expr_takes_addr_of(val, sp_name) and j + 1 < body.len and is_var_step_one(body[j + 1], sp_name, false)
+          sp_gt0 = true
+          j += 2
+          next
+        end
+        return false
+      end
+    end
+    # Pop pattern: sp -= 1; x = arr[sp] (requires sp_gt0)
+    if is_var_step_one(st, sp_name, true)
+      if !sp_gt0 or j + 1 >= body.len
+        return false
+      end
+      nxt = body[j + 1]
+      if nxt.kind == StmtKind.var_assign and nxt.name != arr_name and nxt.name != sp_name
+        nex = nxt.expr
+        if nex != nil and nex.kind == ExprKind.index
+          nl = nex.lhs
+          nr = nex.rhs
+          if nl != nil and nr != nil and nl.kind == ExprKind.ident and nl.text == arr_name and nr.kind == ExprKind.ident and nr.text == sp_name
+            sp_gt0 = false
+            j += 2
+            next
+          end
+        end
+      end
+      return false
+    end
+    # While sp > 0
+    if st.kind == StmtKind.while_s
+      if expr_mentions_ident(st.expr, arr_name) or expr_takes_addr_of(st.expr, sp_name)
+        return false
+      end
+      if !sa_verify_stack_stmts(st.then_body, 0, arr_name, sp_name, is_sp_gt_zero(st.expr, sp_name))
+        return false
+      end
+      sp_gt0 = false
+      j += 1
+      next
+    end
+    # If / elsif / else
+    if st.kind == StmtKind.if_s
+      if expr_mentions_ident(st.expr, arr_name) or expr_takes_addr_of(st.expr, sp_name)
+        return false
+      end
+      t_pos = sp_gt0 or is_sp_gt_zero(st.expr, sp_name)
+      if !sa_verify_stack_stmts(st.then_body, 0, arr_name, sp_name, t_pos)
+        return false
+      end
+      if !sa_verify_stack_stmts(st.else_body, 0, arr_name, sp_name, false)
+        return false
+      end
+      sp_gt0 = false
+      j += 1
+      next
+    end
+    # Any other statement must not touch arr_name or mutate/address sp_name
+    if stmt_mentions_ident(st, arr_name)
+      return false
+    end
+    if st.kind == StmtKind.var_assign and st.name == sp_name
+      return false
+    end
+    if st.kind == StmtKind.for_s and st.name == sp_name
+      return false
+    end
+    if expr_takes_addr_of(st.target, sp_name) or expr_takes_addr_of(st.index_expr, sp_name) or expr_takes_addr_of(st.expr, sp_name)
+      return false
+    end
+    if stmts_take_addr_of(st.then_body, sp_name) or stmts_take_addr_of(st.else_body, sp_name)
+      return false
+    end
+    j += 1
+  end
+  true
+end
+
+def sa_check_stack_discipline(arr_name: String, stmts: Array[Stmt], start_idx: Usize) -> Bool
+  k = start_idx
+  while k < stmts.len
+    st = stmts[k]
+    if st.kind == StmtKind.var_assign and st.name != arr_name
+      ex = st.expr
+      if ex != nil and expr_const_nonneg_u64(ex) == 0
+        return sa_verify_stack_stmts(stmts, k + 1, arr_name, st.name, false)
+      end
+    end
+    if stmt_mentions_ident(st, arr_name)
+      return false
+    end
+    k += 1
+  end
+  false
+end
+
+def sa_can_elide_zero(arr_name: String, arr_len: U64, stmts: Array[Stmt], start_idx: Usize) -> Bool
+  if arr_len == 0 or start_idx >= stmts.len
+    return false
+  end
+  if sa_check_seq_fill(arr_name, arr_len, stmts, start_idx)
+    return true
+  end
+  sa_check_stack_discipline(arr_name, stmts, start_idx)
+end
+
 def list_has_str(xs: Array[String], s: String) -> Bool
   i: Usize = 0
   while i < xs.len
@@ -542,6 +1107,7 @@ class Codegen
   err_msg: String?
   err_line: I64
   err_raw_msg: String
+  skip_zero_var: String
 
   def initialize(mod_name: String)
     @ctx = llvm_c.context_create()
@@ -626,6 +1192,7 @@ class Codegen
     @err_msg = nil
     @err_line = 0
     @err_raw_msg = ""
+    @skip_zero_var = ""
   end
 
   def enable_debug() -> Void
@@ -2049,6 +2616,32 @@ class Codegen
     end
   end
 
+  def add_fn_attr_val(fn_v: Ptr[Void], attr_name: String, val: U64) -> Void
+    ak = llvm_c.get_enum_attr_kind(attr_name.cstr, attr_name.len)
+    if ak != 0
+      av = llvm_c.create_enum_attr(@ctx, ak, val)
+      llvm_c.add_attr_at_index(fn_v, 4294967295, av)
+    end
+  end
+
+  def add_ret_attr(fn_v: Ptr[Void], attr_name: String) -> Void
+    ak = llvm_c.get_enum_attr_kind(attr_name.cstr, attr_name.len)
+    if ak != 0
+      av = llvm_c.create_enum_attr(@ctx, ak, 0)
+      llvm_c.add_attr_at_index(fn_v, 0, av)
+    end
+  end
+
+  def mark_alloc_fn_attrs(fn_v: Ptr[Void], sz_arg: I32) -> Void
+    self.add_ret_attr(fn_v, "noalias")
+    self.add_ret_attr(fn_v, "nonnull")
+    self.add_ret_attr(fn_v, "noundef")
+    if sz_arg >= 0
+      packed: U64 = (sz_arg.to_u64 << 32) | 4294967295.to_u64
+      self.add_fn_attr_val(fn_v, "allocsize", packed)
+    end
+  end
+
   def add_call_attr(call_v: Ptr[Void], attr_name: String) -> Void
     ak = llvm_c.get_enum_attr_kind(attr_name.cstr, attr_name.len)
     if ak != 0
@@ -2257,7 +2850,14 @@ class Codegen
       llvm_c.position_at_end(@builder, eb)
       idx_p = llvm_c.get_param(fn_v, 0)
       len_p = llvm_c.get_param(fn_v, 1)
-      bad = llvm_c.build_icmp(@builder, 35, idx_p, len_p, "oob")
+      bad_raw = llvm_c.build_icmp(@builder, 35, idx_p, len_p, "oob")
+      exp_id = llvm_c.lookup_intrinsic_id("llvm.expect", 11)
+      bad = bad_raw
+      if exp_id != 0
+        exp_fn = llvm_c.get_intrinsic_declaration(@mod, exp_id, [@i1_ty].as_slice.ptr, 1)
+        exp_ty = mk_fn_ty(@i1_ty, [@i1_ty, @i1_ty], 0)
+        bad = mk_call(@builder, exp_ty, exp_fn, [bad_raw, llvm_c.const_int(@i1_ty, 0, 0)], "oob.exp")
+      end
       _ = llvm_c.build_cond_br(@builder, bad, tb, ob)
       llvm_c.position_at_end(@builder, tb)
       if @freestanding_mode
@@ -2268,10 +2868,16 @@ class Codegen
       elsif @no_gc_mode
         ab_fn = self.declare_c_helper("abort", Array[Ptr[Void]].new(), @void_ty, 0)
         ab_ty = mk_fn_ty(@void_ty, Array[Ptr[Void]].new(), 0)
+        self.add_fn_attr(ab_fn, "noreturn")
+        self.add_fn_attr(ab_fn, "cold")
+        self.add_fn_attr(ab_fn, "nounwind")
         _ = mk_call(@builder, ab_ty, ab_fn, Array[Ptr[Void]].new(), "")
         _ = llvm_c.build_unreachable(@builder)
       else
         slow_fn = self.declare_c_helper("hl_bounds_check", [@usize_ll_ty, @usize_ll_ty], @void_ty, 0)
+        self.add_fn_attr(slow_fn, "noreturn")
+        self.add_fn_attr(slow_fn, "cold")
+        self.add_fn_attr(slow_fn, "nounwind")
         slow_call = mk_call(@builder, ft, slow_fn, [idx_p, len_p], "")
         self.add_call_attr(slow_call, "noreturn")
         self.add_call_attr(slow_call, "cold")
@@ -2299,7 +2905,14 @@ class Codegen
       l_p = llvm_c.get_param(fn_v, 2)
       b1 = llvm_c.build_icmp(@builder, 34, s_p, e_p, "b1")
       b2 = llvm_c.build_icmp(@builder, 34, e_p, l_p, "b2")
-      bad = llvm_c.build_or(@builder, b1, b2, "bad")
+      bad_raw = llvm_c.build_or(@builder, b1, b2, "bad")
+      exp_id = llvm_c.lookup_intrinsic_id("llvm.expect", 11)
+      bad = bad_raw
+      if exp_id != 0
+        exp_fn = llvm_c.get_intrinsic_declaration(@mod, exp_id, [@i1_ty].as_slice.ptr, 1)
+        exp_ty = mk_fn_ty(@i1_ty, [@i1_ty, @i1_ty], 0)
+        bad = mk_call(@builder, exp_ty, exp_fn, [bad_raw, llvm_c.const_int(@i1_ty, 0, 0)], "bad.exp")
+      end
       _ = llvm_c.build_cond_br(@builder, bad, tb, ob)
       llvm_c.position_at_end(@builder, tb)
       if @freestanding_mode
@@ -2310,10 +2923,16 @@ class Codegen
       elsif @no_gc_mode
         ab_fn = self.declare_c_helper("abort", Array[Ptr[Void]].new(), @void_ty, 0)
         ab_ty = mk_fn_ty(@void_ty, Array[Ptr[Void]].new(), 0)
+        self.add_fn_attr(ab_fn, "noreturn")
+        self.add_fn_attr(ab_fn, "cold")
+        self.add_fn_attr(ab_fn, "nounwind")
         _ = mk_call(@builder, ab_ty, ab_fn, Array[Ptr[Void]].new(), "")
         _ = llvm_c.build_unreachable(@builder)
       else
         slow_fn = self.declare_c_helper("hl_slice_check", [@usize_ll_ty, @usize_ll_ty, @usize_ll_ty], @void_ty, 0)
+        self.add_fn_attr(slow_fn, "noreturn")
+        self.add_fn_attr(slow_fn, "cold")
+        self.add_fn_attr(slow_fn, "nounwind")
         slow_call = mk_call(@builder, ft, slow_fn, [s_p, e_p, l_p], "")
         self.add_call_attr(slow_call, "noreturn")
         self.add_call_attr(slow_call, "cold")
@@ -2468,6 +3087,7 @@ class Codegen
       ft = mk_fn_ty(@ptr_ty, [@usize_ll_ty], 0)
       fn_v = llvm_c.add_function(@mod, "__hl_nogc_manual_alloc", ft)
       llvm_c.set_linkage(fn_v, 8)
+      self.mark_alloc_fn_attrs(fn_v, 0)
       eb = llvm_c.append_bb(@ctx, fn_v, "entry")
       zb = llvm_c.append_bb(@ctx, fn_v, "zero")
       ab = llvm_c.append_bb(@ctx, fn_v, "alloc")
@@ -3147,7 +3767,7 @@ class Codegen
               if p_place != nil
                 if elem_ty != nil
                   iv = self.emit_expr_expected(rex, ast.type_simple(TypeKind.usize_t))
-                  idx_ll = self.coerce_checked_index(iv, llvm_c.const_int(@usize_ll_ty, lt.arr_len, 0))
+                  idx_ll = self.coerce_checked_index_static(rex, iv, lt.arr_len)
                   z0 = llvm_c.const_int(@i64_ty, 0, 0)
                   gep = llvm_c.build_inbounds_gep2(@builder, self.ll_type(lt), p_place.ll, [z0, idx_ll].as_slice.ptr, 2, "saplace")
                   return Val.new(gep, elem_ty)
@@ -4204,6 +4824,13 @@ class Codegen
     @rt_fns.push(FnEntry.new(-1, name, name, f, ft, Array[TypeRef].new(), ret_ty, true, false, false, true, false, nil, nil))
   end
 
+  def mark_rt_alloc(name: String, sz_arg: I32) -> Void
+    fe = self.find_rt_fn(name)
+    if fe != nil
+      self.mark_alloc_fn_attrs(fe.ll_fn, sz_arg)
+    end
+  end
+
   def declare_runtime() -> Void
     v_t = ast.type_simple(TypeKind.void_t)
     i32_t = ast.type_simple(TypeKind.i32_t)
@@ -4216,6 +4843,7 @@ class Codegen
     self.declare_rt("hl_gc_alloc", [@usize_ll_ty], @ptr_ty, pv_t)
     self.declare_rt("hl_gc_alloc_atomic", [@usize_ll_ty], @ptr_ty, pv_t)
     self.declare_rt("hl_gc_alloc_typed", [@usize_ll_ty, @i64_ty], @ptr_ty, pv_t)
+    self.declare_rt("hl_gc_alloc_small", [@usize_ll_ty, @usize_ll_ty], @ptr_ty, pv_t)
     self.declare_rt("hl_gc_add_root", [@ptr_ty, @usize_ll_ty], @void_ty, v_t)
     self.declare_rt("hl_gc_add_thread_root", [@ptr_ty, @usize_ll_ty], @void_ty, v_t)
     self.declare_rt("hl_gc_register_tls_roots_fn", [@ptr_ty], @void_ty, v_t)
@@ -4227,6 +4855,14 @@ class Codegen
     self.declare_rt("hl_array_push_slot_atomic", [@ptr_ty, @usize_ll_ty], @ptr_ty, pv_t)
     self.declare_rt("hl_array_pop_slot", [@ptr_ty, @usize_ll_ty], @ptr_ty, pv_t)
     self.declare_rt("hl_arena_create", [@usize_ll_ty], @ptr_ty, ast.type_simple(TypeKind.arena_t))
+    self.mark_rt_alloc("hl_gc_alloc", 0)
+    self.mark_rt_alloc("hl_gc_alloc_atomic", 0)
+    self.mark_rt_alloc("hl_gc_alloc_typed", 0)
+    self.mark_rt_alloc("hl_gc_alloc_small", 1)
+    self.mark_rt_alloc("hl_manual_alloc", 0)
+    self.mark_rt_alloc("hl_array_new", -1)
+    self.mark_rt_alloc("hl_array_new_atomic", -1)
+    self.mark_rt_alloc("hl_arena_create", -1)
     self.declare_rt("hl_puts", [@ptr_ty], @i32_ty, i32_t)
     self.declare_rt("hl_puts_len", [@ptr_ty, @usize_ll_ty], @i32_ty, i32_t)
     self.declare_rt("hl_str_concat_len", [@ptr_ty, @usize_ll_ty, @ptr_ty, @usize_ll_ty, @ptr_ty], @ptr_ty, pu8_t)
@@ -5032,6 +5668,13 @@ class Codegen
       end
       if tg.is_thread_local
         llvm_c.set_thread_local(gv, 1)
+        if self.cg_str_contains(@eff_triple, "linux") or self.cg_str_contains(@eff_triple, "freebsd")
+          if !@lib_mode and @has_user_main
+            llvm_c.set_thread_local_mode(gv, 4)
+          elsif tg.name == "t_hl_gc_tlab"
+            llvm_c.set_thread_local_mode(gv, 3)
+          end
+        end
       end
       ge = GlobalEntry.new(tg.owner_mod, tg.name, tg.ty, gv, tg.is_const)
       ge.is_thread_local = tg.is_thread_local
@@ -6322,6 +6965,44 @@ class Codegen
     sz = self.ll_size_of_usize(st_ll)
     z64: U64 = 0
     all1: U64 = ~z64
+    td = @td_cached
+    if td != nil and (mask == 0 or mask == all1)
+      sz_b = llvm_c.abi_size_of_type(td, st_ll)
+      if sz_b <= 256
+        fsmall = self.find_rt_fn("hl_gc_alloc_small")
+        if fsmall != nil
+          cls_base: U64 = 7
+          slot_sz: U64 = 256
+          if sz_b <= 16
+            cls_base = 0
+            slot_sz = 16
+          elsif sz_b <= 32
+            cls_base = 1
+            slot_sz = 32
+          elsif sz_b <= 48
+            cls_base = 2
+            slot_sz = 48
+          elsif sz_b <= 64
+            cls_base = 3
+            slot_sz = 64
+          elsif sz_b <= 96
+            cls_base = 4
+            slot_sz = 96
+          elsif sz_b <= 128
+            cls_base = 5
+            slot_sz = 128
+          elsif sz_b <= 192
+            cls_base = 6
+            slot_sz = 192
+          end
+          eff_cls = cls_base
+          if mask == 0
+            eff_cls = cls_base + 8
+          end
+          return mk_call(@builder, fsmall.ll_ty, fsmall.ll_fn, [llvm_c.const_int(@usize_ll_ty, eff_cls, 0), llvm_c.const_int(@usize_ll_ty, slot_sz, 0)], name)
+        end
+      end
+    end
     if mask == 0
       fa = self.find_rt_fn("hl_gc_alloc_atomic")
       if fa != nil
@@ -6870,7 +7551,25 @@ class Codegen
           self.emit_stmt_with_post(st, post_saves)
         end
       else
+        if st.kind == StmtKind.var_assign and st.name != "_" and self.find_local(st.name) == nil and self.find_global(st.name) == nil
+          zex = st.expr
+          if zex != nil and is_zero_type_call(zex)
+            zt_cand = st.type_ann
+            if zt_cand == nil
+              zt_cand = zex.recv_type
+            end
+            if zt_cand != nil and zt_cand.kind == TypeKind.static_array_t and zt_cand.arr_len > 0
+              zinn = zt_cand.inner
+              if zinn != nil and (ast.type_is_int(zinn) or ast.type_is_float(zinn) or zinn.kind == TypeKind.bool_t)
+                if sa_can_elide_zero(st.name, zt_cand.arr_len, stmts, i + 1)
+                  @skip_zero_var = st.name
+                end
+              end
+            end
+          end
+        end
         self.emit_stmt_with_post(st, post_saves)
+        @skip_zero_var = ""
       end
       i += 1
     end
@@ -6907,6 +7606,25 @@ class Codegen
       return llvm_c.build_zext(@builder, v.ll, @usize_ll_ty, "uz")
     end
     llvm_c.build_sext(@builder, v.ll, @usize_ll_ty, "sz")
+  end
+
+  def coerce_checked_index_static(idx_ex: Expr, v: Val, static_len: U64) -> Ptr[Void]
+    ub: U64 = 0
+    if v.ty.kind == TypeKind.bool_t
+      ub = 2
+    elsif v.ty.kind == TypeKind.u8_t
+      ub = 256
+    elsif v.ty.kind == TypeKind.u16_t
+      ub = 65536
+    end
+    eb = expr_known_ubound(idx_ex)
+    if eb > 0 and (ub == 0 or eb < ub)
+      ub = eb
+    end
+    if ub > 0 and ub <= static_len
+      return self.coerce_to_usize(v)
+    end
+    self.coerce_checked_index(v, llvm_c.const_int(@usize_ll_ty, static_len, 0))
   end
 
   def coerce_checked_index(v: Val, len_ll: Ptr[Void]) -> Ptr[Void]
@@ -7045,7 +7763,9 @@ class Codegen
         if ann != nil
           slot = self.emit_alloca_ty(ann, st.name)
           if is_zero_type_call(ex)
-            self.emit_store_zero_mem(slot, ann)
+            if @skip_zero_var != st.name
+              self.emit_store_zero_mem(slot, ann)
+            end
           else
             v = self.emit_expr_expected(ex, ann)
             if self.block_terminated()
@@ -7061,7 +7781,9 @@ class Codegen
             zt = ex.recv_type
             if zt != nil and (zt.kind == TypeKind.static_array_t or zt.kind == TypeKind.named_t)
               slot_z = self.emit_alloca_ty(zt, st.name)
-              self.emit_store_zero_mem(slot_z, zt)
+              if @skip_zero_var != st.name
+                self.emit_store_zero_mem(slot_z, zt)
+              end
               @locals.push(LocalVar.new(st.name, zt, slot_z, st.is_const, nil))
               self.emit_debug_local(st.name, zt, slot_z, st.line, 0)
               return
@@ -7214,7 +7936,7 @@ class Codegen
                 if p_addr != nil
                   if elem_ty != nil
                     iv = self.emit_expr_expected(idx_ex, ast.type_simple(TypeKind.usize_t))
-                    idx_ll = self.coerce_checked_index(iv, llvm_c.const_int(@usize_ll_ty, pt_ia.arr_len, 0))
+                    idx_ll = self.coerce_checked_index_static(idx_ex, iv, pt_ia.arr_len)
                     v = self.emit_expr_expected(val_ex, elem_ty)
                     cv = self.coerce_val(v, elem_ty, st.line)
                     z0 = llvm_c.const_int(@i64_ty, 0, 0)
@@ -7231,7 +7953,7 @@ class Codegen
                     v_ll_ty = self.ll_type(pt_ia)
                     old_vec = llvm_c.build_load2(@builder, v_ll_ty, p_addr_s.ll, "svec")
                     iv_s = self.emit_expr_expected(idx_ex, ast.type_simple(TypeKind.usize_t))
-                    idx_ll_s = self.coerce_checked_index(iv_s, llvm_c.const_int(@usize_ll_ty, pt_ia.arr_len, 0))
+                    idx_ll_s = self.coerce_checked_index_static(idx_ex, iv_s, pt_ia.arr_len)
                     idx_i32_s = idx_ll_s
                     if @target_info.ptr_bits != 32
                       idx_i32_s = llvm_c.build_trunc(@builder, idx_ll_s, @i32_ty, "sidx")
@@ -9028,7 +9750,7 @@ class Codegen
             elem_ty = pt_ix.inner
             if elem_ty != nil
               iv = self.emit_expr_expected(idx_opt, ast.type_simple(TypeKind.usize_t))
-              idx_ll = self.coerce_checked_index(iv, llvm_c.const_int(@usize_ll_ty, pt_ix.arr_len, 0))
+              idx_ll = self.coerce_checked_index_static(idx_opt, iv, pt_ix.arr_len)
               z0 = llvm_c.const_int(@i64_ty, 0, 0)
               gep = llvm_c.build_inbounds_gep2(@builder, self.ll_type(pt_ix), p_addr.ll, [z0, idx_ll].as_slice.ptr, 2, "sae")
               return Val.new(llvm_c.build_load2(@builder, self.ll_type(elem_ty), gep, "sav"), elem_ty)
@@ -9058,7 +9780,7 @@ class Codegen
         if tv.ty.kind == TypeKind.static_array_t
           elem_ty = tv.ty.inner
           if elem_ty != nil
-            idx_ll = self.coerce_checked_index(iv, llvm_c.const_int(@usize_ll_ty, tv.ty.arr_len, 0))
+            idx_ll = self.coerce_checked_index_static(idx_opt, iv, tv.ty.arr_len)
             sall = self.ll_type(tv.ty)
             tmp = self.emit_alloca(sall, "satmp")
             _ = llvm_c.build_store(@builder, tv.ll, tmp)
@@ -9071,7 +9793,7 @@ class Codegen
         if tv.ty.kind == TypeKind.simd_t
           elem_ty = tv.ty.inner
           if elem_ty != nil
-            idx_ll = self.coerce_checked_index(iv, llvm_c.const_int(@usize_ll_ty, tv.ty.arr_len, 0))
+            idx_ll = self.coerce_checked_index_static(idx_opt, iv, tv.ty.arr_len)
             idx_i32 = idx_ll
             if @target_info.ptr_bits != 32
               idx_i32 = llvm_c.build_trunc(@builder, idx_ll, @i32_ty, "vidx")

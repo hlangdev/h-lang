@@ -1224,6 +1224,7 @@ static HlGcThread *hl_register_thread_locked(pthread_t tid, uintptr_t lo, uintpt
     if (existing != NULL) {
         if (pthread_equal(tid, pthread_self())) {
             t_hl_gc_self = existing;
+            hl_gc_set_thread_tlab(&existing->tlab_view);
             if (g_gc_tls_key_ready) {
                 (void)pthread_setspecific(g_gc_tls_key, existing);
             }
@@ -1247,6 +1248,7 @@ static HlGcThread *hl_register_thread_locked(pthread_t tid, uintptr_t lo, uintpt
     __atomic_add_fetch(&g_gc_thread_count, 1, __ATOMIC_RELAXED);
     if (pthread_equal(tid, pthread_self())) {
         t_hl_gc_self = node;
+        hl_gc_set_thread_tlab(&node->tlab_view);
         if (g_gc_tls_key_ready) {
             (void)pthread_setspecific(g_gc_tls_key, node);
         }
@@ -1257,6 +1259,7 @@ static HlGcThread *hl_register_thread_locked(pthread_t tid, uintptr_t lo, uintpt
 static void hl_unregister_thread_locked(pthread_t tid) {
     if (pthread_equal(tid, pthread_self())) {
         t_hl_gc_self = NULL;
+        hl_gc_set_thread_tlab(NULL);
         if (g_gc_tls_key_ready) {
             (void)pthread_setspecific(g_gc_tls_key, NULL);
         }

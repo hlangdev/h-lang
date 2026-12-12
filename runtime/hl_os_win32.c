@@ -1399,6 +1399,7 @@ static HlGcThread *hl_register_current_thread_locked(uintptr_t lo, uintptr_t hi)
     HlGcThread *existing = hl_find_thread_unlocked(tid);
     if (existing != NULL) {
         t_hl_gc_self = existing;
+        hl_gc_set_thread_tlab(&existing->tlab_view);
         if (g_gc_fls_idx != FLS_OUT_OF_INDEXES) {
             (void)FlsSetValue(g_gc_fls_idx, existing);
         }
@@ -1431,6 +1432,7 @@ static HlGcThread *hl_register_current_thread_locked(uintptr_t lo, uintptr_t hi)
     g_gc_threads = node;
     InterlockedIncrement(&g_gc_thread_count);
     t_hl_gc_self = node;
+    hl_gc_set_thread_tlab(&node->tlab_view);
     if (g_gc_fls_idx != FLS_OUT_OF_INDEXES) {
         (void)FlsSetValue(g_gc_fls_idx, node);
     }
@@ -1439,6 +1441,7 @@ static HlGcThread *hl_register_current_thread_locked(uintptr_t lo, uintptr_t hi)
 
 static void hl_unregister_current_thread_locked(void) {
     t_hl_gc_self = NULL;
+    hl_gc_set_thread_tlab(NULL);
     if (g_gc_fls_idx != FLS_OUT_OF_INDEXES) {
         (void)FlsSetValue(g_gc_fls_idx, NULL);
     }

@@ -79,7 +79,6 @@ end
 def hl_init_args(argc: I32, argv: Ptr[Ptr[U8]?]?) -> Void
   g_hl_argc = argc
   g_hl_argv = argv
-  hl_gc_init()
 end
 
 @[nogc]
