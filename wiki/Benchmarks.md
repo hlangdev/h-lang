@@ -32,7 +32,7 @@ Compilers: `gcc 16.2.1`, `clang 23.1.5`, `V 0.5.3`, `go 1.27.4`, `rustc 1.100.1`
 | `10k LOC` | 500 | 1804.7 ms | 1365.6 ms | 3045.8 ms | 296.6 ms | 2313.1 ms | **1424.1 ms** | 2019.5 ms | 7,731 LOC/s |
 | `20k LOC` | 1000 | 3762.0 ms | 3933.8 ms | 5360.0 ms | 255.6 ms | 7769.9 ms | **4178.0 ms** | 4233.8 ms | 5,268 LOC/s |
 
-See [`BENCHMARKS.md`](../BENCHMARKS.md) for all 20 cross-language runtime workloads (`01_sieve`–`15_regex_nfa` single-threaded and `16_mt_mandelbrot`–`20_mt_binary_trees` multi-threaded across C, C3, Rust, D, V, Go, C#, and H).
+See [`BENCHMARKS.md`](../BENCHMARKS.md) and the interactive charts at [h-lang.dev/#benchmarks](https://h-lang.dev/#benchmarks) for all 20 cross-language runtime workloads (`01_sieve`–`15_regex_nfa` single-threaded and `16_mt_mandelbrot`–`20_mt_binary_trees` multi-threaded across C, C3, Rust, D, V, Go, C#, and H), compile-time scaling, and exact cross-language Levenshtein source distance. In [`buntatoes/hbench`](https://github.com/buntatoes/hbench), run `hlbench` (or `hlbench gui` for the native H desktop Levenshtein graph) to reproduce locally.
 
 ---
 

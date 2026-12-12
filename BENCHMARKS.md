@@ -1,4 +1,4 @@
-# H Synthetic Benchmarks (`0.4.0-RC`)
+# H Synthetic Benchmarks (`0.4.0`)
 
 > **Disclaimer:** These are **synthetic microbenchmarks**, not real-world applications. They are published only to give a rough, reproducible picture of where the **H** compiler (`hlc`) sits on compute, parsing, compression, hashing, multi-threaded execution, heap allocation, and compile throughput compared to other compiled and JIT-compiled languages. Numbers come from one Linux `x86_64` machine and one toolchain snapshot; results will differ across CPUs, OSes, compiler versions, flags, and real application workloads.
 
@@ -31,7 +31,7 @@ The full cross-language source code and harness live in [`buntatoes/hbench`](htt
 | **V** | `v -prod` | `V 0.5.3` |
 | **Go** | `go build` | `go 1.27.4` |
 | **C#** | `csc.dll -optimize+` / `dotnet` | `.NET 10.0.114` |
-| **H** | `hlc -O3` | `hlc 0.4.0` (`0.4.0-RC`, measured on the installed `0.4.0` build; comparison languages verified at identical versions above) |
+| **H** | `hlc -O3` | `hlc 0.4.0` (measured on the `0.4.0` build; comparison languages verified at identical versions above) |
 
 ---
 
@@ -123,7 +123,10 @@ Per-pass medians (`Pass 1`, `Pass 2`) and full min–max range across all 10 sam
 ```bash
 git clone https://github.com/buntatoes/hbench.git
 cd hbench
-python3 scripts/run.py --langs c,c3,rs,d,v,go,cs,h --warmup 1 --runs 5
+make build
+./build/hlbench all --warmup 1 --runs 5
+# Or launch the native H desktop Levenshtein distance graph GUI:
+./build/hlbench gui
 ```
 
 ---

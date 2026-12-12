@@ -142,6 +142,16 @@ hlfmt --check compiler/*.hln std/*.hln
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
 | `-V`, `--version` | Prints `hlpkg 0.4.0` |
 
+### Official `hllibs` Monorepo (28 Packages)
+
+[`buntatoes/hllibs`](https://github.com/buntatoes/hllibs) ships 28 Apache-2.0 H packages that can be pinned as a whole (`hlpkg pin hllibs`) or per-package via registered shorthands (`hlpkg pin <pkg>`) or `subdir = "<pkg>"` in `h.toml`:
+
+- **Windowing, Graphics, UI & Audio:** `hlwin` (Wayland, X11, Win32), `hlgraphics` (2D SDF, FreeType, Vulkan), `hlgui` (immediate-mode widgets), `hlshaders` (SPIR-V PBR/ocean/cloth), `hl_gltf` (glTF 2.0/GLB), `hl_image` (PNG/JPEG/QOI/TGA/BMP/PPM), `hl_audio` (DSP, WAV/QOA/FLAC, spatial audio), `hl_gamepad` (`evdev`/XInput)
+- **Games, Math & ML:** `hl_linalg` (`@[nogc]` vectors/matrices/quaternions), `hl_physics` (2D/3D collision, BVH, rigid bodies), `hl_ecs` (generational ECS & scheduler), `hltensor` (quantized GEMV/GEMM, `.safetensors`, BPE)
+- **Networking, Web & Storage:** `hlev` (`epoll`/IOCP event loop), `hl_web` (HTTP/1.1 router, middleware, SSE), `hl_ws` (RFC 6455 WebSockets), `hl_redis` (RESP2/RESP3 client & pub/sub), `hl_sqlite` (dynamic SQLite3 driver)
+- **Concurrency, Crypto & Compression:** `hl_pool` (thread pool, channels, locks, `TaskScope`), `hl_crypto` (SHA-3, Argon2id, BLAKE3, AEAD, X25519, Ed25519), `hl_zip` (HLZ1, LZ4, Zstd), `hl_zbench` (zip/tensor benchmarks)
+- **Formats, CLI & Terminal:** `hl_cli` (flags/subcommands/completions), `hl_tui` (cell-buffer TUI & widgets), `hl_datetime` (RFC 3339 & HTTP dates), `hl_yaml` (YAML parser/emitter), `hl_markdown` (CommonMark/GFM), `hl_xml` (XML 1.0 tokenizer/DOM), `hl_wire` (MessagePack, CBOR, Protobuf)
+
 ---
 
 ## 6. Zero-LLVM Semantic Language Server (`hl-lsp`)

@@ -351,15 +351,6 @@ hlc build && hlc test`
       showInstall("curl");
     }
 
-    const benchCompile = document.getElementById("bench-compile");
-    const benchRuntime = document.getElementById("bench-runtime");
-    if (benchCompile && benchRuntime) {
-      setupTabs("#bench-tabs [data-bench]", "data-bench", function (key) {
-        benchCompile.classList.toggle("is-active", key === "compile");
-        benchRuntime.classList.toggle("is-active", key === "runtime");
-      });
-    }
-
     const dlBtn = document.getElementById("hero-download-btn");
     const dlLabel = document.getElementById("hero-download-label");
     const dlIcon = document.getElementById("hero-download-icon");
@@ -373,23 +364,23 @@ hlc build && hlc test`
       const ua = (navigator.userAgent || "").toLowerCase();
       const plat = ((navigator.platform || "") + " " + ua).toLowerCase();
       const isArm = plat.indexOf("aarch64") !== -1 || plat.indexOf("arm64") !== -1;
-      const base = "https://github.com/buntatoes/h-lang/releases/download/v0.3.4/";
+      const base = "https://github.com/buntatoes/h-lang/releases/download/v0.4.0/";
       if (ua.indexOf("win") !== -1) {
         dlLabel.textContent = "Download H for Windows";
         dlIcon.innerHTML = OS_ICONS.windows;
-        dlBtn.href = base + "h-0.3.4-windows-x86_64.zip";
+        dlBtn.href = base + "h-0.4.0-windows-x86_64.zip";
       } else if (ua.indexOf("mac") !== -1) {
         dlLabel.textContent = "Download H for macOS";
         dlIcon.innerHTML = OS_ICONS.macos;
-        dlBtn.href = base + "h-0.3.4-macos-arm64.tar.gz";
+        dlBtn.href = base + "h-0.4.0-macos-arm64.tar.gz";
       } else if (ua.indexOf("freebsd") !== -1) {
         dlLabel.textContent = "Download H for FreeBSD";
         dlIcon.innerHTML = OS_ICONS.freebsd;
-        dlBtn.href = base + "h-0.3.4-freebsd-x86_64.tar.gz";
+        dlBtn.href = base + "h-0.4.0-freebsd-x86_64.tar.gz";
       } else if (ua.indexOf("linux") !== -1) {
         dlLabel.textContent = isArm ? "Download H for Linux ARM64" : "Download H for Linux";
         dlIcon.innerHTML = OS_ICONS.linux;
-        dlBtn.href = base + (isArm ? "h-0.3.4-linux-aarch64.tar.gz" : "h-0.3.4-linux-x86_64.tar.gz");
+        dlBtn.href = base + (isArm ? "h-0.4.0-linux-aarch64.tar.gz" : "h-0.4.0-linux-x86_64.tar.gz");
       }
     }
   });

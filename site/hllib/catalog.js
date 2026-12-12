@@ -1,6 +1,6 @@
 /* Auto-generated from H std/*.hln and hllibs package sources. */
 window.HLLIB_CATALOG = {
-  "version": "v0.4.0-RC",
+  "version": "v0.4.0",
   "packages": [
     {
       "pkg": "hlwin",
@@ -10,7 +10,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "license": "Apache-2.0",
       "category": "Windowing & Input",
-      "tagline": "Linux @[nogc] Wayland wire-protocol client and dynamic X11 / XWayland windowing library.",
+      "tagline": "Cross-platform @[nogc] Wayland wire client, dynamic X11 / XWayland, and dynamic Win32 windowing with pointer lock and clipboard.",
       "pinCmd": "hlpkg pin hlwin",
       "rootId": "hllibs/hlwin",
       "moduleIds": [
@@ -18,7 +18,8 @@ window.HLLIB_CATALOG = {
         "hllibs/hlwin/events",
         "hllibs/hlwin/window",
         "hllibs/hlwin/wayland",
-        "hllibs/hlwin/x11"
+        "hllibs/hlwin/x11",
+        "hllibs/hlwin/win32"
       ]
     },
     {
@@ -104,7 +105,8 @@ window.HLLIB_CATALOG = {
         "hllibs/hltensor/weights",
         "hllibs/hltensor/sample",
         "hllibs/hltensor/simd_x86",
-        "hllibs/hltensor/simd_arm64"
+        "hllibs/hltensor/simd_arm64",
+        "hllibs/hltensor/main"
       ]
     },
     {
@@ -115,7 +117,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "license": "Apache-2.0",
       "category": "Archives & Compression",
-      "tagline": "Lossless parallel block compression (HLZ1 container, BCJ/Delta filters, LZ77 + 4-way tANS, CRC-32) and hlz CLI.",
+      "tagline": "Parallel HLZ1, LZ4, and Zstandard (RFC 8878) lossless compression library and hlz CLI.",
       "pinCmd": "hlpkg pin hl_zip",
       "rootId": "hllibs/hl_zip",
       "moduleIds": [
@@ -123,7 +125,10 @@ window.HLLIB_CATALOG = {
         "hllibs/hl_zip/codec",
         "hllibs/hl_zip/lz",
         "hllibs/hl_zip/tans",
-        "hllibs/hl_zip/filter"
+        "hllibs/hl_zip/filter",
+        "hllibs/hl_zip/lz4",
+        "hllibs/hl_zip/main",
+        "hllibs/hl_zip/zstd"
       ]
     },
     {
@@ -140,7 +145,8 @@ window.HLLIB_CATALOG = {
       "moduleIds": [
         "hllibs/hl_zbench",
         "hllibs/hl_zbench/fmt",
-        "hllibs/hl_zbench/tensor_bench"
+        "hllibs/hl_zbench/tensor_bench",
+        "hllibs/hl_zbench/main"
       ]
     },
     {
@@ -173,7 +179,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "license": "Apache-2.0",
       "category": "Cryptography",
-      "tagline": "SHA-512, HMAC-SHA256/512, HKDF-SHA256, BLAKE3, ChaCha20-Poly1305 AEAD, and CSPRNG helpers.",
+      "tagline": "SHA-384/512, SHA-3, HMAC, HKDF, PBKDF2, Argon2id, BLAKE3, ChaCha20/XChaCha20-Poly1305, AES-GCM, X25519, and Ed25519.",
       "pinCmd": "hlpkg pin hl_crypto",
       "rootId": "hllibs/hl_crypto",
       "moduleIds": [
@@ -182,7 +188,13 @@ window.HLLIB_CATALOG = {
         "hllibs/hl_crypto/hmac",
         "hllibs/hl_crypto/hkdf",
         "hllibs/hl_crypto/blake3",
-        "hllibs/hl_crypto/chacha20_poly1305"
+        "hllibs/hl_crypto/chacha20_poly1305",
+        "hllibs/hl_crypto/aes_gcm",
+        "hllibs/hl_crypto/argon2",
+        "hllibs/hl_crypto/ed25519",
+        "hllibs/hl_crypto/kdf",
+        "hllibs/hl_crypto/sha3",
+        "hllibs/hl_crypto/x25519"
       ]
     },
     {
@@ -238,7 +250,7 @@ window.HLLIB_CATALOG = {
       "version": "v0.1.0",
       "license": "Apache-2.0",
       "category": "Graphics & Images",
-      "tagline": "Pure-H RGBA8 Image buffer, crop/resize transforms, and lossless PNG, QOI, and PPM (P6) codecs.",
+      "tagline": "Pure-H RGBA8 image buffer with PNG (8/16-bit, Adam7), JPEG, QOI, TGA, BMP, PPM, bicubic resize, and 3x3 filters.",
       "pinCmd": "hlpkg pin hl_image",
       "rootId": "hllibs/hl_image",
       "moduleIds": [
@@ -246,7 +258,10 @@ window.HLLIB_CATALOG = {
         "hllibs/hl_image/image",
         "hllibs/hl_image/png",
         "hllibs/hl_image/ppm",
-        "hllibs/hl_image/qoi"
+        "hllibs/hl_image/qoi",
+        "hllibs/hl_image/bmp",
+        "hllibs/hl_image/jpeg",
+        "hllibs/hl_image/tga"
       ]
     },
     {
@@ -294,6 +309,205 @@ window.HLLIB_CATALOG = {
         "hllibs/hl_linalg",
         "hllibs/hl_linalg/f64"
       ]
+    },
+    {
+      "pkg": "hl_pool",
+      "alias": "hl_pool",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_pool",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Concurrency",
+      "tagline": "Thread pool, WaitGroup, Barrier, Once, RwLock, Semaphore, Latch, Channel[T], Future[T], and TaskScope.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_pool",
+      "moduleIds": [
+        "hllibs/hl_pool"
+      ]
+    },
+    {
+      "pkg": "hl_audio",
+      "alias": "hl_audio",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_audio",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Audio & DSP",
+      "tagline": "@[nogc] sample DSP, WAV/QOA/FLAC codecs, biquad/delay/reverb, 3D spatial audio, ring buffer, mixer, and OS audio sinks.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_audio",
+      "moduleIds": [
+        "hllibs/hl_audio",
+        "hllibs/hl_audio/dsp",
+        "hllibs/hl_audio/flac",
+        "hllibs/hl_audio/qoa",
+        "hllibs/hl_audio/sample",
+        "hllibs/hl_audio/sink",
+        "hllibs/hl_audio/wav"
+      ]
+    },
+    {
+      "pkg": "hl_ecs",
+      "alias": "hl_ecs",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_ecs",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Games & Simulation",
+      "tagline": "Generational entity allocator, sparse-set stores, change-detection ticks, staged Scheduler, Hierarchy, CommandBuffer, and queries.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_ecs",
+      "moduleIds": [
+        "hllibs/hl_ecs"
+      ]
+    },
+    {
+      "pkg": "hl_gamepad",
+      "alias": "hl_gamepad",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_gamepad",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Windowing & Input",
+      "tagline": "Normalized gamepad input, stick deadzones, Linux evdev, Windows XInput probe, and GamepadManager.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_gamepad",
+      "moduleIds": [
+        "hllibs/hl_gamepad",
+        "hllibs/hl_gamepad/buttons",
+        "hllibs/hl_gamepad/evdev_linux",
+        "hllibs/hl_gamepad/xinput_win"
+      ]
+    },
+    {
+      "pkg": "hl_markdown",
+      "alias": "hl_markdown",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_markdown",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Data & Formats",
+      "tagline": "CommonMark and GFM Markdown parser with safe HTML and plain-text renderers.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_markdown",
+      "moduleIds": [
+        "hllibs/hl_markdown"
+      ]
+    },
+    {
+      "pkg": "hl_physics",
+      "alias": "hl_physics",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_physics",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Games & Simulation",
+      "tagline": "@[nogc] 2D/3D collision shapes, Obb2D, sweeps, flat BVH, layers/sensors, sleeping, 3D joints, and rigid-body simulation.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_physics",
+      "moduleIds": [
+        "hllibs/hl_physics"
+      ]
+    },
+    {
+      "pkg": "hl_wire",
+      "alias": "hl_wire",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_wire",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Data & Formats",
+      "tagline": "MessagePack, CBOR (RFC 8949), and Protobuf binary wire codecs with dynamic WireVal tree.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_wire",
+      "moduleIds": [
+        "hllibs/hl_wire",
+        "hllibs/hl_wire/cbor",
+        "hllibs/hl_wire/msgpack",
+        "hllibs/hl_wire/protobuf",
+        "hllibs/hl_wire/val"
+      ]
+    },
+    {
+      "pkg": "hl_xml",
+      "alias": "hl_xml",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_xml",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Data & Formats",
+      "tagline": "Streaming XML 1.0 tokenizer, DOM tree, entity codec, and serializer.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_xml",
+      "moduleIds": [
+        "hllibs/hl_xml"
+      ]
+    },
+    {
+      "pkg": "hl_gltf",
+      "alias": "hl_gltf",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_gltf",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Graphics & GPU",
+      "tagline": "Pure-H glTF 2.0 and GLB v2 asset loader with interleaved accessors, PBR materials, animations, and world transforms.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_gltf",
+      "moduleIds": [
+        "hllibs/hl_gltf",
+        "hllibs/hl_gltf/glb"
+      ]
+    },
+    {
+      "pkg": "hl_tui",
+      "alias": "hl_tui",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_tui",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "CLI & Terminal",
+      "tagline": "Terminal UI library with 2D cell buffer, minimal ANSI diff renderer, layout splits, widgets, key parser, and VirtualTerminal.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_tui",
+      "moduleIds": [
+        "hllibs/hl_tui",
+        "hllibs/hl_tui/cell",
+        "hllibs/hl_tui/layout",
+        "hllibs/hl_tui/term",
+        "hllibs/hl_tui/widgets"
+      ]
+    },
+    {
+      "pkg": "hl_web",
+      "alias": "hl_web",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_web",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Networking & Web",
+      "tagline": "HTTP/1.1 web framework with :param/*wildcard router, middleware, query/form/multipart parsers, static files, SSE, and keep-alive server.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_web",
+      "moduleIds": [
+        "hllibs/hl_web"
+      ]
+    },
+    {
+      "pkg": "hl_redis",
+      "alias": "hl_redis",
+      "repo": "buntatoes/hllibs",
+      "repoUrl": "https://github.com/buntatoes/hllibs/tree/main/hl_redis",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Databases & Caching",
+      "tagline": "Pure-H Redis RESP2/RESP3 wire codec and TCP/TLS client with pipelining, transactions, and pub/sub.",
+      "pinCmd": "hlpkg pin hllibs",
+      "rootId": "hllibs/hl_redis",
+      "moduleIds": [
+        "hllibs/hl_redis",
+        "hllibs/hl_redis/resp"
+      ]
     }
   ],
   "modules": [
@@ -305,7 +519,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/archive/tar.hln",
       "nogcModule": false,
       "summary": "POSIX USTAR, PAX, and GNU LongLink tar archive reader and .tar.gz extractor.",
@@ -404,7 +618,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "OS & CLI",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/args.hln",
       "nogcModule": false,
       "summary": "Command-line flag, key-value option, and positional argument parser (ArgParser).",
@@ -487,7 +701,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/base64.hln",
       "nogcModule": false,
       "summary": "RFC 4648 standard and URL-safe Base64 encoding and decoding, including @[nogc] slice buffer helpers.",
@@ -601,7 +815,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/binary.hln",
       "nogcModule": true,
       "summary": "@[nogc] little-endian and big-endian fixed-width U16, U32, and U64 readers and writers over Slice[U8] and Ptr[U8].",
@@ -747,7 +961,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/bzip2.hln",
       "nogcModule": false,
       "summary": "Streaming bzip2 decompressor supporting 100k to 900k block sizes and concatenated streams.",
@@ -969,7 +1183,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/flate.hln",
       "nogcModule": false,
       "summary": "RFC 1951 streaming DEFLATE inflate (stored, fixed Huffman, dynamic Huffman) and fixed-Huffman LZ77 encoder.",
@@ -1239,7 +1453,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/gzip.hln",
       "nogcModule": false,
       "summary": "RFC 1952 streaming gzip reader and slice compression/decompression with CRC-32 and ISIZE checks.",
@@ -1333,7 +1547,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Archives & Compression",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/compress/zip.hln",
       "nogcModule": false,
       "summary": "Streaming ZIP archive reader supporting Store and Deflate methods for ZIP32 and ZIP64 files.",
@@ -1494,7 +1708,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "OS & CLI",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/cpu.hln",
       "nogcModule": false,
       "summary": "@[nogc] CPU vendor, logical core count, and OS-gated SIMD capability probing (x86 cpuid/xgetbv and ARM OS flags).",
@@ -1944,7 +2158,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/csv.hln",
       "nogcModule": false,
       "summary": "RFC 4180 CSV parser and writer with header indexing (CsvDoc) and custom delimiter support.",
@@ -2043,7 +2257,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "OS & CLI",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/env.hln",
       "nogcModule": false,
       "summary": "Process environment variables, current working directory, argv, OS/arch names, and home directory lookup.",
@@ -2108,7 +2322,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Interop & Memory",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/ffi.hln",
       "nogcModule": false,
       "summary": "Cross-platform runtime dynamic library loader backed by dlopen/dlsym on POSIX and LoadLibraryW/GetProcAddress on Windows.",
@@ -2220,7 +2434,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Files & I/O",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/fs.hln",
       "nogcModule": false,
       "summary": "File handles with sequential and offset I/O, whole-file text and byte helpers, directory listing, symlinks, temp dir, and recursive mkdir/remove.",
@@ -2595,7 +2809,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/adler32.hln",
       "nogcModule": false,
       "summary": "@[nogc] RFC 1950 Adler-32 rolling and one-shot checksum.",
@@ -2675,7 +2889,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/crc32.hln",
       "nogcModule": false,
       "summary": "@[nogc] IEEE 802.3 CRC-32 checksum (polynomial 0xEDB88320, reflected) with streaming and one-shot APIs.",
@@ -2756,7 +2970,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/sha1.hln",
       "nogcModule": false,
       "summary": "FIPS 180-4 SHA-1 hash with streaming updates and @[nogc] digest computation.",
@@ -2873,7 +3087,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Hashing & Checksums",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hash/sha256.hln",
       "nogcModule": false,
       "summary": "FIPS 180-4 SHA-256 cryptographic hash with streaming updates and @[nogc] 32-byte digest computation.",
@@ -2997,7 +3211,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/hex.hln",
       "nogcModule": false,
       "summary": "Lowercase and uppercase hexadecimal encoding plus Result-returning strict decoding.",
@@ -3053,7 +3267,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/http.hln",
       "nogcModule": false,
       "summary": "Binary-safe HTTP/1.1 client and server with HTTPS via std/tls, chunked decoding, gzip decompression, redirects, and SSE helpers.",
@@ -3438,7 +3652,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Interop & Memory",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/interop/v.hln",
       "nogcModule": false,
       "summary": "V 0.5+ C-ABI structs (VString, VArray, VDenseArray, VMapData, VMap) and shared-library loader helpers for H <-> V interop.",
@@ -3876,7 +4090,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Files & I/O",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/io.hln",
       "nogcModule": false,
       "summary": "Growable ByteBuf builder, cursor-based SliceReader, buffered File line reader (BufReader), and copy_chunked.",
@@ -4039,7 +4253,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/json.hln",
       "nogcModule": false,
       "summary": "Recursive-descent JSON parser (JsonValue / JsonParser) and compact serializer (stringify).",
@@ -4253,7 +4467,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Testing & Diagnostics",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/log.hln",
       "nogcModule": false,
       "summary": "Lightweight leveled structured logger (Logger) supporting text and JSON lines output to stdout/stderr.",
@@ -4428,7 +4642,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/map.hln",
       "nogcModule": false,
       "summary": "Open-addressed FNV-1a string maps (StrMap, StrIntMap, StrKeyMap[V]) plus linear-scan generic Map[K, V] and Set[T].",
@@ -4724,7 +4938,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/math.hln",
       "nogcModule": true,
       "summary": "@[nogc] pure-H integer, float, and trigonometric math helpers plus compatibility libm externs.",
@@ -5274,7 +5488,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/net.hln",
       "nogcModule": false,
       "summary": "DNS resolution (resolve) and dual-stack IPv4/IPv6 TCP and UDP sockets with timeouts.",
@@ -5476,7 +5690,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Files & I/O",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/path.hln",
       "nogcModule": false,
       "summary": "Cross-platform slash and backslash path inspection and manipulation (dirname, basename, extension, stem, join).",
@@ -5541,7 +5755,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "OS & CLI",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/process.hln",
       "nogcModule": false,
       "summary": "Child process execution (spawn_argv, run_argv, capture, spawn_piped), argv helpers, look_path, stdout/stderr, and signal interruption.",
@@ -5731,7 +5945,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/rand.hln",
       "nogcModule": false,
       "summary": "OS cryptographic randomness backed by getrandom on Linux and BCryptGenRandom on Windows.",
@@ -5773,7 +5987,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/regex.hln",
       "nogcModule": false,
       "summary": "Linear-time Thompson NFA / Pike VM regular expression engine supporting captures, character classes, and replacements.",
@@ -6274,7 +6488,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/result.hln",
       "nogcModule": false,
       "summary": "Generic Result[T, E] tagged enum, @[nogc] unwrapping helpers, and combinators supporting postfix ? conversion.",
@@ -6299,37 +6513,51 @@ window.HLLIB_CATALOG = {
       "funcs": [
         {
           "sig": "def is_ok[T, E](r: Result[T, E]) -> Bool",
-          "attrs": ["@[nogc]"],
+          "attrs": [
+            "@[nogc]"
+          ],
           "doc": ""
         },
         {
           "sig": "def is_err[T, E](r: Result[T, E]) -> Bool",
-          "attrs": ["@[nogc]"],
+          "attrs": [
+            "@[nogc]"
+          ],
           "doc": ""
         },
         {
           "sig": "def unwrap_or[T, E](r: Result[T, E], fallback: T) -> T",
-          "attrs": ["@[nogc]"],
+          "attrs": [
+            "@[nogc]"
+          ],
           "doc": ""
         },
         {
           "sig": "def ok[T, E](r: Result[T, E]) -> T?",
-          "attrs": ["@[nogc]"],
+          "attrs": [
+            "@[nogc]"
+          ],
           "doc": ""
         },
         {
           "sig": "def err_val[T, E](r: Result[T, E]) -> E?",
-          "attrs": ["@[nogc]"],
+          "attrs": [
+            "@[nogc]"
+          ],
           "doc": ""
         },
         {
           "sig": "def ok_or[T, E](opt: T?, err: E) -> Result[T, E]",
-          "attrs": ["@[nogc]"],
+          "attrs": [
+            "@[nogc]"
+          ],
           "doc": ""
         },
         {
           "sig": "def expect[T, E](r: Result[T, E], msg: String) -> T",
-          "attrs": ["@[nogc]"],
+          "attrs": [
+            "@[nogc]"
+          ],
           "doc": ""
         },
         {
@@ -6372,7 +6600,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/str.hln",
       "nogcModule": false,
       "summary": "@[nogc] ASCII search/parsing (starts_with, ends_with, index_of, parse_i64, parse_u64) and string splitting/trimming/case helpers.",
@@ -6493,7 +6721,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Concurrency",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/sync.hln",
       "nogcModule": false,
       "summary": "@[nogc] hardware atomic types (AtomicI32, AtomicU32, AtomicI64, AtomicU64, AtomicUsize, AtomicBool), fences, and SpinLock.",
@@ -7184,7 +7412,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Testing & Diagnostics",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/test.hln",
       "nogcModule": false,
       "summary": "Native assertion helpers integrated with hlc test runner output.",
@@ -7259,7 +7487,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Concurrency",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/thread.hln",
       "nogcModule": false,
       "summary": "GC-registered OS threads (POSIX pthreads / Win32 threads), Mutex, CondVar, and typed Channel[T].",
@@ -7460,7 +7688,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/time.hln",
       "nogcModule": false,
       "summary": "@[nogc] wall-clock and monotonic nanosecond timers, sleep_ms, Stopwatch, and UTC DateTime decomposition.",
@@ -7578,7 +7806,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/tls.hln",
       "nogcModule": false,
       "summary": "OS-verified client TLS 1.2/1.3 streams using OpenSSL via dlopen on POSIX and Schannel on Windows.",
@@ -7662,7 +7890,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/toml.hln",
       "nogcModule": false,
       "summary": "TOML 1.0 parser (TomlValue / TomlParser), dotted-path lookup helpers, and serializer (stringify).",
@@ -8112,7 +8340,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Core & Collections",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/unicode.hln",
       "nogcModule": false,
       "summary": "Unicode 16.0.0 UTF-8 codec, General Category lookup, digit queries, and case mappings/folding.",
@@ -8660,7 +8888,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Networking & Web",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/url.hln",
       "nogcModule": false,
       "summary": "URL parser, Host header formatter, and relative redirect resolver supporting IPv6 bracketed hosts.",
@@ -8747,7 +8975,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/utf16.hln",
       "nogcModule": false,
       "summary": "UTF-8 to and from UTF-16LE, UTF-16BE, and Array[U16] code-unit conversions with surrogate-pair handling.",
@@ -8807,7 +9035,7 @@ window.HLLIB_CATALOG = {
       "pkg": "std",
       "group": "Encoding & Data",
       "license": "Apache-2.0",
-      "version": "v0.4.0-RC",
+      "version": "v0.4.0",
       "sourceUrl": "https://github.com/buntatoes/h-lang/blob/main/std/uuid.hln",
       "nogcModule": false,
       "summary": "UUID v4 (CSPRNG) and v7 (Unix millisecond time-ordered) generation, parsing, and formatting.",
@@ -26696,6 +26924,16702 @@ window.HLLIB_CATALOG = {
           "attrs": [
             "@[nogc]"
           ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlwin/win32",
+      "scope": "hllibs",
+      "title": "hlwin/win32",
+      "shortName": "win32",
+      "pkg": "hlwin",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Windowing & Input",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hlwin/src/win32.hln",
+      "nogcModule": false,
+      "summary": "hlwin/win32 submodule in hllibs/hlwin.",
+      "note": "",
+      "importCode": "import \"hlwin/win32\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const ws_overlappedwindow: U32 = 0x00CF0000",
+          "attrs": [],
+          "doc": "Win32 window styles & constants"
+        },
+        {
+          "sig": "const ws_popup: U32 = 0x80000000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ws_visible: U32 = 0x10000000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cs_owndc: U32 = 0x0020",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const sw_show: I32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const pm_remove: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const gwl_style: I32 = -16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const gwlp_userdata: I32 = -21",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const swp_framechanged: U32 = 0x0020",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const swp_nozorder: U32 = 0x0004",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const dib_rgb_colors: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const srccopy: U32 = 0x00CC0020",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cf_text: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cf_unicodetext: U32 = 13",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const gmem_moveable: U32 = 0x0002",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cw_usedefault: I32 = -2147483648",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_destroy: U32 = 0x0002",
+          "attrs": [],
+          "doc": "Win32 messages"
+        },
+        {
+          "sig": "const wm_size: U32 = 0x0005",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_paint: U32 = 0x000F",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_close: U32 = 0x0010",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_nccreate: U32 = 0x0081",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_keydown: U32 = 0x0100",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_keyup: U32 = 0x0101",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_char: U32 = 0x0102",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_mousemove: U32 = 0x0200",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_lbuttondown: U32 = 0x0201",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_lbuttonup: U32 = 0x0202",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_rbuttondown: U32 = 0x0204",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_rbuttonup: U32 = 0x0205",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_mbuttondown: U32 = 0x0207",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_mbuttonup: U32 = 0x0208",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_mousewheel: U32 = 0x020A",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wm_mousehwheel: U32 = 0x020E",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vk_shift: U32 = 0x10",
+          "attrs": [],
+          "doc": "Win32 virtual keys for modifiers"
+        },
+        {
+          "sig": "const vk_control: U32 = 0x11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vk_menu: U32 = 0x12",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vk_lwin: U32 = 0x5B",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vk_rwin: U32 = 0x5C",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Win32Rect",
+          "header": "struct Win32Rect",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "left: I32",
+            "top: I32",
+            "right: I32",
+            "bottom: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Win32Point",
+          "header": "struct Win32Point",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "x: I32",
+            "y: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Win32Msg",
+          "header": "struct Win32Msg",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hwnd: Ptr[U8]?",
+            "message: U32",
+            "pad0: U32",
+            "wparam: U64",
+            "lparam: I64",
+            "time: U32",
+            "pt_x: I32",
+            "pt_y: I32",
+            "pad1: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Win32WndClassExA",
+          "header": "struct Win32WndClassExA",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "cb_size: U32",
+            "style: U32",
+            "lpfn_wnd_proc: Ptr[U8]?",
+            "cb_cls_extra: I32",
+            "cb_wnd_extra: I32",
+            "h_instance: Ptr[U8]?",
+            "h_icon: Ptr[U8]?",
+            "h_cursor: Ptr[U8]?",
+            "hbr_background: Ptr[U8]?",
+            "lpsz_menu_name: Ptr[U8]?",
+            "lpsz_class_name: Ptr[U8]?",
+            "h_icon_sm: Ptr[U8]?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Win32BitmapInfoHeader",
+          "header": "struct Win32BitmapInfoHeader",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "bi_size: U32",
+            "bi_width: I32",
+            "bi_height: I32",
+            "bi_planes: U16",
+            "bi_bit_count: U16",
+            "bi_compression: U32",
+            "bi_size_image: U32",
+            "bi_x_pels_per_meter: I32",
+            "bi_y_pels_per_meter: I32",
+            "bi_clr_used: U32",
+            "bi_clr_important: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Win32Window",
+          "header": "struct Win32Window",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "connected: Bool",
+            "closed: Bool",
+            "fullscreen: Bool",
+            "needs_redraw: Bool",
+            "pointer_locked: Bool",
+            "warp_pending: Bool",
+            "warp_ignore_x: I32",
+            "warp_ignore_y: I32",
+            "user32: ffi.DynLib",
+            "gdi32: ffi.DynLib",
+            "kernel32: ffi.DynLib",
+            "hinstance: Ptr[U8]?",
+            "hwnd: Ptr[U8]?",
+            "hdc: Ptr[U8]?",
+            "pixels: Ptr[U8]?",
+            "width: I32",
+            "height: I32",
+            "saved_style: I64",
+            "saved_rect: Win32Rect",
+            "current_cursor: CursorShape",
+            "fn_register_class: Ptr[Void]?",
+            "fn_create_window: Ptr[Void]?",
+            "fn_destroy_window: Ptr[Void]?",
+            "fn_show_window: Ptr[Void]?",
+            "fn_peek_message: Ptr[Void]?",
+            "fn_translate_message: Ptr[Void]?",
+            "fn_dispatch_message: Ptr[Void]?",
+            "fn_def_window_proc: Ptr[Void]?",
+            "fn_get_dc: Ptr[Void]?",
+            "fn_release_dc: Ptr[Void]?",
+            "fn_get_client_rect: Ptr[Void]?",
+            "fn_get_window_rect: Ptr[Void]?",
+            "fn_adjust_window_rect: Ptr[Void]?",
+            "fn_client_to_screen: Ptr[Void]?",
+            "fn_get_window_long_ptr: Ptr[Void]?",
+            "fn_set_window_long_ptr: Ptr[Void]?",
+            "fn_set_window_pos: Ptr[Void]?",
+            "fn_get_system_metrics: Ptr[Void]?",
+            "fn_open_clipboard: Ptr[Void]?",
+            "fn_close_clipboard: Ptr[Void]?",
+            "fn_empty_clipboard: Ptr[Void]?",
+            "fn_get_clipboard_data: Ptr[Void]?",
+            "fn_set_clipboard_data: Ptr[Void]?",
+            "fn_clip_cursor: Ptr[Void]?",
+            "fn_set_cursor_pos: Ptr[Void]?",
+            "fn_show_cursor: Ptr[Void]?",
+            "fn_load_cursor: Ptr[Void]?",
+            "fn_set_cursor: Ptr[Void]?",
+            "fn_stretch_dibits: Ptr[Void]?",
+            "fn_get_module_handle: Ptr[Void]?",
+            "fn_global_alloc: Ptr[Void]?",
+            "fn_global_free: Ptr[Void]?",
+            "fn_global_lock: Ptr[Void]?",
+            "fn_global_unlock: Ptr[Void]?",
+            "clipboard_buf: StaticArray[U8, 4096]",
+            "clipboard_len: Usize",
+            "input: WinInput"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def win32_window_empty() -> Win32Window",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_set_wnd_proc_hooks(active: Ptr[Win32Window]?, get_wlp: Ptr[Void]?, set_wlp: Ptr[Void]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_is_available() -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_recreate_buffer(w: Ptr[Win32Window], width: I32, height: I32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_sign_extend_i16(v: U32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_dispatch_message(w: Ptr[Win32Window], msg: U32, wp: U64, lp: I64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_utf8_to_utf16(src: Ptr[U8], src_len: Usize, dst: Ptr[U16], dst_cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_utf16_to_utf8(src: Ptr[U16], dst: Ptr[U8], dst_cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_wnd_proc(hwnd: Ptr[U8]?, msg: U32, wp: U64, lp: I64) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_set_pointer_lock(w: Ptr[Win32Window], locked: Bool) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_is_pointer_locked(w: Ptr[Win32Window]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_set_fullscreen(w: Ptr[Win32Window], enable: Bool) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_set_clipboard(w: Ptr[Win32Window], data: Ptr[U8], len: Usize) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_get_clipboard(w: Ptr[Win32Window], out: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_set_cursor(w: Ptr[Win32Window], shape: CursorShape) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_close(w: Ptr[Win32Window]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_open_mode(w: Ptr[Win32Window], title: Ptr[U8], width: I32, height: I32, fullscreen: Bool) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_open(w: Ptr[Win32Window], title: Ptr[U8], width: I32, height: I32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_pixel_buffer(w: Ptr[Win32Window]) -> WinPixelBuffer",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_begin_frame_input(w: Ptr[Win32Window]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_pump_events(w: Ptr[Win32Window], timeout_ms: I32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def win32_window_present(w: Ptr[Win32Window]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hltensor/main",
+      "scope": "hllibs",
+      "title": "hltensor/main",
+      "shortName": "main",
+      "pkg": "hltensor",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Tensor & Quantization",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hltensor/src/main.hln",
+      "nogcModule": false,
+      "summary": "hltensor/main submodule in hllibs/hltensor.",
+      "note": "",
+      "importCode": "import \"hltensor/main\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "class",
+          "name": "GenCliOpts",
+          "header": "class GenCliOpts",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "model_path: String",
+            "prompt: String",
+            "system_prompt: String",
+            "raw_mode: Bool",
+            "quant_mode: I32",
+            "max_tokens: Usize",
+            "max_ctx: Usize",
+            "temperature: F64",
+            "top_k: Usize",
+            "top_p: F64",
+            "min_p: F64",
+            "repeat_penalty: F64",
+            "seed: U64",
+            "threads: I32",
+            "show_stats: Bool",
+            "has_prompt: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(default_temp: F64)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def print_usage() -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def next_u64(st: Ptr[U64]) -> U64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def fill_synthetic_weights(f32_buf: Slice[F32], bf16_buf: Slice[U8], n_elems: Usize, seed: U64) -> Void",
+          "attrs": [],
+          "doc": "Synthetic Gaussian-like F32 tensor (CLT sum of 6 uniforms in ~[-1.2, 1.2]) converted into both F32 and BF16 representations for realistic exponent distribution."
+        },
+        {
+          "sig": "def fmt_fixed2(v: F64) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def fmt_fixed4(v: F64) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def fmt_hex_u32(v: U32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def calc_mbs(bytes: Usize, ns: I64) -> F64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def calc_gbs(bytes: Usize, ns: I64) -> F64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_bench(n_elems: Usize, threads: I32) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_quant_flag(s: String) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_model_quant_flag(s: String) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_f64_opt(raw: String) -> F64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_gen_opts(argv: Array[String], default_temp: F64, allow_pos_prompt: Bool) -> Result[GenCliOpts, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def resolve_model_dir(model_path: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def quant_mode_label(mode: I32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_generate_cmd(argv: Array[String]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_chat_cmd(argv: Array[String]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_inspect(target_path: String) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_pack_st(argv: Array[String]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_unpack_st(argv: Array[String]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_eval_st(argv: Array[String]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def print_model_row(label: String, r: TransformerBenchReport) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_bench_model(argv: Array[String]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def main() -> I32",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_zip/lz4",
+      "scope": "hllibs",
+      "title": "hl_zip/lz4",
+      "shortName": "lz4",
+      "pkg": "hl_zip",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Archives & Compression",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_zip/src/lz4.hln",
+      "nogcModule": false,
+      "summary": "hl_zip/lz4 submodule in hllibs/hl_zip.",
+      "note": "",
+      "importCode": "import \"hl_zip/lz4\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const lz4_frame_magic: U32 = 0x184D2204",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_skip_magic_mask: U32 = 0xFFFFFFF0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_skip_magic_base: U32 = 0x184D2A50",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_prime1: U32 = 0x9E3779B1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_prime2: U32 = 0x85EBCA77",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_prime3: U32 = 0xC2B2AE3D",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_prime4: U32 = 0x27D4EB2F",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_prime5: U32 = 0x165667B1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_mf_limit: Usize = 12",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_min_match: Usize = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_last_literals: Usize = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_max_dist: Usize = 65535",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_hash_bits: U32 = 14",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_hash_size: Usize = 16384",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_hash_mask: Usize = 16383",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const lz4_null_pos: U32 = 0xFFFFFFFF",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Lz4Meta",
+          "header": "struct Lz4Meta",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "version: U8",
+            "block_indep: Bool",
+            "block_checksum: Bool",
+            "content_checksum: Bool",
+            "has_content_size: Bool",
+            "has_dict_id: Bool",
+            "block_max_size: Usize",
+            "content_size: U64",
+            "dict_id: U32",
+            "header_len: Usize",
+            "frame_count: Usize"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def lz4_get_u16_le(p: Ptr[U8], off: Usize) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_put_u16_le(p: Ptr[U8], off: Usize, v: U16) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_get_u32_le(p: Ptr[U8], off: Usize) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_put_u32_le(p: Ptr[U8], off: Usize, v: U32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_get_u64_le(p: Ptr[U8], off: Usize) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_put_u64_le(p: Ptr[U8], off: Usize, v: U64) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xxh32_round(acc: U32, lane: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xxh32_ptr(p: Ptr[U8], len: Usize, seed: U32 = 0) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xxh32(data: Slice[U8], seed: U32 = 0) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_hash4(v: U32) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_match_len(src: Ptr[U8], p1: Usize, p2: Usize, max_l: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_write_len_ext(dst: Ptr[U8], op: Usize, dst_cap: Usize, extra: Usize) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_emit_sequence( src: Ptr[U8], anchor: Usize, lit_len: Usize, offset: Usize, match_len: Usize, dst: Ptr[U8], op_ptr: Ptr[Usize], dst_cap: Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_emit_last_literals( src: Ptr[U8], anchor: Usize, lit_len: Usize, dst: Ptr[U8], op_ptr: Ptr[Usize], dst_cap: Usize ) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def compress_block( src: Ptr[U8], src_len: Usize, dst: Ptr[U8], dst_cap: Usize, level: I32 = 1 ) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Compress a raw LZ4 block into dst[0..dst_cap). Returns compressed byte count, or -1 if dst_cap is insufficient."
+        },
+        {
+          "sig": "def decompress_block_with_prefix( src: Ptr[U8], src_len: Usize, dst: Ptr[U8], dst_off: Usize, max_out: Usize, prefix_start: Usize ) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Decompress a raw LZ4 block into dst[dst_off .. dst_off + max_out), allowing match offsets back to prefix_start (equal to dst_off for independent blocks). Returns decoded byte count for this block, or -1 on error / bounds violation."
+        },
+        {
+          "sig": "def decompress_block(src: Ptr[U8], src_len: Usize, dst: Ptr[U8], max_out: Usize) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def compress_block_slice(src: Slice[U8], dst: Slice[U8], level: I32 = 1) -> Result[Usize, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decompress_block_slice(src: Slice[U8], max_out: Usize) -> Result[DecodedBuffer, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def lz4_block_max_from_id(id: U8) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_lz4_header_at(src: Slice[U8], start_off: Usize) -> Result[Lz4Meta, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_header(src: Slice[U8]) -> Result[Lz4Meta, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def compress_frame( src: Slice[U8], level: I32 = 1, checksum: Bool = true, block_checksum: Bool = false, content_size: Bool = true ) -> Result[DecodedBuffer, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def ensure_out_cap(buf_ptr: Ptr[Slice[U8]], cap_ptr: Ptr[Usize], used: Usize, needed: Usize) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decompress_frame(src: Slice[U8]) -> Result[DecodedBuffer, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_zip/main",
+      "scope": "hllibs",
+      "title": "hl_zip/main",
+      "shortName": "main",
+      "pkg": "hl_zip",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Archives & Compression",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_zip/src/main.hln",
+      "nogcModule": false,
+      "summary": "hl_zip/main submodule in hllibs/hl_zip.",
+      "note": "",
+      "importCode": "import \"hl_zip/main\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const hlz_version: String = \"0.2.0\"",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "class",
+          "name": "RawFileData",
+          "header": "class RawFileData",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "data: Slice[U8]",
+            "len: Usize",
+            "owned: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@data: Slice[U8], @len: Usize, @owned: Bool) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def free_data() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def as_slice() -> Slice[U8]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def eputs(msg: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def detect_cpu_threads() -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def print_help() -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_pos_int(s: String) -> I32?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def has_suffix(p: String, sfx: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def strip_archive_ext(p: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def default_compressed_path(p: String, fmt: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def detect_magic_format(sl: Slice[U8], path: String) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def format_pct(comp: Usize, raw: Usize) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def format_mb_s(bytes: Usize, ns: I64) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_file_raw(path: String) -> Result[RawFileData, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def write_file_raw(path: String, data: Slice[U8], to_stdout: Bool, force: Bool) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def list_archive(path: String, sl: Slice[U8]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def list_lz4_archive(path: String, sl: Slice[U8]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def list_zstd_archive(path: String, sl: Slice[U8]) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def compress_with_format(sl: Slice[U8], fmt: String, level: I32, threads: I32, filter_ov: I32) -> Result[DecodedBuffer, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decompress_with_format(sl: Slice[U8], fmt: String, threads: I32) -> Result[DecodedBuffer, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def main() -> I32",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_zip/zstd",
+      "scope": "hllibs",
+      "title": "hl_zip/zstd",
+      "shortName": "zstd",
+      "pkg": "hl_zip",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Archives & Compression",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_zip/src/zstd.hln",
+      "nogcModule": false,
+      "summary": "hl_zip/zstd submodule in hllibs/hl_zip.",
+      "note": "",
+      "importCode": "import \"hl_zip/zstd\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const zstd_frame_magic: U32 = 0xFD2FB528",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_skip_magic_mask: U32 = 0xFFFFFFF0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_skip_magic_base: U32 = 0x184D2A50",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_block_max: Usize = 131072",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_window_max: Usize = 134217728",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_enc_window_max: Usize = 2097152",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_max_huf_bits: U32 = 11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_prime64_1: U64 = 0x9E3779B185EBCA87",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_prime64_2: U64 = 0xC2B2AE3D27D4EB4F",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_prime64_3: U64 = 0x165667B19E3779F9",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_prime64_4: U64 = 0x85EBCA77C2B2AE63",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_prime64_5: U64 = 0x27D4EB2F165667C5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_hash_bits: U32 = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_hash_size: Usize = 65536",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_hash_mask: Usize = 65535",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_null_pos: U32 = 0xFFFFFFFF",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_ll_default_dist: StaticArray[I16, 36] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_of_default_dist: StaticArray[I16, 29] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_ml_default_dist: StaticArray[I16, 53] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_ll_base: StaticArray[U32, 36] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_ll_extra: StaticArray[U8, 36] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_ml_base: StaticArray[U32, 53] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const zstd_ml_extra: StaticArray[U8, 53] = [",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "ZstdBitReader",
+          "header": "struct ZstdBitReader",
+          "attrs": [],
+          "doc": "Backward bitstream reader (MSB-down from sentinel 1-bit in last byte).",
+          "fields": [
+            "src: Ptr[U8]",
+            "byte_pos: Usize",
+            "bit_buf: U64",
+            "bit_cnt: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ZstdBitWriter",
+          "header": "struct ZstdBitWriter",
+          "attrs": [],
+          "doc": "Forward LSB-first bitstream writer.",
+          "fields": [
+            "dst: Ptr[U8]",
+            "op: Usize",
+            "cap: Usize",
+            "bit_buf: U64",
+            "bit_cnt: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ZstdFseDTable",
+          "header": "struct ZstdFseDTable",
+          "attrs": [],
+          "doc": "FSE decode table up to accuracy_log = 9 (512 entries). Packed entry: bits 0..7 = sym, bits 8..15 = nb_bits, bits 16..31 = base (0..511).",
+          "fields": [
+            "tlog: U32",
+            "valid: Bool",
+            "entries: StaticArray[U32, 512]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ZstdHufDTable",
+          "header": "struct ZstdHufDTable",
+          "attrs": [],
+          "doc": "Huffman decode table up to max_bits = 11 (2048 entries).",
+          "fields": [
+            "max_bits: U32",
+            "valid: Bool",
+            "syms: StaticArray[U8, 2048]",
+            "nbs: StaticArray[U8, 2048]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ZstdFrameState",
+          "header": "struct ZstdFrameState",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "huf_tbl: ZstdHufDTable",
+            "ll_tbl: ZstdFseDTable",
+            "of_tbl: ZstdFseDTable",
+            "ml_tbl: ZstdFseDTable",
+            "rep0: Usize",
+            "rep1: Usize",
+            "rep2: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ZstdMeta",
+          "header": "struct ZstdMeta",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "single_segment: Bool",
+            "content_checksum: Bool",
+            "has_content_size: Bool",
+            "has_dict_id: Bool",
+            "window_size: U64",
+            "content_size: U64",
+            "dict_id: U32",
+            "header_len: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ZstdFseCTable",
+          "header": "struct ZstdFseCTable",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "tlog: U32",
+            "sym_start: StaticArray[I32, 256]",
+            "nb_hi: StaticArray[U8, 256]",
+            "split: StaticArray[U16, 256]",
+            "state_tbl: StaticArray[U16, 512]",
+            "init_state: StaticArray[U16, 256]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ZstdEncSeqBuf",
+          "header": "struct ZstdEncSeqBuf",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lit_bytes: Ptr[U8]",
+            "lit_len: Usize",
+            "lit_cap: Usize",
+            "ll_codes: Ptr[U8]",
+            "of_codes: Ptr[U8]",
+            "ml_codes: Ptr[U8]",
+            "ll_ex: Ptr[U32]",
+            "of_ex: Ptr[U32]",
+            "ml_ex: Ptr[U32]",
+            "ll_nb: Ptr[U8]",
+            "of_nb: Ptr[U8]",
+            "ml_nb: Ptr[U8]",
+            "num_seqs: Usize",
+            "seq_cap: Usize"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def zstd_get_u16_le(p: Ptr[U8], off: Usize) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_put_u16_le(p: Ptr[U8], off: Usize, v: U16) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_get_u24_le(p: Ptr[U8], off: Usize) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_put_u24_le(p: Ptr[U8], off: Usize, v: U32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_get_u32_le(p: Ptr[U8], off: Usize) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_put_u32_le(p: Ptr[U8], off: Usize, v: U32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_get_u64_le(p: Ptr[U8], off: Usize) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_put_u64_le(p: Ptr[U8], off: Usize, v: U64) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_log2_u32(v: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xxh64_round(acc: U64, lane: U64) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xxh64_merge_round(acc: U64, val: U64) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xxh64_ptr(p: Ptr[U8], len: Usize, seed: U64 = 0) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xxh64(data: Slice[U8], seed: U64 = 0) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def br_init(src: Ptr[U8], len: Usize, br: Ptr[ZstdBitReader]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def br_reload(br: Ptr[ZstdBitReader]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def br_read_bits(br: Ptr[ZstdBitReader], nb: U32) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Read 0..32 bits; returns -1 on underflow."
+        },
+        {
+          "sig": "def br_peek_huf(br: Ptr[ZstdBitReader], max_bits: U32) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def br_consume(br: Ptr[ZstdBitReader], nb: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def br_is_done(br: Ptr[ZstdBitReader]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def bw_init(dst: Ptr[U8], cap: Usize, bw: Ptr[ZstdBitWriter]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def bw_write_bits(bw: Ptr[ZstdBitWriter], val: U64, nb: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def bw_close_with_sentinel(bw: Ptr[ZstdBitWriter]) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def bw_flush_byte_align(bw: Ptr[ZstdBitWriter]) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_pack_dentry(sym: U8, nb: U8, base: U16) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_build_dtable(norm: Ptr[I16], max_sym: Usize, tlog: U32, tbl: Ptr[ZstdFseDTable]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_set_rle_dtable(sym: U8, tbl: Ptr[ZstdFseDTable]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def read_fse_ncount( src: Ptr[U8], src_len: Usize, max_sym_limit: Usize, max_log: U32, norm: Ptr[I16], out_max_sym: Ptr[Usize], out_tlog: Ptr[U32] ) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Read FSE NCount table header from src[0..src_len). Returns bytes consumed, or -1 on error."
+        },
+        {
+          "sig": "def decode_fse_weights(src: Ptr[U8], fse_len: Usize, weights: Ptr[U8], out_cnt: Ptr[Usize]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def read_huf_dtable(src: Ptr[U8], src_len: Usize, tbl: Ptr[ZstdHufDTable]) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def huf_decode_1stream(src: Ptr[U8], src_len: Usize, dst: Ptr[U8], out_len: Usize, tbl: Ptr[ZstdHufDTable]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def huf_decode_4stream(src: Ptr[U8], src_len: Usize, dst: Ptr[U8], out_len: Usize, tbl: Ptr[ZstdHufDTable]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def load_predefined_ll(tbl: Ptr[ZstdFseDTable]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def load_predefined_of(tbl: Ptr[ZstdFseDTable]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def load_predefined_ml(tbl: Ptr[ZstdFseDTable]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_seq_table( src: Ptr[U8], src_len: Usize, ip_ptr: Ptr[Usize], mode: U32, which: I32, # 0=LL, 1=OF, 2=ML tbl: Ptr[ZstdFseDTable] ) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_compressed_block( blk_src: Ptr[U8], blk_len: Usize, out_ptr: Ptr[U8], out_pos_ptr: Ptr[Usize], frame_start: Usize, window_size: Usize, block_max: Usize, st: Ptr[ZstdFrameState],",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_zstd_header_at(src: Slice[U8], start_off: Usize) -> Result[ZstdMeta, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_header(src: Slice[U8]) -> Result[ZstdMeta, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_ensure_out(buf_ptr: Ptr[Slice[U8]], cap_ptr: Ptr[Usize], used: Usize, needed: Usize) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decompress_frame(src: Slice[U8]) -> Result[DecodedBuffer, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_build_ctable(norm: Ptr[I16], max_sym: Usize, tlog: U32, ct: Ptr[ZstdFseCTable]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_init_cstate(ct: Ptr[ZstdFseCTable], sym: U8) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_encode_sym(ct: Ptr[ZstdFseCTable], st_ptr: Ptr[U32], sym: U8, bw: Ptr[ZstdBitWriter]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_flush_cstate(ct: Ptr[ZstdFseCTable], cur_st: U32, bw: Ptr[ZstdBitWriter]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fse_normalize_counts(freqs: Ptr[U32], max_sym: Usize, total: Usize, tlog: U32, norm: Ptr[I16]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def write_fse_ncount(norm: Ptr[I16], max_sym: Usize, tlog: U32, dst: Ptr[U8], dst_cap: Usize) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_fse_weights(weights: Ptr[U8], nw: Usize, dst: Ptr[U8], dst_cap: Usize) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def build_huf_lengths_once(freqs: Ptr[U32], clen: Ptr[U8]) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def huf_build_codes( src: Ptr[U8], n: Usize, codes: Ptr[U16], nbs: Ptr[U8], weights: Ptr[U8], out_last_sym: Ptr[Usize], out_max_bits: Ptr[U32] ) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def huf_encode_1stream(src: Ptr[U8], len: Usize, codes: Ptr[U16], nbs: Ptr[U8], dst: Ptr[U8], dst_cap: Usize) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def huf_compress( src: Ptr[U8], n: Usize, dst: Ptr[U8], dst_cap: Usize, out_4stream: Ptr[Bool] ) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_ll_encode(lit_len: Usize, out_code: Ptr[U8], out_ex: Ptr[U32], out_nb: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_ml_encode(match_len: Usize, out_code: Ptr[U8], out_ex: Ptr[U32], out_nb: Ptr[U32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_hash4(v: U32) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_match_len(src: Ptr[U8], p1: Usize, p2: Usize, max_l: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_push_seq( sb: Ptr[ZstdEncSeqBuf], src: Ptr[U8], lit_start: Usize, l_len: Usize, off_val: Usize, m_len: Usize ) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_choose_seq_table( codes: Ptr[U8], num_seqs: Usize, which: I32, # 0=LL, 1=OF, 2=ML ct: Ptr[ZstdFseCTable], hdr_buf: Ptr[U8], hdr_cap: Usize, out_mode: Ptr[U32], out_hdr_len: Ptr[Usize]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_write_lit_header(ltype: U32, regen: Usize, comp: Usize, sf: U32, dst: Ptr[U8], op_ptr: Ptr[Usize]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_all_same_byte(p: Ptr[U8], n: Usize) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zstd_compress_block( src: Ptr[U8], blk_start: Usize, blk_len: Usize, level: I32, head: Ptr[U32], prev: Ptr[U32], win_max: Usize, rep0_p: Ptr[Usize],",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def compress_frame(src: Slice[U8], level: I32 = 3, checksum: Bool = true) -> Result[DecodedBuffer, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_zbench/main",
+      "scope": "hllibs",
+      "title": "hl_zbench/main",
+      "shortName": "main",
+      "pkg": "hl_zbench",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Testing & Benchmarks",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_zbench/src/main.hln",
+      "nogcModule": false,
+      "summary": "hl_zbench/main submodule in hllibs/hl_zbench.",
+      "note": "",
+      "importCode": "import \"hl_zbench/main\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def print_help() -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def print_hlz_row(data: Slice[U8], level: I32, threads: I32, filter_ov: I32, min_iters: I32, label_prefix: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def print_tcomp_row(label: String, st: TensorCompStats) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def bench_external_tool(tool: String, flag: String, raw_path: String, out_path: String, dec_path: String, threads: I32, raw_len: Usize, use_threads: Bool) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_vs_tools(buf: BenchBuffer, threads: I32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def print_table_header(name: String, raw_len: Usize, threads: I32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_shape_arg(spec: String, out_r: Ptr[Usize], out_c: Ptr[Usize]) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_safetensors_bench(path: String, threads: I32) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def run_tensor_suite(sz_bytes: Usize, rows: Usize, cols: Usize, batch: Usize, threads: I32, min_iters: I32, do_scaling: Bool, do_vs: Bool) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def main() -> I32",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_crypto/aes_gcm",
+      "scope": "hllibs",
+      "title": "hl_crypto/aes_gcm",
+      "shortName": "aes_gcm",
+      "pkg": "hl_crypto",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Cryptography",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_crypto/src/aes_gcm.hln",
+      "nogcModule": false,
+      "summary": "hl_crypto/aes_gcm submodule in hllibs/hl_crypto.",
+      "note": "",
+      "importCode": "import \"hl_crypto/aes_gcm\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const aes128_key_len: Usize = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const aes256_key_len: Usize = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const aes_gcm_nonce_len: Usize = 12",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const aes_gcm_tag_len: Usize = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const aes_gcm_max_data_bytes: U64 = 68719476704",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const aes_sbox: StaticArray[U8, 256] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const aes_rcon: StaticArray[U8, 10] = [",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "AesGcmSealed",
+          "header": "struct AesGcmSealed",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ciphertext: Array[U8]",
+            "tag: StaticArray[U8, 16]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "AesRoundKeys",
+          "header": "struct AesRoundKeys",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "w: StaticArray[U32, 60]",
+            "nr: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Gf128",
+          "header": "struct Gf128",
+          "attrs": [],
+          "doc": "Constant-time GF(2^128) multiplication for GHASH (NIST SP 800-38D Algorithm 1).",
+          "fields": [
+            "hi: U64",
+            "lo: U64"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def aes128_encrypt_block(key: StaticArray[U8, 16], block: StaticArray[U8, 16]) -> StaticArray[U8, 16]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def aes256_encrypt_block(key: StaticArray[U8, 32], block: StaticArray[U8, 16]) -> StaticArray[U8, 16]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def aes128_gcm_seal_detached( key: Slice[U8], nonce: Slice[U8], plaintext: Slice[U8], aad: Slice[U8] ) -> Result[AesGcmSealed, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def aes128_gcm_open_detached( key: Slice[U8], nonce: Slice[U8], ciphertext: Slice[U8], tag: Slice[U8], aad: Slice[U8] ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def aes128_gcm_seal( key: Slice[U8], nonce: Slice[U8], plaintext: Slice[U8], aad: Slice[U8] ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def aes128_gcm_open( key: Slice[U8], nonce: Slice[U8], ciphertext_and_tag: Slice[U8], aad: Slice[U8] ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def aes256_gcm_seal_detached( key: Slice[U8], nonce: Slice[U8], plaintext: Slice[U8], aad: Slice[U8] ) -> Result[AesGcmSealed, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def aes256_gcm_open_detached( key: Slice[U8], nonce: Slice[U8], ciphertext: Slice[U8], tag: Slice[U8], aad: Slice[U8] ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def aes256_gcm_seal( key: Slice[U8], nonce: Slice[U8], plaintext: Slice[U8], aad: Slice[U8] ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def aes256_gcm_open( key: Slice[U8], nonce: Slice[U8], ciphertext_and_tag: Slice[U8], aad: Slice[U8] ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_crypto/argon2",
+      "scope": "hllibs",
+      "title": "hl_crypto/argon2",
+      "shortName": "argon2",
+      "pkg": "hl_crypto",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Cryptography",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_crypto/src/argon2.hln",
+      "nogcModule": false,
+      "summary": "hl_crypto/argon2 submodule in hllibs/hl_crypto.",
+      "note": "",
+      "importCode": "import \"hl_crypto/argon2\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const argon2_version: U32 = 0x13",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const argon2_type_id: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const argon2_sync_points: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const argon2_block_qwords: Usize = 128",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const argon2_block_bytes: Usize = 1024",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const b2b_iv: StaticArray[U64, 8] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const b2b_sigma: StaticArray[U8, 160] = [",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Blake2bState",
+          "header": "struct Blake2bState",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "h: StaticArray[U64, 8]",
+            "buf: StaticArray[U8, 128]",
+            "buf_len: Usize",
+            "t0: U64",
+            "t1: U64",
+            "out_len: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "mut def init(out_len: Usize) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def update(data: Slice[U8]) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def update_u32_le(v: U32) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def finish(out: Slice[U8]) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def argon2id_hash_with_ad( password: Slice[U8], salt: Slice[U8], secret: Slice[U8], ad: Slice[U8], time_cost: U32, mem_kib: U32, parallelism: U32, out_len: Usize",
+          "attrs": [],
+          "doc": "Computes an RFC 9106 Argon2id hash with optional secret key and associated data."
+        },
+        {
+          "sig": "def argon2id_hash( password: Slice[U8], salt: Slice[U8], time_cost: U32, mem_kib: U32, parallelism: U32, out_len: Usize ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": "Computes an RFC 9106 Argon2id hash for a password and salt."
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_crypto/ed25519",
+      "scope": "hllibs",
+      "title": "hl_crypto/ed25519",
+      "shortName": "ed25519",
+      "pkg": "hl_crypto",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Cryptography",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_crypto/src/ed25519.hln",
+      "nogcModule": false,
+      "summary": "hl_crypto/ed25519 submodule in hllibs/hl_crypto.",
+      "note": "",
+      "importCode": "import \"hl_crypto/ed25519\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const ed25519_seed_len: Usize = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ed25519_public_key_len: Usize = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ed25519_signature_len: Usize = 64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const fe_d: StaticArray[I64, 16] = [",
+          "attrs": [],
+          "doc": "Curve constants modulo p = 2^255 - 19 in 16 x 16-bit little-endian limbs."
+        },
+        {
+          "sig": "const fe_d2: StaticArray[I64, 16] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const fe_sqrtm1: StaticArray[I64, 16] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const fe_bx: StaticArray[I64, 16] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const fe_by: StaticArray[I64, 16] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const fe_bt: StaticArray[I64, 16] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const sc_l: StaticArray[I64, 32] = [",
+          "attrs": [],
+          "doc": "Group order L = 2^252 + 27742317777372353535851937790883648493 in little-endian bytes."
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Ed25519Keypair",
+          "header": "struct Ed25519Keypair",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "seed: StaticArray[U8, 32]",
+            "public_key: StaticArray[U8, 32]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "GePoint",
+          "header": "struct GePoint",
+          "attrs": [],
+          "doc": "Extended twisted Edwards coordinates (X : Y : Z : T) with x = X/Z, y = Y/Z, xy = T/Z.",
+          "fields": [
+            "x: StaticArray[I64, 16]",
+            "y: StaticArray[I64, 16]",
+            "z: StaticArray[I64, 16]",
+            "t: StaticArray[I64, 16]"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def ed25519_public_key(seed: StaticArray[U8, 32]) -> StaticArray[U8, 32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Derives the 32-byte Ed25519 public key from a 32-byte seed."
+        },
+        {
+          "sig": "def ed25519_public_key_slice(seed: Slice[U8]) -> Result[StaticArray[U8, 32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def ed25519_keypair_from_seed(seed: StaticArray[U8, 32]) -> Ed25519Keypair",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Derives an Ed25519 keypair from a 32-byte seed."
+        },
+        {
+          "sig": "def ed25519_keypair() -> Result[Ed25519Keypair, String]",
+          "attrs": [],
+          "doc": "Generates a fresh random Ed25519 keypair using the OS CSPRNG."
+        },
+        {
+          "sig": "def ed25519_sign(seed: StaticArray[U8, 32], msg: Slice[U8]) -> StaticArray[U8, 64]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Produces a deterministic 64-byte RFC 8032 pure Ed25519 signature."
+        },
+        {
+          "sig": "def ed25519_sign_slice(seed: Slice[U8], msg: Slice[U8]) -> Result[StaticArray[U8, 64], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def ed25519_verify(pubkey: Slice[U8], msg: Slice[U8], sig: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Verifies an RFC 8032 pure Ed25519 signature."
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_crypto/kdf",
+      "scope": "hllibs",
+      "title": "hl_crypto/kdf",
+      "shortName": "kdf",
+      "pkg": "hl_crypto",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Cryptography",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_crypto/src/kdf.hln",
+      "nogcModule": false,
+      "summary": "hl_crypto/kdf submodule in hllibs/hl_crypto.",
+      "note": "",
+      "importCode": "import \"hl_crypto/kdf\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def hkdf_sha512_extract(salt: Slice[U8], ikm: Slice[U8]) -> StaticArray[U8, 64]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def hkdf_sha512_expand(prk: Slice[U8], info: Slice[U8], okm_len: Usize) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def hkdf_sha512(salt: Slice[U8], ikm: Slice[U8], info: Slice[U8], okm_len: Usize) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pbkdf2_hmac_sha256( password: Slice[U8], salt: Slice[U8], iterations: U32, dk_len: Usize ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pbkdf2_hmac_sha512( password: Slice[U8], salt: Slice[U8], iterations: U32, dk_len: Usize ) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_crypto/sha3",
+      "scope": "hllibs",
+      "title": "hl_crypto/sha3",
+      "shortName": "sha3",
+      "pkg": "hl_crypto",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Cryptography",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_crypto/src/sha3.hln",
+      "nogcModule": false,
+      "summary": "hl_crypto/sha3 submodule in hllibs/hl_crypto.",
+      "note": "",
+      "importCode": "import \"hl_crypto/sha3\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const keccak_rc: StaticArray[U64, 24] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const keccak_rotc: StaticArray[U32, 24] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const keccak_piln: StaticArray[Usize, 24] = [",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "KeccakState",
+          "header": "struct KeccakState",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "st: StaticArray[U64, 25]",
+            "buf: StaticArray[U8, 200]",
+            "pos: Usize",
+            "rate: Usize",
+            "domain: U8",
+            "finalized: Bool",
+            "out_pos: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "mut def init(rate_bytes: Usize, domain_sep: U8) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def absorb_block() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def update(data: Slice[U8]) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def squeeze(out: Slice[U8]) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def keccak_f1600(st: Ptr[U64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def new_sha3_256_state() -> KeccakState",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def new_sha3_512_state() -> KeccakState",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def new_shake128_state() -> KeccakState",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def new_shake256_state() -> KeccakState",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sha3_256(data: Slice[U8]) -> StaticArray[U8, 32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sha3_512(data: Slice[U8]) -> StaticArray[U8, 64]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sha3_256_hex(data: Slice[U8]) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def sha3_512_hex(data: Slice[U8]) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def shake_collect(rate: Usize, data: Slice[U8], out_len: Usize) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def shake128(data: Slice[U8], out_len: Usize) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def shake256(data: Slice[U8], out_len: Usize) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_crypto/x25519",
+      "scope": "hllibs",
+      "title": "hl_crypto/x25519",
+      "shortName": "x25519",
+      "pkg": "hl_crypto",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Cryptography",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_crypto/src/x25519.hln",
+      "nogcModule": false,
+      "summary": "hl_crypto/x25519 submodule in hllibs/hl_crypto.",
+      "note": "",
+      "importCode": "import \"hl_crypto/x25519\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "X25519Keypair",
+          "header": "struct X25519Keypair",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "secret_key: StaticArray[U8, 32]",
+            "public_key: StaticArray[U8, 32]"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def fe_zero() -> StaticArray[I64, 16]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_one() -> StaticArray[I64, 16]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_car25519(o: Ptr[I64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_sel25519(p: Ptr[I64], q: Ptr[I64], b: I64) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_unpack25519(o: Ptr[I64], n: Slice[U8]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_pack25519(o: Slice[U8], n: Ptr[I64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_add(o: Ptr[I64], a: Ptr[I64], b: Ptr[I64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_sub(o: Ptr[I64], a: Ptr[I64], b: Ptr[I64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_mul(o: Ptr[I64], a: Ptr[I64], b: Ptr[I64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_sq(o: Ptr[I64], a: Ptr[I64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fe_inv25519(o: Ptr[I64], i_in: Ptr[I64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def x25519_raw(scalar: Slice[U8], u_coord: Slice[U8]) -> StaticArray[U8, 32]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def x25519(scalar: Slice[U8], u_coord: Slice[U8]) -> Result[StaticArray[U8, 32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def x25519_public_key(secret_key: Slice[U8]) -> Result[StaticArray[U8, 32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def x25519_shared_secret(my_secret: Slice[U8], peer_public: Slice[U8]) -> Result[StaticArray[U8, 32], String]",
+          "attrs": [],
+          "doc": "Computes RFC 7748 X25519 ECDH shared secret and rejects all-zero low-order points."
+        },
+        {
+          "sig": "def x25519_keypair() -> Result[X25519Keypair, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_image/bmp",
+      "scope": "hllibs",
+      "title": "hl_image/bmp",
+      "shortName": "bmp",
+      "pkg": "hl_image",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Graphics & Images",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_image/src/bmp.hln",
+      "nogcModule": false,
+      "summary": "hl_image/bmp submodule in hllibs/hl_image.",
+      "note": "",
+      "importCode": "import \"hl_image/bmp\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def encode_bmp_bpp(im: Image, bpp: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode(im: Image) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_rgb24(im: Image) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode(data: Slice[U8]) -> Result[Image, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_image/jpeg",
+      "scope": "hllibs",
+      "title": "hl_image/jpeg",
+      "shortName": "jpeg",
+      "pkg": "hl_image",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Graphics & Images",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_image/src/jpeg.hln",
+      "nogcModule": false,
+      "summary": "hl_image/jpeg submodule in hllibs/hl_image.",
+      "note": "",
+      "importCode": "import \"hl_image/jpeg\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const jpeg_mode_444: I32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const jpeg_mode_422: I32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const jpeg_mode_420: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const jpeg_mode_gray: I32 = 3",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "JpegHuffDec",
+          "header": "struct JpegHuffDec",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "valid: Bool",
+            "counts: StaticArray[U16, 17]",
+            "first_code: StaticArray[U32, 17]",
+            "first_sym: StaticArray[U16, 17]",
+            "symbols: StaticArray[U8, 256]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "JpegComp",
+          "header": "struct JpegComp",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "id: U8",
+            "h_samp: U8",
+            "v_samp: U8",
+            "qt_id: U8",
+            "dc_tab: U8",
+            "ac_tab: U8",
+            "dc_pred: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "JpegBitReader",
+          "header": "struct JpegBitReader",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "data: Slice[U8]",
+            "pos: Usize",
+            "bit_buf: U32",
+            "bit_cnt: U32",
+            "marker_hit: U8"
+          ],
+          "methods": [
+            {
+              "sig": "mut def refill_byte() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_bit() -> Result[U32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_bits(n: U32) -> Result[I32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def decode_huff(tab: Ptr[JpegHuffDec]) -> Result[U8, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def consume_restart(expected_idx: U8) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "JpegHuffEnc",
+          "header": "struct JpegHuffEnc",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "code: StaticArray[U16, 256]",
+            "len: StaticArray[U8, 256]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "JpegBitWriter",
+          "header": "struct JpegBitWriter",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "out: Array[U8]",
+            "bit_buf: U32",
+            "bit_cnt: U32"
+          ],
+          "methods": [
+            {
+              "sig": "mut def write_bits(val: U32, n: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def flush_ones() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def fill_zigzag(zz: Slice[U8]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fill_dct_basis(tbl: Slice[F64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def idct_8x8(basis: Slice[F64], coeffs: Slice[F64], out_px: Slice[U8]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fdct_8x8(basis: Slice[F64], src_px: Slice[F64], out_coeffs: Slice[F64]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def jpeg_extend(v: I32, nbits: U32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def build_huff_dec(counts_in: Slice[U8], syms_in: Slice[U8], out: Ptr[JpegHuffDec]) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_block( br: Ptr[JpegBitReader], dc_tab: Ptr[JpegHuffDec], ac_tab: Ptr[JpegHuffDec], qt: Slice[U16], zz: Slice[U8], basis: Slice[F64], dc_pred: Ptr[I32], out_px: Slice[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode(data: Slice[U8]) -> Result[Image, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def build_huff_enc(bits: Slice[U8], vals: Slice[U8]) -> JpegHuffEnc",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def jpeg_bit_size(v: I32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_block( bw: Ptr[JpegBitWriter], src_px: Slice[F64], qt: Slice[U8], zz: Slice[U8], basis: Slice[F64], dc_enc: Ptr[JpegHuffEnc], ac_enc: Ptr[JpegHuffEnc], dc_pred: Ptr[I32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def scale_qtable(base: Slice[U8], quality: I32, out: Slice[U8]) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def push_u16_be(out: Array[U8], v: U16) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def push_dht(out: Array[U8], tc_th: U8, bits: Slice[U8], vals: Slice[U8]) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def sample_rgb_clamped(im: Image, x: Usize, y: Usize, out_y: Ptr[F64], out_cb: Ptr[F64], out_cr: Ptr[F64]) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_ex(im: Image, quality: I32 = 85, mode: I32 = 0, restart_interval: U16 = 0) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode(im: Image, quality: I32 = 85) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_image/tga",
+      "scope": "hllibs",
+      "title": "hl_image/tga",
+      "shortName": "tga",
+      "pkg": "hl_image",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Graphics & Images",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_image/src/tga.hln",
+      "nogcModule": false,
+      "summary": "hl_image/tga submodule in hllibs/hl_image.",
+      "note": "",
+      "importCode": "import \"hl_image/tga\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def encode_tga_bpp(im: Image, bpp: U8, top_left: Bool = true) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode(im: Image) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_rgb24(im: Image) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def write_tga_pixel( dst: Slice[U8], idx: Usize, wu: Usize, hu: Usize, top_left: Bool, right_to_left: Bool, r: U8, g: U8,",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def decode(data: Slice[U8]) -> Result[Image, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_pool",
+      "scope": "hllibs",
+      "title": "hl_pool",
+      "shortName": "hl_pool",
+      "pkg": "hl_pool",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Concurrency",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_pool/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Thread pool, WaitGroup, Barrier, Once, RwLock, Semaphore, Latch, Channel[T], Future[T], and TaskScope.",
+      "note": "",
+      "importCode": "import \"hl_pool\"\n# hlpkg pin hllibs   (or subdir = \"hl_pool\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const default_max_auto_workers: Usize = 64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const i64_max_val: I64 = 9223372036854775807",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "class",
+          "name": "WaitGroup",
+          "header": "class WaitGroup",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "mtx: Mutex",
+            "cv: CondVar",
+            "count: I64",
+            "waiters: I64",
+            "destroyed: Bool",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add(n: I64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def done() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def count_value() -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wait() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Barrier",
+          "header": "class Barrier",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "mtx: Mutex",
+            "cv: CondVar",
+            "parties_count: I64",
+            "arrived: I64",
+            "generation: U64",
+            "waiters: I64",
+            "destroyed: Bool",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(parties: I64)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def parties() -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wait() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Once",
+          "header": "class Once",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "state: AtomicI32",
+            "mtx: Mutex",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def call(f: Fn() -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_done() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def state_value() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "RwLock",
+          "header": "class RwLock",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "mtx: Mutex",
+            "read_cv: CondVar",
+            "write_cv: CondVar",
+            "readers: I64",
+            "writers_waiting: I64",
+            "writer_active: Bool",
+            "waiters: I64",
+            "destroyed: Bool",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_lock() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_read_lock() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_unlock() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_lock() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_write_lock() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_unlock() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "CancelToken",
+          "header": "class CancelToken",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "cancelled: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cancel() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_cancelled() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "TaskScope",
+          "header": "class TaskScope",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pool: ThreadPool",
+            "tok: CancelToken",
+            "wg: WaitGroup",
+            "mtx: Mutex",
+            "err_msg: String?",
+            "closed: Bool",
+            "cleaned_up: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@pool: ThreadPool)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def token() -> CancelToken",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cancel() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_cancelled() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fail(err: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def error() -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def spawn(task: Fn(CancelToken) -> Void) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def finish() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def join_and_close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "ThreadPool",
+          "header": "class ThreadPool",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pool_id: U64",
+            "mtx: Mutex",
+            "work_cv: CondVar",
+            "idle_cv: CondVar",
+            "queue: Array[Fn() -> Void]",
+            "head: Usize",
+            "active_tasks: Usize",
+            "stopping: Bool",
+            "shut_down: Bool",
+            "shutdown_flag: AtomicI32",
+            "workers: Array[Thread]",
+            "n_workers: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(num_threads: Usize = 0)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def worker_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_shutdown() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def submit(task: Fn() -> Void) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def parallel_for(total: Usize, chunk_size: Usize, body: Fn(Usize, Usize) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def scope() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wait_idle() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shutdown() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Semaphore",
+          "header": "class Semaphore",
+          "attrs": [],
+          "doc": "Counting semaphore supporting single and atomic multi-permit acquisition.",
+          "fields": [
+            "mtx: Mutex",
+            "cv: CondVar",
+            "permits: Usize",
+            "waiters: I64",
+            "closed: Bool",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(initial_permits: Usize = 0)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_destroyed() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def available() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_acquire_many(n: Usize) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_acquire() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def acquire_many(n: Usize) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def acquire() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def release_many(n: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def release() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Latch",
+          "header": "class Latch",
+          "attrs": [],
+          "doc": "Single-use countdown synchronization latch.",
+          "fields": [
+            "mtx: Mutex",
+            "cv: CondVar",
+            "rem: Usize",
+            "waiters: I64",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(count: Usize)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_destroyed() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remaining() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_wait() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def count_down_n(n: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def count_down() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wait() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def arrive_and_wait() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Channel",
+          "header": "class Channel[T]",
+          "attrs": [],
+          "doc": "Bounded FIFO MPMC channel backed by a circular ring buffer.",
+          "fields": [
+            "mtx: Mutex",
+            "not_empty: CondVar",
+            "not_full: CondVar",
+            "slots: Array[T?]",
+            "cap: Usize",
+            "head: Usize",
+            "tail: Usize",
+            "count: Usize",
+            "closed: Bool",
+            "waiters: I64",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(capacity: Usize = 16)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_destroyed() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def capacity() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_closed() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_send(val: T) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def send(val: T) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_recv() -> T?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def recv() -> T?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Future",
+          "header": "class Future[T]",
+          "attrs": [],
+          "doc": "One-shot typed future completed by a ThreadPool task.",
+          "fields": [
+            "mtx: Mutex",
+            "cv: CondVar",
+            "ready: Bool",
+            "has_val: Bool",
+            "val: T?",
+            "waiters: I64",
+            "destroyed_flag: AtomicI32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_destroyed() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_done() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def complete(v: T) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cancel() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def try_get() -> T?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def await_opt() -> T?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def await_or(fallback: T) -> T",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def pool_noop_task() -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def resolve_worker_count(num_threads: Usize) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pool_worker_loop(pool: ThreadPool) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def scope_with(pool: ThreadPool) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def submit_future[T](pool: ThreadPool, task: Fn() -> T) -> Future[T]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parallel_map[T, U](pool: ThreadPool, items: Slice[T], mapper: Fn(T) -> U, chunk_size: Usize = 0) -> Array[U]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parallel_reduce[T]( pool: ThreadPool, total: Usize, identity: T, mapper: Fn(Usize) -> T,",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_audio",
+      "scope": "hllibs",
+      "title": "hl_audio",
+      "shortName": "hl_audio",
+      "pkg": "hl_audio",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Audio & DSP",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_audio/src/lib.hln",
+      "nogcModule": false,
+      "summary": "@[nogc] sample DSP, WAV/QOA/FLAC codecs, biquad/delay/reverb, 3D spatial audio, ring buffer, mixer, and OS audio sinks.",
+      "note": "",
+      "importCode": "import \"hl_audio\"\n# hlpkg pin hllibs   (or subdir = \"hl_audio\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const wav_format_pcm: U16 = wav.wav_format_pcm",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wav_format_ieee_float: U16 = wav.wav_format_ieee_float",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type QoaLms = qoa.QoaLms",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type QoaData = qoa.QoaData",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type QoaS16Data = qoa.QoaS16Data",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type FlacData = flac.FlacData",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type FlacI32Data = flac.FlacI32Data",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type FlacBitReader = flac.FlacBitReader",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type FlacBitWriter = flac.FlacBitWriter",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type BiquadFilter = dsp.BiquadFilter",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type DelayLine = dsp.DelayLine",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type SimpleReverb = dsp.SimpleReverb",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Vec3 = dsp.Vec3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type DistanceModel = dsp.DistanceModel",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type SpatialListener = dsp.SpatialListener",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type SpatialSource = dsp.SpatialSource",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type SpatialMix = dsp.SpatialMix",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "class",
+          "name": "LinearResampler",
+          "header": "class LinearResampler",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "src_rate: U32",
+            "dst_rate: U32",
+            "channels: U32",
+            "step: F64",
+            "phase: F64",
+            "prev_frame: Array[F32]",
+            "has_prev: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@src_rate: U32, @dst_rate: U32, @channels: U32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def process(src: Slice[F32]) -> Result[Array[F32], String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WavData",
+          "header": "class WavData",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sample_rate: U32",
+            "channels: U16",
+            "bits_per_sample: U16",
+            "audio_format: U16",
+            "samples: Array[F32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sample_rate: U32, @channels: U16, @bits_per_sample: U16, @audio_format: U16, @samples: Array[F32])",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def frame_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def duration_sec() -> F64",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AudioRing",
+          "header": "class AudioRing",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lock: SpinLock",
+            "buf: Array[F32]",
+            "cap_frames: Usize",
+            "ch: U32",
+            "read_idx: Usize",
+            "write_idx: Usize",
+            "filled_frames: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(capacity_frames: Usize, channels: U32 = 2)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def capacity_frames() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def channels() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def available_read() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def available_write() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_frames(frames: Slice[F32]) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_frames(dst: Slice[F32]) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_frames_padded(dst: Slice[F32]) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def peek_frames(dst: Slice[F32]) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def skip_frames(count: Usize) -> Usize",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AudioClip",
+          "header": "class AudioClip",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "samples: Array[F32]",
+            "sample_rate: U32",
+            "channels: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@samples: Array[F32], @sample_rate: U32, @channels: U32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def frame_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def duration_sec() -> F64",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AudioVoice",
+          "header": "class AudioVoice",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "id: U64",
+            "clip: AudioClip",
+            "gain: F32",
+            "pan: F32",
+            "loop: Bool",
+            "playing: Bool",
+            "paused: Bool",
+            "cursor: F64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@clip: AudioClip, @gain: F32 = 1.0.to_f32, @pan: F32 = 0.0.to_f32, @loop: Bool = false)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def play() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def pause() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def stop() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def rewind() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_playing() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_paused() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_finished() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_gain(g: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_pan(p: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_loop(enable: Bool) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def position_frames() -> Usize",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AudioMixer",
+          "header": "class AudioMixer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lock: SpinLock",
+            "sample_rate: U32",
+            "channels: U32",
+            "master_gain: F32",
+            "voices: Array[AudioVoice]",
+            "next_id: U64",
+            "scratch: Array[F32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(sample_rate: U32 = 48000, channels: U32 = 2)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_master_gain(gain: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_voice(voice: AudioVoice) -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_clip(clip: AudioClip, gain: F32 = 1.0.to_f32, pan: F32 = 0.0.to_f32, loop: Bool = false) -> AudioVoice",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove_voice(voice_id: U64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear_voices() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def voice_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def active_voice_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def mix_interleaved_f32_locked(out_buf: Slice[F32], out_ch: Usize, out_frames: Usize) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def mix_interleaved_f32(out_buf: Slice[F32]) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def mix_interleaved_s16(out_buf: Slice[I16]) -> Usize",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "NullAudioDevice",
+          "header": "class NullAudioDevice",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sample_rate: U32",
+            "channels: U32",
+            "open_flag: Bool",
+            "frames_written: U64",
+            "samples_written: U64",
+            "last_peak: F32",
+            "capture_enabled: Bool",
+            "captured: Array[F32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sample_rate: U32, @channels: U32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def enable_capture(enabled: Bool) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear_capture() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def captured_slice() -> Slice[F32]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_frames(frames: Slice[F32]) -> Result[Usize, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_frames_s16(frames: Slice[I16]) -> Result[Usize, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def total_frames_written() -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AudioSink",
+          "header": "class AudioSink",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "backend: sink.AudioBackend",
+            "null_dev: NullAudioDevice?",
+            "pulse_dev: sink.PulseSink?",
+            "alsa_dev: sink.AlsaSink?",
+            "winmm_dev: sink.WinmmSink?"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@backend: sink.AudioBackend)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_frames(frames: Slice[F32]) -> Result[Usize, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def clamp_f32(x: F32, lo: F32, hi: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clamp_sample(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_f32_inplace(samples: Slice[F32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_f32_copy(samples: Slice[F32]) -> Array[F32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_to_s16(val: F32) -> I16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def s16_to_f32(val: I16) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_slice_to_s16(src: Slice[F32], dst: Slice[I16]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def s16_slice_to_f32(src: Slice[I16], dst: Slice[F32]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_to_s16_array(src: Slice[F32]) -> Array[I16]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def s16_to_f32_array(src: Slice[I16]) -> Array[F32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_mono_to_stereo(mono: Slice[F32], pan: F32) -> Array[F32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_mono_to_stereo_into(mono: Slice[F32], pan: F32, dst_stereo: Slice[F32]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_stereo(stereo: Slice[F32], pan: F32) -> Result[Array[F32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_stereo_into(stereo: Slice[F32], pan: F32, dst_stereo: Slice[F32]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def resample_linear_f32(src: Slice[F32], channels: U32, src_rate: U32, dst_rate: U32) -> Result[Array[F32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_encode_pcm16(samples: Slice[F32], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_encode_f32(samples: Slice[F32], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_decode(data: Slice[U8]) -> Result[WavData, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_encode(samples: Slice[F32], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_encode_s16(samples: Slice[I16], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_decode(data: Slice[U8]) -> Result[qoa.QoaData, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_decode_s16(data: Slice[U8]) -> Result[qoa.QoaS16Data, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_crc8(data: Slice[U8], start: Usize, len: Usize) -> U8",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_crc16(data: Slice[U8], start: Usize, len: Usize) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_decode(data: Slice[U8]) -> Result[flac.FlacData, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_decode_i32(data: Slice[U8]) -> Result[flac.FlacI32Data, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_encode_verbatim(samples: Slice[I32], sample_rate: U32, channels: U16, bits_per_sample: U16 = 16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_identity() -> dsp.BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_lowpass(sample_rate: F32, cutoff_hz: F32, q: F32 = 0.70710678.to_f32) -> dsp.BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_highpass(sample_rate: F32, cutoff_hz: F32, q: F32 = 0.70710678.to_f32) -> dsp.BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_bandpass(sample_rate: F32, center_hz: F32, q: F32 = 1.0.to_f32) -> dsp.BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_notch(sample_rate: F32, center_hz: F32, q: F32 = 1.0.to_f32) -> dsp.BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_peaking_eq(sample_rate: F32, center_hz: F32, q: F32, gain_db: F32) -> dsp.BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def spatial_listener_default() -> dsp.SpatialListener",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def spatial_source_at(x: F32, y: F32, z: F32, min_distance: F32 = 1.0.to_f32, max_distance: F32 = 100.0.to_f32, rolloff: F32 = 1.0.to_f32, distance_model: dsp.DistanceModel = dsp.DistanceModel.inverse_clamped) -> dsp.SpatialSource",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def compute_spatial_gain_pan(listener: dsp.SpatialListener, source: dsp.SpatialSource) -> dsp.SpatialMix",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_from_wav(w: WavData) -> AudioClip",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_from_qoa(q: qoa.QoaData) -> AudioClip",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_from_flac(f: flac.FlacData) -> AudioClip",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_null(sample_rate: U32 = 48000, channels: U32 = 2) -> Result[NullAudioDevice, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_pipewire() -> sink.SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def has_pipewire() -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_pulse() -> sink.SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_alsa() -> sink.SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_winmm() -> sink.SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_wasapi() -> sink.SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_audiotoolbox() -> sink.SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_pulse(sample_rate: U32 = 48000, channels: U32 = 2, app_name: String = \"hl_audio\", stream_name: String = \"playback\") -> Result[sink.PulseSink, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_alsa(sample_rate: U32 = 48000, channels: U32 = 2, device: String = \"default\", latency_us: U32 = 50000) -> Result[sink.AlsaSink, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_winmm(sample_rate: U32 = 48000, channels: U32 = 2) -> Result[sink.WinmmSink, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_sink_auto(sample_rate: U32 = 48000, channels: U32 = 2) -> Result[AudioSink, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_sink_null(sample_rate: U32 = 48000, channels: U32 = 2) -> Result[AudioSink, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_sink(backend: sink.AudioBackend, sample_rate: U32 = 48000, channels: U32 = 2) -> Result[AudioSink, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_audio/dsp",
+      "scope": "hllibs",
+      "title": "hl_audio/dsp",
+      "shortName": "dsp",
+      "pkg": "hl_audio",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Audio & DSP",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_audio/src/dsp.hln",
+      "nogcModule": false,
+      "summary": "hl_audio/dsp module in hl_audio.",
+      "note": "",
+      "importCode": "import \"hl_audio/dsp\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "BiquadFilter",
+          "header": "struct BiquadFilter",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "b0: F32",
+            "b1: F32",
+            "b2: F32",
+            "a1: F32",
+            "a2: F32",
+            "z1: F32",
+            "z2: F32"
+          ],
+          "methods": [
+            {
+              "sig": "mut def reset() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def process_sample(x: F32) -> F32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def process_inplace(samples: Slice[F32]) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "DelayLine",
+          "header": "class DelayLine",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buf: Array[F32]",
+            "write_pos: Usize",
+            "max_delay: Usize",
+            "delay_samples: F32",
+            "feedback: F32",
+            "wet: F32",
+            "dry: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(max_delay_samples: Usize, delay_samples: F32 = 0.0.to_f32, feedback: F32 = 0.0.to_f32, wet: F32 = 0.5.to_f32, dry: F32 = 1.0.to_f32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_delay(samples: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_feedback(fb: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_mix(wet: F32, dry: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_delayed(delay_samps: F32) -> F32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def process_sample(x: F32) -> F32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def process_inplace(samples: Slice[F32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "CombFilter",
+          "header": "class CombFilter",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buf: Array[F32]",
+            "idx: Usize",
+            "filter_store: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(delay_len: Usize)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def process(x: F32, feedback: F32, damp1: F32, damp2: F32) -> F32",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AllpassFilter",
+          "header": "class AllpassFilter",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buf: Array[F32]",
+            "idx: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(delay_len: Usize)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def process(x: F32, gain: F32) -> F32",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "SimpleReverb",
+          "header": "class SimpleReverb",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "comb0: CombFilter",
+            "comb1: CombFilter",
+            "comb2: CombFilter",
+            "comb3: CombFilter",
+            "ap0: AllpassFilter",
+            "ap1: AllpassFilter",
+            "room_size: F32",
+            "damping: F32",
+            "wet: F32",
+            "dry: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(sample_rate: U32 = 48000, room_size: F32 = 0.6.to_f32, damping: F32 = 0.3.to_f32, wet: F32 = 0.35.to_f32, dry: F32 = 0.65.to_f32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_room_size(r: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_damping(d: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_mix(wet: F32, dry: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def process_sample(x: F32) -> F32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def process_inplace(samples: Slice[F32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Vec3",
+          "header": "struct Vec3",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "x: F32",
+            "y: F32",
+            "z: F32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "DistanceModel",
+          "header": "enum DistanceModel",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SpatialListener",
+          "header": "struct SpatialListener",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pos: Vec3",
+            "forward: Vec3",
+            "up: Vec3"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SpatialSource",
+          "header": "struct SpatialSource",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pos: Vec3",
+            "min_distance: F32",
+            "max_distance: F32",
+            "rolloff: F32",
+            "distance_model: DistanceModel"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SpatialMix",
+          "header": "struct SpatialMix",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "gain: F32",
+            "pan: F32",
+            "left_gain: F32",
+            "right_gain: F32",
+            "distance: F32"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def biquad_identity() -> BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_from_raw(b0: F64, b1: F64, b2: F64, a0: F64, a1: F64, a2: F64) -> BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_lowpass(sample_rate: F32, cutoff_hz: F32, q: F32 = 0.70710678.to_f32) -> BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_highpass(sample_rate: F32, cutoff_hz: F32, q: F32 = 0.70710678.to_f32) -> BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_bandpass(sample_rate: F32, center_hz: F32, q: F32 = 1.0.to_f32) -> BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_notch(sample_rate: F32, center_hz: F32, q: F32 = 1.0.to_f32) -> BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def biquad_peaking_eq(sample_rate: F32, center_hz: F32, q: F32, gain_db: F32) -> BiquadFilter",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def scale_delay_len(base_at_44100: Usize, sample_rate: U32) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def spatial_listener_default() -> SpatialListener",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def spatial_source_at(x: F32, y: F32, z: F32, min_distance: F32 = 1.0.to_f32, max_distance: F32 = 100.0.to_f32, rolloff: F32 = 1.0.to_f32, distance_model: DistanceModel = DistanceModel.inverse_clamped) -> SpatialSource",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec3_dot(a: Vec3, b: Vec3) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec3_cross(a: Vec3, b: Vec3) -> Vec3",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec3_len(v: Vec3) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec3_normalize_or(v: Vec3, fallback: Vec3) -> Vec3",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def compute_spatial_gain_pan(listener: SpatialListener, source: SpatialSource) -> SpatialMix",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_audio/flac",
+      "scope": "hllibs",
+      "title": "hl_audio/flac",
+      "shortName": "flac",
+      "pkg": "hl_audio",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Audio & DSP",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_audio/src/flac.hln",
+      "nogcModule": false,
+      "summary": "hl_audio/flac module in hl_audio.",
+      "note": "",
+      "importCode": "import \"hl_audio/flac\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const flac_max_channels: U16 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const flac_max_block_size: Usize = 65535",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "FlacBitReader",
+          "header": "struct FlacBitReader",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "data: Slice[U8]",
+            "byte_pos: Usize",
+            "bit_pos: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def is_eof() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def bits_remaining() -> U64",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_bits_u64(n: U32) -> Result[U64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_bits_u32(n: U32) -> Result[U32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_bits_i64(n: U32) -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_unary_zeros() -> Result[U32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def align_to_byte() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_utf8_u64() -> Result[U64, String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "FlacData",
+          "header": "class FlacData",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sample_rate: U32",
+            "channels: U16",
+            "bits_per_sample: U16",
+            "total_samples: U64",
+            "samples: Array[F32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sample_rate: U32, @channels: U16, @bits_per_sample: U16, @total_samples: U64, @samples: Array[F32])",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def frame_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def duration_sec() -> F64",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "FlacI32Data",
+          "header": "class FlacI32Data",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sample_rate: U32",
+            "channels: U16",
+            "bits_per_sample: U16",
+            "total_samples: U64",
+            "samples: Array[I32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sample_rate: U32, @channels: U16, @bits_per_sample: U16, @total_samples: U64, @samples: Array[I32])",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def frame_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "FlacBitWriter",
+          "header": "class FlacBitWriter",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "out: Array[U8]",
+            "cur_byte: U8",
+            "bit_count: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_bits(val: U64, n: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_signed(val: I64, n: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_unary(zeros: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def align_zero() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_utf8_u64(v: U64) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def flac_crc8(data: Slice[U8], start: Usize, len: Usize) -> U8",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_crc16(data: Slice[U8], start: Usize, len: Usize) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_sign_extend_i64(val: U64, bits: U32) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_decode_residuals(br: Ptr[FlacBitReader], block_size: Usize, pred_order: Usize, out: Array[I64]) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_decode_subframe(br: Ptr[FlacBitReader], block_size: Usize, bps: U32, out: Array[I64]) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_decode_i32(data: Slice[U8]) -> Result[FlacI32Data, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_decode(data: Slice[U8]) -> Result[FlacData, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def flac_encode_verbatim(samples: Slice[I32], sample_rate: U32, channels: U16, bits_per_sample: U16 = 16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_audio/qoa",
+      "scope": "hllibs",
+      "title": "hl_audio/qoa",
+      "shortName": "qoa",
+      "pkg": "hl_audio",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Audio & DSP",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_audio/src/qoa.hln",
+      "nogcModule": false,
+      "summary": "hl_audio/qoa module in hl_audio.",
+      "note": "",
+      "importCode": "import \"hl_audio/qoa\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const qoa_min_filesize: Usize = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_max_channels: U16 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_slice_len: Usize = 20",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_slices_per_frame: Usize = 256",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_frame_len: Usize = 5120",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_lms_len: Usize = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_max_sample_rate: U32 = 16777215",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_quant_tab: StaticArray[I32, 17] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_scalefactor_tab: StaticArray[I32, 16] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_reciprocal_tab: StaticArray[I32, 16] = [",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const qoa_dequant_tab: StaticArray[I32, 128] = [",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "QoaLms",
+          "header": "struct QoaLms",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "history: StaticArray[I32, 4]",
+            "weights: StaticArray[I32, 4]"
+          ],
+          "methods": [
+            {
+              "sig": "def predict() -> I32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def update(samp: I32, residual: I32) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "QoaData",
+          "header": "class QoaData",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sample_rate: U32",
+            "channels: U16",
+            "samples: Array[F32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sample_rate: U32, @channels: U16, @samples: Array[F32])",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def frame_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def duration_sec() -> F64",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "QoaS16Data",
+          "header": "class QoaS16Data",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sample_rate: U32",
+            "channels: U16",
+            "samples: Array[I16]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sample_rate: U32, @channels: U16, @samples: Array[I16])",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def frame_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def qoa_lms_default() -> QoaLms",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_clamp_i32(v: I32, lo: I32, hi: I32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_clamp_s16(v: I32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_div(v: I32, scalefactor: Usize) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_push_u64_be(out: Array[U8], v: U64) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_encode_s16(samples: Slice[I16], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_encode(samples: Slice[F32], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_decode_s16(data: Slice[U8]) -> Result[QoaS16Data, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def qoa_decode(data: Slice[U8]) -> Result[QoaData, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_audio/sample",
+      "scope": "hllibs",
+      "title": "hl_audio/sample",
+      "shortName": "sample",
+      "pkg": "hl_audio",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Audio & DSP",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_audio/src/sample.hln",
+      "nogcModule": false,
+      "summary": "hl_audio/sample module in hl_audio.",
+      "note": "",
+      "importCode": "import \"hl_audio/sample\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const quarter_pi_f64: F64 = 0.78539816339744830962",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "PanGains",
+          "header": "struct PanGains",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "left: F32",
+            "right: F32"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def is_nan_f32(x: F32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sanitize_f32(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clamp_f32(x: F32, lo: F32, hi: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clamp_sample(x: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_f32_inplace(samples: Slice[F32]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_f32_copy(samples: Slice[F32]) -> Array[F32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_to_s16(sample: F32) -> I16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def s16_to_f32(sample: I16) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_slice_to_s16(src: Slice[F32], dst: Slice[I16]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def s16_slice_to_f32(src: Slice[I16], dst: Slice[F32]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_to_s16_array(src: Slice[F32]) -> Array[I16]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def s16_to_f32_array(src: Slice[I16]) -> Array[F32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_gains_constant_power(pan: F32) -> PanGains",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Constant-power pan for mono sources in [-1.0, 1.0]: pan = -1.0 -> (1, 0), pan = 0.0 -> (~0.7071, ~0.7071), pan = +1.0 -> (0, 1)."
+        },
+        {
+          "sig": "def pan_gains_balance(pan: F32) -> PanGains",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Linear stereo balance in [-1.0, 1.0]: pan = 0.0 -> (1.0, 1.0), pan = -1.0 -> (1.0, 0.0), pan = +1.0 -> (0.0, 1.0)."
+        },
+        {
+          "sig": "def pan_mono_to_stereo_into(mono: Slice[F32], pan: F32, dst_stereo: Slice[F32]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_mono_to_stereo(mono: Slice[F32], pan: F32) -> Array[F32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_stereo_into(stereo: Slice[F32], pan: F32, dst_stereo: Slice[F32]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pan_stereo(stereo: Slice[F32], pan: F32) -> Result[Array[F32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def resample_linear_f32(src: Slice[F32], channels: U32, src_rate: U32, dst_rate: U32) -> Result[Array[F32], String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_audio/sink",
+      "scope": "hllibs",
+      "title": "hl_audio/sink",
+      "shortName": "sink",
+      "pkg": "hl_audio",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Audio & DSP",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_audio/src/sink.hln",
+      "nogcModule": false,
+      "summary": "hl_audio/sink module in hl_audio.",
+      "note": "",
+      "importCode": "import \"hl_audio/sink\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const pa_stream_playback: I32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const pa_sample_s16le: I32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const pa_sample_float32le: I32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const snd_pcm_stream_playback: I32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const snd_pcm_access_rw_interleaved: I32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const snd_pcm_format_s16_le: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const snd_pcm_format_float_le: I32 = 14",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const win_wave_mapper: U32 = 0xFFFFFFFF",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const win_wave_format_pcm: U16 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const win_whdr_done: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "AudioBackend",
+          "header": "enum AudioBackend",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SinkProbeInfo",
+          "header": "struct SinkProbeInfo",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "backend: AudioBackend",
+            "library_name: String",
+            "lib_loaded: Bool",
+            "symbols_ok: Bool",
+            "detail: String"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "PaSampleSpec",
+          "header": "struct PaSampleSpec",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "format: I32",
+            "rate: U32",
+            "channels: U8"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "WinWaveFormatEx",
+          "header": "struct WinWaveFormatEx",
+          "attrs": [
+            "@[packed]"
+          ],
+          "doc": "",
+          "fields": [
+            "w_format_tag: U16",
+            "n_channels: U16",
+            "n_samples_per_sec: U32",
+            "n_avg_bytes_per_sec: U32",
+            "n_block_align: U16",
+            "w_bits_per_sample: U16",
+            "cb_size: U16"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "WinWaveHdr",
+          "header": "struct WinWaveHdr",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "lp_data: Ptr[U8]?",
+            "dw_buffer_length: U32",
+            "dw_bytes_recorded: U32",
+            "dw_user: Usize",
+            "dw_flags: U32",
+            "dw_loops: U32",
+            "lp_next: Ptr[Void]?",
+            "reserved: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "PulseSink",
+          "header": "class PulseSink",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lib: DynLib",
+            "handle: Ptr[Void]?",
+            "fn_write: Ptr[Void]?",
+            "fn_drain: Ptr[Void]?",
+            "fn_free: Ptr[Void]?",
+            "fn_strerror: Ptr[Void]?",
+            "sample_rate: U32",
+            "channels: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@lib: DynLib, @handle: Ptr[Void]?, @fn_write: Ptr[Void]?, @fn_drain: Ptr[Void]?, @fn_free: Ptr[Void]?, @fn_strerror: Ptr[Void]?, @sample_rate: U32, @channels: U32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_frames(frames: Slice[F32]) -> Result[Usize, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def drain() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "AlsaSink",
+          "header": "class AlsaSink",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lib: DynLib",
+            "handle: Ptr[Void]?",
+            "fn_writei: Ptr[Void]?",
+            "fn_close: Ptr[Void]?",
+            "fn_prepare: Ptr[Void]?",
+            "fn_recover: Ptr[Void]?",
+            "fn_strerror: Ptr[Void]?",
+            "sample_rate: U32",
+            "channels: U32",
+            "use_s16: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@lib: DynLib, @handle: Ptr[Void]?, @fn_writei: Ptr[Void]?, @fn_close: Ptr[Void]?, @fn_prepare: Ptr[Void]?, @fn_recover: Ptr[Void]?, @fn_strerror: Ptr[Void]?, @sample_rate: U32, @channels: U32, @use_s16: Bool)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_frames(frames: Slice[F32]) -> Result[Usize, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WinmmSink",
+          "header": "class WinmmSink",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lib: DynLib",
+            "handle: Ptr[Void]?",
+            "fn_prepare: Ptr[Void]?",
+            "fn_write: Ptr[Void]?",
+            "fn_unprepare: Ptr[Void]?",
+            "fn_reset: Ptr[Void]?",
+            "fn_close: Ptr[Void]?",
+            "sample_rate: U32",
+            "channels: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@lib: DynLib, @handle: Ptr[Void]?, @fn_prepare: Ptr[Void]?, @fn_write: Ptr[Void]?, @fn_unprepare: Ptr[Void]?, @fn_reset: Ptr[Void]?, @fn_close: Ptr[Void]?, @sample_rate: U32, @channels: U32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_frames(frames: Slice[F32]) -> Result[Usize, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def open_first_lib(names: Slice[String]) -> DynLib?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pulse_err_msg(fn_strerror: Ptr[Void]?, err_code: I32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def alsa_err_msg(fn_strerror: Ptr[Void]?, err_code: I32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_pipewire() -> SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def has_pipewire() -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_pulse() -> SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_alsa() -> SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_winmm() -> SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_wasapi() -> SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_audiotoolbox() -> SinkProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_pulse(sample_rate: U32 = 48000, channels: U32 = 2, app_name: String = \"hl_audio\", stream_name: String = \"playback\") -> Result[PulseSink, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_alsa(sample_rate: U32 = 48000, channels: U32 = 2, device: String = \"default\", latency_us: U32 = 50000) -> Result[AlsaSink, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_winmm(sample_rate: U32 = 48000, channels: U32 = 2) -> Result[WinmmSink, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_audio/wav",
+      "scope": "hllibs",
+      "title": "hl_audio/wav",
+      "shortName": "wav",
+      "pkg": "hl_audio",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Audio & DSP",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_audio/src/wav.hln",
+      "nogcModule": false,
+      "summary": "hl_audio/wav module in hl_audio.",
+      "note": "",
+      "importCode": "import \"hl_audio/wav\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const wav_format_pcm: U16 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wav_format_ieee_float: U16 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wav_format_extensible: U16 = 0xFFFE",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wav_max_channels: U16 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wav_max_sample_rate: U32 = 768000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wav_max_riff_payload: U64 = 0xFFFFFFFF - 36",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "WavParsed",
+          "header": "struct WavParsed",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sample_rate: U32",
+            "channels: U16",
+            "bits_per_sample: U16",
+            "audio_format: U16",
+            "samples: Array[F32]"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def wav_tag_eq(buf: Slice[U8], off: Usize, b0: U8, b1: U8, b2: U8, b3: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_push_u16_le(out: Array[U8], v: U16) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_push_u32_le(out: Array[U8], v: U32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_push_tag(out: Array[U8], b0: U8, b1: U8, b2: U8, b3: U8) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_check_extensible_guid(buf: Slice[U8], guid_off: Usize) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_encode_pcm16(samples: Slice[F32], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_encode_f32(samples: Slice[F32], sample_rate: U32, channels: U16) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wav_decode_raw(data: Slice[U8]) -> Result[WavParsed, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_ecs",
+      "scope": "hllibs",
+      "title": "hl_ecs",
+      "shortName": "hl_ecs",
+      "pkg": "hl_ecs",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Games & Simulation",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_ecs/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Generational entity allocator, sparse-set stores, change-detection ticks, staged Scheduler, Hierarchy, CommandBuffer, and queries.",
+      "note": "",
+      "importCode": "import \"hl_ecs\"\n# hlpkg pin hllibs   (or subdir = \"hl_ecs\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const sparse_empty: U32 = 0xFFFFFFFF",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Entity",
+          "header": "struct Entity",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "Generational entity handle. gen == 0 denotes the null entity.",
+          "fields": [
+            "id: U32",
+            "gen: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Entity) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def is_null() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def raw() -> U64",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "EntityAllocator",
+          "header": "class EntityAllocator",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "generations: Array[U32]",
+            "alive_flags: Array[U8]",
+            "free_ids: Array[U32]",
+            "alive_cnt: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def spawn() -> Entity",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_alive(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def despawn(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def alive_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def capacity() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def generation_of(id: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Store",
+          "header": "class Store[T]",
+          "attrs": [],
+          "doc": "Generic O(1) sparse-set component storage with dense contiguous packing and per-entity change-detection ticks.",
+          "fields": [
+            "dense_entities: Array[Entity]",
+            "dense_values: Array[T]",
+            "dense_added: Array[U64]",
+            "dense_changed: Array[U64]",
+            "sparse: Array[U32]",
+            "cur_tick: U64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_tick(tick: U64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def tick() -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_sparse(sid: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def insert_at_tick(e: Entity, val: T, tick: U64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def insert(e: Entity, val: T) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get(e: Entity) -> T?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_at_tick(e: Entity, val: T, tick: U64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set(e: Entity, val: T) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_empty() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def entities() -> Array[Entity]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def values() -> Array[T]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def entity_at(idx: Usize) -> Entity",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def at(idx: Usize) -> T",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_at(idx: Usize, val: T) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def added_tick(e: Entity) -> U64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def changed_tick(e: Entity) -> U64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def added_since(e: Entity, since_tick: U64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def changed_since(e: Entity, since_tick: U64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def each(cb: Fn(Entity, T) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def each_mut(cb: Fn(Entity, T) -> T) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def each_added(since_tick: U64, cb: Fn(Entity, T) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def each_changed(since_tick: U64, cb: Fn(Entity, T) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "TagSet",
+          "header": "class TagSet",
+          "attrs": [],
+          "doc": "Sparse-set tag storage with zero component payload.",
+          "fields": [
+            "dense_entities: Array[Entity]",
+            "sparse: Array[U32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_sparse(sid: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def entities() -> Array[Entity]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def each(cb: Fn(Entity) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Resource",
+          "header": "class Resource[T]",
+          "attrs": [],
+          "doc": "Generic typed singleton resource slot.",
+          "fields": [
+            "val: T?"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set(v: T) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get() -> T?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "interface",
+          "name": "EntityFilter",
+          "header": "interface EntityFilter",
+          "attrs": [],
+          "doc": "Membership interface satisfied by both Store[T] and TagSet for exclusion filters.",
+          "fields": [],
+          "methods": [
+            {
+              "sig": "def has(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "CommandKind",
+          "header": "enum CommandKind",
+          "attrs": [
+            "@[repr(U32)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "EcsCommand",
+          "header": "struct EcsCommand",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "kind: CommandKind",
+            "entity: Entity",
+            "spawn_cb: Fn(Entity) -> Void",
+            "custom_cb: Fn() -> Void"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "CommandBuffer",
+          "header": "class CommandBuffer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "cmds: Array[EcsCommand]",
+            "spawned: Array[Entity]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_spawn() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_spawn_with(cb: Fn(Entity) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_despawn(e: Entity) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_fn(cb: Fn() -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def pending_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def last_spawned() -> Array[Entity]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def flush_allocator(alloc: EntityAllocator) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def flush(world: EcsWorld) -> Usize",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "EcsWorld",
+          "header": "class EcsWorld",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "allocator: EntityAllocator",
+            "commands: CommandBuffer",
+            "cleanups: Array[Fn(Entity) -> Void]",
+            "clears: Array[Fn() -> Void]",
+            "tick_hooks: Array[Fn(U64) -> Void]",
+            "cur_tick: U64",
+            "tag_map: map.StrIntMap",
+            "tag_sets: Array[TagSet]",
+            "i64_map: map.StrIntMap",
+            "i64_vals: Array[I64]",
+            "f64_map: map.StrIntMap",
+            "f64_vals: Array[F64]",
+            "str_map: map.StrIntMap",
+            "str_vals: Array[String]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def tick() -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def advance_tick() -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def register_tick_hook(cb: Fn(U64) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def spawn() -> Entity",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_alive(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def alive_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def despawn(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def register_cleanup(cb: Fn(Entity) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def register_clear(cb: Fn() -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def register_tag_set(ts: TagSet) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_spawn() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_spawn_with(cb: Fn(Entity) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_despawn(e: Entity) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def defer_fn(cb: Fn() -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def flush() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def pending_commands() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def last_spawned() -> Array[Entity]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_or_create_tag(tag: String) -> TagSet",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_tag(tag: String, e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_tag(tag: String, e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove_tag(tag: String, e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def tag_count(tag: String) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def tagged(tag: String) -> Array[Entity]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_i64(key: String, val: I64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_i64(key: String) -> I64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_i64(key: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove_i64(key: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_f64(key: String, val: F64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_f64(key: String) -> F64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_f64(key: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove_f64(key: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_str(key: String, val: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_str(key: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_str(key: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove_str(key: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "SystemStage",
+          "header": "enum SystemStage",
+          "attrs": [
+            "@[repr(U32)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SystemEntry",
+          "header": "struct SystemEntry",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "stage_name: String",
+            "name: String",
+            "cb: Fn(EcsWorld) -> Void",
+            "enabled: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "Scheduler",
+          "header": "class Scheduler",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "systems: Array[SystemEntry]",
+            "startup_done: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_system(stage: SystemStage, name: String, cb: Fn(EcsWorld) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_named_system(stage_name: String, name: String, cb: Fn(EcsWorld) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run_named_stage(stage_name: String, world: EcsWorld) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run_stage(stage: SystemStage, world: EcsWorld) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run_startup(world: EcsWorld) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def run_frame(world: EcsWorld) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_enabled(name: String, enabled: Bool) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_enabled(name: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def system_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def stage_system_count(stage: SystemStage) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_run_startup() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset_startup() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Hierarchy",
+          "header": "class Hierarchy",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "parents: Store[Entity]",
+            "children: Store[Array[Entity]]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def parent_of(e: Entity) -> Entity?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def children_of(e: Entity) -> Array[Entity]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_children(e: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_ancestor_of(anc: Entity, desc: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove_child_entry(parent: Entity, child: Entity) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_parent(child: Entity, parent: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remove_parent(child: Entity) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def walk_descendants(root: Entity, cb: Fn(Entity) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def detach_entity(e: Entity) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def despawn_recursive(world: EcsWorld, root: Entity) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def entity_null() -> Entity",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def entity_from_raw(raw: U64) -> Entity",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_same_or_newer_gen(new_gen: U32, cur_gen: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect2[A, B](sa: Store[A], sb: Store[B]) -> Array[Entity]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect2_into[A, B](sa: Store[A], sb: Store[B], out: Slice[Entity]) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect3[A, B, C](sa: Store[A], sb: Store[B], sc: Store[C]) -> Array[Entity]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect3_into[A, B, C](sa: Store[A], sb: Store[B], sc: Store[C], out: Slice[Entity]) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def query2[A, B](sa: Store[A], sb: Store[B], cb: Fn(Entity, A, B) -> Void) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def query3[A, B, C](sa: Store[A], sb: Store[B], sc: Store[C], cb: Fn(Entity, A, B, C) -> Void) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect4[A, B, C, D](sa: Store[A], sb: Store[B], sc: Store[C], sd: Store[D]) -> Array[Entity]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect4_into[A, B, C, D](sa: Store[A], sb: Store[B], sc: Store[C], sd: Store[D], out: Slice[Entity]) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def query4[A, B, C, D](sa: Store[A], sb: Store[B], sc: Store[C], sd: Store[D], cb: Fn(Entity, A, B, C, D) -> Void) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect2_without[A, B](sa: Store[A], sb: Store[B], excl: EntityFilter) -> Array[Entity]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect2_without_into[A, B](sa: Store[A], sb: Store[B], excl: EntityFilter, out: Slice[Entity]) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect3_without[A, B, C](sa: Store[A], sb: Store[B], sc: Store[C], excl: EntityFilter) -> Array[Entity]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def intersect3_without_into[A, B, C](sa: Store[A], sb: Store[B], sc: Store[C], excl: EntityFilter, out: Slice[Entity]) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def query2_without[A, B](sa: Store[A], sb: Store[B], excl: EntityFilter, cb: Fn(Entity, A, B) -> Void) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def query3_without[A, B, C](sa: Store[A], sb: Store[B], sc: Store[C], excl: EntityFilter, cb: Fn(Entity, A, B, C) -> Void) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def ecs_noop_entity(_e: Entity) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def ecs_noop_void() -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def register_store[T](world: EcsWorld, s: Store[T]) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def stage_key(stage: SystemStage) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def register_hierarchy(world: EcsWorld, h: Hierarchy) -> Void",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_gamepad",
+      "scope": "hllibs",
+      "title": "hl_gamepad",
+      "shortName": "hl_gamepad",
+      "pkg": "hl_gamepad",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Windowing & Input",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_gamepad/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Normalized gamepad input, stick deadzones, Linux evdev, Windows XInput probe, and GamepadManager.",
+      "note": "",
+      "importCode": "import \"hl_gamepad\"\n# hlpkg pin hllibs   (or subdir = \"hl_gamepad\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const btn_a: U32 = btn.btn_a",
+          "attrs": [],
+          "doc": "Normalized GamepadButtons bitmask constants"
+        },
+        {
+          "sig": "const btn_b: U32 = btn.btn_b",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_x: U32 = btn.btn_x",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_y: U32 = btn.btn_y",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_lb: U32 = btn.btn_lb",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_rb: U32 = btn.btn_rb",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_back: U32 = btn.btn_back",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_start: U32 = btn.btn_start",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_guide: U32 = btn.btn_guide",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_ls: U32 = btn.btn_ls",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_rs: U32 = btn.btn_rs",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_up: U32 = btn.btn_dpad_up",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_down: U32 = btn.btn_dpad_down",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_left: U32 = btn.btn_dpad_left",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_right: U32 = btn.btn_dpad_right",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "GamepadButtons",
+          "header": "enum GamepadButtons",
+          "attrs": [
+            "@[repr(U32)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "StickVec2",
+          "header": "struct StickVec2",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "x: F32",
+            "y: F32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "DeadzoneConfig",
+          "header": "struct DeadzoneConfig",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "radial_deadzone: F32",
+            "outer_threshold: F32",
+            "axial_deadzone_x: F32",
+            "axial_deadzone_y: F32",
+            "trigger_threshold: F32",
+            "use_radial: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def apply_axial_1d(val: F32, dz: F32) -> F32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_axial(x: F32, y: F32) -> StickVec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_radial(x: F32, y: F32) -> StickVec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_stick(x: F32, y: F32) -> StickVec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_trigger(val: F32) -> F32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "GamepadState",
+          "header": "struct GamepadState",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lx: F32",
+            "ly: F32",
+            "rx: F32",
+            "ry: F32",
+            "lt: F32",
+            "rt: F32",
+            "buttons: U32",
+            "prev_buttons: U32",
+            "connected: Bool",
+            "vendor: U16",
+            "product: U16",
+            "name: String"
+          ],
+          "methods": [
+            {
+              "sig": "def is_down(mask: U32) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def just_pressed(mask: U32) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def just_released(mask: U32) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GamepadSlot",
+          "header": "class GamepadSlot",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "state: GamepadState",
+            "raw_lx: F32",
+            "raw_ly: F32",
+            "raw_rx: F32",
+            "raw_ry: F32",
+            "raw_lt: F32",
+            "raw_rt: F32",
+            "raw_buttons: U32",
+            "deadzone: DeadzoneConfig",
+            "abs_x: evdev.AbsInfo",
+            "abs_y: evdev.AbsInfo",
+            "abs_z: evdev.AbsInfo",
+            "abs_rx: evdev.AbsInfo",
+            "abs_ry: evdev.AbsInfo",
+            "abs_rz: evdev.AbsInfo",
+            "evdev_fd: I32",
+            "evdev_index: I32",
+            "evdev_rw: Bool",
+            "evdev_ff_id: I16",
+            "xinput_user: I32",
+            "rumble_left: F32",
+            "rumble_right: F32",
+            "last_evdev_rumble: StaticArray[U8, 48]",
+            "last_xinput_vib: StaticArray[U8, 4]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def reset_disconnected() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_evdev_event(ev: evdev.EvdevInputEvent) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_xinput_raw(xr: xinput.XInputRawState) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def commit_frame() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GamepadManager",
+          "header": "class GamepadManager",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "slots: Array[GamepadSlot]",
+            "xinput_api: xinput.XInputApi?"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(slot_count: Usize = 4)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def slot_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def state(slot: Usize) -> GamepadState",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_deadzone(slot: Usize, cfg: DeadzoneConfig) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_all_deadzones(cfg: DeadzoneConfig) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_abs_info(slot: Usize, axis_code: U16, info: evdev.AbsInfo) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def connect_virtual(slot: Usize, name: String, vendor: U16 = 0, product: U16 = 0) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def disconnect(slot: Usize) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def feed_evdev_bytes(slot: Usize, bytes: Slice[U8]) -> Result[Usize, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def feed_xinput_bytes(slot: Usize, bytes: Slice[U8]) -> Result[U32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def scan_linux_evdev() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def scan_windows_xinput() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def scan_devices() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def poll() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_rumble(slot: Usize, left_motor: F32, right_motor: F32, duration_ms: U16 = 500) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def last_evdev_rumble_packet(slot: Usize) -> StaticArray[U8, 48]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def last_xinput_vibration_packet(slot: Usize) -> StaticArray[U8, 4]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def clamp_unit_f32(v: F32, lo: F32, hi: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def deadzone_default() -> DeadzoneConfig",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def deadzone_none() -> DeadzoneConfig",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def gamepad_state_empty() -> GamepadState",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_down(st: GamepadState, mask: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def just_pressed(st: GamepadState, mask: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def just_released(st: GamepadState, mask: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def make_abs_info(minimum: I32, maximum: I32, flat: I32 = 0, fuzz: I32 = 0) -> evdev.AbsInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def probe_xinput() -> xinput.XInputProbeInfo",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_gamepad/buttons",
+      "scope": "hllibs",
+      "title": "hl_gamepad/buttons",
+      "shortName": "buttons",
+      "pkg": "hl_gamepad",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Windowing & Input",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_gamepad/src/buttons.hln",
+      "nogcModule": false,
+      "summary": "hl_gamepad/buttons module in hl_gamepad.",
+      "note": "",
+      "importCode": "import \"hl_gamepad/buttons\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const btn_a: U32 = 0x0001",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_b: U32 = 0x0002",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_x: U32 = 0x0004",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_y: U32 = 0x0008",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_lb: U32 = 0x0010",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_rb: U32 = 0x0020",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_back: U32 = 0x0040",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_start: U32 = 0x0080",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_guide: U32 = 0x0100",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_ls: U32 = 0x0200",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_rs: U32 = 0x0400",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_up: U32 = 0x0800",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_down: U32 = 0x1000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_left: U32 = 0x2000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const btn_dpad_right: U32 = 0x4000",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [],
+      "funcs": []
+    },
+    {
+      "id": "hllibs/hl_gamepad/evdev_linux",
+      "scope": "hllibs",
+      "title": "hl_gamepad/evdev_linux",
+      "shortName": "evdev_linux",
+      "pkg": "hl_gamepad",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Windowing & Input",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_gamepad/src/evdev_linux.hln",
+      "nogcModule": false,
+      "summary": "hl_gamepad/evdev_linux module in hl_gamepad.",
+      "note": "",
+      "importCode": "import \"hl_gamepad/evdev_linux\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const evdev_max_devices: Usize = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_o_rdonly: I32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_o_rdwr: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_o_nonblock: I32 = 0x800",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_eintr: I32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_eagain: I32 = 11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_syn: U16 = 0x00",
+          "attrs": [],
+          "doc": "Linux input event types"
+        },
+        {
+          "sig": "const ev_key: U16 = 0x01",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs: U16 = 0x03",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_ff: U16 = 0x15",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const syn_report: U16 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_south: U16 = 0x130",
+          "attrs": [],
+          "doc": "Linux evdev gamepad button codes (input-event-codes.h)"
+        },
+        {
+          "sig": "const ev_btn_east: U16 = 0x131",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_north: U16 = 0x133",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_west: U16 = 0x134",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_tl: U16 = 0x136",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_tr: U16 = 0x137",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_tl2: U16 = 0x138",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_tr2: U16 = 0x139",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_select: U16 = 0x13A",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_start: U16 = 0x13B",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_mode: U16 = 0x13C",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_thumbl: U16 = 0x13D",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_thumbr: U16 = 0x13E",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_dpad_up: U16 = 0x220",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_dpad_down: U16 = 0x221",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_dpad_left: U16 = 0x222",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_btn_dpad_right: U16 = 0x223",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs_x: U16 = 0x00",
+          "attrs": [],
+          "doc": "Linux evdev absolute axis codes"
+        },
+        {
+          "sig": "const ev_abs_y: U16 = 0x01",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs_z: U16 = 0x02",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs_rx: U16 = 0x03",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs_ry: U16 = 0x04",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs_rz: U16 = 0x05",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs_hat0x: U16 = 0x10",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ev_abs_hat0y: U16 = 0x11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const eviocgid: U32 = 0x80084502",
+          "attrs": [],
+          "doc": "Linux evdev ioctl request constants (_IOC encoding on asm-generic/ioctl.h)"
+        },
+        {
+          "sig": "const eviocgname_256: U32 = 0x81004506",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const eviocgabs_base: U32 = 0x80184540",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const eviocsff: U32 = 0x40304580",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const eviocrmff: U32 = 0x40044581",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ff_rumble: U16 = 0x50",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "EvdevInputEvent",
+          "header": "struct EvdevInputEvent",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "tv_sec: I64",
+            "tv_usec: I64",
+            "ev_type: U16",
+            "code: U16",
+            "value: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "EvdevInputId",
+          "header": "struct EvdevInputId",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "bustype: U16",
+            "vendor: U16",
+            "product: U16",
+            "version: U16"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "AbsInfo",
+          "header": "struct AbsInfo",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "value: I32",
+            "minimum: I32",
+            "maximum: I32",
+            "fuzz: I32",
+            "flat: I32",
+            "resolution: I32"
+          ],
+          "methods": [
+            {
+              "sig": "def normalize_signed(raw: I32) -> F32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def normalize_unsigned(raw: I32) -> F32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "EvdevDeviceInfo",
+          "header": "struct EvdevDeviceInfo",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "index: Usize",
+            "fd: I32",
+            "vendor: U16",
+            "product: U16",
+            "name: String",
+            "is_gamepad: Bool",
+            "has_rumble: Bool",
+            "abs_x: AbsInfo",
+            "abs_y: AbsInfo",
+            "abs_z: AbsInfo",
+            "abs_rx: AbsInfo",
+            "abs_ry: AbsInfo",
+            "abs_rz: AbsInfo",
+            "abs_hat0x: AbsInfo",
+            "abs_hat0y: AbsInfo"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def eviocgname(buf_len: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def eviocgabs(abs_code: U16) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def eviocgbit(ev_type: U16, buf_len: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def abs_info_stick() -> AbsInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def abs_info_trigger() -> AbsInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def abs_info_hat() -> AbsInfo",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_decode_event(bytes: Slice[U8]) -> Result[EvdevInputEvent, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_decode_events(bytes: Slice[U8]) -> Result[Array[EvdevInputEvent], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_encode_event(ev: EvdevInputEvent) -> StaticArray[U8, 24]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_map_button(code: U16) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_apply_hat_x(buttons_mask: U32, val: I32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_apply_hat_y(buttons_mask: U32, val: I32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_build_rumble_packet(effect_id: I16, strong_mag: U16, weak_mag: U16, length_ms: U16 = 500, delay_ms: U16 = 0) -> StaticArray[U8, 48]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Builds the 48-byte Linux struct ff_effect payload for EVIOCSFF (FF_RUMBLE = 0x50). Union u.rumble sits at offset 16 on 64-bit Linux ABI."
+        },
+        {
+          "sig": "def evdev_build_ff_play_event(effect_id: I16, play: Bool) -> StaticArray[U8, 24]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os_ev_open(path: Ptr[U8], flags: I32) -> I32",
+          "attrs": [
+            "@[cfg(not(os = \"linux\"))]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os_ev_read(fd: I32, buf: Ptr[U8], count: Usize) -> Isize",
+          "attrs": [
+            "@[cfg(not(os = \"linux\"))]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os_ev_write(fd: I32, buf: Ptr[U8], count: Usize) -> Isize",
+          "attrs": [
+            "@[cfg(not(os = \"linux\"))]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os_ev_close(fd: I32) -> I32",
+          "attrs": [
+            "@[cfg(not(os = \"linux\"))]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os_ev_ioctl(fd: I32, req: U64, arg: Ptr[Void]?) -> I32",
+          "attrs": [
+            "@[cfg(not(os = \"linux\"))]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os_ev_errno_val() -> I32",
+          "attrs": [
+            "@[cfg(not(os = \"linux\"))]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def os_ev_errno_val() -> I32",
+          "attrs": [
+            "@[cfg(os = \"linux\")]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ev_test_bit(bits: Slice[U8], code: Usize) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_query_abs(fd: I32, abs_code: U16, fallback: AbsInfo) -> AbsInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_open_index(index: Usize, read_write: Bool = false) -> Result[EvdevDeviceInfo, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_close_fd(fd: I32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_read_events(fd: I32, max_events: Usize = 64) -> Result[Array[EvdevInputEvent], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def evdev_send_rumble(fd: I32, effect_id: Ptr[I16], strong_mag: U16, weak_mag: U16, duration_ms: U16 = 500) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_gamepad/xinput_win",
+      "scope": "hllibs",
+      "title": "hl_gamepad/xinput_win",
+      "shortName": "xinput_win",
+      "pkg": "hl_gamepad",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Windowing & Input",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_gamepad/src/xinput_win.hln",
+      "nogcModule": false,
+      "summary": "hl_gamepad/xinput_win module in hl_gamepad.",
+      "note": "",
+      "importCode": "import \"hl_gamepad/xinput_win\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const xinput_max_users: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_error_success: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_error_device_not_connected: U32 = 1167",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_dpad_up: U16 = 0x0001",
+          "attrs": [],
+          "doc": "XINPUT_GAMEPAD wButtons bitmasks"
+        },
+        {
+          "sig": "const xinput_dpad_down: U16 = 0x0002",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_dpad_left: U16 = 0x0004",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_dpad_right: U16 = 0x0008",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_start: U16 = 0x0010",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_back: U16 = 0x0020",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_left_thumb: U16 = 0x0040",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_right_thumb: U16 = 0x0080",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_left_shoulder: U16 = 0x0100",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_right_shoulder: U16 = 0x0200",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_guide: U16 = 0x0400",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_a: U16 = 0x1000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_b: U16 = 0x2000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_x: U16 = 0x4000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const xinput_y: U16 = 0x8000",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "XInputRawState",
+          "header": "struct XInputRawState",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "packet_number: U32",
+            "w_buttons: U16",
+            "left_trigger: U8",
+            "right_trigger: U8",
+            "thumb_lx: I16",
+            "thumb_ly: I16",
+            "thumb_rx: I16",
+            "thumb_ry: I16"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "XInputVibration",
+          "header": "struct XInputVibration",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "left_motor_speed: U16",
+            "right_motor_speed: U16"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "XInputProbeInfo",
+          "header": "struct XInputProbeInfo",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "dll_name: String",
+            "loaded: Bool",
+            "symbols_ok: Bool",
+            "detail: String"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "XInputApi",
+          "header": "class XInputApi",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "lib: DynLib",
+            "dll_name: String",
+            "fn_get_state: Ptr[Void]?",
+            "fn_set_state: Ptr[Void]?",
+            "open_flag: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@lib: DynLib, @dll_name: String, @fn_get_state: Ptr[Void]?, @fn_set_state: Ptr[Void]?)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_state(user_idx: U32) -> Result[XInputRawState, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_state(user_idx: U32, left_motor: F32, right_motor: F32) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def clamp_01_f32(v: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_norm_stick(raw: I16) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_norm_trigger(raw: U8) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_map_buttons(w_buttons: U16) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_decode_state(bytes: Slice[U8]) -> Result[XInputRawState, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_encode_state(st: XInputRawState) -> StaticArray[U8, 16]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_encode_vibration(left_motor: F32, right_motor: F32) -> StaticArray[U8, 4]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_decode_vibration(bytes: Slice[U8]) -> Result[XInputVibration, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def xinput_probe() -> XInputProbeInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def open_xinput() -> Result[XInputApi, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_markdown",
+      "scope": "hllibs",
+      "title": "hl_markdown",
+      "shortName": "hl_markdown",
+      "pkg": "hl_markdown",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Data & Formats",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_markdown/src/lib.hln",
+      "nogcModule": false,
+      "summary": "CommonMark and GFM Markdown parser with safe HTML and plain-text renderers.",
+      "note": "",
+      "importCode": "import \"hl_markdown\"\n# hlpkg pin hllibs   (or subdir = \"hl_markdown\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const md_max_depth: I32 = 128",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "MdAlign",
+          "header": "enum MdAlign",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "MdLink",
+          "header": "class MdLink",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "url: String",
+            "title: String",
+            "children: Array[MdInline]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@url: String, @title: String, @children: Array[MdInline])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "MdImage",
+          "header": "class MdImage",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "url: String",
+            "title: String",
+            "alt: Array[MdInline]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@url: String, @title: String, @alt: Array[MdInline])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "MdInline",
+          "header": "enum MdInline",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "MdHeading",
+          "header": "class MdHeading",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "level: I32",
+            "inlines: Array[MdInline]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@level: I32, @inlines: Array[MdInline])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "MdCodeBlock",
+          "header": "class MdCodeBlock",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "info: String",
+            "code: String",
+            "fenced: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@info: String, @code: String, @fenced: Bool)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "MdListItem",
+          "header": "class MdListItem",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "checked: Bool?",
+            "blocks: Array[MdBlock]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@checked: Bool?, @blocks: Array[MdBlock])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "MdList",
+          "header": "class MdList",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ordered: Bool",
+            "start: I64",
+            "delimiter: U8",
+            "tight: Bool",
+            "items: Array[MdListItem]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "MdTable",
+          "header": "class MdTable",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "alignments: Array[MdAlign]",
+            "headers: Array[Array[MdInline]]",
+            "rows: Array[Array[Array[MdInline]]]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "MdBlock",
+          "header": "enum MdBlock",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "MdRefDef",
+          "header": "class MdRefDef",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "label: String",
+            "url: String",
+            "title: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@label: String, @url: String, @title: String)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "MdDoc",
+          "header": "class MdDoc",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "blocks: Array[MdBlock]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@blocks: Array[MdBlock] = Array[MdBlock].new())",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "MdHtmlOptions",
+          "header": "class MdHtmlOptions",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "escape_raw_html: Bool",
+            "safe_links_only: Bool",
+            "heading_ids: Bool",
+            "hard_breaks: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "TokKind",
+          "header": "enum TokKind",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "InlineTok",
+          "header": "class InlineTok",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "kind: TokKind",
+            "text: String",
+            "link_val: MdLink?",
+            "img_val: MdImage?",
+            "resolved_val: MdInline?",
+            "delim_ch: U8",
+            "delim_count: Usize",
+            "delim_orig: Usize",
+            "can_open: Bool",
+            "can_close: Bool",
+            "active: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "AutolinkHtmlMatch",
+          "header": "struct AutolinkHtmlMatch",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "matched: Bool",
+            "is_autolink: Bool",
+            "primary: String",
+            "display: String",
+            "next_pos: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "LinkDestParse",
+          "header": "struct LinkDestParse",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ok: Bool",
+            "url: String",
+            "title: String",
+            "next_pos: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "AtxHeadingParse",
+          "header": "struct AtxHeadingParse",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ok: Bool",
+            "level: I32",
+            "text: String"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "FenceStart",
+          "header": "struct FenceStart",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ok: Bool",
+            "ch: U8",
+            "len: Usize",
+            "indent: I64",
+            "info: String"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ListMarker",
+          "header": "struct ListMarker",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ok: Bool",
+            "ordered: Bool",
+            "start: I64",
+            "delimiter: U8",
+            "content_col: I64",
+            "first_rest: String",
+            "empty_after: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "RefDefParse",
+          "header": "struct RefDefParse",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ok: Bool",
+            "def_val: MdRefDef",
+            "lines_used: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "TaskStripResult",
+          "header": "struct TaskStripResult",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "checked: Bool?",
+            "text: String"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "BlockParseResult",
+          "header": "struct BlockParseResult",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "blocks: Array[MdBlock]",
+            "task_checked: Bool?"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "SlugTracker",
+          "header": "class SlugTracker",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "names: Array[String]",
+            "counts: Array[I64]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def next_slug(raw_text: String) -> String",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def default_html_options() -> MdHtmlOptions",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def push_str(out: Array[U8], s: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_ws(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_horiz_ws(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_blank_line(line: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def trim_leading_horiz(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def trim_trailing_horiz(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def trim_horiz(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_digit(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_alpha(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_alnum(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_punct(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def ascii_lower(c: U8) -> U8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def split_lines_norm(src: String) -> Array[String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def line_indent_cols(line: String) -> I64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def first_non_horiz_idx(line: String) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def strip_indent_from_col(s: String, start_col: I64, strip_cols: I64) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def strip_indent_cols(line: String, max_cols: I64) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def unescape_md_string(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def normalize_ref_label(raw: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def lookup_ref_def(refs: Array[MdRefDef], label: String) -> MdRefDef?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def find_closing_backticks(s: String, start: Usize, open_count: Usize) -> Usize?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def normalize_code_span(raw: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def match_autolink_or_html(s: String, lt_pos: Usize) -> AutolinkHtmlMatch",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def find_matching_bracket(s: String, open_pos: Usize) -> Usize?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_link_dest_and_title(s: String, paren_pos: Usize) -> LinkDestParse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def prev_char_for_flanking(s: String, pos: Usize) -> U8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def next_char_for_flanking(s: String, pos: Usize) -> U8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def tokenize_inlines(s: String, refs: Array[MdRefDef], allow_links: Bool, depth: I32) -> Array[InlineTok]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def push_inline_coalesced(out: Array[MdInline], item: MdInline) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def tok_to_inline(tk: InlineTok) -> MdInline?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def resolve_inline_tokens(toks: Array[InlineTok]) -> Array[MdInline]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_inlines_inner(s: String, refs: Array[MdRefDef], allow_links: Bool, depth: I32) -> Array[MdInline]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_inlines(s: String, refs: Array[MdRefDef]) -> Array[MdInline]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_thematic_break(line: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_atx_heading(line: String) -> AtxHeadingParse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_setext_underline(line: String) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_fence_open(line: String) -> FenceStart",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_fence_close(line: String, fence_ch: U8, fence_len: Usize) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_blockquote_line(line: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def strip_blockquote_prefix(line: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_list_marker(line: String) -> ListMarker",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def can_list_interrupt_para(mk: ListMarker, line: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def line_has_unescaped_pipe(line: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def split_table_row(line: String) -> Array[String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_table_delimiter_row(line: String) -> Array[MdAlign]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_html_block_start(line: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_block_interrupt(line: String, in_para: Bool) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def try_parse_ref_def(lines: Array[String], start_idx: Usize) -> RefDefParse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def strip_task_prefix(raw_para: String) -> TaskStripResult",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def collect_ref_defs_pass(lines: Array[String], refs: Array[MdRefDef], depth: I32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_blocks_with_raw_first(lines: Array[String], refs: Array[MdRefDef], depth: I32) -> BlockParseResult",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse(src: String) -> MdDoc",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def escape_html(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def normalize_url_for_scheme_check(url: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_safe_url(url: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def inline_plain_text_into(inlines: Array[MdInline], out: Array[U8]) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def inline_plain_text(inlines: Array[MdInline]) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def slugify(text: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def render_inlines_html(inlines: Array[MdInline], out: Array[U8], opts: MdHtmlOptions) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def first_info_lang(info: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def align_attr(a: MdAlign) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def render_blocks_html( blocks: Array[MdBlock], out: Array[U8], opts: MdHtmlOptions, slugs: SlugTracker, tight: Bool ) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def to_html(doc: MdDoc, opts: MdHtmlOptions? = nil) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def render_blocks_plain(blocks: Array[MdBlock], out: Array[U8]) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def to_plain_text(doc: MdDoc) -> String",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_physics",
+      "scope": "hllibs",
+      "title": "hl_physics",
+      "shortName": "hl_physics",
+      "pkg": "hl_physics",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Games & Simulation",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_physics/src/lib.hln",
+      "nogcModule": false,
+      "summary": "@[nogc] 2D/3D collision shapes, Obb2D, sweeps, flat BVH, layers/sensors, sleeping, 3D joints, and rigid-body simulation.",
+      "note": "",
+      "importCode": "import \"hl_physics\"\n# hlpkg pin hllibs   (or subdir = \"hl_physics\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const phys_eps: F32 = 0.000001.to_f32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const phys_big: F32 = 1000000000000000000000000000000.0.to_f32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const phys_bvh_stack_cap: Usize = 64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const phys_layer_default: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const phys_mask_all: U32 = 0xFFFFFFFF",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "SensorOverlap",
+          "header": "struct SensorOverlap",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "body_a: Usize",
+            "body_b: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: SensorOverlap) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Circle2D",
+          "header": "struct Circle2D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "center: Vec2",
+            "radius: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Circle2D) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def contains(p: Vec2) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def bounds_min() -> Vec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def bounds_max() -> Vec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Rect2D",
+          "header": "struct Rect2D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "min: Vec2",
+            "max: Vec2"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Rect2D) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def center() -> Vec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def size() -> Vec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def half_extents() -> Vec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def contains(p: Vec2) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def intersects(o: Rect2D) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def merge(o: Rect2D) -> Rect2D",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Obb2D",
+          "header": "struct Obb2D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "center: Vec2",
+            "half_extents: Vec2",
+            "angle: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Obb2D) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def axes() -> StaticArray[Vec2, 2]",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def to_rect() -> Rect2D",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def closest_point(p: Vec2) -> Vec2",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def contains(p: Vec2) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Sphere",
+          "header": "struct Sphere",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "center: Vec3",
+            "radius: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Sphere) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def contains(p: Vec3) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def to_aabb() -> Aabb",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Capsule3D",
+          "header": "struct Capsule3D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "a: Vec3",
+            "b: Vec3",
+            "radius: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Capsule3D) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def center() -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def closest_point_on_segment(p: Vec3) -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def to_aabb() -> Aabb",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Plane",
+          "header": "struct Plane",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "Plane equation: normal.dot(p) - dist == 0 (unit normal).",
+          "fields": [
+            "normal: Vec3",
+            "dist: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Plane) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def signed_distance(p: Vec3) -> F32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def closest_point(p: Vec3) -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Ray",
+          "header": "struct Ray",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "origin: Vec3",
+            "dir: Vec3"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Ray) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def at(t: F32) -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Triangle",
+          "header": "struct Triangle",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "a: Vec3",
+            "b: Vec3",
+            "c: Vec3"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Triangle) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def normal() -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def centroid() -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def to_aabb() -> Aabb",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Obb3D",
+          "header": "struct Obb3D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "center: Vec3",
+            "half_extents: Vec3",
+            "orientation: Quat"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: Obb3D) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def axes() -> StaticArray[Vec3, 3]",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def axis(idx: Usize) -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def to_mat4() -> Mat4",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def to_aabb() -> Aabb",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def closest_point(p: Vec3) -> Vec3",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def contains(p: Vec3) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "RayHit",
+          "header": "struct RayHit",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hit: Bool",
+            "t: F32",
+            "point: Vec3",
+            "normal: Vec3"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: RayHit) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "ContactManifold",
+          "header": "struct ContactManifold",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "Contact manifold between shape A and shape B. Normal always points from A toward B; depth >= 0 is penetration along normal.",
+          "fields": [
+            "hit: Bool",
+            "normal: Vec3",
+            "depth: F32",
+            "point: Vec3"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(o: ContactManifold) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def flipped() -> ContactManifold",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Obb2DManifold2",
+          "header": "struct Obb2DManifold2",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hit: Bool",
+            "normal: Vec2",
+            "count: Usize",
+            "points: StaticArray[Vec2, 2]",
+            "depths: StaticArray[F32, 2]",
+            "max_depth: F32",
+            "avg_point: Vec2"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ObbManifold4",
+          "header": "struct ObbManifold4",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "Up to 4 contact points for stable 3D box stacking.",
+          "fields": [
+            "hit: Bool",
+            "normal: Vec3",
+            "count: Usize",
+            "points: StaticArray[Vec3, 4]",
+            "depths: StaticArray[F32, 4]",
+            "max_depth: F32",
+            "avg_point: Vec3"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "BvhNode",
+          "header": "struct BvhNode",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "bounds: Aabb",
+            "left: I32",
+            "right: I32",
+            "first: U32",
+            "count: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "BvhRayHit",
+          "header": "struct BvhRayHit",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "hit: Bool",
+            "item_id: U32",
+            "t: F32",
+            "point: Vec3",
+            "normal: Vec3"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Bvh",
+          "header": "struct Bvh",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "nodes: Slice[BvhNode]",
+            "indices: Slice[U32]",
+            "items: Slice[Aabb]",
+            "node_count: Usize",
+            "item_count: Usize",
+            "cap_nodes: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "mut def destroy() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def is_empty() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def build_range(start: Usize, end_idx: Usize) -> I32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def build(boxes: Slice[Aabb]) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def query_aabb_into(box: Aabb, out: Slice[U32]) -> Usize",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def query_aabb(box: Aabb) -> Array[Usize]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raycast(r: Ray, max_t: F32) -> BvhRayHit",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def raycast_with(r: Ray, max_t: F32, leaf_hit: Fn(U32, Ray) -> RayHit) -> BvhRayHit",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raycast_all_into(r: Ray, max_t: F32, out: Slice[U32]) -> Usize",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "Shape2DKind",
+          "header": "enum Shape2DKind",
+          "attrs": [
+            "@[repr(U32)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "RigidBody2D",
+          "header": "struct RigidBody2D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "pos: Vec2",
+            "vel: Vec2",
+            "force: Vec2",
+            "angle: F32",
+            "angular_vel: F32",
+            "torque: F32",
+            "half_extents: Vec2",
+            "radius: F32",
+            "mass: F32",
+            "inv_mass: F32",
+            "inv_inertia: F32",
+            "restitution: F32",
+            "friction: F32",
+            "shape: Shape2DKind",
+            "layer: U32",
+            "mask: U32",
+            "sleep_timer: F32",
+            "is_static: Bool",
+            "lock_rotation: Bool",
+            "is_sensor: Bool",
+            "is_sleeping: Bool",
+            "can_sleep: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def world_obb() -> Obb2D",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def bounds() -> Rect2D",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def wake() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def set_sleeping(sleeping: Bool) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "ContactPair2D",
+          "header": "struct ContactPair2D",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "a: Usize",
+            "b: Usize",
+            "manifold: ContactManifold",
+            "m2: Obb2DManifold2",
+            "jn_acc: StaticArray[F32, 2]",
+            "jt_acc: StaticArray[F32, 2]",
+            "v_bias: StaticArray[F32, 2]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "PhysicsWorld2D",
+          "header": "class PhysicsWorld2D",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "bodies: Array[RigidBody2D]",
+            "overlaps: Array[SensorOverlap]",
+            "gravity: Vec2",
+            "velocity_iterations: Usize",
+            "position_iterations: Usize",
+            "baumgarte_beta: F32",
+            "slop: F32",
+            "restitution_threshold: F32",
+            "angular_damping: F32",
+            "sleep_linear_threshold: F32",
+            "sleep_angular_threshold: F32",
+            "sleep_time_threshold: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(gravity: Vec2 = Vec2.new(0.0.to_f32, -9.81.to_f32))",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_body(body: RigidBody2D) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def body_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_body(id: Usize) -> RigidBody2D",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_body(id: Usize, body: RigidBody2D) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sensor_overlaps() -> Array[SensorOverlap]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wake_body(id: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_body_sleeping(id: Usize, sleeping: Bool) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_force(id: Usize, f: Vec2) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_torque(id: Usize, torque: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_impulse(id: Usize, j: Vec2) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_impulse_at_point(id: Usize, j: Vec2, world_point: Vec2) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def detect_pairs_internal(skip_sleeping: Bool, record_sensors: Bool) -> Array[ContactPair2D]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def detect_pairs() -> Array[ContactPair2D]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def step(dt: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "Shape3DKind",
+          "header": "enum Shape3DKind",
+          "attrs": [
+            "@[repr(U32)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "RigidBody3D",
+          "header": "struct RigidBody3D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "pos: Vec3",
+            "vel: Vec3",
+            "force: Vec3",
+            "orientation: Quat",
+            "angular_vel: Vec3",
+            "torque: Vec3",
+            "half_extents: Vec3",
+            "radius: F32",
+            "half_height: F32",
+            "mass: F32",
+            "inv_mass: F32",
+            "inv_inertia: Vec3",
+            "restitution: F32",
+            "friction: F32",
+            "shape: Shape3DKind",
+            "layer: U32",
+            "mask: U32",
+            "sleep_timer: F32",
+            "is_static: Bool",
+            "lock_rotation: Bool",
+            "is_sensor: Bool",
+            "is_sleeping: Bool",
+            "can_sleep: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def world_obb() -> Obb3D",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def world_capsule() -> Capsule3D",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def world_aabb() -> Aabb",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def wake() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def set_sleeping(sleeping: Bool) -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "ContactPair3D",
+          "header": "struct ContactPair3D",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "a: Usize",
+            "b: Usize",
+            "manifold: ContactManifold"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SolverPair3D",
+          "header": "struct SolverPair3D",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "a: Usize",
+            "b: Usize",
+            "m4: ObbManifold4",
+            "jn_acc: StaticArray[F32, 4]",
+            "jt1_acc: StaticArray[F32, 4]",
+            "jt2_acc: StaticArray[F32, 4]",
+            "v_bias: StaticArray[F32, 4]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "WorldRayHit3D",
+          "header": "struct WorldRayHit3D",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "hit: Bool",
+            "body_id: Usize",
+            "t: F32",
+            "point: Vec3",
+            "normal: Vec3"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "DistanceJoint3D",
+          "header": "struct DistanceJoint3D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "body_a: Usize",
+            "body_b: Usize",
+            "local_anchor_a: Vec3",
+            "local_anchor_b: Vec3",
+            "min_dist: F32",
+            "max_dist: F32",
+            "compliance: F32",
+            "damping: F32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SpringJoint3D",
+          "header": "struct SpringJoint3D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "body_a: Usize",
+            "body_b: Usize",
+            "local_anchor_a: Vec3",
+            "local_anchor_b: Vec3",
+            "rest_length: F32",
+            "stiffness: F32",
+            "damping: F32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HingeJoint3D",
+          "header": "struct HingeJoint3D",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "body_a: Usize",
+            "body_b: Usize",
+            "local_anchor_a: Vec3",
+            "local_anchor_b: Vec3",
+            "local_axis_a: Vec3",
+            "local_axis_b: Vec3",
+            "compliance: F32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "PhysicsWorld3D",
+          "header": "class PhysicsWorld3D",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "bodies: Array[RigidBody3D]",
+            "overlaps: Array[SensorOverlap]",
+            "distance_joints: Array[DistanceJoint3D]",
+            "spring_joints: Array[SpringJoint3D]",
+            "hinge_joints: Array[HingeJoint3D]",
+            "gravity: Vec3",
+            "velocity_iterations: Usize",
+            "position_iterations: Usize",
+            "baumgarte_beta: F32",
+            "slop: F32",
+            "restitution_threshold: F32",
+            "linear_damping: F32",
+            "angular_damping: F32",
+            "sleep_linear_threshold: F32",
+            "sleep_angular_threshold: F32",
+            "sleep_time_threshold: F32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(gravity: Vec3 = Vec3.new(0.0.to_f32, -9.81.to_f32, 0.0.to_f32))",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_body(body: RigidBody3D) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def body_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_body(id: Usize) -> RigidBody3D",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_body(id: Usize, body: RigidBody3D) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sensor_overlaps() -> Array[SensorOverlap]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_distance_joint(joint: DistanceJoint3D) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_spring_joint(joint: SpringJoint3D) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_hinge_joint(joint: HingeJoint3D) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wake_body(id: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_body_sleeping(id: Usize, sleeping: Bool) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_force(id: Usize, f: Vec3) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_torque(id: Usize, t_vec: Vec3) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_impulse(id: Usize, j: Vec3) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def apply_impulse_at_point(id: Usize, j: Vec3, world_point: Vec3) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def detect_pairs_internal(skip_sleeping: Bool, record_sensors: Bool) -> Array[SolverPair3D]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def detect_pairs() -> Array[ContactPair3D]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raycast(r: Ray, max_t: F32) -> WorldRayHit3D",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sweep_sphere(center: Vec3, radius: F32, dir: Vec3, max_dist: F32, mask: U32 = phys_mask_all) -> RayHit",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sweep_capsule(a: Vec3, b_pt: Vec3, radius: F32, dir: Vec3, max_dist: F32, mask: U32 = phys_mask_all) -> RayHit",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def step(dt: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def layers_match(a_layer: U32, a_mask: U32, b_layer: U32, b_mask: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cross2d(a: Vec2, b: Vec2) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_clamp(x: F32, lo: F32, hi: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec2_clamp(v: Vec2, lo: Vec2, hi: Vec2) -> Vec2",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec2_safe_normalize(v: Vec2, fallback: Vec2) -> Vec2",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec3_safe_normalize(v: Vec3, fallback: Vec3) -> Vec3",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec3_at(v: Vec3, axis: Usize) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vec3_with(v: Vec3, axis: Usize, val: F32) -> Vec3",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def circle2d(center: Vec2, radius: F32) -> Circle2D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rect2d(min_pt: Vec2, max_pt: Vec2) -> Rect2D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rect2d_from_center_half_extents(center: Vec2, half: Vec2) -> Rect2D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rect2d_from_xywh(x: F32, y: F32, w: F32, h: F32) -> Rect2D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb2d(center: Vec2, half_extents: Vec2, angle: F32) -> Obb2D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sphere(center: Vec3, radius: F32) -> Sphere",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capsule3d(a: Vec3, b: Vec3, radius: F32) -> Capsule3D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def plane(normal: Vec3, dist: F32) -> Plane",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def plane_from_point_normal(point: Vec3, normal: Vec3) -> Plane",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def plane_from_points(a: Vec3, b: Vec3, c: Vec3) -> Plane",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray(origin: Vec3, dir: Vec3) -> Ray",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_normalized(origin: Vec3, dir: Vec3) -> Ray",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def triangle(a: Vec3, b: Vec3, c: Vec3) -> Triangle",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb3d(center: Vec3, half_extents: Vec3, orientation: Quat) -> Obb3D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb3d_from_aabb(box: Aabb) -> Obb3D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_hit_miss() -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def contact_miss() -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def circle_circle(a: Circle2D, b: Circle2D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def circle_rect(c: Circle2D, r: Rect2D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rect_rect(a: Rect2D, b: Rect2D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def circle_obb2d(c: Circle2D, b: Obb2D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_segment_2d_plane( p0: Vec2, p1: Vec2, plane_origin: Vec2, plane_normal: Vec2, out_pts: Ptr[Vec2] ) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb2d_face_clip( ref_obb: Obb2D, inc_obb: Obb2D, ref_idx: Usize, ref_out_normal: Vec2, flip_output_normal: Bool, best_pen: F32 ) -> Obb2DManifold2",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb2d_obb2d_manifold2(a: Obb2D, b: Obb2D) -> Obb2DManifold2",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb2d_obb2d(a: Obb2D, b: Obb2D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def aabb_aabb(a: Aabb, b: Aabb) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sphere_sphere(a: Sphere, b: Sphere) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sphere_aabb(s: Sphere, b: Aabb) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sphere_obb(s: Sphere, b: Obb3D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capsule_sphere(cap: Capsule3D, s: Sphere) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def capsule_obb(cap: Capsule3D, b: Obb3D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clip_poly_against_plane( in_pts: Ptr[Vec3], in_cnt: Usize, out_pts: Ptr[Vec3], plane_origin: Vec3, plane_normal: Vec3 ) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb_face_clip_points( ref_obb: Obb3D, inc_obb: Obb3D, ref_axis_idx: Usize, ref_out_normal: Vec3, flip_output_normal: Bool, best_pen: F32 ) -> ObbManifold4",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def closest_points_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> Vec3",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb_obb_manifold4(a: Obb3D, b: Obb3D) -> ObbManifold4",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obb_obb(a: Obb3D, b: Obb3D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_aabb(r: Ray, box: Aabb) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_obb(r: Ray, b: Obb3D) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_sphere(r: Ray, s: Sphere) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_plane(r: Ray, p: Plane) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_triangle(r: Ray, tri: Triangle) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ray_capsule(r: Ray, cap: Capsule3D) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_sphere_sphere(s: Sphere, dir: Vec3, max_dist: F32, target: Sphere) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_sphere_capsule(s: Sphere, dir: Vec3, max_dist: F32, cap: Capsule3D) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_sphere_aabb(s: Sphere, dir: Vec3, max_dist: F32, box: Aabb) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_sphere_obb(s: Sphere, dir: Vec3, max_dist: F32, b: Obb3D) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def dist_segment_aabb_sq(p0: Vec3, p1: Vec3, box: Aabb) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_capsule_aabb(cap: Capsule3D, dir: Vec3, max_dist: F32, box: Aabb) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_capsule_obb(cap: Capsule3D, dir: Vec3, max_dist: F32, b: Obb3D) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_capsule_sphere(cap: Capsule3D, dir: Vec3, max_dist: F32, target: Sphere) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sweep_capsule_capsule(cap: Capsule3D, dir: Vec3, max_dist: F32, target: Capsule3D) -> RayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def bvh_ray_miss() -> BvhRayHit",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def bvh_new() -> Bvh",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rigid_body_2d_circle( pos: Vec2, radius: F32, mass: F32, is_static: Bool = false, restitution: F32 = 0.2.to_f32, friction: F32 = 0.5.to_f32, layer: U32 = phys_layer_default, mask: U32 = phys_mask_all,",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rigid_body_2d_rect( pos: Vec2, half_extents: Vec2, mass: F32, is_static: Bool = false, restitution: F32 = 0.1.to_f32, friction: F32 = 0.6.to_f32, angle: F32 = 0.0.to_f32, layer: U32 = phys_layer_default,",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def manifold2d_from_contact(m: ContactManifold) -> Obb2DManifold2",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def collide_bodies_2d_manifold2(a: RigidBody2D, b: RigidBody2D) -> Obb2DManifold2",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def collide_bodies_2d(a: RigidBody2D, b: RigidBody2D) -> ContactManifold",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rigid_body_3d_sphere( pos: Vec3, radius: F32, mass: F32, is_static: Bool = false, restitution: F32 = 0.2.to_f32, friction: F32 = 0.5.to_f32, layer: U32 = phys_layer_default, mask: U32 = phys_mask_all,",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rigid_body_3d_box( pos: Vec3, half_extents: Vec3, mass: F32, is_static: Bool = false, restitution: F32 = 0.1.to_f32, friction: F32 = 0.6.to_f32, orientation: Quat = Quat.new(0.0.to_f32, 0.0.to_f32, 0.0.to_f32, 1.0.to_f32),",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rigid_body_3d_capsule( pos: Vec3, radius: F32, half_height: F32, mass: F32, is_static: Bool = false, restitution: F32 = 0.2.to_f32, friction: F32 = 0.5.to_f32, layer: U32 = phys_layer_default,",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def body_inv_inertia_world_mul(b: RigidBody3D, v: Vec3) -> Vec3",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def manifold_to_4(m: ContactManifold) -> ObbManifold4",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def collide_bodies_3d_manifold4(a: RigidBody3D, b: RigidBody3D) -> ObbManifold4",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def distance_joint_3d( body_a: Usize, body_b: Usize, local_anchor_a: Vec3, local_anchor_b: Vec3, dist: F32, compliance: F32 = 0.0.to_f32, damping: F32 = 0.0.to_f32 ) -> DistanceJoint3D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def distance_joint_3d_range( body_a: Usize, body_b: Usize, local_anchor_a: Vec3, local_anchor_b: Vec3, min_dist: F32, max_dist: F32, compliance: F32 = 0.0.to_f32, damping: F32 = 0.0.to_f32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def spring_joint_3d( body_a: Usize, body_b: Usize, local_anchor_a: Vec3, local_anchor_b: Vec3, rest_length: F32, stiffness: F32, damping: F32 = 0.0.to_f32 ) -> SpringJoint3D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hinge_joint_3d( body_a: Usize, body_b: Usize, local_anchor_a: Vec3, local_anchor_b: Vec3, local_axis_a: Vec3, local_axis_b: Vec3, compliance: F32 = 0.0.to_f32 ) -> HingeJoint3D",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_wire",
+      "scope": "hllibs",
+      "title": "hl_wire",
+      "shortName": "hl_wire",
+      "pkg": "hl_wire",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Data & Formats",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_wire/src/lib.hln",
+      "nogcModule": false,
+      "summary": "MessagePack, CBOR (RFC 8949), and Protobuf binary wire codecs with dynamic WireVal tree.",
+      "note": "",
+      "importCode": "import \"hl_wire\"\n# hlpkg pin hllibs   (or subdir = \"hl_wire\" in h.toml)",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def w_nil() -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_undefined() -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_simple(v: U8) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_bool(b: Bool) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_i64(n: I64) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_u64(n: U64) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_nint(n: U64) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_f32(x: F32) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_f64(x: F64) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_str(s: String) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_bytes(b: Array[U8]) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_bytes_slice(s: Slice[U8]) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_ext(ext_type: I8, data: Array[U8]) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_ext_slice(ext_type: I8, data: Slice[U8]) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_tag(tag: U64, inner: val.WireVal) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_arr(items: Array[val.WireVal]) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_arr_empty() -> Array[val.WireVal]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_map(entries: Array[val.WireMapEntry]) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_entries_empty() -> Array[val.WireMapEntry]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_map_from(m: val.WireMap) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_map_new() -> val.WireMap",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_entry(key: val.WireVal, v: val.WireVal) -> val.WireMapEntry",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_entry_str(key: String, v: val.WireVal) -> val.WireMapEntry",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_nil(v: val.WireVal) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_undefined(v: val.WireVal) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_simple(v: val.WireVal) -> U8?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_bool(v: val.WireVal) -> Bool?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_i64(v: val.WireVal) -> I64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_u64(v: val.WireVal) -> U64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_f32(v: val.WireVal) -> F32?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_f64(v: val.WireVal) -> F64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_str(v: val.WireVal) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_bytes(v: val.WireVal) -> Array[U8]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_ext(v: val.WireVal) -> val.WireExt?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_tag(v: val.WireVal) -> val.WireTag?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def unwrap_tag(v: val.WireVal) -> val.WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_arr(v: val.WireVal) -> Array[val.WireVal]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_map(v: val.WireVal) -> Array[val.WireMapEntry]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def arr_len(v: val.WireVal) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def arr_get(v: val.WireVal, idx: Usize) -> val.WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get(v: val.WireVal, key: String) -> val.WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_val(v: val.WireVal, key: val.WireVal) -> val.WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_i64_key(v: val.WireVal, key: I64) -> val.WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_str(v: val.WireVal, key: String) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_i64(v: val.WireVal, key: String) -> I64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_u64(v: val.WireVal, key: String) -> U64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_f64(v: val.WireVal, key: String) -> F64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_bool(v: val.WireVal, key: String) -> Bool?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_bytes(v: val.WireVal, key: String) -> Array[U8]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_arr(v: val.WireVal, key: String) -> Array[val.WireVal]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_map(v: val.WireVal, key: String) -> Array[val.WireMapEntry]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wire_eq(a: val.WireVal, b: val.WireVal) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def f16_bits_to_f32(half: U16) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f16_bits_to_f64(half: U16) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_to_f16_bits(x: F32) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_to_f16_bits(x: F64) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_to_f16_exact(x: F64) -> U16?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_to_f32_exact(x: F64) -> U32?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def reader_new(data: Slice[U8], max_depth: Usize = val.default_max_depth) -> val.WireReader",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def writer_new(max_depth: Usize = val.default_max_depth) -> val.WireWriter",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def msgpack_encode(v: val.WireVal, max_depth: Usize = val.default_max_depth) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def msgpack_encode_into(w: val.WireWriter, v: val.WireVal) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def msgpack_decode(data: Slice[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def msgpack_decode_array(data: Array[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def msgpack_decode_cursor(r: val.WireReader) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cbor_encode(v: val.WireVal, max_depth: Usize = val.default_max_depth) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cbor_encode_canonical(v: val.WireVal, max_depth: Usize = val.default_max_depth) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cbor_encode_into(w: val.WireWriter, v: val.WireVal, canonical: Bool = false) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cbor_decode(data: Slice[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cbor_decode_array(data: Array[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cbor_decode_cursor(r: val.WireReader) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_new(max_depth: Usize = val.default_max_depth) -> pb.PbMessage",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_decode(data: Slice[U8], max_depth: Usize = val.default_max_depth) -> Result[pb.PbMessage, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_decode_array(data: Array[U8], max_depth: Usize = val.default_max_depth) -> Result[pb.PbMessage, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_encode_varint_u64(w: val.WireWriter, v: U64) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_decode_varint_u64(r: val.WireReader) -> Result[U64, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_zigzag_encode32(n: I32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_zigzag_decode32(u: U32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_zigzag_encode64(n: I64) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_zigzag_decode64(u: U64) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_wire/cbor",
+      "scope": "hllibs",
+      "title": "hl_wire/cbor",
+      "shortName": "cbor",
+      "pkg": "hl_wire",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Data & Formats",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_wire/src/cbor.hln",
+      "nogcModule": false,
+      "summary": "hl_wire/cbor module in hl_wire.",
+      "note": "",
+      "importCode": "import \"hl_wire/cbor\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const cbor_major_uint: U8 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_major_nint: U8 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_major_bytes: U8 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_major_text: U8 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_major_array: U8 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_major_map: U8 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_major_tag: U8 = 6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_major_simple: U8 = 7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_datetime: U64 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_epoch: U64 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_pos_bignum: U64 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_neg_bignum: U64 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_decimal_frac: U64 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_bigfloat: U64 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_uri: U64 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_base64: U64 = 34",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const cbor_tag_self_describe: U64 = 55799",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "class",
+          "name": "CborEncodedPair",
+          "header": "class CborEncodedPair",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "key_bytes: Array[U8]",
+            "val_bytes: Array[U8]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@key_bytes: Array[U8], @val_bytes: Array[U8])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def compare_bytes_lex(a: Slice[U8], b: Slice[U8]) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def merge_cbor_pairs(left: Array[CborEncodedPair], right: Array[CborEncodedPair]) -> Array[CborEncodedPair]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def sort_cbor_pairs(pairs: Array[CborEncodedPair]) -> Array[CborEncodedPair]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def write_head(w: val.WireWriter, major: U8, arg: U64) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_f64_val(w: val.WireWriter, x: F64, canonical: Bool) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_f32_val(w: val.WireWriter, x: F32, canonical: Bool) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_into(w: val.WireWriter, v: val.WireVal, canonical: Bool = false) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode(v: val.WireVal, max_depth: Usize = val.default_max_depth) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_canonical(v: val.WireVal, max_depth: Usize = val.default_max_depth) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_arg(r: val.WireReader, ai: U8) -> Result[U64, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_indef_bytes(r: val.WireReader) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_indef_text(r: val.WireReader) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_array_items(r: val.WireReader, ai: U8) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_map_items(r: val.WireReader, ai: U8) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_cursor(r: val.WireReader) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode(data: Slice[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_array(data: Array[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_wire/msgpack",
+      "scope": "hllibs",
+      "title": "hl_wire/msgpack",
+      "shortName": "msgpack",
+      "pkg": "hl_wire",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Data & Formats",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_wire/src/msgpack.hln",
+      "nogcModule": false,
+      "summary": "hl_wire/msgpack module in hl_wire.",
+      "note": "",
+      "importCode": "import \"hl_wire/msgpack\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const msgpack_max_len: U64 = 0xFFFFFFFF",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def encode_u64(w: val.WireWriter, u: U64) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_i64(w: val.WireWriter, n: I64) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_str_val(w: val.WireWriter, s: String) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_bytes_val(w: val.WireWriter, data: Slice[U8]) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_ext_val(w: val.WireWriter, ext: val.WireExt) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_into(w: val.WireWriter, v: val.WireVal) -> Result[Bool, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode(v: val.WireVal, max_depth: Usize = val.default_max_depth) -> Result[Array[U8], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_str_n(r: val.WireReader, len: Usize) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_ext_n(r: val.WireReader, len: Usize) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_arr_n(r: val.WireReader, count: Usize) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_map_n(r: val.WireReader, count: Usize) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_cursor(r: val.WireReader) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode(data: Slice[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_array(data: Array[U8], max_depth: Usize = val.default_max_depth) -> Result[val.WireVal, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_wire/protobuf",
+      "scope": "hllibs",
+      "title": "hl_wire/protobuf",
+      "shortName": "protobuf",
+      "pkg": "hl_wire",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Data & Formats",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_wire/src/protobuf.hln",
+      "nogcModule": false,
+      "summary": "hl_wire/protobuf module in hl_wire.",
+      "note": "",
+      "importCode": "import \"hl_wire/protobuf\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const pb_max_field_num: U32 = 0x1FFFFFFF",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "PbWireType",
+          "header": "enum PbWireType",
+          "attrs": [
+            "@[repr(U8)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "PbField",
+          "header": "class PbField",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "field_num: U32",
+            "wire_type: PbWireType",
+            "u64_val: U64",
+            "u32_val: U32",
+            "bytes_val: Array[U8]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@field_num: U32, @wire_type: PbWireType, @u64_val: U64, @u32_val: U32, @bytes_val: Array[U8])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "PbMessage",
+          "header": "class PbMessage",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "fields: Array[PbField]",
+            "depth: Usize",
+            "max_depth: Usize",
+            "nest_depth: Usize",
+            "build_err: String?"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@max_depth: Usize = val.default_max_depth)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def record_err(msg: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def check_field_num(field_num: U32) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def field_count() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def field_at(idx: Usize) -> PbField?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_field(field_num: U32) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_varint(field_num: U32, v: U64) -> Void",
+              "attrs": [],
+              "doc": "--- Builders ---"
+            },
+            {
+              "sig": "def add_i32(field_num: U32, v: I32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_i64(field_num: U32, v: I64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_u32(field_num: U32, v: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_u64(field_num: U32, v: U64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_bool(field_num: U32, v: Bool) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_sint32(field_num: U32, v: I32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_sint64(field_num: U32, v: I64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_fixed32(field_num: U32, v: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_sfixed32(field_num: U32, v: I32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_fixed64(field_num: U32, v: U64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_sfixed64(field_num: U32, v: I64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_float(field_num: U32, v: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_double(field_num: U32, v: F64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_bytes(field_num: U32, data: Slice[U8]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_bytes_array(field_num: U32, data: Array[U8]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_string(field_num: U32, s: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_submessage(field_num: U32, sub: PbMessage) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_varints(field_num: U32, vals: Slice[U64]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_i32(field_num: U32, vals: Slice[I32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_sint32(field_num: U32, vals: Slice[I32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_sint64(field_num: U32, vals: Slice[I64]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_fixed32(field_num: U32, vals: Slice[U32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_fixed64(field_num: U32, vals: Slice[U64]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_float(field_num: U32, vals: Slice[F32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_packed_double(field_num: U32, vals: Slice[F64]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def encode_into(w: val.WireWriter) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": "--- Encoding ---"
+            },
+            {
+              "sig": "def encode() -> Result[Array[U8], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_varint(field_num: U32) -> U64?",
+              "attrs": [],
+              "doc": "--- Readers ---"
+            },
+            {
+              "sig": "def get_i32(field_num: U32) -> I32?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_i64(field_num: U32) -> I64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_u32(field_num: U32) -> U32?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_u64(field_num: U32) -> U64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_bool(field_num: U32) -> Bool?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_sint32(field_num: U32) -> I32?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_sint64(field_num: U32) -> I64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_fixed32(field_num: U32) -> U32?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_sfixed32(field_num: U32) -> I32?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_float(field_num: U32) -> F32?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_fixed64(field_num: U32) -> U64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_sfixed64(field_num: U32) -> I64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_double(field_num: U32) -> F64?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_bytes(field_num: U32) -> Array[U8]?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_string(field_num: U32) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_varints(field_num: U32) -> Result[Array[U64], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_sint32(field_num: U32) -> Result[Array[I32], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_sint64(field_num: U32) -> Result[Array[I64], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_fixed32(field_num: U32) -> Result[Array[U32], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_fixed64(field_num: U32) -> Result[Array[U64], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_bytes(field_num: U32) -> Array[Array[U8]]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_strings(field_num: U32) -> Result[Array[String], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_submessage(field_num: U32) -> Result[PbMessage, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_all_submessages(field_num: U32) -> Result[Array[PbMessage], String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def wire_type_code(wt: PbWireType) -> U64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wire_type_from_u8(wt: U8) -> Result[PbWireType, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_varint_u64(w: val.WireWriter, val_u: U64) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_varint_u32(w: val.WireWriter, val_u: U32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_varint_u64(r: val.WireReader) -> Result[U64, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_varint_u32(r: val.WireReader) -> Result[U32, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def zigzag_encode32(n: I32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zigzag_decode32(u: U32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zigzag_encode64(n: I64) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def zigzag_decode64(u: U64) -> I64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def make_varint_field(field_num: U32, v: U64) -> PbField",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def make_fixed64_field(field_num: U32, v: U64) -> PbField",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def make_fixed32_field(field_num: U32, v: U32) -> PbField",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def make_bytes_field(field_num: U32, data: Array[U8]) -> PbField",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def valid_field_num(field_num: U32) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_at_depth(data: Slice[U8], depth: Usize, max_depth: Usize) -> Result[PbMessage, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode(data: Slice[U8], max_depth: Usize = val.default_max_depth) -> Result[PbMessage, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_array(data: Array[U8], max_depth: Usize = val.default_max_depth) -> Result[PbMessage, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pb_new(max_depth: Usize = val.default_max_depth) -> PbMessage",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_wire/val",
+      "scope": "hllibs",
+      "title": "hl_wire/val",
+      "shortName": "val",
+      "pkg": "hl_wire",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Data & Formats",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_wire/src/val.hln",
+      "nogcModule": false,
+      "summary": "hl_wire/val module in hl_wire.",
+      "note": "",
+      "importCode": "import \"hl_wire/val\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const default_max_depth: Usize = 256",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "WireVal",
+          "header": "enum WireVal",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "WireExt",
+          "header": "class WireExt",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ext_type: I8",
+            "data: Array[U8]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@ext_type: I8, @data: Array[U8])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WireTag",
+          "header": "class WireTag",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "tag: U64",
+            "val: WireVal"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@tag: U64, @val: WireVal)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WireMapEntry",
+          "header": "class WireMapEntry",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "key: WireVal",
+            "val: WireVal"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@key: WireVal, @val: WireVal)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WireMap",
+          "header": "class WireMap",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "entries: Array[WireMapEntry]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put(k: WireVal, v: WireVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put_str(k: String, v: WireVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put_i64(k: I64, v: WireVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get(k: WireVal) -> WireVal?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_str(k: String) -> WireVal?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def to_val() -> WireVal",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WireReader",
+          "header": "class WireReader",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "data: Slice[U8]",
+            "pos: Usize",
+            "depth: Usize",
+            "max_depth: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@data: Slice[U8], @max_depth: Usize = default_max_depth)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def remaining() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_eof() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def position() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def enter() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def leave() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def peek_u8() -> Result[U8, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_u8() -> Result[U8, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_i8() -> Result[I8, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_bytes(n: Usize) -> Result[Slice[U8], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_bytes_array(n: Usize) -> Result[Array[U8], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def skip(n: Usize) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_u16_be() -> Result[U16, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_u32_be() -> Result[U32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_u64_be() -> Result[U64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_i16_be() -> Result[I16, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_i32_be() -> Result[I32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_i64_be() -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_f16_be() -> Result[F64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_f32_be() -> Result[F32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_f64_be() -> Result[F64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_u16_le() -> Result[U16, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_u32_le() -> Result[U32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_u64_le() -> Result[U64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_i16_le() -> Result[I16, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_i32_le() -> Result[I32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_i64_le() -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_f32_le() -> Result[F32, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_f64_le() -> Result[F64, String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WireWriter",
+          "header": "class WireWriter",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buf: Array[U8]",
+            "depth: Usize",
+            "max_depth: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@max_depth: Usize = default_max_depth)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def bytes() -> Array[U8]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def as_slice() -> Slice[U8]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def enter() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def leave() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_u8(b: U8) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_i8(v: I8) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_bytes(sl: Slice[U8]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_array(arr: Array[U8]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_str(s: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_u16_be(v: U16) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_u32_be(v: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_u64_be(v: U64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_i16_be(v: I16) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_i32_be(v: I32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_i64_be(v: I64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_f16_be(bits: U16) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_f32_be(v: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_f64_be(v: F64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_u16_le(v: U16) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_u32_le(v: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_u64_le(v: U64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_i16_le(v: I16) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_i32_le(v: I32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_i64_le(v: I64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_f32_le(v: F32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_f64_le(v: F64) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def f16_bits_to_f32(half: U16) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f16_bits_to_f64(half: U16) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_to_f16_bits(x: F32) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_to_f16_bits(x: F64) -> U16",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f32_to_f64(x: F32) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_to_f32(x: F64) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_to_f16_exact(x: F64) -> U16?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def f64_to_f32_exact(x: F64) -> U32?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def clone_bytes(sl: Slice[U8]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def slice_to_string_safe(sl: Slice[U8]) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_nil() -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_undefined() -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_simple(v: U8) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_bool(b: Bool) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_i64(n: I64) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_u64(n: U64) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_nint(n: U64) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_f32(x: F32) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_f64(x: F64) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_str(s: String) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_bytes(b: Array[U8]) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_bytes_slice(s: Slice[U8]) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_ext(ext_type: I8, data: Array[U8]) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_ext_slice(ext_type: I8, data: Slice[U8]) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_tag(tag: U64, inner: WireVal) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_arr(items: Array[WireVal]) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_arr_empty() -> Array[WireVal]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_map(entries: Array[WireMapEntry]) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_entries_empty() -> Array[WireMapEntry]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_map_from(m: WireMap) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_entry(key: WireVal, val: WireVal) -> WireMapEntry",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def w_entry_str(key: String, val: WireVal) -> WireMapEntry",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_nil(v: WireVal) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_undefined(v: WireVal) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_simple(v: WireVal) -> U8?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_bool(v: WireVal) -> Bool?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_i64(v: WireVal) -> I64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_u64(v: WireVal) -> U64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_f32(v: WireVal) -> F32?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_f64(v: WireVal) -> F64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_str(v: WireVal) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_bytes(v: WireVal) -> Array[U8]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_ext(v: WireVal) -> WireExt?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_tag(v: WireVal) -> WireTag?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def unwrap_tag(v: WireVal) -> WireVal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_arr(v: WireVal) -> Array[WireVal]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_map(v: WireVal) -> Array[WireMapEntry]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def arr_len(v: WireVal) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def arr_get(v: WireVal, idx: Usize) -> WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_val(v: WireVal, key: WireVal) -> WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get(v: WireVal, key: String) -> WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_i64_key(v: WireVal, key: I64) -> WireVal?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_str(v: WireVal, key: String) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_i64(v: WireVal, key: String) -> I64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_u64(v: WireVal, key: String) -> U64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_f64(v: WireVal, key: String) -> F64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_bool(v: WireVal, key: String) -> Bool?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_bytes(v: WireVal, key: String) -> Array[U8]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_arr(v: WireVal, key: String) -> Array[WireVal]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def map_get_map(v: WireVal, key: String) -> Array[WireMapEntry]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def slices_equal(a: Slice[U8], b: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def strs_equal(a: String, b: String) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def wire_int_eq(a: WireVal, b: WireVal) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def wire_eq(a: WireVal, b: WireVal) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def new_writer_at(depth: Usize, max_depth: Usize) -> WireWriter",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_xml",
+      "scope": "hllibs",
+      "title": "hl_xml",
+      "shortName": "hl_xml",
+      "pkg": "hl_xml",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Data & Formats",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_xml/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Streaming XML 1.0 tokenizer, DOM tree, entity codec, and serializer.",
+      "note": "",
+      "importCode": "import \"hl_xml\"\n# hlpkg pin hllibs   (or subdir = \"hl_xml\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const xml_max_depth: Usize = 512",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Utf8Step",
+          "header": "struct Utf8Step",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "cp: U32",
+            "len: Usize",
+            "valid: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "EntityStep",
+          "header": "struct EntityStep",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "cp: U32",
+            "next_pos: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "XmlTokenKind",
+          "header": "enum XmlTokenKind",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "XmlAttr",
+          "header": "class XmlAttr",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "value: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@name: String, @value: String)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "XmlToken",
+          "header": "class XmlToken",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "kind: XmlTokenKind",
+            "name: String",
+            "text: String",
+            "attrs: Array[XmlAttr]",
+            "self_closing: Bool",
+            "line: I64",
+            "col: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_eof() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_start() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_end() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def attr(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "XmlLexer",
+          "header": "class XmlLexer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "src: String",
+            "pos: Usize",
+            "line: I64",
+            "col: I64",
+            "done: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@src: String)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def current_line() -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def current_col() -> I64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_eof() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def starts_with_at(lit: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def advance_one() -> U8",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def skip_ws() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_name(ctx: String) -> Result[String, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_xml_char_into(out: Array[U8], ctx: String, normalize_ws_to_space: Bool) -> Result[U8, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_attr_value(attr_name: String) -> Result[String, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_comment(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_cdata(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_doctype(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_decl_literal(attr_name: String) -> Result[String, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_xml_decl(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_pi(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_end_elem(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_start_elem(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_text(tok_line: I64, tok_col: I64) -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def next_token() -> Result[XmlToken, String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "XmlNodeKind",
+          "header": "enum XmlNodeKind",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "XmlNode",
+          "header": "class XmlNode",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "kind: XmlNodeKind",
+            "tag: String",
+            "attrs: Array[XmlAttr]",
+            "children: Array[XmlNode]",
+            "text: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_element() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_text() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_cdata() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_comment() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_pi() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def attr(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def has_attr(name: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_attr(name: String, value: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_child(node: XmlNode) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_text(s: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def child(tag: String) -> XmlNode?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def children_named(tag: String) -> Array[XmlNode]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def find_all_into(tag: String, out: Array[XmlNode]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def find_all(tag: String) -> Array[XmlNode]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def collect_text_into(out: Array[U8]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def text_content() -> String",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "XmlDoc",
+          "header": "class XmlDoc",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "version: String",
+            "encoding: String",
+            "standalone: String",
+            "has_decl: Bool",
+            "prologue: Array[XmlNode]",
+            "root: XmlNode",
+            "epilogue: Array[XmlNode]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def attr(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def child(tag: String) -> XmlNode?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def children_named(tag: String) -> Array[XmlNode]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def find_all(tag: String) -> Array[XmlNode]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def text_content() -> String",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def push_utf8_cp(out: Array[U8], cp: U32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def push_str(out: Array[U8], s: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_alpha_byte(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_digit_byte(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_valid_xml_version(v: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_valid_xml_encoding(enc: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def push_spaces(out: Array[U8], count: I64) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_xml_ws_byte(c: U8) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_all_xml_ws(s: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_valid_xml_char_cp(cp: U64) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_utf8_at(s: String, pos: Usize) -> Utf8Step",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_xml_name_start(cp: U32) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_xml_name_char(cp: U32) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_entity_ref_at(s: String, amp_pos: Usize) -> Result[EntityStep, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_entities(s: String) -> Result[String, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_entities(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_text_into(out: Array[U8], s: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_text(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_attr_into(out: Array[U8], s: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_attr(s: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_ci_xml(s: String) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def element(tag: String) -> XmlNode",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def text_node(text: String) -> XmlNode",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cdata_node(text: String) -> XmlNode",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def comment_node(text: String) -> XmlNode",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def pi_node(target: String, data: String = \"\") -> XmlNode",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse(src: String) -> Result[XmlDoc, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def emit_cdata(out: Array[U8], data: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def emit_comment(out: Array[U8], data: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def emit_pi(out: Array[U8], target: String, data: String) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def emit_attrs(out: Array[U8], attrs: Array[XmlAttr]) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def emit_decl(out: Array[U8], doc: XmlDoc) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def emit_node_compact(out: Array[U8], node: XmlNode) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def has_inline_text_or_cdata(node: XmlNode) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def has_non_text_child(node: XmlNode) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def emit_node_pretty(out: Array[U8], node: XmlNode, depth: I32, indent_size: I32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def clamp_indent(indent_size: I32) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def node_to_xml(node: XmlNode) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def node_to_pretty_xml(node: XmlNode, indent_size: I32 = 2) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def to_xml(doc: XmlDoc) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def to_pretty_xml(doc: XmlDoc, indent_size: I32 = 2) -> String",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_gltf",
+      "scope": "hllibs",
+      "title": "hl_gltf",
+      "shortName": "hl_gltf",
+      "pkg": "hl_gltf",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Graphics & GPU",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_gltf/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Pure-H glTF 2.0 and GLB v2 asset loader with interleaved accessors, PBR materials, animations, and world transforms.",
+      "note": "",
+      "importCode": "import \"hl_gltf\"\n# hlpkg pin hllibs   (or subdir = \"hl_gltf\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const comp_i8: U32 = 5120",
+          "attrs": [],
+          "doc": "glTF 2.0 accessor componentType constants"
+        },
+        {
+          "sig": "const comp_u8: U32 = 5121",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const comp_i16: U32 = 5122",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const comp_u16: U32 = 5123",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const comp_u32: U32 = 5125",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const comp_f32: U32 = 5126",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const mode_points: U32 = 0",
+          "attrs": [],
+          "doc": "glTF 2.0 primitive mode constants"
+        },
+        {
+          "sig": "const mode_lines: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const mode_line_loop: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const mode_line_strip: U32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const mode_triangles: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const mode_triangle_strip: U32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const mode_triangle_fan: U32 = 6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const target_array_buffer: U32 = 34962",
+          "attrs": [],
+          "doc": "glTF 2.0 bufferView target constants"
+        },
+        {
+          "sig": "const target_element_array_buffer: U32 = 34963",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const wrap_repeat: U32 = 10497",
+          "attrs": [],
+          "doc": "glTF 2.0 default sampler wrap mode (REPEAT)"
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "AccessorType",
+          "header": "enum AccessorType",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "AlphaMode",
+          "header": "enum AlphaMode",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "AnimInterpolation",
+          "header": "enum AnimInterpolation",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "GltfAsset",
+          "header": "class GltfAsset",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "version: String",
+            "generator: String",
+            "copyright: String",
+            "min_version: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@version: String, @generator: String, @copyright: String, @min_version: String)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfBuffer",
+          "header": "class GltfBuffer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "uri: String",
+            "byte_length: Usize",
+            "data: Array[U8]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@uri: String, @byte_length: Usize, @data: Array[U8])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfBufferView",
+          "header": "class GltfBufferView",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buffer: Usize",
+            "byte_offset: Usize",
+            "byte_length: Usize",
+            "byte_stride: Usize",
+            "target: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@buffer: Usize, @byte_offset: Usize, @byte_length: Usize, @byte_stride: Usize, @target: U32)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfAccessor",
+          "header": "class GltfAccessor",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buffer_view: I64",
+            "byte_offset: Usize",
+            "component_type: U32",
+            "normalized: Bool",
+            "count: Usize",
+            "accessor_type: AccessorType",
+            "min: Array[F64]",
+            "max: Array[F64]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfPrimitive",
+          "header": "class GltfPrimitive",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "position: I64",
+            "normal: I64",
+            "texcoord_0: I64",
+            "texcoord_1: I64",
+            "tangent: I64",
+            "color_0: I64",
+            "joints_0: I64",
+            "weights_0: I64",
+            "indices: I64",
+            "material: I64",
+            "mode: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfMesh",
+          "header": "class GltfMesh",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "primitives: Array[GltfPrimitive]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@name: String, @primitives: Array[GltfPrimitive])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "GltfTextureInfo",
+          "header": "struct GltfTextureInfo",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "index: I64",
+            "tex_coord: U32",
+            "scale: F32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "GltfPbrMetallicRoughness",
+          "header": "class GltfPbrMetallicRoughness",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "base_color_factor: la.Vec4",
+            "base_color_texture: GltfTextureInfo",
+            "metallic_factor: F32",
+            "roughness_factor: F32",
+            "metallic_roughness_texture: GltfTextureInfo"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfMaterial",
+          "header": "class GltfMaterial",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "pbr: GltfPbrMetallicRoughness",
+            "normal_texture: GltfTextureInfo",
+            "occlusion_texture: GltfTextureInfo",
+            "emissive_texture: GltfTextureInfo",
+            "emissive_factor: la.Vec3",
+            "alpha_mode: AlphaMode",
+            "alpha_cutoff: F32",
+            "double_sided: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfSampler",
+          "header": "class GltfSampler",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "mag_filter: I64",
+            "min_filter: I64",
+            "wrap_s: U32",
+            "wrap_t: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@mag_filter: I64, @min_filter: I64, @wrap_s: U32, @wrap_t: U32)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfTexture",
+          "header": "class GltfTexture",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "sampler: I64",
+            "source: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@name: String, @sampler: I64, @source: I64)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfImage",
+          "header": "class GltfImage",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "uri: String",
+            "mime_type: String",
+            "buffer_view: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@name: String, @uri: String, @mime_type: String, @buffer_view: I64)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfNode",
+          "header": "class GltfNode",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "mesh: I64",
+            "children: Array[Usize]",
+            "has_matrix: Bool",
+            "matrix: la.Mat4",
+            "translation: la.Vec3",
+            "rotation: la.Quat",
+            "scale: la.Vec3"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_transform() -> la.Mat4",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfScene",
+          "header": "class GltfScene",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "nodes: Array[Usize]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@name: String, @nodes: Array[Usize])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfAnimSampler",
+          "header": "class GltfAnimSampler",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "input: Usize",
+            "output: Usize",
+            "interpolation: AnimInterpolation"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@input: Usize, @output: Usize, @interpolation: AnimInterpolation)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfAnimChannel",
+          "header": "class GltfAnimChannel",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "sampler: Usize",
+            "target_node: I64",
+            "target_path: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@sampler: Usize, @target_node: I64, @target_path: String)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfAnimation",
+          "header": "class GltfAnimation",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "channels: Array[GltfAnimChannel]",
+            "samplers: Array[GltfAnimSampler]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@name: String, @channels: Array[GltfAnimChannel], @samplers: Array[GltfAnimSampler])",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "GltfDocument",
+          "header": "class GltfDocument",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "asset: GltfAsset",
+            "base_dir: String",
+            "default_scene: I64",
+            "scenes: Array[GltfScene]",
+            "nodes: Array[GltfNode]",
+            "meshes: Array[GltfMesh]",
+            "materials: Array[GltfMaterial]",
+            "textures: Array[GltfTexture]",
+            "samplers: Array[GltfSampler]",
+            "images: Array[GltfImage]",
+            "accessors: Array[GltfAccessor]",
+            "buffer_views: Array[GltfBufferView]",
+            "buffers: Array[GltfBuffer]",
+            "animations: Array[GltfAnimation]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def empty_texture_info() -> GltfTextureInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_glb(data: Slice[U8]) -> Result[glb.GlbContainer, String]",
+          "attrs": [],
+          "doc": "Re-export GLB helpers"
+        },
+        {
+          "sig": "def glb_pack(json_str: String, bin_bytes: Slice[U8]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def resolve_safe_uri(base_dir: String, uri: String) -> Result[String, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def accessor_component_count(t: AccessorType) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def component_byte_size(comp_type: U32) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_gltf(json_str: String, external_bin: Slice[U8]? = nil) -> Result[GltfDocument, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def load_gltf_json(json_str: String, base_dir: String = \"\") -> Result[GltfDocument, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def load_gltf_file(file_path: String) -> Result[GltfDocument, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def load_glb(bytes: Slice[U8]) -> Result[GltfDocument, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def load_glb_file(file_path: String) -> Result[GltfDocument, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_scalars_f32(doc: GltfDocument, acc_idx: Usize) -> Result[Array[F32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_uvs(doc: GltfDocument, acc_idx: Usize) -> Result[Array[la.Vec2], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_positions(doc: GltfDocument, acc_idx: Usize) -> Result[Array[la.Vec3], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_normals(doc: GltfDocument, acc_idx: Usize) -> Result[Array[la.Vec3], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_vec4s(doc: GltfDocument, acc_idx: Usize) -> Result[Array[la.Vec4], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def read_indices(doc: GltfDocument, acc_idx: Usize) -> Result[Array[U32], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_image(doc: GltfDocument, image_idx: Usize) -> Result[Image, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def compute_world_transforms(doc: GltfDocument) -> Array[la.Mat4]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_gltf/glb",
+      "scope": "hllibs",
+      "title": "hl_gltf/glb",
+      "shortName": "glb",
+      "pkg": "hl_gltf",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_gltf/src/glb.hln",
+      "nogcModule": false,
+      "summary": "hl_gltf/glb module in hl_gltf.",
+      "note": "",
+      "importCode": "import \"hl_gltf/glb\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const glb_magic: U32 = 0x46546C67",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glb_version_2: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glb_chunk_json: U32 = 0x4E4F534A",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glb_chunk_bin: U32 = 0x004E4942",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glb_header_size: Usize = 12",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "class",
+          "name": "GlbContainer",
+          "header": "class GlbContainer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "version: U32",
+            "json: String",
+            "bin: Array[U8]",
+            "has_bin: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@version: U32, @json: String, @bin: Array[U8], @has_bin: Bool)",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def push_u32_le(out: Array[U8], val: U32) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def align4(n: Usize) -> Usize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_glb(data: Slice[U8]) -> Result[GlbContainer, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def glb_pack(json_str: String, bin_bytes: Slice[U8]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_tui",
+      "scope": "hllibs",
+      "title": "hl_tui",
+      "shortName": "hl_tui",
+      "pkg": "hl_tui",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "CLI & Terminal",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_tui/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Terminal UI library with 2D cell buffer, minimal ANSI diff renderer, layout splits, widgets, key parser, and VirtualTerminal.",
+      "note": "",
+      "importCode": "import \"hl_tui\"\n# hlpkg pin hllibs   (or subdir = \"hl_tui\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "type ColorKind = cell.ColorKind",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Color = cell.Color",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Style = cell.Style",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Cell = cell.Cell",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Buffer = cell.Buffer",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type ConstraintKind = layout.ConstraintKind",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Constraint = layout.Constraint",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Rect = layout.Rect",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type KeyCode = term.KeyCode",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type KeyEvent = term.KeyEvent",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type ParseKeyResult = term.ParseKeyResult",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type TermSize = term.TermSize",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Terminal = term.Terminal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type VirtualTerminal = term.VirtualTerminal",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type BorderStyle = widgets.BorderStyle",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type TextInputState = widgets.TextInputState",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def color_default() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_ansi(idx: U8) -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_indexed(idx: U8) -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_rgb(r: U8, g: U8, b: U8) -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_black() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_red() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_green() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_yellow() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_blue() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_magenta() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_cyan() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_white() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_black() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_red() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_green() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_yellow() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_blue() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_magenta() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_cyan() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_white() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def style_default() -> Style",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cell_blank(style: Style = cell.style_default()) -> Cell",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cell_from_char(ch: U32, style: Style = cell.style_default()) -> Cell",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def render_diff(prev: Buffer, curr: Buffer) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def render_full(buf: Buffer) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def constraint_fixed(n: I32) -> Constraint",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def constraint_percent(pct: I32) -> Constraint",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def constraint_fill(weight: I32 = 1) -> Constraint",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rect_new(x: I32, y: I32, w: I32, h: I32) -> Rect",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def split_h(r: Rect, constraints: Array[Constraint]) -> Array[Rect]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def split_v(r: Rect, constraints: Array[Constraint]) -> Array[Rect]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def draw_box(buf: Buffer, rect: Rect, title: String, border_style: BorderStyle, style: Style = cell.style_default()) -> Rect",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def draw_paragraph(buf: Buffer, rect: Rect, text: String, style: Style = cell.style_default(), wrap: Bool = true) -> I32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def draw_list(buf: Buffer, rect: Rect, items: Array[String], selected_idx: I32, scroll_offset: I32, normal_style: Style, selected_style: Style) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def draw_table(buf: Buffer, rect: Rect, headers: Array[String], rows: Array[Array[String]], col_widths: Array[I32], selected_row: I32, header_style: Style, row_style: Style, selected_style: Style) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def draw_progress_bar(buf: Buffer, rect: Rect, ratio: F64, label: String, filled_style: Style, empty_style: Style) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def spinner_frame(tick: Usize) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def spinner_frame_ascii(tick: Usize) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def draw_text_input(buf: Buffer, rect: Rect, state: TextInputState, style: Style, cursor_style: Style, focused: Bool = true) -> Void",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def key_none() -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_char(ch: U32) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_code(code: KeyCode, ctrl: Bool = false, alt: Bool = false, shift: Bool = false) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_ctrl(ch: U32) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_alt(ch: U32) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_key_sequence(data: Slice[U8]) -> ParseKeyResult",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_all_keys(data: Slice[U8]) -> Array[KeyEvent]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_enter_alt_screen() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_leave_alt_screen() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_hide_cursor() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_show_cursor() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_clear_screen() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_reset_style() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_move_cursor(x: I32, y: I32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_tty(fd: I32 = 1) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def get_terminal_size(fd: I32 = 1) -> TermSize",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_tui/cell",
+      "scope": "hllibs",
+      "title": "hl_tui/cell",
+      "shortName": "cell",
+      "pkg": "hl_tui",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "CLI & Terminal",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_tui/src/cell.hln",
+      "nogcModule": false,
+      "summary": "hl_tui/cell module in hl_tui.",
+      "note": "",
+      "importCode": "import \"hl_tui/cell\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "ColorKind",
+          "header": "enum ColorKind",
+          "attrs": [
+            "@[repr(U8)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Color",
+          "header": "struct Color",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "kind: ColorKind",
+            "index: U8",
+            "r: U8",
+            "g: U8",
+            "b: U8"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(other: Color) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Style",
+          "header": "struct Style",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "fg: Color",
+            "bg: Color",
+            "bold: Bool",
+            "dim: Bool",
+            "italic: Bool",
+            "underline: Bool",
+            "reverse: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(other: Style) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def is_default() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def with_fg(c: Color) -> Style",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def with_bg(c: Color) -> Style",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def with_bold(v: Bool = true) -> Style",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def with_dim(v: Bool = true) -> Style",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def with_italic(v: Bool = true) -> Style",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def with_underline(v: Bool = true) -> Style",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def with_reverse(v: Bool = true) -> Style",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Cell",
+          "header": "struct Cell",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ch: U32",
+            "style: Style"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(other: Cell) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Buffer",
+          "header": "class Buffer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "width: I32",
+            "height: I32",
+            "cells: Array[Cell]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(width: I32, height: I32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def in_bounds(x: I32, y: I32) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cell_index(x: I32, y: I32) -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_cell(x: I32, y: I32, cell: Cell) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_cell(x: I32, y: I32) -> Cell",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put_char(x: I32, y: I32, ch: U32, style: Style = style_default()) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put_str(x: I32, y: I32, text: String, style: Style = style_default()) -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put_str_clipped(x: I32, y: I32, max_w: I32, text: String, style: Style = style_default()) -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fill_rect(x: I32, y: I32, w: I32, h: I32, cell: Cell) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear(style: Style = style_default()) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def resize(new_w: I32, new_h: I32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clone() -> Buffer",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def line_text(y: I32) -> String",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def color_default() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_ansi(idx: U8) -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_indexed(idx: U8) -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_rgb(r: U8, g: U8, b: U8) -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_black() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": "Named ANSI 16 palette helpers (0..7 standard, 8..15 bright)"
+        },
+        {
+          "sig": "def color_red() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_green() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_yellow() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_blue() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_magenta() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_cyan() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_white() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_black() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_red() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_green() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_yellow() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_blue() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_magenta() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_cyan() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def color_bright_white() -> Color",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def style_default() -> Style",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cell_blank(style: Style = style_default()) -> Cell",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sanitize_cell_cp(cp: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cell_from_char(ch: U32, style: Style = style_default()) -> Cell",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def render_diff(prev: Buffer, curr: Buffer) -> String",
+          "attrs": [],
+          "doc": "Emit minimal ANSI escape sequences to transform `prev` into `curr`. Only changed cells are written; cursor moves are skipped for adjacent cells on the same row, and SGR sequences are only emitted when style changes."
+        },
+        {
+          "sig": "def render_full(buf: Buffer) -> String",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_tui/layout",
+      "scope": "hllibs",
+      "title": "hl_tui/layout",
+      "shortName": "layout",
+      "pkg": "hl_tui",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "CLI & Terminal",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_tui/src/layout.hln",
+      "nogcModule": false,
+      "summary": "hl_tui/layout module in hl_tui.",
+      "note": "",
+      "importCode": "import \"hl_tui/layout\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "ConstraintKind",
+          "header": "enum ConstraintKind",
+          "attrs": [
+            "@[repr(U8)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Constraint",
+          "header": "struct Constraint",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "kind: ConstraintKind",
+            "value: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Rect",
+          "header": "struct Rect",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "x: I32",
+            "y: I32",
+            "w: I32",
+            "h: I32"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(other: Rect) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def is_empty() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def right() -> I32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def bottom() -> I32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def area() -> I32",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def contains(px: I32, py: I32) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def inner(pad: I32) -> Rect",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def inner_xy(pad_x: I32, pad_y: I32) -> Rect",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def intersect(other: Rect) -> Rect",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def split_h(constraints: Array[Constraint]) -> Array[Rect]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def split_v(constraints: Array[Constraint]) -> Array[Rect]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def constraint_fixed(n: I32) -> Constraint",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def constraint_percent(pct: I32) -> Constraint",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def constraint_fill(weight: I32 = 1) -> Constraint",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def rect_new(x: I32, y: I32, w: I32, h: I32) -> Rect",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def split_h(r: Rect, constraints: Array[Constraint]) -> Array[Rect]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def split_v(r: Rect, constraints: Array[Constraint]) -> Array[Rect]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_tui/term",
+      "scope": "hllibs",
+      "title": "hl_tui/term",
+      "shortName": "term",
+      "pkg": "hl_tui",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "CLI & Terminal",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_tui/src/term.hln",
+      "nogcModule": false,
+      "summary": "hl_tui/term module in hl_tui.",
+      "note": "",
+      "importCode": "import \"hl_tui/term\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const posix_tiocgwinsz: U64 = 0x5413",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_tcsaflush: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_iflag_raw_mask: U32 = 0x000005FB",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_oflag_opost: U32 = 0x00000001",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_lflag_raw_mask: U32 = 0x0000804B",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_cflag_csize_parenb: U32 = 0x00000130",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_cflag_cs8: U32 = 0x00000030",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_vmin_idx: Usize = 6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const posix_vtime_idx: Usize = 5",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "KeyCode",
+          "header": "enum KeyCode",
+          "attrs": [
+            "@[repr(U8)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "KeyEvent",
+          "header": "struct KeyEvent",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "code: KeyCode",
+            "ch: U32",
+            "ctrl: Bool",
+            "alt: Bool",
+            "shift: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def ==(other: KeyEvent) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "ParseKeyResult",
+          "header": "struct ParseKeyResult",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "event: KeyEvent",
+            "consumed: Usize",
+            "ok: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "PosixWinsize",
+          "header": "struct PosixWinsize",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "ws_row: U16",
+            "ws_col: U16",
+            "ws_xpixel: U16",
+            "ws_ypixel: U16"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "PosixTermios",
+          "header": "struct PosixTermios",
+          "attrs": [
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "c_iflag: U32",
+            "c_oflag: U32",
+            "c_cflag: U32",
+            "c_lflag: U32",
+            "c_line: U8",
+            "c_cc: StaticArray[U8, 32]",
+            "pad: StaticArray[U8, 64]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "TermSize",
+          "header": "struct TermSize",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "width: I32",
+            "height: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "Terminal",
+          "header": "class Terminal",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "stdin_fd: I32",
+            "stdout_fd: I32",
+            "raw_active: Bool",
+            "alt_screen_active: Bool",
+            "cursor_hidden: Bool",
+            "saved_termios: PosixTermios",
+            "front: cell.Buffer",
+            "back: cell.Buffer",
+            "pending_in: Array[U8]",
+            "pending_off: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(stdin_fd: I32 = 0, stdout_fd: I32 = 1)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_interactive() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def size() -> TermSize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_str(s: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def enter_raw_mode() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def leave_raw_mode() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def enter_alt_screen() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def leave_alt_screen() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def hide_cursor() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def show_cursor() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def buffer() -> cell.Buffer",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def flush_diff() -> String",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_input_bytes(data: Slice[U8]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def pop_pending_key() -> KeyEvent?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_key() -> KeyEvent?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "VirtualTerminal",
+          "header": "class VirtualTerminal",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "width: I32",
+            "height: I32",
+            "front: cell.Buffer",
+            "back: cell.Buffer",
+            "frames_rendered: Usize",
+            "last_diff: String",
+            "output_log: Array[String]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(width: I32, height: I32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def buffer() -> cell.Buffer",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear(style: cell.Style = cell.style_default()) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def resize(new_w: I32, new_h: I32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def flush() -> String",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def screen_text() -> String",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def key_none() -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_char(ch: U32) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_code(code: KeyCode, ctrl: Bool = false, alt: Bool = false, shift: Bool = false) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_ctrl(ch: U32) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def key_alt(ch: U32) -> KeyEvent",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_key_sequence(data: Slice[U8]) -> ParseKeyResult",
+          "attrs": [],
+          "doc": "Parse a single KeyEvent from raw terminal input bytes."
+        },
+        {
+          "sig": "def parse_all_keys(data: Slice[U8]) -> Array[KeyEvent]",
+          "attrs": [],
+          "doc": "Parse all KeyEvents from a byte buffer."
+        },
+        {
+          "sig": "def seq_enter_alt_screen() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_leave_alt_screen() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_hide_cursor() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_show_cursor() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_clear_screen() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_reset_style() -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def seq_move_cursor(x: I32, y: I32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_tty(fd: I32 = 1) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def get_terminal_size(fd: I32 = 1) -> TermSize",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_tui/widgets",
+      "scope": "hllibs",
+      "title": "hl_tui/widgets",
+      "shortName": "widgets",
+      "pkg": "hl_tui",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "CLI & Terminal",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_tui/src/widgets.hln",
+      "nogcModule": false,
+      "summary": "hl_tui/widgets module in hl_tui.",
+      "note": "",
+      "importCode": "import \"hl_tui/widgets\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "BorderStyle",
+          "header": "enum BorderStyle",
+          "attrs": [
+            "@[repr(U8)]"
+          ],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "TextInputState",
+          "header": "class TextInputState",
+          "attrs": [],
+          "doc": "Single-line editable text input state (tracks Unicode codepoints and cursor index).",
+          "fields": [
+            "text: String",
+            "cursor: Usize",
+            "placeholder: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(initial: String = \"\", placeholder: String = \"\")",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_text(s: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def handle_key(ev: term.KeyEvent) -> Bool",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def draw_box(buf: cell.Buffer, rect: layout.Rect, title: String, border_style: BorderStyle, style: cell.Style = cell.style_default()) -> layout.Rect",
+          "attrs": [],
+          "doc": "Draw a bordered box with an optional title on the top edge and return its inner Rect."
+        },
+        {
+          "sig": "def draw_paragraph(buf: cell.Buffer, rect: layout.Rect, text: String, style: cell.Style = cell.style_default(), wrap: Bool = true) -> I32",
+          "attrs": [],
+          "doc": "Draw multi-line text inside `rect` with optional word wrapping. Returns lines rendered."
+        },
+        {
+          "sig": "def draw_list(buf: cell.Buffer, rect: layout.Rect, items: Array[String], selected_idx: I32, scroll_offset: I32, normal_style: cell.Style, selected_style: cell.Style) -> Void",
+          "attrs": [],
+          "doc": "Draw a scrollable selectable list inside `rect`."
+        },
+        {
+          "sig": "def draw_table(buf: cell.Buffer, rect: layout.Rect, headers: Array[String], rows: Array[Array[String]], col_widths: Array[I32], selected_row: I32, header_style: cell.Style, row_style: cell.Style, selected_style: cell.Style) -> Void",
+          "attrs": [],
+          "doc": "Draw a table with headers, column widths, and optional selected row highlight."
+        },
+        {
+          "sig": "def draw_progress_bar(buf: cell.Buffer, rect: layout.Rect, ratio: F64, label: String, filled_style: cell.Style, empty_style: cell.Style) -> Void",
+          "attrs": [],
+          "doc": "Draw a horizontal progress bar inside `rect` with ratio in [0.0, 1.0] and centered label."
+        },
+        {
+          "sig": "def spinner_frame(tick: Usize) -> String",
+          "attrs": [],
+          "doc": "Return a braille spinner frame for the given animation tick."
+        },
+        {
+          "sig": "def spinner_frame_ascii(tick: Usize) -> String",
+          "attrs": [],
+          "doc": "Return an ASCII spinner frame for the given animation tick."
+        },
+        {
+          "sig": "def draw_text_input(buf: cell.Buffer, rect: layout.Rect, state: TextInputState, style: cell.Style, cursor_style: cell.Style, focused: Bool = true) -> Void",
+          "attrs": [],
+          "doc": "Draw a TextInputState inside `rect` with horizontal scrolling and focus cursor highlight."
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_web",
+      "scope": "hllibs",
+      "title": "hl_web",
+      "shortName": "hl_web",
+      "pkg": "hl_web",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Networking & Web",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_web/src/lib.hln",
+      "nogcModule": false,
+      "summary": "HTTP/1.1 web framework with :param/*wildcard router, middleware, query/form/multipart parsers, static files, SSE, and keep-alive server.",
+      "note": "",
+      "importCode": "import \"hl_web\"\n# hlpkg pin hllibs   (or subdir = \"hl_web\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "type Handler = Fn(Context) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Next = Fn(Context) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type Middleware = Fn(Context, Next) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const default_max_header_bytes: Usize = 65536",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const default_max_body_bytes: Usize = 16777216",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const default_idle_timeout_ms: I64 = 30000",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "MultipartPart",
+          "header": "struct MultipartPart",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "filename: String",
+            "content_type: String",
+            "data: String"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "WebRequest",
+          "header": "class WebRequest",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "method: String",
+            "path: String",
+            "raw_query: String",
+            "headers: map.StrMap",
+            "body: String",
+            "params: map.StrMap",
+            "query_params: map.StrMap"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def header(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_header(name: String, val: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def param(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def query(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def form_params() -> map.StrMap",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def multipart_parts() -> Result[Array[MultipartPart], String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "WebResponse",
+          "header": "class WebResponse",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "status: I32",
+            "reason: String",
+            "header_names: Array[String]",
+            "header_vals: Array[String]",
+            "body: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@status: I32, @body: String = \"\")",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_header(name: String, val: String) -> WebResponse",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add_header(name: String, val: String) -> WebResponse",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def header(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def headers_all(name: String) -> Array[String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_cookie(",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "Context",
+          "header": "class Context",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "req: WebRequest",
+            "locals: map.StrMap"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@req: WebRequest)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def method() -> String",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def path() -> String",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def body() -> String",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def header(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def param(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def query(name: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_local(key: String, val: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_local(key: String) -> String?",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "SseEvent",
+          "header": "struct SseEvent",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "event: String",
+            "id: String",
+            "data: String",
+            "retry_ms: I64"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "CorsConfig",
+          "header": "struct CorsConfig",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "allow_origin: String",
+            "allow_methods: String",
+            "allow_headers: String",
+            "allow_credentials: Bool",
+            "max_age: I64"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "RouteGroup",
+          "header": "class RouteGroup",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "app: App",
+            "prefix: String"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@app: App, @prefix: String)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def route(method: String, pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def post(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def patch(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def delete(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def head(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def options(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def group(sub_prefix: String, configure: Fn(RouteGroup) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "App",
+          "header": "class App",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "routes: Array[Route]",
+            "middlewares: Array[Middleware]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def use(mw: Middleware) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def route(method: String, pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def post(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def put(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def patch(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def delete(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def head(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def options(pattern: String, handler: Handler) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def group(prefix: String, configure: Fn(RouteGroup) -> Void) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def mount_static(prefix: String, root_dir: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def handle_request(req: WebRequest) -> WebResponse",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def serve_conn(",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def serve_once(listener: net.TcpListener) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def serve_listener(listener: net.TcpListener) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def serve(host: String, port: U16) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def status_reason(code: I32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def percent_decode(s: String, plus_as_space: Bool = true) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_query(raw: String) -> map.StrMap",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_form_urlencoded(body: String) -> map.StrMap",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def extract_multipart_boundary(content_type: String) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_multipart(content_type: String, body: String) -> Result[Array[MultipartPart], String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def make_request( method: String, target: String, body: String = \"\", content_type: String = \"\" ) -> WebRequest",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def from_http_request(req: http.HttpRequest) -> WebRequest",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def response(status: I32, content_type: String, body: String) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def text(body: String, status: I32 = 200) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def html(body: String, status: I32 = 200) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def json(body: String, status: I32 = 200) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def bytes(content_type: String, data: Slice[U8], status: I32 = 200) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def redirect(location: String, status: I32 = 302) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def status_only(status: I32) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def format_sse_event(ev: SseEvent) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def sse_response(events: Array[SseEvent]) -> WebResponse",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def mime_type_for_path(file_path: String) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def sanitize_static_rel_path(raw_rel: String) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def static_dir(prefix: String, root_dir: String) -> Handler",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def default_cors_config() -> CorsConfig",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def cors_middleware(cfg: CorsConfig = default_cors_config()) -> Middleware",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def logger_middleware(sink: Fn(String) -> Void) -> Middleware",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def security_headers_middleware() -> Middleware",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def format_web_response(resp: WebResponse, keep_alive: Bool = false, suppress_body: Bool = false) -> String",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_redis",
+      "scope": "hllibs",
+      "title": "hl_redis",
+      "shortName": "hl_redis",
+      "pkg": "hl_redis",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": true,
+      "group": "Databases & Caching",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_redis/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Pure-H Redis RESP2/RESP3 wire codec and TCP/TLS client with pipelining, transactions, and pub/sub.",
+      "note": "",
+      "importCode": "import \"hl_redis\"\n# hlpkg pin hllibs   (or subdir = \"hl_redis\" in h.toml)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "type RespValue = resp.RespValue",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type RespPair = resp.RespPair",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "type RespDecodeResult = resp.RespDecodeResult",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const default_max_read_buf_len: Usize = 67108864",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "class",
+          "name": "RedisClient",
+          "header": "class RedisClient",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "tcp: net.TcpStream?",
+            "tls_stream: tls.TlsStream?",
+            "is_tls: Bool",
+            "read_buf: Array[U8]",
+            "read_pos: Usize",
+            "timeout_ms: I64",
+            "max_read_buf_len: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@tcp: net.TcpStream?, @tls_stream: tls.TlsStream?, @is_tls: Bool)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_max_read_buf(limit: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_timeout_ms(timeout_ms: I64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def close() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_all(data: Slice[U8]) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_value() -> Result[RespValue, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def command(args: Array[String]) -> Result[RespValue, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def command_bytes(args: Array[Array[U8]]) -> Result[RespValue, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ping() -> Result[String, String]",
+              "attrs": [],
+              "doc": "--- Connection / Session commands ---"
+            },
+            {
+              "sig": "def auth(password: String) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def auth_user(username: String, password: String) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def hello(proto_ver: I64) -> Result[RespValue, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def select_db(db: I64) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get(key: String) -> Result[String?, String]",
+              "attrs": [],
+              "doc": "--- Key / String commands ---"
+            },
+            {
+              "sig": "def get_bytes(key: String) -> Result[Array[U8]?, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set(key: String, val: String) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_ex(key: String, val: String, ttl_secs: I64) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def del(keys: Array[String]) -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def exists(key: String) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def expire(key: String, secs: I64) -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ttl(key: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def incr(key: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def decr(key: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def hset(key: String, field: String, val: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": "--- Hash commands ---"
+            },
+            {
+              "sig": "def hget(key: String, field: String) -> Result[String?, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def hdel(key: String, field: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def lpush(key: String, val: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": "--- List commands ---"
+            },
+            {
+              "sig": "def rpush(key: String, val: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def lpop(key: String) -> Result[String?, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def rpop(key: String) -> Result[String?, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def lrange(key: String, start: I64, stop: I64) -> Result[Array[String], String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def publish(channel: String, msg: String) -> Result[I64, String]",
+              "attrs": [],
+              "doc": "--- Pub/Sub commands ---"
+            },
+            {
+              "sig": "def subscribe(channel: String) -> Result[RespValue, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def read_message() -> Result[RespValue, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def multi() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": "--- Transactions ---"
+            },
+            {
+              "sig": "def exec_tx() -> Result[Array[RespValue]?, String]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def discard() -> Result[Bool, String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "RedisPipeline",
+          "header": "class RedisPipeline",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buf: Array[U8]",
+            "count: Usize"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def queue(args: Array[String]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def queue_bytes(args: Array[Array[U8]]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get(key: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set(key: String, val: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_ex(key: String, val: String, ttl_secs: I64) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def del(keys: Array[String]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def incr(key: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def decr(key: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def exec(client: RedisClient) -> Result[Array[RespValue], String]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def encode_command(args: Array[String]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_command_bytes(args: Array[Array[U8]]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_value(val: RespValue) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_value(data: Slice[U8], offset: Usize) -> Result[RespDecodeResult, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def bytes_to_string(b: Array[U8]) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def string_to_bytes(s: String) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_string(v: RespValue) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_bytes(v: RespValue) -> Array[U8]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_i64(v: RespValue) -> I64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_null(v: RespValue) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_err(v: RespValue) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def err_message(v: RespValue) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def from_tcp(stream: net.TcpStream) -> RedisClient",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def from_tls(stream: tls.TlsStream) -> RedisClient",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def connect(host: String, port: U16 = 6379) -> Result[RedisClient, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def connect_timeout(host: String, port: U16, timeout_ms: I64) -> Result[RedisClient, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def connect_tls(host: String, port: U16 = 6380) -> Result[RedisClient, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def connect_tls_timeout(host: String, port: U16, timeout_ms: I64) -> Result[RedisClient, String]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def connect_tls_insecure(host: String, port: U16, timeout_ms: I64 = 15000) -> Result[RedisClient, String]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_redis/resp",
+      "scope": "hllibs",
+      "title": "hl_redis/resp",
+      "shortName": "resp",
+      "pkg": "hl_redis",
+      "pkgRepo": "buntatoes/hllibs",
+      "isRoot": false,
+      "group": "Databases & Caching",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/buntatoes/hllibs/blob/main/hl_redis/src/resp.hln",
+      "nogcModule": false,
+      "summary": "hl_redis/resp module in hl_redis.",
+      "note": "",
+      "importCode": "import \"hl_redis/resp\"\n# hlpkg pin hllibs",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const max_depth: Usize = 64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const max_bulk_len: Usize = 536870912",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const max_collection_len: Usize = 1048576",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const max_line_len: Usize = 65536",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "RespPair",
+          "header": "struct RespPair",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "key: RespValue",
+            "val: RespValue"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "RespValue",
+          "header": "enum RespValue",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "RespDecodeResult",
+          "header": "enum RespDecodeResult",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "LineScan",
+          "header": "enum LineScan",
+          "attrs": [],
+          "doc": "",
+          "fields": [],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def bytes_to_string(b: Array[U8]) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def string_to_bytes(s: String) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_string(v: RespValue) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_bytes(v: RespValue) -> Array[U8]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def as_i64(v: RespValue) -> I64?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_null(v: RespValue) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def is_err(v: RespValue) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def err_message(v: RespValue) -> String?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_command(args: Array[String]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_command_bytes(args: Array[Array[U8]]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def encode_value(val: RespValue) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def decode_value(data: Slice[U8], offset: Usize) -> Result[RespDecodeResult, String]",
+          "attrs": [],
           "doc": ""
         }
       ]

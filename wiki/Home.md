@@ -27,6 +27,7 @@ Technical documentation for **H** (`.hln`), an ahead-of-time compiled language t
 
 - Language specification: `SPEC.md`
 - Example programs: `examples/`
-- Benchmarks: `benchmarks/`
+- Benchmarks: `BENCHMARKS.md`, `benchmarks/`, and [`buntatoes/hbench`](https://github.com/buntatoes/hbench) (`hlbench` CLI and `hlbench-gui`)
+- Official libraries (28 packages): [`buntatoes/hllibs`](https://github.com/buntatoes/hllibs)
 - Editor integrations: `editors/`
 - Test suite written in H: `tests/`
