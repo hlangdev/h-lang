@@ -91,6 +91,7 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Primary">
         <a href="#overview">Overview</a>
+        <a href="hylos/">Hylos</a>
         <a href="hllib/">hllib</a>
         <a href="#benchmarks">Benchmarks</a>
         <a href="#install">Get Started</a>
@@ -181,6 +182,63 @@
           <div class="code-out">
             <div class="out-cmd" id="hero-cmd"></div>
             <pre class="out-text" id="hero-out"></pre>
+          </div>
+        </figure>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <!-- HYLOS OS EARLY PREVIEW -->
+    <section class="section hylos-showcase" id="hylos">
+      <div class="container hylos-band">
+        <div class="hylos-band-copy">
+          <div class="hylos-band-top">
+            <div class="hylos-band-logo">
+              <img src="assets/hylos-logo.png" alt="Hylos OS Logo" width="54" height="54">
+            </div>
+            <div>
+              <p class="hylos-band-eyebrow">EARLY PREVIEW // v0.1 // BSD-3-CLAUSE</p>
+              <h2><span class="gradient-text">Hylos OS</span> &mdash; Desktop OS Built in H</h2>
+            </div>
+          </div>
+          <p class="lede">
+            Built in <strong>H</strong> on top of the <strong>FreeBSD 15</strong> kernel, featuring a freestanding Pure-H UEFI boot manager (<code>BOOTX64.EFI</code>), OpenZFS root pool, GELI policy validation, <code>hylos-ctl</code>, and a Hyprland Wayland desktop.
+          </p>
+          <div class="hylos-tag-row">
+            <span>Pure-H UEFI</span>
+            <span>FreeBSD 15</span>
+            <span>OpenZFS + GELI</span>
+            <span>Hyprland</span>
+            <span>H &rarr; WebAssembly</span>
+          </div>
+          <div class="actions">
+            <a class="btn btn-primary" href="hylos/">Launch Interactive Preview &rarr;</a>
+            <a class="btn btn-outline" href="hylos/#download">Download v0.1 Image &darr;</a>
+            <a class="btn btn-outline" href="https://github.com/buntatoes/hylos">GitHub &rarr;</a>
+          </div>
+        </div>
+
+        <figure class="code-box hylos-mini-box" aria-label="Hylos OS interactive preview">
+          <div class="code-bar">
+            <div class="code-bar-left">
+              <div class="code-dots" aria-hidden="true">
+                <span class="code-dot r"></span>
+                <span class="code-dot y"></span>
+                <span class="code-dot g"></span>
+              </div>
+              <div class="tabs" role="tablist" aria-label="Hylos components" id="hylos-mini-tabs">
+                <button class="tab" type="button" role="tab" aria-selected="true" data-hy="uefi">BOOTX64.EFI</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-hy="ctl">hylos-ctl</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-hy="hypr">Hyprland</button>
+              </div>
+            </div>
+            <a class="hylos-mini-open" href="hylos/#simulator">Full Simulator &rarr;</a>
+          </div>
+          <pre class="code-pre"><code id="hylos-mini-code"></code></pre>
+          <div class="code-out">
+            <div class="out-cmd" id="hylos-mini-cmd"></div>
+            <pre class="out-text" id="hylos-mini-out"></pre>
           </div>
         </figure>
       </div>
@@ -679,6 +737,7 @@
     <div class="container footer-inner">
       <p class="footer-copy"><img class="footer-logo" src="logo.png" alt="" width="20" height="20" aria-hidden="true"><span>H compiler &amp; stdlib: Apache-2.0 &middot; Website: &copy; 2026 buntatoes, All rights reserved &middot; H logo is a trademark of buntatoes.</span></p>
       <nav class="footer-links" aria-label="Footer">
+        <a href="hylos/">Hylos</a>
         <a href="hllib/">hllib</a>
         <a href="blog/">Blog</a>
         <a href="https://github.com/buntatoes/h-lang">GitHub</a>

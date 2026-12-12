@@ -283,6 +283,58 @@ hlc build && hlc test`
     }
   };
 
+  const HYLOS_MINI = {
+    uefi: {
+      cmd: "$ hlc -c --no-gc --freestanding -O2 --target x86_64-pc-windows-msvc boot/src/main.hln",
+      out: "[HYLOS-BOOT] Pure-H BOOTX64.EFI -> \\EFI\\freebsd\\loader.efi",
+      code:
+`@[export("efi_main")]
+@[callconv("win64")]
+@[nogc]
+def efi_main(img: Ptr[Void]?, st: Ptr[uefi.EfiSystemTable]) -> Usize
+  bs = st.boot_services
+  fbsd = utf16("\\\\EFI\\\\freebsd\\\\loader.efi")
+  if probe_esp_file(img, bs, fbsd.ptr, nil, 0, nil)
+    return chainload_esp_image(img, bs, fbsd.ptr, nil, 0)
+  end
+  uefi.efi_success
+end`
+    },
+    ctl: {
+      cmd: "$ hylos-ctl services && hylos-ctl zfs 65536",
+      out: "1. zfs-mount -> 2. hylos-hw -> 3. seatd -> 4. hylos-net -> 5. hyprland-session\nRecommended desktop ARC max (65536 MiB host): 16384 MiB",
+      code:
+`@[nogc]
+def recommended_zfs_arc_max_mib(ram_mib: U64) -> U64
+  half = ram_mib / 2
+  quarter = ram_mib / 4
+  if quarter > 16384
+    return 16384
+  end
+  if quarter < 512
+    if half < 512
+      return half
+    end
+    return 512
+  end
+  quarter
+end`
+    },
+    hypr: {
+      cmd: "$ hylos-session  # seatd + dbus + Hyprland + waybar + mako",
+      out: "Wayland session active · AMD amdgpu · OpenZFS zroot/ROOT/default",
+      code:
+`# /usr/local/etc/hylos/hyprland.conf
+general {
+  gaps_in = 5
+  gaps_out = 10
+  border_size = 2
+  col.active_border = rgba(e11d48ee) rgba(14b8a6ee) 45deg
+  layout = dwindle
+}`
+    }
+  };
+
   function setupTabs(selector, attr, onSelect) {
     const tabs = Array.from(document.querySelectorAll(selector));
     tabs.forEach(function (t) {
@@ -349,6 +401,21 @@ hlc build && hlc test`
       setupTabs("#install-tabs [data-install]", "data-install", showInstall);
       if (installCopy) installCopy.addEventListener("click", function () { copyWithFlash(installCopy, INSTALL[curInstall].code); });
       showInstall("curl");
+    }
+
+    const hyCode = document.getElementById("hylos-mini-code");
+    const hyCmd = document.getElementById("hylos-mini-cmd");
+    const hyOut = document.getElementById("hylos-mini-out");
+    function showHyMini(k) {
+      const s = HYLOS_MINI[k];
+      if (!s) return;
+      hyCode.innerHTML = k === "hypr" ? esc(s.code) : highlightH(s.code);
+      hyCmd.textContent = s.cmd;
+      hyOut.textContent = s.out;
+    }
+    if (hyCode) {
+      setupTabs("#hylos-mini-tabs [data-hy]", "data-hy", showHyMini);
+      showHyMini("uefi");
     }
 
     const dlBtn = document.getElementById("hero-download-btn");
