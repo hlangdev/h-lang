@@ -18,6 +18,18 @@ for `std/tls`, and OS system libraries) are
 loaded dynamically from the host system at runtime and are not bundled in H
 release archives.
 
+2. Third-Party Platform Marks & Icons (`assets/badges/os-*.svg`)
+   - Windows® is a registered trademark of Microsoft Corporation.
+   - Apple® and macOS® are registered trademarks of Apple Inc.
+   - Linux® is the registered trademark of Linus Torvalds in the U.S. and other
+     countries. The Tux penguin mascot was originally created by Larry Ewing.
+   - FreeBSD® and the FreeBSD Logo are registered trademarks of The FreeBSD
+     Foundation.
+   - These platform icons are used solely for descriptive OS compatibility
+     identification in project documentation. H is not affiliated with,
+     endorsed by, or sponsored by Microsoft Corporation, Apple Inc., The Linux
+     Foundation, or The FreeBSD Foundation.
+
 ==============================================================================
 The LLVM Project is under the Apache License v2.0 with LLVM Exceptions:
 ==============================================================================

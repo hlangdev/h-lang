@@ -2,6 +2,13 @@
 
 [![CI](https://github.com/buntatoes/h-lang/actions/workflows/ci.yml/badge.svg)](https://github.com/buntatoes/h-lang/actions/workflows/ci.yml)
 
+<p>
+  <img alt="OS: Windows" src="assets/badges/os-windows.svg" />
+  <img alt="OS: macOS" src="assets/badges/os-macos.svg" />
+  <img alt="OS: Linux" src="assets/badges/os-linux.svg" />
+  <img alt="OS: FreeBSD" src="assets/badges/os-freebsd.svg" />
+</p>
+
 <img src="logo.png" alt="H" width="128">
 
 **The H Programming Language** — [h-lang.dev](https://h-lang.dev)
@@ -176,3 +183,7 @@ See [BENCHMARKS.md](BENCHMARKS.md) for all 15 workloads, compiler versions, flag
 Copyright 2026 buntatoes. Compiler, runtime, standard library, and tools are licensed under the Apache License, Version 2.0 ([LICENSE](LICENSE); see [NOTICE](NOTICE)).
 
 The website (`site/`) is All Rights Reserved (`Copyright 2026 buntatoes`), and the **H** logo (`logo.png`) and marks are trademarks of **buntatoes** (`All rights reserved`).
+
+### Third-Party Trademarks
+
+Windows® is a registered trademark of Microsoft Corporation. Apple® and macOS® are registered trademarks of Apple Inc. Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries (Tux penguin originally created by Larry Ewing). FreeBSD® and the FreeBSD Logo are registered trademarks of The FreeBSD Foundation. Platform badges are used solely to indicate OS target compatibility; H is an independent open-source project and is not affiliated with or endorsed by Microsoft Corporation, Apple Inc., The Linux Foundation, or The FreeBSD Foundation (see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)).
