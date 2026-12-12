@@ -486,7 +486,7 @@
             <table class="bench-table" id="rt-full-table"></table>
           </div>
 
-          <p class="fine">Measured on Linux <code>x86_64</code> (AMD Ryzen 9 7950X 16-Core Processor, Gen5 NVMe) across 2 passes &times; 5 timed runs (10-sample medians; 1 warmup per pass) with <code>gcc 16.2.1</code>, <code>c3c 0.8.6</code>, <code>rustc 1.100.1</code>, <code>ldc2 1.43.0</code>, <code>V 0.5.3</code>, <code>go 1.27.4</code>, <code>.NET 10.0.114</code>, and <code>hlc 0.4.0 -O3</code>. Wall-clock timing includes startup (notably affecting C# JIT on short kernels); <code>08_binary_trees</code> and <code>20_mt_binary_trees</code> compare GC against manual/RAII allocation in C/C3/Rust; synthetic microbenchmarks do not reflect real applications. Full details in <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md">BENCHMARKS.md</a>.</p>
+          <p class="fine">Measured on Linux <code>x86_64</code> (AMD Ryzen 9 7950X 16-Core Processor, Gen5 NVMe) across 2 passes &times; 5 timed runs via <code>hlbench</code> (average of per-pass medians; 1 warmup per pass) with <code>gcc 16.2.1</code>, <code>c3c 0.8.6</code>, <code>rustc 1.100.1</code>, <code>ldc2 1.43.0</code>, <code>V 0.5.3</code>, <code>go 1.27.4</code>, <code>.NET 10.0.114</code>, and <code>hlc 0.4.0 -O3</code>. Wall-clock timing includes startup (notably affecting C# JIT on short kernels); <code>08_binary_trees</code> and <code>20_mt_binary_trees</code> compare GC against manual/RAII allocation in C/C3/Rust; synthetic microbenchmarks do not reflect real applications. Full details in <a href="https://github.com/buntatoes/h-lang/blob/main/BENCHMARKS.md">BENCHMARKS.md</a>.</p>
         </div>
 
         <!-- COMPILE TIME INTERACTIVE PANEL -->
