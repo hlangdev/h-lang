@@ -282,7 +282,7 @@
 </tr>
 <tr>
 <td style="text-align:left"><code>-V</code>, <code>--version</code></td>
-<td style="text-align:left">Print <code>hlc 0.4.0</code> and exit <code>0</code></td>
+<td style="text-align:left">Print <code>hlc 0.4.1</code> and exit <code>0</code></td>
 </tr>
 <tr>
 <td style="text-align:left"><code>-h</code>, <code>--help</code></td>
@@ -338,7 +338,7 @@ hlfmt --check compiler/*.hln std/*.hln</code></pre></figure>
 </ul>
 <hr>
 <h2 id="5-package-manager-hlpkg">5. Package Manager (<code>hlpkg</code>)<a class="wiki-h-anchor" href="#5-package-manager-hlpkg" aria-label="Section link: 5. Package Manager (hlpkg)">#</a></h2>
-<p><code>tools/hlpkg.hln</code> (<code>hlpkg 0.4.0</code>) manages <code>h.toml</code> projects and <code>h.lock</code> SHA-256 dependency locks in <code>$H_PKG_CACHE</code> using pure H (<code>std/http</code>, <code>std/tls</code>, <code>std/hash/sha256</code>, <code>std/archive/tar</code>, and <code>std/compress/zip</code>):</p>
+<p><code>tools/hlpkg.hln</code> (<code>hlpkg 0.4.1</code>) manages <code>h.toml</code> projects and <code>h.lock</code> SHA-256 dependency locks in <code>$H_PKG_CACHE</code> using pure H (<code>std/http</code>, <code>std/tls</code>, <code>std/hash/sha256</code>, <code>std/archive/tar</code>, and <code>std/compress/zip</code>):</p>
 <div class="wiki-table-wrap"><table class="wiki-table"><thead><tr>
 <th style="text-align:left">Command</th>
 <th style="text-align:left">Behavior</th>
@@ -377,7 +377,7 @@ hlfmt --check compiler/*.hln std/*.hln</code></pre></figure>
 </tr>
 <tr>
 <td style="text-align:left"><code>-V</code>, <code>--version</code></td>
-<td style="text-align:left">Prints <code>hlpkg 0.4.0</code></td>
+<td style="text-align:left">Prints <code>hlpkg 0.4.1</code></td>
 </tr>
 </tbody></table></div>
 <h3 id="official-hllibs-monorepo-28-packages">Official <code>hllibs</code> Monorepo (28 Packages)<a class="wiki-h-anchor" href="#official-hllibs-monorepo-28-packages" aria-label="Section link: Official hllibs Monorepo (28 Packages)">#</a></h3>
@@ -385,7 +385,7 @@ hlfmt --check compiler/*.hln std/*.hln</code></pre></figure>
 <ul>
 <li><strong>Windowing, Graphics, UI &amp; Audio:</strong> <code>hlwin</code> (Wayland, X11, Win32), <code>hlgraphics</code> (2D SDF, FreeType, Vulkan), <code>hlgui</code> (immediate-mode widgets), <code>hlshaders</code> (SPIR-V PBR/ocean/cloth), <code>hl_gltf</code> (glTF 2.0/GLB), <code>hl_image</code> (PNG/JPEG/QOI/TGA/BMP/PPM), <code>hl_audio</code> (DSP, WAV/QOA/FLAC, spatial audio), <code>hl_gamepad</code> (<code>evdev</code>/XInput)</li>
 <li><strong>Games, Math &amp; ML:</strong> <code>hl_linalg</code> (<code>@[nogc]</code> vectors/matrices/quaternions), <code>hl_physics</code> (2D/3D collision, BVH, rigid bodies), <code>hl_ecs</code> (generational ECS &amp; scheduler), <code>hltensor</code> (quantized GEMV/GEMM, <code>.safetensors</code>, BPE)</li>
-<li><strong>Networking, Web &amp; Storage:</strong> <code>hlev</code> (<code>epoll</code>/IOCP event loop), <code>hl_web</code> (HTTP/1.1 router, middleware, SSE), <code>hl_ws</code> (RFC 6455 WebSockets), <code>hl_redis</code> (RESP2/RESP3 client &amp; pub/sub), <code>hl_sqlite</code> (dynamic SQLite3 driver)</li>
+<li><strong>Networking, Web &amp; Storage:</strong> <code>hlev</code> (<code>epoll</code>/<code>kqueue</code>/IOCP event loop), <code>hl_web</code> (HTTP/1.1 router, middleware, SSE), <code>hl_ws</code> (RFC 6455 WebSockets), <code>hl_redis</code> (RESP2/RESP3 client &amp; pub/sub), <code>hl_sqlite</code> (dynamic SQLite3 driver)</li>
 <li><strong>Concurrency, Crypto &amp; Compression:</strong> <code>hl_pool</code> (thread pool, channels, locks, <code>TaskScope</code>), <code>hl_crypto</code> (SHA-3, Argon2id, BLAKE3, AEAD, X25519, Ed25519), <code>hl_zip</code> (HLZ1, LZ4, Zstd), <code>hl_zbench</code> (zip/tensor benchmarks)</li>
 <li><strong>Formats, CLI &amp; Terminal:</strong> <code>hl_cli</code> (flags/subcommands/completions), <code>hl_tui</code> (cell-buffer TUI &amp; widgets), <code>hl_datetime</code> (RFC 3339 &amp; HTTP dates), <code>hl_yaml</code> (YAML parser/emitter), <code>hl_markdown</code> (CommonMark/GFM), <code>hl_xml</code> (XML 1.0 tokenizer/DOM), <code>hl_wire</code> (MessagePack, CBOR, Protobuf)</li>
 </ul>

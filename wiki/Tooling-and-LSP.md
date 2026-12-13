@@ -54,7 +54,7 @@ Usage: hlc [build|run|test] [file.hln|dir] [--backend <llvm|c>] [--cfg <flag>] [
 | `--emit-c-header <path>` | Emit a C11 `.h` header matching emitted native object symbols (emits C `: width` / `: 0` bitfields; omits `priv` top-level items, payload enums, and `class`es) |
 | `--runtime <path>` | Explicit path to the runtime object/archive (`libhl_runtime_h.o` / `libhl_runtime_nogc.a` on POSIX, `libhl_runtime_win.{a,lib}` / `libhl_runtime_nogc_win.{a,lib}` on Windows) |
 | `-l<lib>`, `-L<dir>`, `-Wl,...`, `-e`, `--entry`, `*.o`, `*.obj`, `*.a`, `*.lib`, `*.s`, `*.S` | Forwarded to the linker or archiver |
-| `-V`, `--version` | Print `hlc 0.4.0` and exit `0` |
+| `-V`, `--version` | Print `hlc 0.4.1` and exit `0` |
 | `-h`, `--help` | Print usage text and exit `0` |
 
 ### Portable Path Resolution (`H_HOME` & `os.exe_path()`)
@@ -128,7 +128,7 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ## 5. Package Manager (`hlpkg`)
 
-`tools/hlpkg.hln` (`hlpkg 0.4.0`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
+`tools/hlpkg.hln` (`hlpkg 0.4.1`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
 
 | Command | Behavior |
 | :--- | :--- |
@@ -140,7 +140,7 @@ hlfmt --check compiler/*.hln std/*.hln
 | `hlpkg verify [--dev] [dir]` | Verifies `h.lock` entries, `.hl_ok` cache markers, and local path dependencies offline |
 | `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
-| `-V`, `--version` | Prints `hlpkg 0.4.0` |
+| `-V`, `--version` | Prints `hlpkg 0.4.1` |
 
 ### Official `hllibs` Monorepo (28 Packages)
 
@@ -148,7 +148,7 @@ hlfmt --check compiler/*.hln std/*.hln
 
 - **Windowing, Graphics, UI & Audio:** `hlwin` (Wayland, X11, Win32), `hlgraphics` (2D SDF, FreeType, Vulkan), `hlgui` (immediate-mode widgets), `hlshaders` (SPIR-V PBR/ocean/cloth), `hl_gltf` (glTF 2.0/GLB), `hl_image` (PNG/JPEG/QOI/TGA/BMP/PPM), `hl_audio` (DSP, WAV/QOA/FLAC, spatial audio), `hl_gamepad` (`evdev`/XInput)
 - **Games, Math & ML:** `hl_linalg` (`@[nogc]` vectors/matrices/quaternions), `hl_physics` (2D/3D collision, BVH, rigid bodies), `hl_ecs` (generational ECS & scheduler), `hltensor` (quantized GEMV/GEMM, `.safetensors`, BPE)
-- **Networking, Web & Storage:** `hlev` (`epoll`/IOCP event loop), `hl_web` (HTTP/1.1 router, middleware, SSE), `hl_ws` (RFC 6455 WebSockets), `hl_redis` (RESP2/RESP3 client & pub/sub), `hl_sqlite` (dynamic SQLite3 driver)
+- **Networking, Web & Storage:** `hlev` (`epoll`/`kqueue`/IOCP event loop), `hl_web` (HTTP/1.1 router, middleware, SSE), `hl_ws` (RFC 6455 WebSockets), `hl_redis` (RESP2/RESP3 client & pub/sub), `hl_sqlite` (dynamic SQLite3 driver)
 - **Concurrency, Crypto & Compression:** `hl_pool` (thread pool, channels, locks, `TaskScope`), `hl_crypto` (SHA-3, Argon2id, BLAKE3, AEAD, X25519, Ed25519), `hl_zip` (HLZ1, LZ4, Zstd), `hl_zbench` (zip/tensor benchmarks)
 - **Formats, CLI & Terminal:** `hl_cli` (flags/subcommands/completions), `hl_tui` (cell-buffer TUI & widgets), `hl_datetime` (RFC 3339 & HTTP dates), `hl_yaml` (YAML parser/emitter), `hl_markdown` (CommonMark/GFM), `hl_xml` (XML 1.0 tokenizer/DOM), `hl_wire` (MessagePack, CBOR, Protobuf)
 
