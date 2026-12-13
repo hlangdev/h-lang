@@ -187,3 +187,9 @@ The website (`site/`) is All Rights Reserved (`Copyright 2026 buntatoes`), and t
 ### Third-Party Trademarks
 
 Windows® is a registered trademark of Microsoft Corporation. Apple® and macOS® are registered trademarks of Apple Inc. Linux® is the registered trademark of Linus Torvalds in the U.S. and other countries (Tux penguin originally created by Larry Ewing). FreeBSD® and the FreeBSD Logo are registered trademarks of The FreeBSD Foundation. Platform badges are used solely to indicate OS target compatibility; H is an independent open-source project and is not affiliated with or endorsed by Microsoft Corporation, Apple Inc., The Linux Foundation, or The FreeBSD Foundation (see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)).
+
+## Other projects by buntatoes
+
+<a href="https://github.com/buntatoes/pisco"><img src="https://raw.githubusercontent.com/buntatoes/pisco/Pisco_Stable/assets/pisco-logo.png" alt="Pisco" width="64" /></a>
+
+**[Pisco](https://github.com/buntatoes/pisco)** ([pisco.lol](https://pisco.lol)) is a FreeBSD Windows and Steam Play compatibility tool built from scratch in H and Assembly.
