@@ -20,8 +20,29 @@ if [ ! -x "$HLC" ] || [ ! -f "$RT" ]; then
   exit 1
 fi
 
+HOST_OS="$(uname -s)"
+if [ "$HOST_OS" = "Darwin" ] || [ "$HOST_OS" = "FreeBSD" ]; then
+  CC="${CC:-clang}"
+  CXX="${CXX:-clang++}"
+  CXX_STDLIB="${CXX_STDLIB:--lc++}"
+else
+  CC="${CC:-gcc}"
+  CXX="${CXX:-g++}"
+  CXX_STDLIB="${CXX_STDLIB:--lstdc++}"
+fi
+
+PYTHON="${PYTHON:-}"
+if [ -z "$PYTHON" ]; then
+  for pycand in python3 python3.13 python3.12 python3.11 python3.10 python; do
+    if command -v "$pycand" >/dev/null 2>&1; then
+      PYTHON="$pycand"
+      break
+    fi
+  done
+fi
+
 LLVM_CFG=""
-for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config; do
+for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config20 llvm-config19 llvm-config; do
   if command -v "$cand" >/dev/null 2>&1; then
     LLVM_CFG="$cand"
     break
@@ -1324,7 +1345,7 @@ grep -Fq "define" "$TMP_DIR/cli_out.ll"
 "$HLC" --emit-c-header "$TMP_DIR/cli_out.h" "$TMP_DIR/cli_emit_test.hln"
 test -s "$TMP_DIR/cli_out.h"
 printf '#include "%s"\nint dummy(void) { return add_cli(1, (int32_t)G_main__cli_magic); }\n' "$TMP_DIR/cli_out.h" > "$TMP_DIR/cli_hdr_chk.c"
-gcc -std=c11 -Wall -Wextra -Werror -fsyntax-only "$TMP_DIR/cli_hdr_chk.c"
+"$CC" -std=c11 -Wall -Wextra -Werror -fsyntax-only "$TMP_DIR/cli_hdr_chk.c"
 if "$BUILD_DIR/bin/hlcheck" --unknown-flag apps/hlcheck >/dev/null 2>&1; then
   echo "FAIL: hlcheck accepted unknown flag" >&2
   exit 1
@@ -1337,7 +1358,7 @@ if "$BUILD_DIR/bin/hlrun" --list --check "$BUILD_DIR/bin" >/dev/null 2>&1; then
   echo "FAIL: hlrun accepted conflicting --list and --check flags" >&2
   exit 1
 fi
-python3 - "$TMP_DIR/nul_tail.hln" "$TMP_DIR/BAD.JSON" << 'PY'
+"$PYTHON" - "$TMP_DIR/nul_tail.hln" "$TMP_DIR/BAD.JSON" << 'PY'
 import pathlib, sys
 p_nul, p_json = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 p_nul.write_bytes(b"def ok() -> Void\nend\n" + b"#" * 9000 + b"\n\x00\n")
@@ -1512,8 +1533,8 @@ echo "=== 8. Native interop bridges (C, C++, V) ==="
 "$BUILD_DIR/bin/hl-bindgen-cpp" examples/cpp_interop/counter.hpp \
   --out-cpp "$TMP_DIR/counter_shim.cpp" \
   --out-hl examples/cpp_interop/counter_bind.hln
-g++ -std=c++17 -O2 -I. -c "$TMP_DIR/counter_shim.cpp" -o "$TMP_DIR/counter_shim.o"
-cpp_out="$("$HLC" run --runtime "$RT" examples/cpp_interop/main.hln "$TMP_DIR/counter_shim.o" -lstdc++)"
+"$CXX" -std=c++17 -O2 -I. -c "$TMP_DIR/counter_shim.cpp" -o "$TMP_DIR/counter_shim.o"
+cpp_out="$("$HLC" run --runtime "$RT" examples/cpp_interop/main.hln "$TMP_DIR/counter_shim.o" "$CXX_STDLIB")"
 if [ "$cpp_out" != "cpp v1=15 v2=42 err=negative delta not allowed after=42 reset=0 clamp=100,0" ]; then
   echo "FAIL: C++ interop got '$cpp_out'" >&2
   exit 1
@@ -1524,8 +1545,8 @@ echo "  C++ interop passed"
 "$BUILD_DIR/bin/hl-bindgen-cpp" examples/cpp_real_header/ledger.hpp \
   --out-cpp "$TMP_DIR/ledger_shim.cpp" \
   --out-hl examples/cpp_real_header/ledger_bind.hln
-g++ -std=c++17 -Wall -Wextra -Werror -O2 -I. -c "$TMP_DIR/ledger_shim.cpp" -o "$TMP_DIR/ledger_shim.o"
-ledger_out="$("$HLC" run --runtime "$RT" examples/cpp_real_header/main.hln "$TMP_DIR/ledger_shim.o" -lstdc++)"
+"$CXX" -std=c++17 -Wall -Wextra -Werror -O2 -I. -c "$TMP_DIR/ledger_shim.cpp" -o "$TMP_DIR/ledger_shim.o"
+ledger_out="$("$HLC" run --runtime "$RT" examples/cpp_real_header/main.hln "$TMP_DIR/ledger_shim.o" "$CXX_STDLIB")"
 if [ "$ledger_out" != "ledger a:Ada=25 b:Grace=120(rent) b1=150 b2=120 kind=withdraw tag=tx:fee err=insufficient funds after=120" ]; then
   echo "FAIL: C++ real-header interop got '$ledger_out'" >&2
   exit 1
@@ -1961,7 +1982,7 @@ int main(void) {
 }
 EOF
 
-gcc -std=c11 -O2 -Wall -Wextra -Werror "$TMP_DIR/c_host.c" "$TMP_DIR/libhsys.a" -o "$TMP_DIR/c_host_static"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror "$TMP_DIR/c_host.c" "$TMP_DIR/libhsys.a" -o "$TMP_DIR/c_host_static"
 st_out="$("$TMP_DIR/c_host_static")"
 if [ "$st_out" != "c_host v1=731 v2=418 h0=ba tr=42 c=10,42" ]; then
   echo "FAIL: C static-lib host got '$st_out'" >&2
@@ -2028,7 +2049,7 @@ if [ "$pkg_ver" != "hlpkg 0.4.0" ]; then
   echo "FAIL: expected 'hlpkg 0.4.0' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
-if command -v openssl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+if command -v openssl >/dev/null 2>&1 && [ -n "$PYTHON" ]; then
   openssl req -x509 -newkey rsa:2048 -nodes \
     -keyout "$TMP_DIR/tls.key" -out "$TMP_DIR/tls.crt" \
     -days 1 -subj "/CN=localhost" \
@@ -2053,6 +2074,10 @@ version = "0.1.0"
 libs = ["m"]
 
 [link.linux]
+libs = ["vodkanat"]
+lib_dirs = ["../native_lib"]
+
+[link.freebsd]
 libs = ["vodkanat"]
 lib_dirs = ["../native_lib"]
 
@@ -2242,7 +2267,7 @@ pathlib.Path(port_file).write_text(str(port))
 httpd.serve_forever()
 PY
 
-  python3 "$TMP_DIR/https_pkg_server.py" "$TMP_DIR/https_root" "$TMP_DIR/tls.crt" "$TMP_DIR/tls.key" "$TMP_DIR/https.port" &
+  "$PYTHON" "$TMP_DIR/https_pkg_server.py" "$TMP_DIR/https_root" "$TMP_DIR/tls.crt" "$TMP_DIR/tls.key" "$TMP_DIR/https.port" &
   HTTPS_PID=$!
   while [ ! -s "$TMP_DIR/https.port" ]; do
     sleep 0.05
@@ -2396,9 +2421,8 @@ EOF
 
   # 4. Tampered h.lock SHA-256 rejection gate
   cp -r "$TMP_DIR/ws/demo_app" "$TMP_DIR/ws/tampered_app"
-  sed -i 's/sha256 = "[0-9a-f]/sha256 = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" #/' "$TMP_DIR/ws/tampered_app/h.lock"
   # Ensure clean 64-hex invalid digest in tampered h.lock
-  python3 - "$TMP_DIR/ws/tampered_app/h.lock" << 'PY'
+  "$PYTHON" - "$TMP_DIR/ws/tampered_app/h.lock" << 'PY'
 import sys, re, pathlib
 p = pathlib.Path(sys.argv[1])
 txt = open(sys.argv[1]).read()
@@ -2511,7 +2535,7 @@ EOF
   rm -f "$TMP_DIR/ws/demo_app/h.lock.prepatch"
 
   # 5. hl-lsp cached h.lock + local dependency diagnostic check (zero network)
-  python3 - "$BUILD_DIR/bin/hl-lsp" "$TMP_DIR/ws/demo_app/src/main.hln" "$TMP_DIR/pkg_cache" << 'PY'
+  "$PYTHON" - "$BUILD_DIR/bin/hl-lsp" "$TMP_DIR/ws/demo_app/src/main.hln" "$TMP_DIR/pkg_cache" << 'PY'
 import json, os, subprocess, sys, pathlib
 
 lsp_bin, main_hl, cache_dir = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -2675,7 +2699,7 @@ int main(void) {
     return 0;
 }
 EOF
-gcc -std=c11 -O2 -Wall -Wextra -Werror "$TMP_DIR/abi_c_host.c" "$TMP_DIR/libabi_interop.a" -o "$TMP_DIR/abi_c_host"
+"$CC" -std=c11 -O2 -Wall -Wextra -Werror "$TMP_DIR/abi_c_host.c" "$TMP_DIR/libabi_interop.a" -o "$TMP_DIR/abi_c_host"
 abi_out="$("$TMP_DIR/abi_c_host")"
 if [ "$abi_out" != "15,29 6,11 8,10,4.0 3.0,7.5 20,31,42 82 cafebabe12345678" ]; then
   echo "FAIL: C<->H SysV64 ABI interop got '$abi_out'" >&2
@@ -2702,7 +2726,7 @@ def compute_code(base: I64, idx: Usize) -> I64
   arr[idx]
 end
 
-@[cfg(arch = "x86_64")]
+@[cfg(all(os = "linux", arch = "x86_64"))]
 @[export("_start")]
 @[nogc]
 def entry_start() -> Void
@@ -2710,12 +2734,28 @@ def entry_start() -> Void
   _ = asm[I64]("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 231, code)
 end
 
-@[cfg(arch = "aarch64")]
+@[cfg(all(os = "freebsd", arch = "x86_64"))]
+@[export("_start")]
+@[nogc]
+def entry_start() -> Void
+  code = compute_code(20, 0)
+  _ = asm[I64]("syscall", "={rax},{rax},{rdi},~{rcx},~{r11},~{memory}", 1, code)
+end
+
+@[cfg(all(os = "linux", arch = "aarch64"))]
 @[export("_start")]
 @[nogc]
 def entry_start() -> Void
   code = compute_code(20, 0)
   _ = asm[I64]("svc #0", "={x0},{x8},{x0},~{memory}", 94, code)
+end
+
+@[cfg(all(os = "freebsd", arch = "aarch64"))]
+@[export("_start")]
+@[nogc]
+def entry_start() -> Void
+  code = compute_code(20, 0)
+  _ = asm[I64]("svc #0", "={x0},{x8},{x0},~{memory}", 1, code)
 end
 EOF
 
@@ -3737,14 +3777,14 @@ int main(void) {
 }
 EOF
 
-gcc -std=c11 -Wall -Wextra -Werror -I"$TMP_DIR" "$TMP_DIR/bf_abi_c.c" "$TMP_DIR/bf_abi_h.o" -o "$TMP_DIR/bf_abi_gcc"
-bf_gcc_out="$("$TMP_DIR/bf_abi_gcc")"
-echo "$bf_gcc_out" | grep -Fq "c_bf_abi_ok"
+"$CC" -std=c11 -Wall -Wextra -Werror -I"$TMP_DIR" "$TMP_DIR/bf_abi_c.c" "$TMP_DIR/bf_abi_h.o" -o "$TMP_DIR/bf_abi_cc"
+bf_cc_out="$("$TMP_DIR/bf_abi_cc")"
+echo "$bf_cc_out" | grep -Fq "c_bf_abi_ok"
 if command -v clang >/dev/null 2>&1; then
   clang -std=c11 -Wall -Wextra -Werror -I"$TMP_DIR" "$TMP_DIR/bf_abi_c.c" "$TMP_DIR/bf_abi_h.o" -o "$TMP_DIR/bf_abi_clang"
   bf_clang_out="$("$TMP_DIR/bf_abi_clang")"
-  if [ "$bf_clang_out" != "$bf_gcc_out" ]; then
-    echo "FAIL: clang vs gcc bitfield ABI mismatch: '$bf_clang_out' != '$bf_gcc_out'" >&2
+  if [ "$bf_clang_out" != "$bf_cc_out" ]; then
+    echo "FAIL: clang vs cc bitfield ABI mismatch: '$bf_clang_out' != '$bf_cc_out'" >&2
     exit 1
   fi
 fi
@@ -3791,8 +3831,8 @@ grep -Fq 'active: U32 : 1' "$TMP_DIR/cpp_bf_bind.hln"
 grep -Fq 'mode: U32 : 3' "$TMP_DIR/cpp_bf_bind.hln"
 grep -Fq 'delta: I32 : 5' "$TMP_DIR/cpp_bf_bind.hln"
 grep -Fq '_: U32 : 0' "$TMP_DIR/cpp_bf_bind.hln"
-g++ -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_impl.cpp" -o "$TMP_DIR/cpp_bf_impl.o"
-g++ -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_shim.cpp" -o "$TMP_DIR/cpp_bf_shim.o"
+"$CXX" -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_impl.cpp" -o "$TMP_DIR/cpp_bf_impl.o"
+"$CXX" -std=c++17 -Wall -Wextra -Werror -O2 -I"$TMP_DIR" -c "$TMP_DIR/cpp_bf_shim.cpp" -o "$TMP_DIR/cpp_bf_shim.o"
 
 cat << 'EOF' > "$TMP_DIR/cpp_bf_main.hln"
 import "cpp_bf_bind" as cb
@@ -3814,7 +3854,7 @@ def main() -> I32
 end
 EOF
 
-cpp_bf_out="$("$HLC" run --runtime "$RT" "$TMP_DIR/cpp_bf_main.hln" "$TMP_DIR/cpp_bf_shim.o" "$TMP_DIR/cpp_bf_impl.o" -lstdc++)"
+cpp_bf_out="$("$HLC" run --runtime "$RT" "$TMP_DIR/cpp_bf_main.hln" "$TMP_DIR/cpp_bf_shim.o" "$TMP_DIR/cpp_bf_impl.o" "$CXX_STDLIB")"
 if [ "$cpp_bf_out" != "cpp_bf_ok" ]; then
   echo "FAIL: hl-bindgen-cpp bitfield live test got '$cpp_bf_out'" >&2
   exit 1
@@ -4001,7 +4041,7 @@ cat << 'EOF' > "$TMP_DIR/strong_override.c"
 int32_t h_weak_num = 99;
 int32_t h_weak_fn(int32_t x) { return x * 10; }
 EOF
-gcc -std=c11 -O2 -c "$TMP_DIR/strong_override.c" -o "$TMP_DIR/strong_override.o"
+"$CC" -std=c11 -O2 -c "$TMP_DIR/strong_override.c" -o "$TMP_DIR/strong_override.o"
 
 for wopt in -O0 -O2; do
   "$HLC" -c "$wopt" "$TMP_DIR/weak_obj.hln" -o "$TMP_DIR/weak_obj_${wopt}.o"
@@ -4027,7 +4067,7 @@ def use_word(w: MyWord) -> MyWord
   w + 1
 end
 EOF
-python3 - "$BUILD_DIR/bin/hl-lsp" "$TMP_DIR/lsp_alias.hln" << 'PY'
+"$PYTHON" - "$BUILD_DIR/bin/hl-lsp" "$TMP_DIR/lsp_alias.hln" << 'PY'
 import json, pathlib, subprocess, sys
 
 lsp_bin, fpath = sys.argv[1], sys.argv[2]

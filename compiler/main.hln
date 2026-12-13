@@ -1030,7 +1030,17 @@ def build_static_archive(obj_path: String, extra_link: Array[String], out_path: 
           arc = os.run_argv("clang", ["--target=#{target_triple}", "-c", el, "-o", tobj])
         end
       else
-        arc = os.run_argv("gcc", ["-c", el, "-o", tobj])
+        if os.os_name() == "macos" or os.os_name() == "freebsd"
+          arc = os.run_argv("clang", ["-c", el, "-o", tobj])
+          if arc < 0
+            arc = os.run_argv("gcc", ["-c", el, "-o", tobj])
+          end
+        else
+          arc = os.run_argv("gcc", ["-c", el, "-o", tobj])
+          if arc < 0
+            arc = os.run_argv("clang", ["-c", el, "-o", tobj])
+          end
+        end
       end
       if arc != 0
         ti_f: Usize = 0
