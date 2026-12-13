@@ -18,7 +18,7 @@ The language is **H**. `h-lang` is the name of this repository.
 H was originally built for use in my own projects as a **Hybrid** compiled language designed to scale up to high-level application programming and down to low-level systems programming. Its syntax is Ruby-inspired, `nil` is checked before the program runs, and an H-written garbage collector pairs with compile-time `@[nogc]` checks, region-checked `with_arena` scopes, collector-free `--no-gc` builds, and `--freestanding` zero-libc output.
 
 > [!NOTE]
-> **Developer's Note:** Syntax of the "H" Language will be frozen after update 0.4.0, nothing will change from the actual grammar for a very long time going forward. Also, please note that AI has been used in this Project.
+> **Developer's Note:** Syntax of the "H" Language will be frozen after update 0.4.0, nothing will change from the actual grammar for a very long time going forward. AI was used throughout this project for coding/development.
 
 ## Key Features of H
 
