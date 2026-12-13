@@ -1,3 +1,10 @@
+h-lang (0.4.1-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.4.1: complete hlpkg hllibs shorthands, FreeBSD LLVM 21+ and binutils
+    objdump script detection, and cross-OS stdlib/toolchain fixes.
+
+ -- @MAINTAINER@  Sun, 13 Dec 2026 01:15:00 -0600
+
 h-lang (0.4.0-1~ppa1~noble1) noble; urgency=medium
 
   * H 0.4.0: pre-freeze language release with compile-time constants, priv

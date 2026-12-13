@@ -1780,7 +1780,7 @@ def main() -> I32
     elsif arg == "build"
       # default build mode
     elsif arg == "-V" or arg == "--version"
-      puts("hlc 0.4.0")
+      puts("hlc 0.4.1")
       return 0
     elsif arg == "--locked"
       locked_mode = true

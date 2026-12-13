@@ -623,6 +623,30 @@ def pk_resolve_hllib_spec(raw_name: String) -> PkHllibSpec?
     return PkHllibSpec.new("buntatoes/hllibs", "hl_ws")
   elsif raw_name == "hl-linalg" or raw_name == "hl_linalg"
     return PkHllibSpec.new("buntatoes/hllibs", "hl_linalg")
+  elsif raw_name == "hl-pool" or raw_name == "hl_pool"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_pool")
+  elsif raw_name == "hl-audio" or raw_name == "hl_audio"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_audio")
+  elsif raw_name == "hl-ecs" or raw_name == "hl_ecs"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_ecs")
+  elsif raw_name == "hl-gamepad" or raw_name == "hl_gamepad"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_gamepad")
+  elsif raw_name == "hl-markdown" or raw_name == "hl_markdown"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_markdown")
+  elsif raw_name == "hl-physics" or raw_name == "hl_physics"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_physics")
+  elsif raw_name == "hl-wire" or raw_name == "hl_wire"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_wire")
+  elsif raw_name == "hl-xml" or raw_name == "hl_xml"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_xml")
+  elsif raw_name == "hl-gltf" or raw_name == "hl_gltf"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_gltf")
+  elsif raw_name == "hl-tui" or raw_name == "hl_tui"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_tui")
+  elsif raw_name == "hl-web" or raw_name == "hl_web"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_web")
+  elsif raw_name == "hl-redis" or raw_name == "hl_redis"
+    return PkHllibSpec.new("buntatoes/hllibs", "hl_redis")
   elsif raw_name == "hlinfer"
     return PkHllibSpec.new("buntatoes/hlinfer", "")
   end

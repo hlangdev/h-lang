@@ -42,7 +42,7 @@ if [ -z "$PYTHON" ]; then
 fi
 
 LLVM_CFG=""
-for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config20 llvm-config19 llvm-config; do
+for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config; do
   if command -v "$cand" >/dev/null 2>&1; then
     LLVM_CFG="$cand"
     break
@@ -51,6 +51,18 @@ done
 if [ -z "$LLVM_CFG" ]; then
   echo "error: llvm-config not found" >&2
   exit 1
+fi
+
+OBJDUMP="${OBJDUMP:-}"
+if [ -z "$OBJDUMP" ]; then
+  for cand in objdump /usr/local/bin/objdump llvm-objdump /usr/bin/llvm-objdump; do
+    if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
+      if "$cand" --version >/dev/null 2>&1; then
+        OBJDUMP="$cand"
+        break
+      fi
+    fi
+  done
 fi
 LLVM_VER="$("$LLVM_CFG" --version | cut -d. -f1)"
 LLVM_LIBDIR="$("$LLVM_CFG" --libdir)"
@@ -1774,8 +1786,8 @@ fi
 
 echo "=== 9. Systems ABI, --no-gc libraries, inline/external asm, and negative typecheck gates ==="
 ver_out="$("$HLC" --version)"
-if [ "$ver_out" != "hlc 0.4.0" ]; then
-  echo "FAIL: expected 'hlc 0.4.0' from --version, got '$ver_out'" >&2
+if [ "$ver_out" != "hlc 0.4.1" ]; then
+  echo "FAIL: expected 'hlc 0.4.1' from --version, got '$ver_out'" >&2
   exit 1
 fi
 
@@ -1944,9 +1956,13 @@ if ! nm "$TMP_DIR/libhsys.so" | grep -Eq ' R hl_hsys_lut$'; then
   nm "$TMP_DIR/libhsys.so" | grep hl_hsys_lut >&2 || true
   exit 1
 fi
-if ! objdump -t "$TMP_DIR/libhsys.so" | grep 'hl_hsys_vtbl' | grep -Eq '\.data\.rel\.ro|\.rodata'; then
+if [ -z "$OBJDUMP" ]; then
+  echo "FAIL: no working objdump/llvm-objdump found" >&2
+  exit 1
+fi
+if ! "$OBJDUMP" -t "$TMP_DIR/libhsys.so" | grep 'hl_hsys_vtbl' | grep -Eq '\.data\.rel\.ro|\.rodata'; then
   echo "FAIL: expected hl_hsys_vtbl in .data.rel.ro or .rodata" >&2
-  objdump -t "$TMP_DIR/libhsys.so" | grep hl_hsys_vtbl >&2 || true
+  "$OBJDUMP" -t "$TMP_DIR/libhsys.so" | grep hl_hsys_vtbl >&2 || true
   exit 1
 fi
 
@@ -2045,8 +2061,8 @@ echo "  --no-gc static-lib (.a), shared (.so), .rodata COM vtable, win64 ABI, na
 echo "=== 10. Verified TLS 1.3 client & SHA-256 package manager (hlpkg seed/pin/sync/drop + hl-lsp) ==="
 HLPKG="$BUILD_DIR/bin/hlpkg"
 pkg_ver="$("$HLPKG" --version)"
-if [ "$pkg_ver" != "hlpkg 0.4.0" ]; then
-  echo "FAIL: expected 'hlpkg 0.4.0' from --version, got '$pkg_ver'" >&2
+if [ "$pkg_ver" != "hlpkg 0.4.1" ]; then
+  echo "FAIL: expected 'hlpkg 0.4.1' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
 if command -v openssl >/dev/null 2>&1 && [ -n "$PYTHON" ]; then

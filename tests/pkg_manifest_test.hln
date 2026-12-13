@@ -285,7 +285,13 @@ def test_pkg_shorthand_and_latest_ref_parsers() -> Void
     "hl-crypto", "hl_crypto", "hl-cli", "hl_cli",
     "hl-datetime", "hl_datetime", "hl-yaml", "hl_yaml",
     "hl-image", "hl_image", "hl-sqlite", "hl_sqlite",
-    "hl-ws", "hl_ws", "hl-linalg", "hl_linalg"
+    "hl-ws", "hl_ws", "hl-linalg", "hl_linalg",
+    "hl-pool", "hl_pool", "hl-audio", "hl_audio",
+    "hl-ecs", "hl_ecs", "hl-gamepad", "hl_gamepad",
+    "hl-markdown", "hl_markdown", "hl-physics", "hl_physics",
+    "hl-wire", "hl_wire", "hl-xml", "hl_xml",
+    "hl-gltf", "hl_gltf", "hl-tui", "hl_tui",
+    "hl-web", "hl_web", "hl-redis", "hl_redis"
   ]
   exp_subs = [
     "hlev", "hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor",
@@ -293,7 +299,13 @@ def test_pkg_shorthand_and_latest_ref_parsers() -> Void
     "hl_crypto", "hl_crypto", "hl_cli", "hl_cli",
     "hl_datetime", "hl_datetime", "hl_yaml", "hl_yaml",
     "hl_image", "hl_image", "hl_sqlite", "hl_sqlite",
-    "hl_ws", "hl_ws", "hl_linalg", "hl_linalg"
+    "hl_ws", "hl_ws", "hl_linalg", "hl_linalg",
+    "hl_pool", "hl_pool", "hl_audio", "hl_audio",
+    "hl_ecs", "hl_ecs", "hl_gamepad", "hl_gamepad",
+    "hl_markdown", "hl_markdown", "hl_physics", "hl_physics",
+    "hl_wire", "hl_wire", "hl_xml", "hl_xml",
+    "hl_gltf", "hl_gltf", "hl_tui", "hl_tui",
+    "hl_web", "hl_web", "hl_redis", "hl_redis"
   ]
   si: Usize = 0
   while si < shorts.len

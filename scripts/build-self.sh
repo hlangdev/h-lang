@@ -51,9 +51,9 @@ fi
 
 LLVM_CFG=""
 if [ "$NO_LLVM" != "1" ]; then
-  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config20 llvm-config19 llvm-config \
+  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config \
     /opt/homebrew/opt/llvm/bin/llvm-config /opt/homebrew/opt/llvm@20/bin/llvm-config /opt/homebrew/opt/llvm@19/bin/llvm-config \
-    /usr/local/opt/llvm/bin/llvm-config /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19; do
+    /usr/local/opt/llvm/bin/llvm-config /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19; do
     if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
       LLVM_CFG="$cand"
       break

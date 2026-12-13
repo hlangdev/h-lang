@@ -3,7 +3,7 @@
 # Set LLVM_STATIC=1 (recommended on CI) to statically link LLVM into hlc.
 set -eu
 
-VERSION="${1:-0.4.0}"
+VERSION="${1:-0.4.1}"
 OUT_DIR="${2:-dist}"
 LLVM_STATIC="${LLVM_STATIC:-1}"
 HOST_ARCH="$(uname -m)"
@@ -37,7 +37,7 @@ PKG_DIR="$STAGE_ROOT/$PKG_NAME"
 
 if [ "$LLVM_STATIC" = "1" ]; then
   LLVM_CFG=""
-  for cand in llvm-config20 llvm-config19 llvm-config-20 llvm-config-19 llvm-config /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19; do
+  for cand in llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19; do
     if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
       LLVM_CFG="$cand"
       break

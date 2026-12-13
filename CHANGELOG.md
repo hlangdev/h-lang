@@ -2,6 +2,17 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 
+## [0.4.1] - 2026-12-13
+
+### Fixed
+- **Package Shorthands (`compiler/pkg.hln`, `tests/pkg_manifest_test.hln`):**
+  - Added the remaining 12 `buntatoes/hllibs` shorthand mappings (`hl_pool`, `hl_audio`, `hl_ecs`, `hl_gamepad`, `hl_markdown`, `hl_physics`, `hl_wire`, `hl_xml`, `hl_gltf`, `hl_tui`, `hl_web`, `hl_redis` and their hyphenated aliases) to `pk_resolve_hllib_spec`.
+- **Toolchain Scripts & Build Detection (`scripts/bootstrap.sh`, `scripts/build-self.sh`, `scripts/package-freebsd.sh`, `scripts/test-all.sh`):**
+  - Added `llvm-config23`, `llvm-config22`, and `llvm-config21` candidates (including `/usr/local/bin/` paths) for FreeBSD LLVM detection.
+  - Added `OBJDUMP` probing across `objdump`, `/usr/local/bin/objdump`, and `llvm-objdump` in `scripts/test-all.sh`.
+- **Version Bump & Packaging:**
+  - Updated `hlc`, `hlpkg`, man pages, release workflow defaults, Debian changelog, and packaging scripts to `0.4.1`, and refreshed bootstrap C snapshots.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added
