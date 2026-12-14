@@ -18,7 +18,7 @@ The language is **H**. `h-lang` is the name of this repository.
 H is a compiled language with Ruby-inspired syntax, compile-time `nil` safety, and flexible memory control. It compiles ahead of time through LLVM (or C with `--backend c`) and supports garbage-collected application code alongside `@[nogc]` functions, scoped arenas, `--no-gc`, and `--freestanding` builds.
 
 > [!NOTE]
-> Language syntax is frozen as of `0.4.0`. Main updates ship weekly alongside occasional pre-releases.
+> Language syntax is frozen as of `0.4.0`. Main updates ship weekly alongside occasional pre-releases. Also, AI was used throughout development of this project.
 
 ## Why H
 
