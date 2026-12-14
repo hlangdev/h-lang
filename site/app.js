@@ -161,10 +161,95 @@
     }
   }
 
+  const RELEASE_BASE = "https://github.com/buntatoes/h-lang/releases/download/v0.4.1/";
+  const DOWNLOAD_TARGETS = {
+    freebsd: {
+      os: "freebsd",
+      btnOs: "freebsd",
+      dlKey: "freebsd",
+      label: "Download H for FreeBSD",
+      href: RELEASE_BASE + "h-0.4.1-freebsd-x86_64.tar.gz",
+      icon: "freebsd"
+    },
+    windows: {
+      os: "windows",
+      btnOs: "windows",
+      dlKey: "windows",
+      label: "Download H for Windows",
+      href: RELEASE_BASE + "h-0.4.1-windows-x86_64.zip",
+      icon: "windows"
+    },
+    macos: {
+      os: "macos",
+      btnOs: "macos",
+      dlKey: "macos",
+      label: "Download H for macOS",
+      href: RELEASE_BASE + "h-0.4.1-macos-arm64.tar.gz",
+      icon: "macos"
+    },
+    linux: {
+      os: "linux",
+      btnOs: "linux",
+      dlKey: "linux",
+      label: "Download H for Linux",
+      href: RELEASE_BASE + "h-0.4.1-linux-x86_64.tar.gz",
+      icon: "linux"
+    },
+    "linux-arm64": {
+      os: "linux",
+      btnOs: "linux",
+      dlKey: "linux-arm64",
+      label: "Download H for Linux ARM64",
+      href: RELEASE_BASE + "h-0.4.1-linux-aarch64.tar.gz",
+      icon: "linux"
+    },
+    generic: {
+      os: "generic",
+      btnOs: "",
+      dlKey: "",
+      label: "Download H",
+      href: "#install",
+      icon: "generic"
+    }
+  };
+
+  function detectDownloadTarget(nav, uadArch) {
+    const n = nav || {};
+    const ua = String(n.userAgent || "").toLowerCase();
+    const plat = String(n.platform || "").toLowerCase();
+    const oscpu = String(n.oscpu || "").toLowerCase();
+    const uadPlat = String((n.userAgentData && n.userAgentData.platform) || "").toLowerCase();
+    const archHint = String(uadArch || "").toLowerCase();
+    const combined = [uadPlat, plat, oscpu, ua].join(" ");
+    const isArm = /\b(aarch64|arm64)\b/.test(combined) || archHint === "arm";
+    const isTouchMac = Number(n.maxTouchPoints || 0) > 1 && /\bmac/.test(plat);
+    const isMobileOrUnsupported =
+      isTouchMac ||
+      /\b(android|iphone|ipad|ipod|chrome os|chromeos|cros|ios|openbsd|netbsd|dragonfly)\b/.test(combined);
+
+    if (/\bfreebsd\b/.test(combined)) {
+      return isArm ? DOWNLOAD_TARGETS.generic : DOWNLOAD_TARGETS.freebsd;
+    }
+    if (isMobileOrUnsupported) {
+      return DOWNLOAD_TARGETS.generic;
+    }
+    if (uadPlat === "windows" || /\b(windows|win32|win64|wow64|winnt)\b/.test(combined)) {
+      return DOWNLOAD_TARGETS.windows;
+    }
+    if (uadPlat === "macos" || /\b(macintosh|mac os x|macos|macintel|macppc|mac68k|darwin)\b/.test(combined)) {
+      return DOWNLOAD_TARGETS.macos;
+    }
+    if (uadPlat === "linux" || /\blinux\b/.test(combined)) {
+      return isArm ? DOWNLOAD_TARGETS["linux-arm64"] : DOWNLOAD_TARGETS.linux;
+    }
+    return DOWNLOAD_TARGETS.generic;
+  }
+
   window.HDocsUtils = {
     highlightH: highlightH,
     copyWithFlash: copyWithFlash,
-    esc: esc
+    esc: esc,
+    detectDownloadTarget: detectDownloadTarget
   };
 
   const SAMPLES = {
@@ -340,10 +425,16 @@ hlc build && hlc test`
     const installCode = document.getElementById("install-code");
     const installNote = document.getElementById("install-note");
     const installCopy = document.getElementById("install-copy");
+    const installTabs = Array.from(document.querySelectorAll("#install-tabs [data-install]"));
     function showInstall(k) {
       curInstall = k;
       installCode.textContent = INSTALL[k].code;
       installNote.textContent = INSTALL[k].note;
+    }
+    function selectInstallTab(k) {
+      if (!installCode || !INSTALL[k]) return;
+      installTabs.forEach(function (x) { x.setAttribute("aria-selected", x.getAttribute("data-install") === k ? "true" : "false"); });
+      showInstall(k);
     }
     if (installCode) {
       setupTabs("#install-tabs [data-install]", "data-install", showInstall);
@@ -359,28 +450,62 @@ hlc build && hlc test`
         linux: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.2c-2.3 0-3.7 1.7-3.7 4.2 0 .9.2 1.7.4 2.4-.9 1.2-2.2 3-2.5 5.4-.2 1.5.2 2.8.8 3.6-.9.4-1.7 1.1-1.6 1.8.1.9 1.6 1.3 3.2 1.1 1-.1 1.8-.5 2.4-.9.6.2 1.4.2 2 0 .6.4 1.4.8 2.4.9 1.6.2 3.1-.2 3.2-1.1.1-.7-.7-1.4-1.6-1.8.6-.8 1-2.1.8-3.6-.3-2.4-1.6-4.2-2.5-5.4.2-.7.4-1.5.4-2.4 0-2.5-1.4-4.2-3.7-4.2zm-1.1 3.1a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zm2.2 0a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zM12 7.2c.9 0 1.8.4 1.8.8 0 .4-.9 1-1.8 1s-1.8-.6-1.8-1c0-.4.9-.8 1.8-.8zm0 3.2c1.8 0 3 1.9 3 4.3 0 1.8-.9 3.1-3 3.1s-3-1.3-3-3.1c0-2.4 1.2-4.3 3-4.3z"/></svg>',
         macos: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.36 12.68c-.02-2.16 1.76-3.2 1.84-3.25-1-1.47-2.56-1.67-3.12-1.69-1.33-.14-2.6.78-3.28.78-.68 0-1.72-.76-2.83-.74-1.45.02-2.8.85-3.55 2.15-1.52 2.63-.39 6.52 1.09 8.65.72 1.04 1.58 2.21 2.71 2.17 1.09-.04 1.5-.7 2.82-.7 1.31 0 1.68.7 2.83.68 1.17-.02 1.91-1.06 2.62-2.11.83-1.21 1.17-2.38 1.19-2.44-.03-.01-2.3-.88-2.32-3.5zM14.2 6.27c.6-.73 1.01-1.74.9-2.75-.87.04-1.93.58-2.55 1.31-.56.64-1.05 1.67-.92 2.66.97.08 1.97-.49 2.57-1.22z"/></svg>',
         windows: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.8 4.4v7H3v-5.9zm8.8-1.2L21 3v8.4h-9.2V4.3zM3 12.6h7.8v7L3 18.5v-5.9zm8.8 0H21V21l-9.2-1.3v-7.1z"/></svg>',
-        freebsd: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.2 3.6c-.8.4-.7 2.2.2 3.9A7.8 7.8 0 0 0 4 10c0 4.5 3.6 8.2 8 8.2s8-3.7 8-8.2c0-.9-.1-1.7-.4-2.5.9-1.7 1-3.5.2-3.9-.8-.4-2.4.5-3.7 1.8A7.9 7.9 0 0 0 12 4.2c-1.5 0-2.9.4-4.1 1.2C6.6 4.1 5 3.2 4.2 3.6zM12 6.4a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6z"/></svg>'
+        freebsd: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4.2 3.6c-.8.4-.7 2.2.2 3.9A7.8 7.8 0 0 0 4 10c0 4.5 3.6 8.2 8 8.2s8-3.7 8-8.2c0-.9-.1-1.7-.4-2.5.9-1.7 1-3.5.2-3.9-.8-.4-2.4.5-3.7 1.8A7.9 7.9 0 0 0 12 4.2c-1.5 0-2.9.4-4.1 1.2C6.6 4.1 5 3.2 4.2 3.6zM12 6.4a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6z"/></svg>',
+        generic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>'
       };
-      const ua = (navigator.userAgent || "").toLowerCase();
-      const plat = ((navigator.platform || "") + " " + ua).toLowerCase();
-      const isArm = plat.indexOf("aarch64") !== -1 || plat.indexOf("arm64") !== -1;
-      const base = "https://github.com/buntatoes/h-lang/releases/download/v0.4.1/";
-      if (ua.indexOf("win") !== -1) {
-        dlLabel.textContent = "Download H for Windows";
-        dlIcon.innerHTML = OS_ICONS.windows;
-        dlBtn.href = base + "h-0.4.1-windows-x86_64.zip";
-      } else if (ua.indexOf("mac") !== -1) {
-        dlLabel.textContent = "Download H for macOS";
-        dlIcon.innerHTML = OS_ICONS.macos;
-        dlBtn.href = base + "h-0.4.1-macos-arm64.tar.gz";
-      } else if (ua.indexOf("freebsd") !== -1) {
-        dlLabel.textContent = "Download H for FreeBSD";
-        dlIcon.innerHTML = OS_ICONS.freebsd;
-        dlBtn.href = base + "h-0.4.1-freebsd-x86_64.tar.gz";
-      } else if (ua.indexOf("linux") !== -1) {
-        dlLabel.textContent = isArm ? "Download H for Linux ARM64" : "Download H for Linux";
-        dlIcon.innerHTML = OS_ICONS.linux;
-        dlBtn.href = base + (isArm ? "h-0.4.1-linux-aarch64.tar.gz" : "h-0.4.1-linux-x86_64.tar.gz");
+      const osBtns = Array.from(document.querySelectorAll(".os-btn[data-os]"));
+      const installDlBtns = Array.from(document.querySelectorAll("[data-dl-os]"));
+      function applyDownloadTarget(target) {
+        dlLabel.textContent = target.label;
+        dlIcon.innerHTML = OS_ICONS[target.icon] || OS_ICONS.generic;
+        dlBtn.href = target.href;
+        osBtns.forEach(function (btn) {
+          btn.classList.toggle("is-active", btn.getAttribute("data-os") === target.btnOs);
+        });
+        if (installDlBtns.length > 0) {
+          const activeKey = target.dlKey || "linux";
+          installDlBtns.forEach(function (btn) {
+            const match = btn.getAttribute("data-dl-os") === activeKey;
+            btn.classList.toggle("btn-primary", match);
+            btn.classList.toggle("btn-outline", !match);
+          });
+        }
+        if (target.os === "windows") {
+          selectInstallTab("windows");
+        } else if (target.os === "freebsd" || target.os === "macos" || target.os === "linux") {
+          selectInstallTab("curl");
+        }
+      }
+
+      let savedOs = null;
+      try { savedOs = localStorage.getItem("h-site-os"); } catch (_) {}
+      const initialTarget = (savedOs && DOWNLOAD_TARGETS[savedOs])
+        ? DOWNLOAD_TARGETS[savedOs]
+        : detectDownloadTarget(navigator);
+      applyDownloadTarget(initialTarget);
+
+      osBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const osKey = btn.getAttribute("data-os");
+          if (osKey && DOWNLOAD_TARGETS[osKey]) {
+            try { localStorage.setItem("h-site-os", osKey); } catch (_) {}
+            applyDownloadTarget(DOWNLOAD_TARGETS[osKey]);
+          }
+        });
+      });
+
+      if (!savedOs && navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === "function") {
+        navigator.userAgentData.getHighEntropyValues(["architecture", "platform"]).then(function (vals) {
+          if (!vals) return;
+          const nextNav = {
+            userAgent: navigator.userAgent,
+            platform: navigator.platform,
+            oscpu: navigator.oscpu,
+            maxTouchPoints: navigator.maxTouchPoints,
+            userAgentData: { platform: vals.platform || navigator.userAgentData.platform }
+          };
+          applyDownloadTarget(detectDownloadTarget(nextNav, vals.architecture));
+        }).catch(function () {});
       }
     }
   });
