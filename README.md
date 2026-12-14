@@ -116,12 +116,7 @@ irm https://h-lang.dev/install.ps1 | iex
 
 **Manual Windows `.zip` setup:** Extract `h-<version>-windows-x86_64.zip` and add its `bin\` directory to your `PATH`. Note that compiling executables on Windows requires Visual Studio Build Tools (**Desktop development with C++**, providing `link.exe` and Windows SDK libraries) or MinGW-w64 (`--linker gnu`). Because release executables are not Authenticode code-signed yet, Windows SmartScreen or antivirus software may show an unrecognized-app warning on first run; verify downloads against `SHA256SUMS.txt`.
 
-**Ubuntu 24.04+ (PPA):**
-```bash
-sudo add-apt-repository ppa:hlanguage/ppa
-sudo apt update
-sudo apt install h-lang
-```
+
 
 **Homebrew (Linux `x86_64`):**
 ```bash
