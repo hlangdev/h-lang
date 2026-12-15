@@ -161,14 +161,14 @@
     }
   }
 
-  const RELEASE_BASE = "https://github.com/buntatoes/h-lang/releases/download/v0.4.1/";
+  const RELEASE_BASE = "https://github.com/buntatoes/h-lang/releases/download/v0.4.2/";
   const DOWNLOAD_TARGETS = {
     freebsd: {
       os: "freebsd",
       btnOs: "freebsd",
       dlKey: "freebsd",
       label: "Download H for FreeBSD",
-      href: RELEASE_BASE + "h-0.4.1-freebsd-x86_64.tar.gz",
+      href: RELEASE_BASE + "h-0.4.2-freebsd-x86_64.tar.gz",
       icon: "freebsd"
     },
     windows: {
@@ -176,7 +176,7 @@
       btnOs: "windows",
       dlKey: "windows",
       label: "Download H for Windows",
-      href: RELEASE_BASE + "h-0.4.1-windows-x86_64.zip",
+      href: RELEASE_BASE + "h-0.4.2-windows-x86_64.zip",
       icon: "windows"
     },
     macos: {
@@ -184,7 +184,7 @@
       btnOs: "macos",
       dlKey: "macos",
       label: "Download H for macOS",
-      href: RELEASE_BASE + "h-0.4.1-macos-arm64.tar.gz",
+      href: RELEASE_BASE + "h-0.4.2-macos-arm64.tar.gz",
       icon: "macos"
     },
     linux: {
@@ -192,7 +192,7 @@
       btnOs: "linux",
       dlKey: "linux",
       label: "Download H for Linux",
-      href: RELEASE_BASE + "h-0.4.1-linux-x86_64.tar.gz",
+      href: RELEASE_BASE + "h-0.4.2-linux-x86_64.tar.gz",
       icon: "linux"
     },
     "linux-arm64": {
@@ -200,7 +200,7 @@
       btnOs: "linux",
       dlKey: "linux-arm64",
       label: "Download H for Linux ARM64",
-      href: RELEASE_BASE + "h-0.4.1-linux-aarch64.tar.gz",
+      href: RELEASE_BASE + "h-0.4.2-linux-aarch64.tar.gz",
       icon: "linux"
     },
     generic: {

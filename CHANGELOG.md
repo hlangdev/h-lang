@@ -2,7 +2,7 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
 
-## [Unreleased]
+## [0.4.2] - 2026-12-15
 
 ### Fixed
 - **Compiler Frontend & Parser (`compiler/{parser,typecheck,main,manifest}.hln`):**

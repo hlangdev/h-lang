@@ -101467,7 +101467,7 @@ static int32_t hlf___hl_user_main(void) {
   }
   bool _cond58232 = _or58228;
   if (_cond58232) {
-  HlString _str58233 = { (uint8_t *)"hlc 0.4.1", 9ULL };
+  HlString _str58233 = { (uint8_t *)"hlc 0.4.2", 9ULL };
   int32_t _puts58234 = hl_puts_len((_str58233).ptr, (_str58233).len);
   int32_t _ret58235 = ((int32_t)(0LL));
   return _ret58235;
