@@ -241,8 +241,12 @@ def hl_array_new(elem_size: Usize, init_len: Usize) -> Ptr[HlArray]
   arr = hl_gc_alloc_typed(sizeof[HlArray](), 1).as_ptr[HlArray]()
   arr.len = init_len
   arr.cap = init_len
-  if init_len > 0 and elem_size > 0
-    arr.data = hl_gc_alloc(hl_checked_mul_usize(init_len, elem_size))
+  if init_len > 0
+    esz = elem_size
+    if esz == 0
+      esz = 1
+    end
+    arr.data = hl_gc_alloc(hl_checked_mul_usize(init_len, esz))
   else
     arr.data = nil
   end
@@ -254,8 +258,12 @@ def hl_array_new_atomic(elem_size: Usize, init_len: Usize) -> Ptr[HlArray]
   arr = hl_gc_alloc_typed(sizeof[HlArray](), 1).as_ptr[HlArray]()
   arr.len = init_len
   arr.cap = init_len
-  if init_len > 0 and elem_size > 0
-    arr.data = hl_gc_alloc_atomic(hl_checked_mul_usize(init_len, elem_size))
+  if init_len > 0
+    esz = elem_size
+    if esz == 0
+      esz = 1
+    end
+    arr.data = hl_gc_alloc_atomic(hl_checked_mul_usize(init_len, esz))
   else
     arr.data = nil
   end
@@ -269,10 +277,13 @@ def hl_array_push_slot(arr: Ptr[HlArray]?, elem_size: Usize) -> Ptr[Void]
     if esz == 0
       esz = 1
     end
-    if arr.len >= arr.cap
+    if arr.len >= arr.cap or arr.data == nil
       new_cap: Usize = 4
       if arr.cap > 0
         new_cap = hl_checked_mul_usize(arr.cap, 2)
+      end
+      if new_cap <= arr.len
+        new_cap = arr.len + 1
       end
       new_data = hl_gc_alloc(hl_checked_mul_usize(new_cap, esz))
       old_data = arr.data
@@ -302,10 +313,13 @@ def hl_array_push_slot_atomic(arr: Ptr[HlArray]?, elem_size: Usize) -> Ptr[Void]
     if esz == 0
       esz = 1
     end
-    if arr.len >= arr.cap
+    if arr.len >= arr.cap or arr.data == nil
       new_cap: Usize = 4
       if arr.cap > 0
         new_cap = hl_checked_mul_usize(arr.cap, 2)
+      end
+      if new_cap <= arr.len
+        new_cap = arr.len + 1
       end
       new_data = hl_gc_alloc_atomic(hl_checked_mul_usize(new_cap, esz))
       old_data = arr.data
@@ -474,13 +488,17 @@ end
 def hl_arena_alloc(arena: Ptr[HlArena]?, size: Usize, align: Usize) -> Ptr[Void]
   if arena != nil
     usize_max: Usize = ~(0.to_usize)
+    max_pow2: Usize = (usize_max >> 1) + 1
     a = align
     if a == 0
       a = 8
     end
+    if a > max_pow2
+      hl_panic("arena alignment overflow")
+    end
     if (a & (a - 1)) != 0
       p2: Usize = 8
-      while p2 < a and p2 <= (usize_max >> 1)
+      while p2 < a
         p2 = p2 << 1
       end
       a = p2
@@ -495,9 +513,17 @@ def hl_arena_alloc(arena: Ptr[HlArena]?, size: Usize, align: Usize) -> Ptr[Void]
       hdr_sz = sizeof[HlArenaBlock]()
       base_i = blk.to_usize + hdr_sz
       cur_i = base_i + blk.used
-      aligned_i = (cur_i + mask) & (~mask)
-      aligned_off = aligned_i - base_i
-      if aligned_off > blk.cap or sz > blk.cap - aligned_off
+      fits = false
+      aligned_i: Usize = 0
+      aligned_off: Usize = 0
+      if cur_i >= base_i and cur_i <= usize_max - mask
+        aligned_i = (cur_i + mask) & (~mask)
+        aligned_off = aligned_i - base_i
+        if aligned_off <= blk.cap and sz <= blk.cap - aligned_off
+          fits = true
+        end
+      end
+      if !fits
         if sz > usize_max - a
           hl_panic("arena allocation size overflow")
         end
@@ -518,8 +544,15 @@ def hl_arena_alloc(arena: Ptr[HlArena]?, size: Usize, align: Usize) -> Ptr[Void]
         nblk = arena_new_block(blk, next_cap)
         arena.current = nblk
         nbase_i = nblk.to_usize + hdr_sz
+        if nbase_i > usize_max - mask
+          hl_panic("arena alignment overflow")
+        end
         naligned_i = (nbase_i + mask) & (~mask)
-        nblk.used = (naligned_i - nbase_i) + sz
+        naligned_off = naligned_i - nbase_i
+        if naligned_off > nblk.cap or sz > nblk.cap - naligned_off
+          hl_panic("arena allocation size overflow")
+        end
+        nblk.used = naligned_off + sz
         out_p = naligned_i.as_ptr[Void]()
         _ = c_memset(out_p, 0, sz)
         return out_p

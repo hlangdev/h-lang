@@ -1,0 +1,409 @@
+import "std/test" as t
+import "std/result" as res
+
+interface Measurable
+  def measure() -> I64
+end
+
+struct BoxVal
+  v: I64
+
+  def measure() -> I64
+    @v
+  end
+end
+
+class CoerceHolder
+  opt_val: I64?
+  item: Measurable
+
+  def initialize(@opt_val: I64, @item: BoxVal)
+  end
+end
+
+struct BfIvarStruct
+  a: U32 : 4
+  b: I32 : 5
+  c: I32
+
+  mut def set_fields(@a: U32, @b: I32, @c: I32) -> Void
+  end
+end
+
+@[packed]
+struct PackedIvarStruct
+  tag: U8
+  val: I64
+
+  mut def set_val(@val: I64) -> Void
+  end
+end
+
+struct FakeIdx
+  v: I64
+
+  def to_u8() -> I64
+    @v
+  end
+
+  def &(rhs: I64) -> I64
+    @v + rhs
+  end
+end
+
+g_sa_idx: Usize = 0
+g_sa_sp: Usize = 0
+
+def mutate_global_idx() -> I64
+  g_sa_idx = 3
+  99
+end
+
+def mutate_global_sp() -> Void
+  g_sa_sp = 3
+end
+
+def dirty_stack_frame() -> I64
+  buf = StaticArray[I64, 16].zero()
+  i: Usize = 0
+  while i < 16
+    buf[i] = 0x5555555555555555
+    i += 1
+  end
+  buf[0] + buf[15]
+end
+
+@[align(32)]
+struct Aligned32
+  x: I64
+  y: I64
+end
+
+enum SimdPayloadEnum
+  empty
+  vec4(Simd[F32, 4])
+  pair(U8, Simd[F32, 4])
+end
+
+enum AlignedPayloadEnum
+  none_v
+  big(Aligned32)
+end
+
+struct WrapAligned32
+  inner: Aligned32
+end
+
+enum WrapAlignedPayloadEnum
+  empty
+  wrapped(WrapAligned32)
+end
+
+@[packed]
+struct PackedArrays
+  tag: U8
+  vals: StaticArray[I64, 4]
+  vec: Simd[F32, 4]
+end
+
+@[packed]
+@[align(8)]
+struct PackedAlign8
+  a: U8
+  b: I32
+end
+
+@[packed]
+@[align(16)]
+struct PackedAlign16Bf
+  f1: U8 : 3
+  f2: U32 : 12
+end
+
+static_assert(alignof[AlignedPayloadEnum]() == 32, "aligned payload enum compile-time alignof matches codegen")
+static_assert(sizeof[AlignedPayloadEnum]() == 64, "aligned payload enum compile-time sizeof matches codegen")
+static_assert(alignof[WrapAlignedPayloadEnum]() == 32, "wrapped over-aligned payload enum compile-time alignof matches codegen")
+static_assert(sizeof[WrapAlignedPayloadEnum]() == 64, "wrapped over-aligned payload enum compile-time sizeof matches codegen")
+static_assert(offsetof[PackedAlign8](b) == 1, "packed aligned struct keeps packed field offset")
+static_assert(alignof[PackedAlign8]() == 8, "packed aligned struct preserves explicit alignof")
+static_assert(sizeof[PackedAlign8]() == 8, "packed aligned struct pads sizeof to alignof multiple")
+static_assert(alignof[PackedAlign16Bf]() == 16, "packed aligned bitfield struct preserves explicit alignof")
+static_assert(sizeof[PackedAlign16Bf]() == 16, "packed aligned bitfield struct pads sizeof to alignof multiple")
+
+const u64_shift_hi: U64 = (1.to_u64 << 63) >> 1
+const u64_cmp_hi: Bool = (1.to_u64 << 63) > 0
+const u64_div_hi: U64 = (0.to_u64 - 2.to_u64) / 2
+const u8_bitnot_zero: U8 = ~0.to_u8
+
+static_assert(u64_shift_hi == (1.to_u64 << 62), "compound unsigned shift folds as logical right shift")
+static_assert(u64_cmp_hi, "compound unsigned comparison folds unsigned")
+static_assert(u64_div_hi == 0x7FFFFFFFFFFFFFFF, "compound unsigned division folds unsigned")
+static_assert(u8_bitnot_zero == 255, "u8 bitwise not folds within 8 bits")
+
+enum SignedDefaultEnum
+  neg = -2
+  zero = 0
+  pos = 1
+end
+
+struct EnumBfHolder
+  dir: SignedDefaultEnum : 4
+  pad: U32 : 4
+end
+
+const match_c_base: I64 = 10
+const match_c_derived: I64 = match_c_base + 5
+const match_c_str: String = "alpha"
+const const_sa_ro: StaticArray[I64, 3] = [7, 8, 9]
+
+def make_simd_res(ok_flag: Bool) -> res.Result[Simd[F32, 4], I64]
+  if ok_flag
+    return res.Result[Simd[F32, 4], I64].ok(Simd[F32, 4].new(1.0, 2.0, 3.0, 4.0))
+  end
+  res.Result[Simd[F32, 4], I64].err(-7)
+end
+
+def prop_simd_res(ok_flag: Bool) -> res.Result[F32, I64]
+  v = make_simd_res(ok_flag)?
+  res.Result[F32, I64].ok(v[0] + v[1] + v[2] + v[3])
+end
+
+def test_ivar_param_bitfields_and_coercion() -> Void
+  bf = BfIvarStruct.zero()
+  bf.set_fields(11, -6, 1234)
+  t.assert_eq_u64(bf.a.to_u64, 11, "ivar param writes unsigned bitfield")
+  t.assert_eq_i64(bf.b.to_i64, -6, "ivar param writes signed bitfield")
+  t.assert_eq_i64(bf.c.to_i64, 1234, "ivar param writes regular field in bitfield struct")
+
+  h = CoerceHolder.new(42, BoxVal.new(77))
+  t.assert(h.opt_val != nil, "ivar param coerces T to T?")
+  t.assert_eq_i64(h.opt_val ?? 0, 42, "ivar param T? value preserved")
+  t.assert_eq_i64(h.item.measure(), 77, "ivar param boxes struct to interface")
+
+  pk = PackedIvarStruct.zero()
+  pk.tag = 5
+  pk.set_val(0x1122334455667788)
+  t.assert_eq_i64(pk.tag.to_i64, 5, "packed struct tag intact")
+  t.assert_eq_i64(pk.val, 0x1122334455667788, "packed struct ivar param store")
+end
+
+def test_static_array_bounds_and_zero_elision() -> Void
+  arr: StaticArray[I64, 4] = [10, 20, 30, 40]
+  fi = FakeIdx.new(1)
+  t.assert_eq_i64(arr[fi.to_u8], 20, "custom to_u8 method indexing")
+  t.assert_eq_i64(arr[fi & 2], 40, "custom bitand operator indexing")
+  t.assert_eq_i64(arr[256.to_u8], 10, "narrowed 256.to_u8 wraps to index 0")
+  t.assert_eq_i64(arr[65536.to_u16], 10, "narrowed 65536.to_u16 wraps to index 0")
+
+  ro_copy = const_sa_ro
+  ro_sl = ro_copy.as_slice
+  t.assert_eq_i64(ro_sl[0] + ro_sl[1] + ro_sl[2], 24, "mutable copy of const StaticArray as_slice reads safely")
+  t.assert_eq_i64(const_sa_ro[0] + const_sa_ro[1] + const_sa_ro[2], 24, "const StaticArray indexing reads safely")
+
+  _ = dirty_stack_frame()
+  sa = StaticArray[I64, 4].zero()
+  g_sa_idx = 0
+  while g_sa_idx < 4
+    sa[g_sa_idx] = mutate_global_idx()
+    g_sa_idx += 1
+  end
+  t.assert_eq_i64(sa[0], 99, "global loop idx element 0 written")
+  t.assert_eq_i64(sa[1], 0, "global loop idx preserves zero-init on skipped element 1")
+  t.assert_eq_i64(sa[2], 0, "global loop idx preserves zero-init on skipped element 2")
+  t.assert_eq_i64(sa[3], 0, "global loop idx preserves zero-init on skipped element 3")
+
+  _ = dirty_stack_frame()
+  sb = StaticArray[I64, 4].zero()
+  g_sa_sp = 0
+  sb[g_sa_sp] = 55
+  g_sa_sp += 1
+  mutate_global_sp()
+  g_sa_sp -= 1
+  t.assert_eq_i64(sb[g_sa_sp], 0, "global stack ptr preserves zero-init on unpushed slot")
+end
+
+def test_payload_enum_alignment() -> Void
+  t.assert(alignof[SimdPayloadEnum]() >= 16, "Simd payload enum alignof >= 16")
+  t.assert_eq_u64((sizeof[SimdPayloadEnum]() % alignof[SimdPayloadEnum]()).to_u64, 0, "Simd payload enum sizeof multiple of alignof")
+  t.assert_eq_u64(alignof[AlignedPayloadEnum]().to_u64, 32, "over-aligned struct payload enum alignof == 32")
+  t.assert_eq_u64((sizeof[AlignedPayloadEnum]() % 32).to_u64, 0, "over-aligned payload enum sizeof multiple of 32")
+
+  v1 = SimdPayloadEnum.vec4(Simd[F32, 4].new(1.5, 2.5, 3.5, 4.5))
+  v2 = SimdPayloadEnum.pair(9, Simd[F32, 4].new(10.0, 20.0, 30.0, 40.0))
+  arr: StaticArray[SimdPayloadEnum, 2] = [v1, v2]
+  t.assert_eq_u64(((&arr[0]).to_usize % 16).to_u64, 0, "StaticArray element 0 aligned to 16")
+  t.assert_eq_u64(((&arr[1]).to_usize % 16).to_u64, 0, "StaticArray element 1 aligned to 16")
+
+  sum1: F32 = 0.0
+  match arr[0]
+  when .vec4(v)
+    sum1 = v[0] + v[1] + v[2] + v[3]
+  else
+    sum1 = -1.0
+  end
+  t.assert(sum1 == 12.0, "Simd payload enum vec4 match binding")
+
+  sum2: F32 = 0.0
+  tag2: U8 = 0
+  match arr[1]
+  when .pair(k, v)
+    tag2 = k
+    sum2 = v[0] + v[1] + v[2] + v[3]
+  else
+    sum2 = -1.0
+  end
+  t.assert_eq_u64(tag2.to_u64, 9, "Simd payload enum pair tag")
+  t.assert(sum2 == 100.0, "Simd payload enum pair vector binding")
+
+  a1 = AlignedPayloadEnum.big(Aligned32.new(111, 222))
+  t.assert_eq_u64(((&a1).to_usize % 32).to_u64, 0, "over-aligned payload enum local aligned to 32")
+  got_x: I64 = 0
+  got_y: I64 = 0
+  match a1
+  when .big(b)
+    b_copy = b
+    t.assert_eq_u64(((&b_copy).to_usize % 32).to_u64, 0, "over-aligned match binding copy aligned to 32")
+    got_x = b.x
+    got_y = b.y
+  else
+    got_x = -1
+  end
+  t.assert_eq_i64(got_x, 111, "over-aligned payload x")
+  t.assert_eq_i64(got_y, 222, "over-aligned payload y")
+
+  r_ok = prop_simd_res(true)
+  match r_ok
+  when .ok(s)
+    t.assert(s == 10.0, "Result[Simd, E] try operator ok path")
+  when .err(_)
+    t.fail("expected ok from prop_simd_res(true)")
+  end
+
+  r_err = prop_simd_res(false)
+  match r_err
+  when .ok(_)
+    t.fail("expected err from prop_simd_res(false)")
+  when .err(code)
+    t.assert_eq_i64(code, -7, "Result[Simd, E] try operator err path")
+  end
+end
+
+def test_packed_index_load_store() -> Void
+  p = PackedArrays.zero()
+  p.tag = 0x5A
+  p.vals[0] = 100
+  p.vals[1] = 200
+  p.vals[2] = 300
+  p.vals[3] = 400
+  p.vec[0] = 1.0
+  p.vec[1] = 2.0
+  p.vec[2] = 3.0
+  p.vec[3] = 4.0
+
+  ptr = &p
+  ptr.vals[2] = 333
+  ptr.vec[3] = 9.5
+
+  t.assert_eq_u64(p.tag.to_u64, 0x5A, "packed tag preserved")
+  t.assert_eq_i64(p.vals[0] + p.vals[1] + p.vals[2] + p.vals[3], 1033, "packed StaticArray index load/store")
+  t.assert(p.vec[0] + p.vec[1] + p.vec[2] + p.vec[3] == 15.5, "packed Simd index load/store")
+end
+
+def test_packed_aligned_layout() -> Void
+  t.assert_eq_u64(offsetof[PackedAlign8](b).to_u64, 1, "runtime offsetof PackedAlign8.b == 1")
+  t.assert_eq_u64(alignof[PackedAlign8]().to_u64, 8, "runtime alignof PackedAlign8 == 8")
+  t.assert_eq_u64(sizeof[PackedAlign8]().to_u64, 8, "runtime sizeof PackedAlign8 == 8")
+  t.assert_eq_u64(alignof[PackedAlign16Bf]().to_u64, 16, "runtime alignof PackedAlign16Bf == 16")
+  t.assert_eq_u64(sizeof[PackedAlign16Bf]().to_u64, 16, "runtime sizeof PackedAlign16Bf == 16")
+
+  p = PackedAlign8.new(7, -12345)
+  t.assert_eq_u64(p.a.to_u64, 7, "PackedAlign8 field a")
+  t.assert_eq_i64(p.b.to_i64, -12345, "PackedAlign8 field b")
+
+  bf = PackedAlign16Bf.zero()
+  bf.f1 = 5
+  bf.f2 = 2049
+  t.assert_eq_u64(bf.f1.to_u64, 5, "PackedAlign16Bf f1")
+  t.assert_eq_u64(bf.f2.to_u64, 2049, "PackedAlign16Bf f2")
+end
+
+def test_unsigned_const_folding() -> Void
+  t.assert_eq_u64(u64_shift_hi, 1.to_u64 << 62, "u64_shift_hi runtime check")
+  t.assert_eq_bool(u64_cmp_hi, true, "u64_cmp_hi runtime check")
+  t.assert_eq_u64(u64_div_hi, 0x7FFFFFFFFFFFFFFF, "u64_div_hi runtime check")
+  t.assert_eq_u64(u8_bitnot_zero.to_u64, 255, "u8_bitnot_zero runtime check")
+end
+
+def test_default_enum_bitfield_sign_ext() -> Void
+  h = EnumBfHolder.zero()
+  h.dir = SignedDefaultEnum.neg
+  t.assert(h.dir == SignedDefaultEnum.neg, "default enum bitfield preserves negative variant")
+  t.assert_eq_i64(h.dir.to_i32.to_i64, -2, "default enum bitfield sign-extends -2")
+  h.dir = SignedDefaultEnum.pos
+  t.assert_eq_i64(h.dir.to_i32.to_i64, 1, "default enum bitfield preserves positive variant")
+end
+
+def test_opt_bool_equality() -> Void
+  b_nil: Bool? = nil
+  b_true: Bool? = true
+  b_false: Bool? = false
+
+  t.assert_eq_bool(b_nil == true, false, "nil == true is false")
+  t.assert_eq_bool(b_nil == false, false, "nil == false is false")
+  t.assert_eq_bool(b_nil != true, true, "nil != true is true")
+  t.assert_eq_bool(b_nil != false, true, "nil != false is true")
+
+  t.assert_eq_bool(true == b_nil, false, "true == nil is false")
+  t.assert_eq_bool(false == b_nil, false, "false == nil is false")
+  t.assert_eq_bool(true != b_nil, true, "true != nil is true")
+  t.assert_eq_bool(false != b_nil, true, "false != nil is true")
+
+  t.assert_eq_bool(b_true == true, true, "some(true) == true is true")
+  t.assert_eq_bool(b_true == false, false, "some(true) == false is false")
+  t.assert_eq_bool(b_true != true, false, "some(true) != true is false")
+  t.assert_eq_bool(b_true != false, true, "some(true) != false is true")
+
+  t.assert_eq_bool(true == b_true, true, "true == some(true) is true")
+  t.assert_eq_bool(false == b_true, false, "false == some(true) is false")
+  t.assert_eq_bool(true != b_true, false, "true != some(true) is false")
+  t.assert_eq_bool(false != b_true, true, "false != some(true) is true")
+
+  t.assert_eq_bool(b_false == true, false, "some(false) == true is false")
+  t.assert_eq_bool(b_false == false, true, "some(false) == false is true")
+  t.assert_eq_bool(b_false != true, true, "some(false) != true is true")
+  t.assert_eq_bool(b_false != false, false, "some(false) != false is false")
+
+  t.assert_eq_bool(true == b_false, false, "true == some(false) is false")
+  t.assert_eq_bool(false == b_false, true, "false == some(false) is true")
+  t.assert_eq_bool(true != b_false, true, "true != some(false) is true")
+  t.assert_eq_bool(false != b_false, false, "false != some(false) is false")
+end
+
+def test_match_const_and_subint_unary() -> Void
+  x: I64 = 15
+  hit = match x
+  when match_c_base
+    1
+  when match_c_derived
+    2
+  else
+    0
+  end
+  t.assert_eq_i64(hit, 2, "match on derived const int")
+
+  s = "alpha"
+  shit = match s
+  when match_c_str
+    10
+  else
+    0
+  end
+  t.assert_eq_i64(shit, 10, "match on const string")
+
+  z8: U8 = 0
+  z16: U16 = 0
+  o8: U8 = 1
+  t.assert_eq_u64((~z8).to_u64, 255, "unary ~ on U8 stays 8-bit")
+  t.assert_eq_u64((~z16).to_u64, 65535, "unary ~ on U16 stays 16-bit")
+  t.assert_eq_u64((-o8).to_u64, 255, "unary - on U8 wraps within 8-bit")
+end

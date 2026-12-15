@@ -374,7 +374,7 @@ class PaBitReader
   end
 end
 
-def pkg_inflate_from(br: PaBitReader, out: Array[U8], err: PkgErrBox) -> Bool
+def pkg_inflate_from_capped(br: PaBitReader, out: Array[U8], max_out: Usize, err: PkgErrBox) -> Bool
   len_base: Array[U16] = [
     3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
     35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258
@@ -425,9 +425,8 @@ def pkg_inflate_from(br: PaBitReader, out: Array[U8], err: PkgErrBox) -> Bool
         err.fail("corrupt stored DEFLATE block length")
         return false
       end
-      max_inf_s: Usize = 536870912
-      if blen > max_inf_s or out.len > max_inf_s - blen
-        err.fail("DEFLATE output exceeds 512 MiB limit")
+      if blen > max_out or out.len > max_out - blen
+        err.fail("DEFLATE output exceeds maximum size limit")
         return false
       end
       si: Usize = 0
@@ -576,8 +575,8 @@ def pkg_inflate_from(br: PaBitReader, out: Array[U8], err: PkgErrBox) -> Bool
           return false
         end
         if sym < 256
-          if out.len >= 536870912
-            err.fail("DEFLATE output exceeds 512 MiB limit")
+          if out.len >= max_out
+            err.fail("DEFLATE output exceeds maximum size limit")
             return false
           end
           out.push(sym.to_u8)
@@ -611,9 +610,8 @@ def pkg_inflate_from(br: PaBitReader, out: Array[U8], err: PkgErrBox) -> Bool
             err.fail("DEFLATE backreference distance out of bounds")
             return false
           end
-          max_inf_m: Usize = 536870912
-          if mlen > max_inf_m or out.len > max_inf_m - mlen
-            err.fail("DEFLATE output exceeds 512 MiB limit")
+          if mlen > max_out or out.len > max_out - mlen
+            err.fail("DEFLATE output exceeds maximum size limit")
             return false
           end
           copy_i: Usize = 0
@@ -632,13 +630,21 @@ def pkg_inflate_from(br: PaBitReader, out: Array[U8], err: PkgErrBox) -> Bool
   true
 end
 
-def pkg_inflate(src: Slice[U8], err: PkgErrBox) -> Array[U8]?
+def pkg_inflate_from(br: PaBitReader, out: Array[U8], err: PkgErrBox) -> Bool
+  pkg_inflate_from_capped(br, out, 536870912, err)
+end
+
+def pkg_inflate_capped(src: Slice[U8], max_out: Usize, err: PkgErrBox) -> Array[U8]?
   out = Array[U8].new()
   br = PaBitReader.new(src, 0)
-  if !pkg_inflate_from(br, out, err)
+  if !pkg_inflate_from_capped(br, out, max_out, err)
     return nil
   end
   out
+end
+
+def pkg_inflate(src: Slice[U8], err: PkgErrBox) -> Array[U8]?
+  pkg_inflate_capped(src, 536870912, err)
 end
 
 def pkg_gunzip(src: Slice[U8], err: PkgErrBox) -> Array[U8]?
@@ -1230,12 +1236,67 @@ def pa_extract_tar_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
   true
 end
 
+def pa_sift_down_spans(starts: Array[Usize], ends: Array[Usize], root_in: Usize, count: Usize) -> Void
+  root = root_in
+  while root * 2 + 1 < count
+    child = root * 2 + 1
+    swap_i = root
+    if starts[swap_i] < starts[child]
+      swap_i = child
+    end
+    if child + 1 < count and starts[swap_i] < starts[child + 1]
+      swap_i = child + 1
+    end
+    if swap_i == root
+      return
+    end
+    ts = starts[root]
+    starts[root] = starts[swap_i]
+    starts[swap_i] = ts
+    te = ends[root]
+    ends[root] = ends[swap_i]
+    ends[swap_i] = te
+    root = swap_i
+  end
+end
+
+def pa_has_overlapping_spans(starts: Array[Usize], ends: Array[Usize]) -> Bool
+  n = starts.len
+  if n <= 1
+    return false
+  end
+  start_i = n / 2
+  while start_i > 0
+    start_i -= 1
+    pa_sift_down_spans(starts, ends, start_i, n)
+  end
+  end_i = n - 1
+  while end_i > 0
+    ts = starts[end_i]
+    starts[end_i] = starts[0]
+    starts[0] = ts
+    te = ends[end_i]
+    ends[end_i] = ends[0]
+    ends[0] = te
+    pa_sift_down_spans(starts, ends, 0, end_i)
+    end_i -= 1
+  end
+  i: Usize = 1
+  while i < n
+    if starts[i] < ends[i - 1]
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
 def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bool
   if raw.len < 22
     err.fail("truncated ZIP archive")
     return false
   end
-  # Locate End of Central Directory (0x06054b50) scanning backward
+  # Locate End of Central Directory (0x06054b50) scanning backward with comment length verification
   min_pos: Usize = 0
   if raw.len > 65557
     min_pos = raw.len - 65557
@@ -1244,8 +1305,11 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
   p = raw.len - 22
   while true
     if pa_u32_le(raw, p) == 0x06054b50
-      eocd = p.to_i64
-      break
+      cmt_len = pa_u16_le(raw, p + 20).to_usize
+      if cmt_len == raw.len - (p + 22)
+        eocd = p.to_i64
+        break
+      end
     end
     if p == min_pos
       break
@@ -1259,12 +1323,14 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
 
   ep = eocd.to_usize
   total_entries = pa_u16_le(raw, ep + 10).to_usize
-  cd_size = pa_u32_le(raw, ep + 12).to_usize
-  cd_off = pa_u32_le(raw, ep + 16).to_usize
-  if total_entries == 0xFFFF or cd_off == 0xFFFFFFFF
+  cd_size32 = pa_u32_le(raw, ep + 12)
+  cd_off32 = pa_u32_le(raw, ep + 16)
+  if total_entries == 0xFFFF or cd_size32 == 0xFFFFFFFF or cd_off32 == 0xFFFFFFFF
     err.fail("ZIP64 package archives are not supported")
     return false
   end
+  cd_size = cd_size32.to_usize
+  cd_off = cd_off32.to_usize
   if cd_off > raw.len or cd_size > raw.len - cd_off
     err.fail("ZIP central directory out of bounds")
     return false
@@ -1273,6 +1339,12 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
   items = Array[PaArchiveItem].new()
   uncomp_lens = Array[Usize].new()
   crcs = Array[U32].new()
+  lh_starts = Array[Usize].new()
+  lh_ends = Array[Usize].new()
+  prev_lh_end: Usize = 0
+  lh_sorted = true
+  max_total_bytes: Usize = 536870912
+  total_declared: Usize = 0
 
   cpos = cd_off
   ei: Usize = 0
@@ -1288,12 +1360,19 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
     end
     method = pa_u16_le(raw, cpos + 10)
     crc = pa_u32_le(raw, cpos + 16)
-    comp_sz = pa_u32_le(raw, cpos + 20).to_usize
-    uncomp_sz = pa_u32_le(raw, cpos + 24).to_usize
+    comp_sz32 = pa_u32_le(raw, cpos + 20)
+    uncomp_sz32 = pa_u32_le(raw, cpos + 24)
     fn_len = pa_u16_le(raw, cpos + 28).to_usize
     ex_len = pa_u16_le(raw, cpos + 30).to_usize
     cm_len = pa_u16_le(raw, cpos + 32).to_usize
-    lh_off = pa_u32_le(raw, cpos + 42).to_usize
+    lh_off32 = pa_u32_le(raw, cpos + 42)
+    if comp_sz32 == 0xFFFFFFFF or uncomp_sz32 == 0xFFFFFFFF or lh_off32 == 0xFFFFFFFF
+      err.fail("ZIP64 package archives are not supported")
+      return false
+    end
+    comp_sz = comp_sz32.to_usize
+    uncomp_sz = uncomp_sz32.to_usize
+    lh_off = lh_off32.to_usize
     ext_attr = pa_u32_le(raw, cpos + 38)
     ver_hi = raw[cpos + 5]
     umode: U32 = 0
@@ -1332,6 +1411,21 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
         err.fail("ZIP entry payload out of bounds")
         return false
       end
+      lh_end = doff + comp_sz
+      if lh_off < prev_lh_end
+        lh_sorted = false
+      else
+        prev_lh_end = lh_end
+      end
+      lh_starts.push(lh_off)
+      lh_ends.push(lh_end)
+      if !is_d
+        if uncomp_sz > max_total_bytes or total_declared > max_total_bytes - uncomp_sz
+          err.fail("ZIP archive exceeds maximum extracted size (512 MiB)")
+          return false
+        end
+        total_declared += uncomp_sz
+      end
       items.push(PaArchiveItem.new(clean_opt, is_d, umode, doff, comp_sz, method))
       uncomp_lens.push(uncomp_sz)
       crcs.push(crc)
@@ -1340,11 +1434,17 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
     ei += 1
   end
 
+  if !lh_sorted and pa_has_overlapping_spans(lh_starts, lh_ends)
+    err.fail("overlapping ZIP local file entries are not allowed")
+    return false
+  end
+
   if !os.mkdir_all(dest_dir)
     err.fail("cannot create package directory '#{dest_dir}'")
     return false
   end
   top = pa_detect_top_dir(items)
+  total_extracted: Usize = 0
   ii: Usize = 0
   while ii < items.len
     it = items[ii]
@@ -1377,11 +1477,17 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
           return false
         end
         comp_sl = raw.slice(it.data_off, it.data_off + it.data_len)
+        rem_budget = max_total_bytes - total_extracted
         if it.comp_method == 0
+          if comp_sl.len > rem_budget
+            err.fail("ZIP archive exceeds maximum extracted size (512 MiB)")
+            return false
+          end
           if comp_sl.len != uncomp_lens[ii] or pa_crc32(comp_sl) != crcs[ii]
             err.fail("ZIP stored entry CRC/length mismatch on '#{rel}'")
             return false
           end
+          total_extracted += comp_sl.len
           if !os.write_bytes(dst, comp_sl)
             err.fail("failed writing ZIP entry '#{dst}'")
             return false
@@ -1390,16 +1496,21 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
             os.chmod_exec(dst)
           end
         elsif it.comp_method == 8
-          inf = pkg_inflate(comp_sl, err)
+          inf = pkg_inflate_capped(comp_sl, rem_budget, err)
           if inf == nil
             return false
           end
           if inf != nil
             isl = inf.as_slice
+            if isl.len > rem_budget
+              err.fail("ZIP archive exceeds maximum extracted size (512 MiB)")
+              return false
+            end
             if isl.len != uncomp_lens[ii] or pa_crc32(isl) != crcs[ii]
               err.fail("ZIP deflated entry CRC/length mismatch on '#{rel}'")
               return false
             end
+            total_extracted += isl.len
             if !os.write_bytes(dst, isl)
               err.fail("failed writing ZIP entry '#{dst}'")
               return false
@@ -1807,6 +1918,71 @@ def pa_hex_nib(b: U8) -> I32
   -1
 end
 
+def pa_valid_hdr_name(s: String) -> Bool
+  if s.len == 0
+    return false
+  end
+  i: Usize = 0
+  while i < s.len
+    c = s[i]
+    if c <= 32 or c >= 127 or c == ':'
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def pa_split_crlf_lines(head_s: String, out: Array[String]) -> Bool
+  if head_s.len == 0
+    return false
+  end
+  line_start: Usize = 0
+  i: Usize = 0
+  while i < head_s.len
+    c = head_s[i]
+    if c == 0 or c == '\n'
+      return false
+    end
+    if c == '\r'
+      if i + 1 < head_s.len and head_s[i + 1] == '\n'
+        out.push(head_s.slice(line_start, i).to_string)
+        i += 2
+        line_start = i
+        next
+      end
+      return false
+    end
+    i += 1
+  end
+  out.push(head_s.slice(line_start, head_s.len).to_string)
+  true
+end
+
+def pa_validate_trailers(trail: Slice[U8]) -> Bool
+  lines = Array[String].new()
+  if !pa_split_crlf_lines(trail.to_string, lines)
+    return false
+  end
+  i: Usize = 0
+  while i < lines.len
+    ln = lines[i]
+    if ln.len == 0
+      return false
+    end
+    ci = pa_str_index_of(ln, ':')
+    if ci <= 0
+      return false
+    end
+    hname = ln.slice(0, ci.to_usize).to_string
+    if !pa_valid_hdr_name(hname)
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
 def pa_parse_chunk_sz(line: Slice[U8]) -> I64
   i: Usize = 0
   while i < line.len and (line[i] == ' ' or line[i] == '\t')
@@ -1837,43 +2013,99 @@ def pa_parse_chunk_sz(line: Slice[U8]) -> I64
   while i < line.len and (line[i] == ' ' or line[i] == '\t')
     i += 1
   end
-  if i < line.len and line[i] != ';'
-    return -1
+  if i < line.len
+    if line[i] != ';'
+      return -1
+    end
+    ext_i = i + 1
+    while ext_i < line.len
+      eb = line[ext_i]
+      if eb == '\r' or eb == '\n' or eb == 0
+        return -1
+      end
+      ext_i += 1
+    end
   end
   val.to_i64
 end
 
-def pa_chunked_done(body: Slice[U8]) -> I32
-  pos: Usize = 0
+class PaWireState
+  headers_parsed: Bool
+  body_off: Usize
+  status: I32
+  location: String
+  content_encoding: String
+  has_clen: Bool
+  clen: Usize
+  has_te: Bool
+  is_chunked: Bool
+  chunk_pos: Usize
+  err_msg: String
+
+  def initialize()
+    @headers_parsed = false
+    @body_off = 0
+    @status = 0
+    @location = ""
+    @content_encoding = ""
+    @has_clen = false
+    @clen = 0
+    @has_te = false
+    @is_chunked = false
+    @chunk_pos = 0
+    @err_msg = ""
+  end
+end
+
+def pa_chunked_advance(body: Slice[U8], st: PaWireState) -> I32
+  pos = st.chunk_pos
   while true
     le = pa_find_crlf(body, pos)
     if le < 0
+      st.chunk_pos = pos
       return 0
     end
     csz = pa_parse_chunk_sz(body.slice(pos, le.to_usize))
     if csz < 0
+      st.err_msg = "invalid chunk size in HTTP response"
       return -1
     end
-    pos = le.to_usize + 2
+    after_hdr = le.to_usize + 2
     if csz == 0
-      if body.len - pos >= 2 and body[pos] == '\r' and body[pos + 1] == '\n'
+      if body.len - after_hdr >= 2 and body[after_hdr] == '\r' and body[after_hdr + 1] == '\n'
+        st.chunk_pos = after_hdr + 2
         return 1
       end
-      if pa_find_crlfcrlf(body.slice(pos, body.len)) >= 0
+      tr_end = pa_find_crlfcrlf(body.slice(after_hdr, body.len))
+      if tr_end >= 0
+        if !pa_validate_trailers(body.slice(after_hdr, after_hdr + tr_end.to_usize))
+          st.err_msg = "malformed HTTP chunk trailer"
+          return -1
+        end
+        st.chunk_pos = after_hdr + tr_end.to_usize + 4
         return 1
       end
+      st.chunk_pos = pos
       return 0
     end
     u = csz.to_usize
-    if u > body.len - pos or body.len - pos - u < 2
+    if u > body.len - after_hdr or body.len - after_hdr - u < 2
+      st.chunk_pos = pos
       return 0
     end
-    if body[pos + u] != '\r' or body[pos + u + 1] != '\n'
+    if body[after_hdr + u] != '\r' or body[after_hdr + u + 1] != '\n'
+      st.err_msg = "missing CRLF after HTTP chunk"
       return -1
     end
-    pos = pos + u + 2
+    pos = after_hdr + u + 2
+    st.chunk_pos = pos
   end
   0
+end
+
+def pa_chunked_done(body: Slice[U8]) -> I32
+  st = PaWireState.new()
+  pa_chunked_advance(body, st)
 end
 
 def pa_decode_chunked(body: Slice[U8], err: PkgErrBox) -> Array[U8]?
@@ -1892,7 +2124,19 @@ def pa_decode_chunked(body: Slice[U8], err: PkgErrBox) -> Array[U8]?
     end
     pos = le.to_usize + 2
     if csz == 0
-      return out
+      if body.len - pos >= 2 and body[pos] == '\r' and body[pos + 1] == '\n'
+        return out
+      end
+      tr_end = pa_find_crlfcrlf(body.slice(pos, body.len))
+      if tr_end >= 0
+        if !pa_validate_trailers(body.slice(pos, pos + tr_end.to_usize))
+          err.fail("malformed HTTP chunk trailer")
+          return nil
+        end
+        return out
+      end
+      err.fail("truncated terminal HTTP chunk")
+      return nil
     end
     u = csz.to_usize
     if u > body.len - pos or body.len - pos - u < 2
@@ -1946,28 +2190,43 @@ def pa_parse_u64_dec(s: String) -> I64
   v
 end
 
-def pa_te_has_chunked(v_low: String) -> Bool
-  last_tok = ""
+def pa_parse_te_header(v_low: String, already_chunked: Bool) -> I32
+  # Returns 1 if final coding is chunked, 0 if non-chunked coding(s) present, -1 if malformed.
+  if already_chunked
+    return -1
+  end
   saw_chunked = false
+  saw_any = false
   start: Usize = 0
   i: Usize = 0
   while i <= v_low.len
     if i == v_low.len or v_low[i] == ','
       tok = pa_trim(v_low.slice(start, i).to_string)
-      if tok.len > 0
-        if tok == "chunked"
-          if saw_chunked
-            return false
-          end
-          saw_chunked = true
-        end
-        last_tok = tok
+      if tok.len == 0
+        return -1
+      end
+      saw_any = true
+      if saw_chunked
+        return -1
+      end
+      if tok == "chunked"
+        saw_chunked = true
       end
       start = i + 1
     end
     i += 1
   end
-  last_tok == "chunked"
+  if !saw_any
+    return -1
+  end
+  if saw_chunked
+    return 1
+  end
+  0
+end
+
+def pa_te_has_chunked(v_low: String) -> Bool
+  pa_parse_te_header(v_low, false) == 1
 end
 
 def pa_parse_status_line(ln: String) -> I32
@@ -1992,20 +2251,25 @@ def pa_parse_status_line(ln: String) -> I32
 end
 
 def pa_strip_interim_head(acc: Slice[U8]) -> I64
+  # Returns offset of final response header, -1 if incomplete, -2 if malformed.
   off: Usize = 0
+  info_frames: Usize = 0
   while off < acc.len
     rel_sep = pa_find_crlfcrlf(acc.slice(off, acc.len))
     if rel_sep < 0
       return -1
     end
     head_s = acc.slice(off, off + rel_sep.to_usize).to_string
-    first_nl = pa_str_index_of(head_s, '\n')
-    first_ln = head_s
-    if first_nl >= 0
-      first_ln = head_s.slice(0, first_nl.to_usize).to_string
+    lines = Array[String].new()
+    if !pa_split_crlf_lines(head_s, lines) or lines.len == 0
+      return -2
     end
-    st = pa_parse_status_line(pa_trim(first_ln))
+    st = pa_parse_status_line(lines[0])
     if st >= 100 and st < 200
+      info_frames += 1
+      if info_frames > 16
+        return -2
+      end
       off = off + rel_sep.to_usize + 4
       next
     end
@@ -2014,76 +2278,132 @@ def pa_strip_interim_head(acc: Slice[U8]) -> I64
   -1
 end
 
-def pa_wire_done(acc: Slice[U8]) -> I32
-  hoff = pa_strip_interim_head(acc)
-  if hoff < 0
-    return 0
+def pa_parse_http_head(head_s: String, st: PaWireState) -> Bool
+  lines = Array[String].new()
+  if !pa_split_crlf_lines(head_s, lines) or lines.len == 0
+    st.err_msg = "malformed HTTP headers from package host"
+    return false
   end
-  sl = acc.slice(hoff.to_usize, acc.len)
-  sep = pa_find_crlfcrlf(sl)
-  if sep < 0
-    return 0
+  status = pa_parse_status_line(lines[0])
+  if status <= 0
+    st.err_msg = "malformed HTTP status line from package host"
+    return false
   end
-  head_s = sl.slice(0, sep.to_usize).to_string
-  body_sl = sl.slice(sep.to_usize + 4, sl.len)
+  st.status = status
+  st.location = ""
+  st.content_encoding = ""
+  st.has_clen = false
+  st.clen = 0
+  st.has_te = false
+  st.is_chunked = false
 
-  has_clen = false
-  clen: Usize = 0
-  is_chunked = false
-  status: I32 = 0
-
-  start: Usize = 0
-  line_no: I32 = 0
-  i: Usize = 0
-  while i <= head_s.len
-    if i == head_s.len or head_s[i] == '\n'
-      ln = pa_trim(head_s.slice(start, i).to_string)
-      start = i + 1
-      if ln.len > 0
-        if line_no == 0
-          status = pa_parse_status_line(ln)
-        else
-          ci = pa_str_index_of(ln, ':')
-          if ci > 0
-            raw_k = ln.slice(0, ci.to_usize).to_string
-            has_ws_k = false
-            ki: Usize = 0
-            while ki < raw_k.len
-              if raw_k[ki] == ' ' or raw_k[ki] == '\t'
-                has_ws_k = true
-                break
-              end
-              ki += 1
-            end
-            if !has_ws_k
-              k = pa_to_lower(raw_k)
-              v = pa_to_lower(pa_trim(ln.slice(ci.to_usize + 1, ln.len).to_string))
-              if k == "content-length"
-                cv = pa_parse_u64_dec(v)
-                if cv >= 0
-                  has_clen = true
-                  clen = cv.to_usize
-                end
-              elsif k == "transfer-encoding" and pa_te_has_chunked(v)
-                is_chunked = true
-              end
-            end
-          end
-        end
-        line_no += 1
-      end
+  li: Usize = 1
+  while li < lines.len
+    ln = lines[li]
+    ci = pa_str_index_of(ln, ':')
+    if ci <= 0
+      st.err_msg = "malformed HTTP header line from package host"
+      return false
     end
-    i += 1
+    raw_k = ln.slice(0, ci.to_usize).to_string
+    if !pa_valid_hdr_name(raw_k)
+      st.err_msg = "malformed HTTP header name from package host"
+      return false
+    end
+    k = pa_to_lower(raw_k)
+    v_orig = pa_trim(ln.slice(ci.to_usize + 1, ln.len).to_string)
+    v_low = pa_to_lower(v_orig)
+    if k == "location"
+      st.location = v_orig
+    elsif k == "content-encoding"
+      st.content_encoding = v_low
+    elsif k == "content-length"
+      cv = pa_parse_u64_dec(v_low)
+      if cv < 0
+        st.err_msg = "invalid HTTP Content-Length header"
+        return false
+      end
+      if st.has_clen and st.clen != cv.to_usize
+        st.err_msg = "conflicting HTTP Content-Length headers"
+        return false
+      end
+      st.has_clen = true
+      st.clen = cv.to_usize
+    elsif k == "transfer-encoding"
+      te_r = pa_parse_te_header(v_low, st.is_chunked)
+      if te_r < 0
+        st.err_msg = "invalid HTTP Transfer-Encoding header"
+        return false
+      end
+      st.has_te = true
+      st.is_chunked = (te_r == 1)
+    end
+    li += 1
   end
 
-  if status == 204 or status == 304
+  if st.has_te and st.has_clen
+    st.err_msg = "conflicting HTTP Transfer-Encoding and Content-Length headers"
+    return false
+  end
+  if st.has_te and !st.is_chunked
+    st.err_msg = "unsupported non-chunked HTTP Transfer-Encoding header"
+    return false
+  end
+  true
+end
+
+def pa_wire_step(acc: Slice[U8], st: PaWireState) -> I32
+  # Returns 1 if complete, 0 if incomplete, -1 if malformed (st.err_msg set).
+  max_hdr_bytes: Usize = 1048576
+  max_resp_bytes: Usize = 268435456
+  if !st.headers_parsed
+    hoff = pa_strip_interim_head(acc)
+    if hoff == -2
+      st.err_msg = "malformed HTTP response headers from package host"
+      return -1
+    end
+    if hoff < 0
+      if acc.len > max_hdr_bytes
+        st.err_msg = "HTTP response headers exceed maximum size"
+        return -1
+      end
+      return 0
+    end
+    sl = acc.slice(hoff.to_usize, acc.len)
+    sep = pa_find_crlfcrlf(sl)
+    if sep < 0
+      if sl.len > max_hdr_bytes
+        st.err_msg = "HTTP response headers exceed maximum size"
+        return -1
+      end
+      return 0
+    end
+    if sep.to_usize > max_hdr_bytes
+      st.err_msg = "HTTP response headers exceed maximum size"
+      return -1
+    end
+    head_s = sl.slice(0, sep.to_usize).to_string
+    if !pa_parse_http_head(head_s, st)
+      return -1
+    end
+    st.headers_parsed = true
+    st.body_off = hoff.to_usize + sep.to_usize + 4
+    st.chunk_pos = 0
+    if st.has_clen and st.clen > max_resp_bytes
+      st.err_msg = "HTTP response exceeds maximum size (256 MiB)"
+      return -1
+    end
+  end
+
+  if st.status == 204 or st.status == 304
     return 1
   end
-  if is_chunked
-    return pa_chunked_done(body_sl)
+  body_sl = acc.slice(st.body_off, acc.len)
+  if st.is_chunked
+    return pa_chunked_advance(body_sl, st)
   end
-  if has_clen
-    if body_sl.len >= clen
+  if st.has_clen
+    if body_sl.len >= st.clen
       return 1
     end
     return 0
@@ -2091,8 +2411,17 @@ def pa_wire_done(acc: Slice[U8]) -> I32
   0
 end
 
+def pa_wire_done(acc: Slice[U8]) -> I32
+  st = PaWireState.new()
+  pa_wire_step(acc, st)
+end
+
 def pa_decode_http_resp(acc: Slice[U8], err: PkgErrBox) -> PaHttpResp?
   hoff = pa_strip_interim_head(acc)
+  if hoff == -2
+    err.fail("malformed HTTP response headers from package host")
+    return nil
+  end
   if hoff < 0
     err.fail("incomplete HTTP response from package host")
     return nil
@@ -2106,74 +2435,17 @@ def pa_decode_http_resp(acc: Slice[U8], err: PkgErrBox) -> PaHttpResp?
   head_s = sl.slice(0, sep.to_usize).to_string
   body_sl = sl.slice(sep.to_usize + 4, sl.len)
 
-  status: I32 = 0
-  loc = ""
-  cenc = ""
-  has_clen = false
-  clen: Usize = 0
-  is_chunked = false
-
-  start: Usize = 0
-  line_no: I32 = 0
-  i: Usize = 0
-  while i <= head_s.len
-    if i == head_s.len or head_s[i] == '\n'
-      ln = pa_trim(head_s.slice(start, i).to_string)
-      start = i + 1
-      if ln.len > 0
-        if line_no == 0
-          status = pa_parse_status_line(ln)
-        else
-          ci = pa_str_index_of(ln, ':')
-          if ci > 0
-            raw_k = ln.slice(0, ci.to_usize).to_string
-            has_ws_k = false
-            ki: Usize = 0
-            while ki < raw_k.len
-              if raw_k[ki] == ' ' or raw_k[ki] == '\t'
-                has_ws_k = true
-                break
-              end
-              ki += 1
-            end
-            if has_ws_k
-              err.fail("malformed HTTP header name from package host")
-              return nil
-            end
-            k = pa_to_lower(raw_k)
-            v_orig = pa_trim(ln.slice(ci.to_usize + 1, ln.len).to_string)
-            v_low = pa_to_lower(v_orig)
-            if k == "location"
-              loc = v_orig
-            elsif k == "content-encoding"
-              cenc = v_low
-            elsif k == "content-length"
-              cv = pa_parse_u64_dec(v_low)
-              if cv < 0
-                err.fail("invalid HTTP Content-Length header")
-                return nil
-              end
-              if has_clen and clen != cv.to_usize
-                err.fail("conflicting HTTP Content-Length headers")
-                return nil
-              end
-              has_clen = true
-              clen = cv.to_usize
-            elsif k == "transfer-encoding" and pa_te_has_chunked(v_low)
-              is_chunked = true
-            end
-          end
-        end
-        line_no += 1
-      end
-    end
-    i += 1
-  end
-
-  if status <= 0
-    err.fail("malformed HTTP status line from package host")
+  st = PaWireState.new()
+  if !pa_parse_http_head(head_s, st)
+    err.fail(st.err_msg)
     return nil
   end
+  status = st.status
+  loc = st.location
+  cenc = st.content_encoding
+  has_clen = st.has_clen
+  clen = st.clen
+  is_chunked = st.is_chunked
 
   decoded = Array[U8].new()
   if status != 204 and status != 304
@@ -2232,6 +2504,8 @@ def pa_fetch_once(u: PaUrl, err: PkgErrBox) -> PaHttpResp?
   acc = Array[U8].new()
   scratch_arr = pa_zero_u8(16384)
   scratch = scratch_arr.as_slice
+  wst = PaWireState.new()
+  max_resp_bytes: Usize = 268435456
 
   if u.scheme == "https"
     ebuf_arr = pa_zero_u8(512)
@@ -2267,15 +2541,25 @@ def pa_fetch_once(u: PaUrl, err: PkgErrBox) -> PaHttpResp?
         if rn == 0
           break
         end
+        got_n = rn.to_usize
+        if got_n > max_resp_bytes or acc.len > max_resp_bytes - got_n
+          os.c_tls_close(tls_c)
+          err.fail("HTTP response from #{u.host} exceeds maximum size (256 MiB)")
+          return nil
+        end
         ri: Usize = 0
-        while ri < rn.to_usize
+        while ri < got_n
           acc.push(scratch[ri])
           ri += 1
         end
-        wd = pa_wire_done(acc.as_slice)
+        wd = pa_wire_step(acc.as_slice, wst)
         if wd < 0
           os.c_tls_close(tls_c)
-          err.fail("malformed chunked HTTP response from #{u.host}")
+          if wst.err_msg.len > 0
+            err.fail(wst.err_msg)
+          else
+            err.fail("malformed HTTP response from #{u.host}")
+          end
           return nil
         end
         if wd == 1
@@ -2305,15 +2589,25 @@ def pa_fetch_once(u: PaUrl, err: PkgErrBox) -> PaHttpResp?
       if rn == 0
         break
       end
+      got_n = rn.to_usize
+      if got_n > max_resp_bytes or acc.len > max_resp_bytes - got_n
+        os.c_net_close(fd)
+        err.fail("HTTP response from #{u.host} exceeds maximum size (256 MiB)")
+        return nil
+      end
       ri: Usize = 0
-      while ri < rn.to_usize
+      while ri < got_n
         acc.push(scratch[ri])
         ri += 1
       end
-      wd = pa_wire_done(acc.as_slice)
+      wd = pa_wire_step(acc.as_slice, wst)
       if wd < 0
         os.c_net_close(fd)
-        err.fail("malformed chunked HTTP response from #{u.host}")
+        if wst.err_msg.len > 0
+          err.fail(wst.err_msg)
+        else
+          err.fail("malformed HTTP response from #{u.host}")
+        end
         return nil
       end
       if wd == 1

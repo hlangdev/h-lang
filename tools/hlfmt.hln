@@ -75,6 +75,7 @@ def scan_code_tokens_ml(line: String, start_in_str: Bool) -> ScanLineRes
         i += 2
         interp_d: I64 = 1
         interp_str = false
+        interp_char = false
         while i < line.len and interp_d > 0
           ic = line[i]
           if interp_str
@@ -85,9 +86,19 @@ def scan_code_tokens_ml(line: String, start_in_str: Bool) -> ScanLineRes
             if ic == '"'
               interp_str = false
             end
+          elsif interp_char
+            if ic == '\\' and i + 1 < line.len
+              i += 2
+              next
+            end
+            if ic == '\''
+              interp_char = false
+            end
           else
             if ic == '"'
               interp_str = true
+            elsif ic == '\''
+              interp_char = true
             elsif ic == 123
               interp_d += 1
             elsif ic == 125
@@ -163,8 +174,88 @@ def starts_with_close_paren(line: String) -> Bool
   line.len > 0 and (line[0] == ')' or line[0] == ']' or line[0] == '}')
 end
 
-def has_trailing_backslash(line: String) -> Bool
-  n = line.len
+def has_trailing_backslash_ex(line: String, start_in_str: Bool) -> Bool
+  code_end = line.len
+  in_str = start_in_str
+  in_char = false
+  i: Usize = 0
+  while i < line.len
+    c = line[i]
+    if in_str
+      if c == '\\' and i + 1 < line.len
+        i += 2
+        next
+      end
+      if c == '#' and i + 1 < line.len and line[i + 1] == 123
+        i += 2
+        interp_d: I64 = 1
+        interp_str = false
+        interp_char = false
+        while i < line.len and interp_d > 0
+          ic = line[i]
+          if interp_str
+            if ic == '\\' and i + 1 < line.len
+              i += 2
+              next
+            end
+            if ic == '"'
+              interp_str = false
+            end
+          elsif interp_char
+            if ic == '\\' and i + 1 < line.len
+              i += 2
+              next
+            end
+            if ic == '\''
+              interp_char = false
+            end
+          else
+            if ic == '"'
+              interp_str = true
+            elsif ic == '\''
+              interp_char = true
+            elsif ic == 123
+              interp_d += 1
+            elsif ic == 125
+              interp_d -= 1
+            end
+          end
+          i += 1
+        end
+        next
+      end
+      if c == '"'
+        in_str = false
+      end
+      i += 1
+      next
+    end
+    if in_char
+      if c == '\\' and i + 1 < line.len
+        i += 2
+        next
+      end
+      if c == '\''
+        in_char = false
+      end
+      i += 1
+      next
+    end
+    if c == '#'
+      code_end = i
+      break
+    end
+    if c == '"'
+      in_str = true
+    elsif c == '\''
+      in_char = true
+    end
+    i += 1
+  end
+  if in_str
+    return false
+  end
+  n = code_end
   while n > 0 and (line[n - 1] == ' ' or line[n - 1] == '\t' or line[n - 1] == '\r')
     n -= 1
   end
@@ -176,6 +267,10 @@ def has_trailing_backslash(line: String) -> Bool
     bs += 1
   end
   (bs & 1) == 1
+end
+
+def has_trailing_backslash(line: String) -> Bool
+  has_trailing_backslash_ex(line, false)
 end
 
 def starts_with_chain(line: String) -> Bool
@@ -224,7 +319,7 @@ def format_source(src: String) -> String
         if paren_depth < 0
           paren_depth = 0
         end
-        prev_bs_cont = has_trailing_backslash(raw_ml)
+        prev_bs_cont = has_trailing_backslash_ex(raw_ml, true)
       end
       li += 1
       next
@@ -343,15 +438,17 @@ def format_source(src: String) -> String
     end
     prev_bs_cont = (!in_multiline_str and has_trailing_backslash(raw))
 
-    # Count `do` and `end` tokens on this line to handle single-line closures (`fn(...) do ... end`)
+    # Count `do` and `end` tokens on this line (ignoring member access `.do`/`.end`)
     do_count: I64 = 0
     end_count: I64 = 0
     ti: Usize = 0
     while ti < toks.len
-      if toks[ti] == "do"
-        do_count += 1
-      elsif toks[ti] == "end"
-        end_count += 1
+      if !(ti > 0 and toks[ti - 1] == ".")
+        if toks[ti] == "do"
+          do_count += 1
+        elsif toks[ti] == "end"
+          end_count += 1
+        end
       end
       ti += 1
     end
@@ -373,8 +470,6 @@ def format_source(src: String) -> String
       opens_block = false
     elsif toks.len >= 3 and fw == "priv" and eff_fw == "extern"
       opens_block = false
-    elsif do_count > end_count
-      opens_block = true
     end
 
     # Check if `match` appears on RHS (e.g. `x = match y`), skipping `.match` member calls
@@ -399,19 +494,31 @@ def format_source(src: String) -> String
         iface_stack.push(eff_fw == "interface")
       end
       indent += 1
-    elsif is_dedent_end and end_count > 1
-      # Extra ends on same line
-      extra = end_count - 1
-      while extra > 0 and indent > 0
+    end
+
+    di: I64 = 0
+    while di < do_count
+      match_stack.push(false)
+      iface_stack.push(false)
+      indent += 1
+      di += 1
+    end
+
+    rem_ends = end_count
+    if is_dedent_end and rem_ends > 0
+      rem_ends -= 1
+    end
+    while rem_ends > 0
+      if indent > 0
         indent -= 1
-        if match_stack.len > 0
-          _ = match_stack.pop
-        end
-        if iface_stack.len > 0
-          _ = iface_stack.pop
-        end
-        extra -= 1
       end
+      if match_stack.len > 0
+        _ = match_stack.pop
+      end
+      if iface_stack.len > 0
+        _ = iface_stack.pop
+      end
+      rem_ends -= 1
     end
 
     li += 1

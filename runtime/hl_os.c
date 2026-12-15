@@ -62,6 +62,16 @@ static int hl_validate_fd_handle(int64_t handle) {
     return (int)handle;
 }
 
+static int hl_set_nosigpipe(int fd) {
+#ifdef SO_NOSIGPIPE
+    if (fd >= 0) {
+        int one = 1;
+        (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+    }
+#endif
+    return fd;
+}
+
 static int hl_socket_cloexec(int family, int socktype, int protocol) {
     int fd = -1;
 #ifdef SOCK_CLOEXEC
@@ -72,7 +82,11 @@ static int hl_socket_cloexec(int family, int socktype, int protocol) {
 #else
     fd = socket(family, socktype, protocol);
 #endif
-    return hl_set_cloexec(fd);
+    if (fd >= 0) {
+        (void)hl_set_cloexec(fd);
+        (void)hl_set_nosigpipe(fd);
+    }
+    return fd;
 }
 
 static int hl_child_evacuate_stdio_fd(int fd) {
@@ -226,6 +240,7 @@ const char **hl_list_dir(const char *path, uint8_t **out_kinds, size_t *out_coun
 }
 
 static char **build_exec_argv(const char *prog, const char *const *args, size_t argc) {
+    if (argc > (SIZE_MAX / sizeof(char *)) - 2) return NULL;
     char **exec_argv = (char **)malloc((argc + 2) * sizeof(char *));
     if (!exec_argv) return NULL;
     exec_argv[0] = (char *)prog;
@@ -942,37 +957,56 @@ int32_t hl_net_set_timeout(int64_t handle, int64_t timeout_ms) {
         tv.tv_usec = (suseconds_t)((timeout_ms % 1000) * 1000);
     }
     int r1 = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    int r2 = setsockopt((int)handle, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    int r2 = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     return (r1 == 0 && r2 == 0) ? 0 : -1;
 }
 
 int64_t hl_net_tcp_accept(int64_t listen_handle) {
-    if (listen_handle < 0) return -1;
-    int cfd;
+    int lfd = hl_validate_fd_handle(listen_handle);
+    if (lfd < 0) return -1;
+    int cfd = -1;
+#if (defined(__linux__) || defined(__FreeBSD__)) && defined(SOCK_CLOEXEC)
     do {
-        cfd = accept((int)listen_handle, NULL, NULL);
+        cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC);
     } while (cfd < 0 && errno == EINTR);
-    return cfd >= 0 ? (int64_t)cfd : -1;
+    if (cfd < 0 && (errno == ENOSYS || errno == EINVAL)) {
+        do {
+            cfd = accept(lfd, NULL, NULL);
+        } while (cfd < 0 && errno == EINTR);
+    }
+#else
+    do {
+        cfd = accept(lfd, NULL, NULL);
+    } while (cfd < 0 && errno == EINTR);
+#endif
+    if (cfd >= 0) {
+        (void)hl_set_cloexec(cfd);
+        (void)hl_set_nosigpipe(cfd);
+        return (int64_t)cfd;
+    }
+    return -1;
 }
 
 int64_t hl_net_tcp_send(int64_t handle, const uint8_t *buf, size_t len) {
-    if (handle < 0 || (!buf && len > 0)) return -1;
+    int fd = hl_validate_fd_handle(handle);
+    if (fd < 0 || (!buf && len > 0)) return -1;
     int flags = 0;
 #ifdef MSG_NOSIGNAL
     flags = MSG_NOSIGNAL;
 #endif
     ssize_t n;
     do {
-        n = send((int)handle, buf, len, flags);
+        n = send(fd, buf, len, flags);
     } while (n < 0 && errno == EINTR);
     return n >= 0 ? (int64_t)n : -1;
 }
 
 int64_t hl_net_tcp_recv(int64_t handle, uint8_t *buf, size_t len) {
-    if (handle < 0 || (!buf && len > 0)) return -1;
+    int fd = hl_validate_fd_handle(handle);
+    if (fd < 0 || (!buf && len > 0)) return -1;
     ssize_t n;
     do {
-        n = recv((int)handle, buf, len, 0);
+        n = recv(fd, buf, len, 0);
     } while (n < 0 && errno == EINTR);
     return n >= 0 ? (int64_t)n : -1;
 }
@@ -1090,7 +1124,8 @@ typedef struct HlGcThread {
     uintptr_t stack_hi;
     uintptr_t saved_sp;
     uintptr_t saved_regs[32];
-    uintptr_t saved_xmm[32];
+    uintptr_t saved_simd[64];
+    size_t saved_simd_count;
     size_t tlab_counts[HL_GC_TLAB_CLASSES];
     void *tlab_slots[HL_GC_TLAB_CLASSES * HL_GC_TLAB_CAP];
     uintptr_t tlab_bump_cur[HL_GC_TLAB_CLASSES];
@@ -1106,6 +1141,8 @@ typedef struct HlGcThread {
 
 static pthread_mutex_t g_gc_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_os_gc_inited = 0;
+static pthread_t g_gc_main_tid;
+static int g_gc_main_tid_set = 0;
 static size_t g_gc_thread_count = 0;
 static pthread_key_t g_gc_tls_key;
 static int g_gc_tls_key_ready = 0;
@@ -1152,19 +1189,18 @@ static sigset_t g_resume_mask;
 static volatile int g_stw_world_stopped = 0;
 static int g_stw_stopped_count = 0;
 
-static void hl_query_current_stack_ex(uintptr_t *out_lo, uintptr_t *out_hi, int *out_unbounded) {
+static void hl_query_current_stack_ex(
+    uintptr_t *out_lo,
+    uintptr_t *out_hi,
+    int *out_unbounded,
+    int is_main
+) {
     volatile uintptr_t anchor = 0;
     uintptr_t sp = (uintptr_t)&anchor;
     uintptr_t lo = 0;
     uintptr_t hi = 0;
+    int got_bounds = 0;
     int unbounded = 0;
-
-    struct rlimit rl;
-    if (getrlimit(RLIMIT_STACK, &rl) == 0) {
-        if (rl.rlim_cur == RLIM_INFINITY || rl.rlim_cur > (rlim_t)(128UL * 1024UL * 1024UL)) {
-            unbounded = 1;
-        }
-    }
 
 #if defined(__linux__)
     pthread_attr_t attr;
@@ -1174,6 +1210,9 @@ static void hl_query_current_stack_ex(uintptr_t *out_lo, uintptr_t *out_hi, int 
         if (pthread_attr_getstack(&attr, &base, &sz) == 0 && base != NULL && sz > 0) {
             lo = (uintptr_t)base;
             hi = lo + sz;
+            if (sp >= lo && sp < hi) {
+                got_bounds = 1;
+            }
         }
         pthread_attr_destroy(&attr);
     }
@@ -1183,6 +1222,9 @@ static void hl_query_current_stack_ex(uintptr_t *out_lo, uintptr_t *out_hi, int 
     if (top != NULL && sz > 0) {
         hi = (uintptr_t)top;
         lo = hi > sz ? (hi - sz) : 0;
+        if (sp >= lo && sp < hi) {
+            got_bounds = 1;
+        }
     }
 #elif defined(__FreeBSD__) || defined(__NetBSD__)
     pthread_attr_t attr;
@@ -1193,16 +1235,40 @@ static void hl_query_current_stack_ex(uintptr_t *out_lo, uintptr_t *out_hi, int 
             if (pthread_attr_getstack(&attr, &base, &sz) == 0 && base != NULL && sz > 0) {
                 lo = (uintptr_t)base;
                 hi = lo + sz;
+                if (sp >= lo && sp < hi) {
+                    got_bounds = 1;
+                }
             }
         }
         pthread_attr_destroy(&attr);
     }
 #endif
 
-    if (hi == 0 || sp < lo || sp >= hi) {
+    if (!got_bounds) {
         lo = sp > (1024 * 64) ? (sp - (1024 * 64)) : 0;
         hi = (sp + 4095) & ~(uintptr_t)4095;
     }
+
+    if (is_main) {
+        struct rlimit rl;
+        if (getrlimit(RLIMIT_STACK, &rl) == 0) {
+            if (rl.rlim_cur == RLIM_INFINITY || rl.rlim_cur > (rlim_t)(128UL * 1024UL * 1024UL)) {
+                if (!got_bounds) {
+                    unbounded = 1;
+                    lo = 0;
+                }
+#if defined(__linux__)
+                /* On Linux with unlimited RLIMIT_STACK, pthread_getattr_np on the main thread
+                 * reports only the current stack VMA, which grows downward dynamically. */
+                else if (rl.rlim_cur == RLIM_INFINITY) {
+                    unbounded = 1;
+                    lo = 0;
+                }
+#endif
+            }
+        }
+    }
+
     *out_lo = lo;
     *out_hi = hi;
     if (out_unbounded) *out_unbounded = unbounded;
@@ -1338,10 +1404,13 @@ static inline void hl_capture_callee_regs(uintptr_t out[12]) {
 
 static int hl_uc_sp_valid(const HlGcThread *me, uintptr_t uc_sp) {
     if (uc_sp >= me->stack_hi) return 0;
+    if (me->stack_lo != 0) {
+        return uc_sp >= me->stack_lo;
+    }
     if (me->stack_unbounded) {
         return (me->stack_hi - uc_sp) <= (128UL * 1024UL * 1024UL);
     }
-    return uc_sp >= me->stack_lo;
+    return 0;
 }
 
 static void hl_gc_suspend_handler(int sig, siginfo_t *si, void *uctx) {
@@ -1378,7 +1447,10 @@ static void hl_gc_suspend_handler(int sig, siginfo_t *si, void *uctx) {
             me->saved_regs[14] = (uintptr_t)uc->uc_mcontext.gregs[REG_R14];
             me->saved_regs[15] = (uintptr_t)uc->uc_mcontext.gregs[REG_R15];
             if (uc->uc_mcontext.fpregs != NULL) {
-                memcpy(me->saved_xmm, uc->uc_mcontext.fpregs->_xmm, sizeof(me->saved_xmm));
+                size_t nbytes = sizeof(uc->uc_mcontext.fpregs->_xmm);
+                if (nbytes > sizeof(me->saved_simd)) nbytes = sizeof(me->saved_simd);
+                memcpy(me->saved_simd, uc->uc_mcontext.fpregs->_xmm, nbytes);
+                me->saved_simd_count = nbytes / sizeof(uintptr_t);
             }
             uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext.gregs[REG_RSP];
             if (hl_uc_sp_valid(me, uc_sp)) {
@@ -1409,6 +1481,27 @@ static void hl_gc_suspend_handler(int sig, siginfo_t *si, void *uctx) {
                 me->saved_regs[ri] = (uintptr_t)uc->uc_mcontext.regs[ri];
             }
             me->saved_regs[31] = (uintptr_t)uc->uc_mcontext.sp;
+            /* Scan Linux aarch64 __reserved context records for FPSIMD_MAGIC (0x46508001). */
+            const uint8_t *rp = (const uint8_t *)uc->uc_mcontext.__reserved;
+            size_t rlen = sizeof(uc->uc_mcontext.__reserved);
+            size_t off = 0;
+            while (off + 8 <= rlen) {
+                uint32_t magic = 0;
+                uint32_t rec_size = 0;
+                memcpy(&magic, rp + off, 4);
+                memcpy(&rec_size, rp + off + 4, 4);
+                if (magic == 0 || rec_size < 8 || rec_size > rlen - off) {
+                    break;
+                }
+                if (magic == 0x46508001U && rec_size >= 16 + 512) {
+                    size_t nbytes = 512;
+                    if (nbytes > sizeof(me->saved_simd)) nbytes = sizeof(me->saved_simd);
+                    memcpy(me->saved_simd, rp + off + 16, nbytes);
+                    me->saved_simd_count = nbytes / sizeof(uintptr_t);
+                    break;
+                }
+                off += rec_size;
+            }
             uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext.sp;
             if (hl_uc_sp_valid(me, uc_sp)) {
                 sp = uc_sp;
@@ -1441,39 +1534,65 @@ static void hl_gc_suspend_handler(int sig, siginfo_t *si, void *uctx) {
 #elif defined(__APPLE__) && defined(__aarch64__)
         if (uctx != NULL) {
             ucontext_t *uc = (ucontext_t *)uctx;
-            for (int ri = 0; ri < 29; ri++) {
-                me->saved_regs[ri] = (uintptr_t)uc->uc_mcontext->__ss.__x[ri];
-            }
-            me->saved_regs[29] = (uintptr_t)uc->uc_mcontext->__ss.__fp;
-            me->saved_regs[30] = (uintptr_t)uc->uc_mcontext->__ss.__lr;
-            me->saved_regs[31] = (uintptr_t)uc->uc_mcontext->__ss.__sp;
-            uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext->__ss.__sp;
-            if (hl_uc_sp_valid(me, uc_sp)) {
-                sp = uc_sp;
+            if (uc->uc_mcontext != NULL) {
+                for (int ri = 0; ri < 29; ri++) {
+                    me->saved_regs[ri] = (uintptr_t)uc->uc_mcontext->__ss.__x[ri];
+                }
+                me->saved_regs[29] = (uintptr_t)uc->uc_mcontext->__ss.__fp;
+                me->saved_regs[30] = (uintptr_t)uc->uc_mcontext->__ss.__lr;
+                me->saved_regs[31] = (uintptr_t)uc->uc_mcontext->__ss.__sp;
+                size_t nbytes = sizeof(uc->uc_mcontext->__ns.__v);
+                if (nbytes > sizeof(me->saved_simd)) nbytes = sizeof(me->saved_simd);
+                memcpy(me->saved_simd, uc->uc_mcontext->__ns.__v, nbytes);
+                me->saved_simd_count = nbytes / sizeof(uintptr_t);
+                uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext->__ss.__sp;
+                if (hl_uc_sp_valid(me, uc_sp)) {
+                    sp = uc_sp;
+                }
             }
         }
 #elif defined(__APPLE__) && defined(__x86_64__)
         if (uctx != NULL) {
             ucontext_t *uc = (ucontext_t *)uctx;
-            me->saved_regs[0] = (uintptr_t)uc->uc_mcontext->__ss.__rax;
-            me->saved_regs[1] = (uintptr_t)uc->uc_mcontext->__ss.__rbx;
-            me->saved_regs[2] = (uintptr_t)uc->uc_mcontext->__ss.__rcx;
-            me->saved_regs[3] = (uintptr_t)uc->uc_mcontext->__ss.__rdx;
-            me->saved_regs[4] = (uintptr_t)uc->uc_mcontext->__ss.__rsi;
-            me->saved_regs[5] = (uintptr_t)uc->uc_mcontext->__ss.__rdi;
-            me->saved_regs[6] = (uintptr_t)uc->uc_mcontext->__ss.__rbp;
-            me->saved_regs[7] = (uintptr_t)uc->uc_mcontext->__ss.__rsp;
-            me->saved_regs[8] = (uintptr_t)uc->uc_mcontext->__ss.__r8;
-            me->saved_regs[9] = (uintptr_t)uc->uc_mcontext->__ss.__r9;
-            me->saved_regs[10] = (uintptr_t)uc->uc_mcontext->__ss.__r10;
-            me->saved_regs[11] = (uintptr_t)uc->uc_mcontext->__ss.__r11;
-            me->saved_regs[12] = (uintptr_t)uc->uc_mcontext->__ss.__r12;
-            me->saved_regs[13] = (uintptr_t)uc->uc_mcontext->__ss.__r13;
-            me->saved_regs[14] = (uintptr_t)uc->uc_mcontext->__ss.__r14;
-            me->saved_regs[15] = (uintptr_t)uc->uc_mcontext->__ss.__r15;
-            uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext->__ss.__rsp;
-            if (hl_uc_sp_valid(me, uc_sp)) {
-                sp = uc_sp;
+            if (uc->uc_mcontext != NULL) {
+                me->saved_regs[0] = (uintptr_t)uc->uc_mcontext->__ss.__rax;
+                me->saved_regs[1] = (uintptr_t)uc->uc_mcontext->__ss.__rbx;
+                me->saved_regs[2] = (uintptr_t)uc->uc_mcontext->__ss.__rcx;
+                me->saved_regs[3] = (uintptr_t)uc->uc_mcontext->__ss.__rdx;
+                me->saved_regs[4] = (uintptr_t)uc->uc_mcontext->__ss.__rsi;
+                me->saved_regs[5] = (uintptr_t)uc->uc_mcontext->__ss.__rdi;
+                me->saved_regs[6] = (uintptr_t)uc->uc_mcontext->__ss.__rbp;
+                me->saved_regs[7] = (uintptr_t)uc->uc_mcontext->__ss.__rsp;
+                me->saved_regs[8] = (uintptr_t)uc->uc_mcontext->__ss.__r8;
+                me->saved_regs[9] = (uintptr_t)uc->uc_mcontext->__ss.__r9;
+                me->saved_regs[10] = (uintptr_t)uc->uc_mcontext->__ss.__r10;
+                me->saved_regs[11] = (uintptr_t)uc->uc_mcontext->__ss.__r11;
+                me->saved_regs[12] = (uintptr_t)uc->uc_mcontext->__ss.__r12;
+                me->saved_regs[13] = (uintptr_t)uc->uc_mcontext->__ss.__r13;
+                me->saved_regs[14] = (uintptr_t)uc->uc_mcontext->__ss.__r14;
+                me->saved_regs[15] = (uintptr_t)uc->uc_mcontext->__ss.__r15;
+                uint8_t *dst = (uint8_t *)me->saved_simd;
+                memcpy(dst + 0 * 16, &uc->uc_mcontext->__fs.__fpu_xmm0, 16);
+                memcpy(dst + 1 * 16, &uc->uc_mcontext->__fs.__fpu_xmm1, 16);
+                memcpy(dst + 2 * 16, &uc->uc_mcontext->__fs.__fpu_xmm2, 16);
+                memcpy(dst + 3 * 16, &uc->uc_mcontext->__fs.__fpu_xmm3, 16);
+                memcpy(dst + 4 * 16, &uc->uc_mcontext->__fs.__fpu_xmm4, 16);
+                memcpy(dst + 5 * 16, &uc->uc_mcontext->__fs.__fpu_xmm5, 16);
+                memcpy(dst + 6 * 16, &uc->uc_mcontext->__fs.__fpu_xmm6, 16);
+                memcpy(dst + 7 * 16, &uc->uc_mcontext->__fs.__fpu_xmm7, 16);
+                memcpy(dst + 8 * 16, &uc->uc_mcontext->__fs.__fpu_xmm8, 16);
+                memcpy(dst + 9 * 16, &uc->uc_mcontext->__fs.__fpu_xmm9, 16);
+                memcpy(dst + 10 * 16, &uc->uc_mcontext->__fs.__fpu_xmm10, 16);
+                memcpy(dst + 11 * 16, &uc->uc_mcontext->__fs.__fpu_xmm11, 16);
+                memcpy(dst + 12 * 16, &uc->uc_mcontext->__fs.__fpu_xmm12, 16);
+                memcpy(dst + 13 * 16, &uc->uc_mcontext->__fs.__fpu_xmm13, 16);
+                memcpy(dst + 14 * 16, &uc->uc_mcontext->__fs.__fpu_xmm14, 16);
+                memcpy(dst + 15 * 16, &uc->uc_mcontext->__fs.__fpu_xmm15, 16);
+                me->saved_simd_count = 256 / sizeof(uintptr_t);
+                uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext->__ss.__rsp;
+                if (hl_uc_sp_valid(me, uc_sp)) {
+                    sp = uc_sp;
+                }
             }
         }
 #elif defined(__FreeBSD__) && defined(__x86_64__)
@@ -1495,6 +1614,13 @@ static void hl_gc_suspend_handler(int sig, siginfo_t *si, void *uctx) {
             me->saved_regs[13] = (uintptr_t)uc->uc_mcontext.mc_r13;
             me->saved_regs[14] = (uintptr_t)uc->uc_mcontext.mc_r14;
             me->saved_regs[15] = (uintptr_t)uc->uc_mcontext.mc_r15;
+            /* FXSAVE layout in FreeBSD amd64 mc_fpstate: XMM0..XMM15 sit at byte offset 160 (256 bytes). */
+            if (uc->uc_mcontext.mc_ownedfp != _MC_FPOWNED_NONE &&
+                uc->uc_mcontext.mc_fpformat == _MC_FPFMT_XMM &&
+                sizeof(uc->uc_mcontext.mc_fpstate) >= 160 + 256) {
+                memcpy(me->saved_simd, ((const uint8_t *)uc->uc_mcontext.mc_fpstate) + 160, 256);
+                me->saved_simd_count = 256 / sizeof(uintptr_t);
+            }
             uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext.mc_rsp;
             if (hl_uc_sp_valid(me, uc_sp)) {
                 sp = uc_sp;
@@ -1508,6 +1634,12 @@ static void hl_gc_suspend_handler(int sig, siginfo_t *si, void *uctx) {
             }
             me->saved_regs[30] = (uintptr_t)uc->uc_mcontext.mc_gpregs.gp_lr;
             me->saved_regs[31] = (uintptr_t)uc->uc_mcontext.mc_gpregs.gp_sp;
+            if ((uc->uc_mcontext.mc_flags & _MC_FP_VALID) != 0) {
+                size_t nbytes = sizeof(uc->uc_mcontext.mc_fpregs.fp_q);
+                if (nbytes > sizeof(me->saved_simd)) nbytes = sizeof(me->saved_simd);
+                memcpy(me->saved_simd, uc->uc_mcontext.mc_fpregs.fp_q, nbytes);
+                me->saved_simd_count = nbytes / sizeof(uintptr_t);
+            }
             uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext.mc_gpregs.gp_sp;
             if (hl_uc_sp_valid(me, uc_sp)) {
                 sp = uc_sp;
@@ -1565,10 +1697,13 @@ static void hl_os_gc_init_locked(void) {
     sigemptyset(&sa_res.sa_mask);
     (void)sigaction(SIGUSR2, &sa_res, NULL);
 
+    g_gc_main_tid = pthread_self();
+    g_gc_main_tid_set = 1;
+
     uintptr_t lo = 0;
     uintptr_t hi = 0;
     int unbounded = 0;
-    hl_query_current_stack_ex(&lo, &hi, &unbounded);
+    hl_query_current_stack_ex(&lo, &hi, &unbounded, 1);
     (void)hl_register_thread_locked(pthread_self(), lo, hi, unbounded);
 }
 
@@ -1593,7 +1728,8 @@ void hl_os_gc_add_thread_root(void *ptr, size_t size) {
             uintptr_t lo = 0;
             uintptr_t hi = 0;
             int unbounded = 0;
-            hl_query_current_stack_ex(&lo, &hi, &unbounded);
+            int is_main = (!g_gc_main_tid_set || pthread_equal(pthread_self(), g_gc_main_tid));
+            hl_query_current_stack_ex(&lo, &hi, &unbounded, is_main);
             t = hl_register_thread_locked(pthread_self(), lo, hi, unbounded);
         }
     }
@@ -1649,12 +1785,10 @@ void hl_os_gc_register_tls_roots_fn(void (*cb)(void)) {
 }
 
 void hl_os_gc_lock(void) {
-    if (!__atomic_load_n(&g_gc_multithreaded, __ATOMIC_ACQUIRE)) return;
     (void)pthread_mutex_lock(&g_gc_lock);
 }
 
 void hl_os_gc_unlock(void) {
-    if (!__atomic_load_n(&g_gc_multithreaded, __ATOMIC_ACQUIRE)) return;
     (void)pthread_mutex_unlock(&g_gc_lock);
 }
 
@@ -1701,9 +1835,9 @@ static void hl_os_gc_scan_self(uintptr_t stack_lo, uintptr_t stack_hi, int unbou
 
     volatile uintptr_t marker = 0;
     uintptr_t sp = (uintptr_t)&marker;
-    if (!unbounded) {
+    if (stack_lo != 0) {
         if (sp < stack_lo) sp = stack_lo;
-    } else if (sp < stack_hi && (stack_hi - sp) > (128UL * 1024UL * 1024UL)) {
+    } else if (unbounded && sp < stack_hi && (stack_hi - sp) > (128UL * 1024UL * 1024UL)) {
         sp = stack_hi - (128UL * 1024UL * 1024UL);
     }
     if (sp < stack_hi) {
@@ -1721,7 +1855,8 @@ void hl_os_gc_stop_and_scan_ex(HlGcMarkFn mark_cb, HlGcMarkFn bump_cb) {
         uintptr_t lo = 0;
         uintptr_t hi = 0;
         int unbounded = 0;
-        hl_query_current_stack_ex(&lo, &hi, &unbounded);
+        int is_main = (!g_gc_main_tid_set || pthread_equal(self, g_gc_main_tid));
+        hl_query_current_stack_ex(&lo, &hi, &unbounded, is_main);
         self_node = hl_register_thread_locked(self, lo, hi, unbounded);
     }
 
@@ -1733,6 +1868,8 @@ void hl_os_gc_stop_and_scan_ex(HlGcMarkFn mark_cb, HlGcMarkFn bump_cb) {
         if (pthread_equal(t->tid, self)) continue;
         t->saved_sp = 0;
         memset(t->saved_regs, 0, sizeof(t->saved_regs));
+        memset(t->saved_simd, 0, sizeof(t->saved_simd));
+        t->saved_simd_count = 0;
         if (pthread_kill(t->tid, SIGUSR1) == 0) {
             t->signaled = 1;
             g_stw_stopped_count += 1;
@@ -1767,24 +1904,28 @@ void hl_os_gc_stop_and_scan_ex(HlGcMarkFn mark_cb, HlGcMarkFn bump_cb) {
             }
         }
         if (!t->signaled) continue;
-        mark_cb((uintptr_t)&t->saved_regs[0], (uintptr_t)&t->saved_regs[32]);
-        mark_cb((uintptr_t)&t->saved_xmm[0], (uintptr_t)&t->saved_xmm[32]);
         uintptr_t sp = __atomic_load_n(&t->saved_sp, __ATOMIC_ACQUIRE);
-        if (!t->stack_unbounded) {
-            if (sp > t->stack_lo + 128) {
+        mark_cb((uintptr_t)&t->saved_regs[0], (uintptr_t)&t->saved_regs[32]);
+        if (t->saved_simd_count > 0) {
+            size_t scnt = t->saved_simd_count <= 64 ? t->saved_simd_count : 64;
+            mark_cb((uintptr_t)&t->saved_simd[0], (uintptr_t)&t->saved_simd[scnt]);
+        }
+        if (sp != 0) {
+            if (sp > 128) {
                 sp -= 128;
             } else {
-                sp = t->stack_lo;
+                sp = 0;
             }
-            if (sp < t->stack_lo) sp = t->stack_lo;
-        } else {
-            if (sp > 128) sp -= 128;
-            if (sp < t->stack_hi && (t->stack_hi - sp) > (128UL * 1024UL * 1024UL)) {
-                sp = t->stack_hi - (128UL * 1024UL * 1024UL);
+            if (t->stack_lo != 0) {
+                if (sp < t->stack_lo) sp = t->stack_lo;
+            } else if (t->stack_unbounded) {
+                if (sp < t->stack_hi && (t->stack_hi - sp) > (128UL * 1024UL * 1024UL)) {
+                    sp = t->stack_hi - (128UL * 1024UL * 1024UL);
+                }
             }
-        }
-        if (sp < t->stack_hi) {
-            mark_cb(sp, t->stack_hi);
+            if (sp < t->stack_hi) {
+                mark_cb(sp, t->stack_hi);
+            }
         }
     }
 
@@ -1837,7 +1978,7 @@ static void *hl_posix_thread_trampoline(void *raw) {
     uintptr_t lo = 0;
     uintptr_t hi = 0;
     int unbounded = 0;
-    hl_query_current_stack_ex(&lo, &hi, &unbounded);
+    hl_query_current_stack_ex(&lo, &hi, &unbounded, 0);
 
     hl_os_gc_lock();
     hl_os_gc_init_locked();
@@ -1879,7 +2020,8 @@ int32_t hl_thread_spawn(HlThreadStartFn fn, void *arg, uint64_t *out_handle) {
     uintptr_t parent_lo = 0;
     uintptr_t parent_hi = 0;
     int parent_unbounded = 0;
-    hl_query_current_stack_ex(&parent_lo, &parent_hi, &parent_unbounded);
+    int parent_is_main = (!g_gc_main_tid_set || pthread_equal(pthread_self(), g_gc_main_tid));
+    hl_query_current_stack_ex(&parent_lo, &parent_hi, &parent_unbounded, parent_is_main);
     __atomic_store_n(&g_gc_multithreaded, 1, __ATOMIC_RELEASE);
     hl_os_gc_lock();
     hl_os_gc_init_locked();
@@ -2250,7 +2392,7 @@ int32_t hl_file_truncate(int64_t handle, int64_t size) {
     if (fd < 0 || size < 0) return -EINVAL;
     int rc;
     do {
-        rc = ftruncate((int)handle, (off_t)size);
+        rc = ftruncate(fd, (off_t)size);
     } while (rc < 0 && errno == EINTR);
     return rc == 0 ? 0 : (int32_t)hl_neg_errno();
 }
@@ -2263,9 +2405,10 @@ int64_t hl_file_std_handle(int32_t which) {
 }
 
 int32_t hl_file_is_pipe(int64_t handle) {
-    if (handle < 0) return 0;
+    int fd = hl_validate_fd_handle(handle);
+    if (fd < 0) return 0;
     struct stat st;
-    if (fstat((int)handle, &st) != 0) return 0;
+    if (fstat(fd, &st) != 0) return 0;
     return S_ISFIFO(st.st_mode) ? 1 : 0;
 }
 
@@ -2399,6 +2542,7 @@ int32_t hl_spawn_piped(
     *out_stdin_h = -1;
     *out_stdout_h = -1;
     *out_stderr_h = -1;
+    if (argc > (SIZE_MAX / sizeof(char *)) - 2) return -ENOMEM;
 
     int in_p[2] = {-1, -1};
     int out_p[2] = {-1, -1};

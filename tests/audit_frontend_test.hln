@@ -1,0 +1,400 @@
+import "std/test" as t
+
+# --- Const-expr unsignedness and shift bounds ---
+
+const u64_all_ones: U64 = 0xFFFFFFFFFFFFFFFF
+const u64_shifted: U64 = (1.to_u64 << 63) >> 63
+const i64_arith_shr: I64 = (-8) >> 1
+
+static_assert((u64_all_ones / 2) == 0x7FFFFFFFFFFFFFFF, "unsigned const division")
+static_assert((u64_all_ones % 16) == 15, "unsigned const modulo")
+static_assert(u64_all_ones > 1, "unsigned const comparison")
+static_assert(u64_shifted == 1, "unsigned shift const eval")
+static_assert(i64_arith_shr == -4, "signed arithmetic right shift const eval")
+static_assert(((sizeof[U64]() + 8) / 2) == 8, "sizeof unsigned const eval")
+
+# --- Enum @[repr(...)] boundary values and generic enum disc_expr ---
+
+@[repr(I8)]
+enum EdgeI8
+  min_v = -128
+  max_v = 127
+end
+
+@[repr(U8)]
+enum EdgeU8
+  zero_v = 0
+  max_v = 255
+end
+
+@[repr(I16)]
+enum EdgeI16
+  min_v = -32768
+  max_v = 32767
+end
+
+@[repr(U16)]
+enum EdgeU16
+  zero_v = 0
+  max_v = 65535
+end
+
+@[repr(U32)]
+enum EdgeU32
+  zero_v = 0
+  max_v = 4294967295
+end
+
+@[repr(I64)]
+enum EdgeI64
+  min_v = -9223372036854775807 - 1
+  max_v = 9223372036854775807
+end
+
+@[repr(U64)]
+enum EdgeU64
+  zero_v = 0
+  max_v = 0xFFFFFFFFFFFFFFFF
+end
+
+@[repr(U32)]
+enum SizedTag[T]
+  sz = sizeof[T]()
+  doubled = sizeof[T]() * 2
+end
+
+# --- @[nogc] callbacks, defaults, UFCS, and control-flow merging ---
+
+@[nogc]
+def add_one_nogc(x: I64) -> I64
+  x + 1
+end
+
+@[nogc]
+def add_two_nogc(x: I64) -> I64
+  x + 2
+end
+
+@[nogc]
+def run_with_default_cb(x: I64, cb: Fn(I64) -> I64 = &add_one_nogc) -> I64
+  cb(x)
+end
+
+@[nogc]
+def apply_ufcs_nogc(cb: Fn(I64) -> I64, x: I64) -> I64
+  cb(x)
+end
+
+@[nogc]
+def apply_gen_ufcs_nogc[T](cb: Fn(T) -> T, x: T) -> T
+  cb(x)
+end
+
+@[nogc]
+def run_strict_cb(cb: @[nogc] Fn(I64) -> I64) -> I64
+  cb(10)
+end
+
+@[nogc]
+def branch_merge_nogc(flag: Bool, x: I64) -> I64
+  cb: Fn(I64) -> I64 = &add_one_nogc
+  if flag
+    cb = &add_two_nogc
+  else
+    cb = &add_one_nogc
+  end
+  apply_ufcs_nogc(cb, x)
+end
+
+@[nogc]
+def match_merge_nogc(tag: EdgeU8, x: I64) -> I64
+  cb: Fn(I64) -> I64 = &add_one_nogc
+  match tag
+  when .zero_v
+    cb = &add_one_nogc
+  when .max_v
+    cb = &add_two_nogc
+  end
+  apply_ufcs_nogc(cb, x)
+end
+
+# --- Compound assignment single-evaluation helpers ---
+
+ca_calls: I64 = 0
+ca_slot: I64 = 10
+
+struct CaPair
+  x: I64
+  y: I64
+end
+
+ca_pair: CaPair = CaPair.zero()
+
+class CaBox
+  count: I64
+
+  def initialize(@count: I64)
+  end
+end
+
+def get_slot_ptr() -> Ptr[I64]
+  ca_calls += 1
+  &ca_slot
+end
+
+def get_pair_ptr() -> Ptr[CaPair]
+  ca_calls += 1
+  &ca_pair
+end
+
+def next_index(base: Usize) -> Usize
+  ca_calls += 1
+  base
+end
+
+def get_arr_once(arr: Array[I64]) -> Array[I64]
+  ca_calls += 1
+  arr
+end
+
+def get_box_once(b: CaBox) -> CaBox
+  ca_calls += 1
+  b
+end
+
+class CaOuterBox
+  inner: CaBox
+  nums: Array[I64]
+
+  def initialize(@inner: CaBox, @nums: Array[I64])
+  end
+end
+
+def get_outer_box_once(o: CaOuterBox) -> CaOuterBox
+  ca_calls += 1
+  o
+end
+
+def get_box_opt_once(b: CaBox) -> CaBox?
+  ca_calls += 1
+  b
+end
+
+def bump_try_box_count(b: CaBox) -> I64?
+  get_box_opt_once(b)?.count += 1
+  b.count
+end
+
+# --- Void pointer & arena valid interface helpers ---
+
+interface Measurable
+  def value() -> I64
+end
+
+struct ArenaItem < Measurable
+  p: Ptr[I64]
+
+  def value() -> I64
+    @p.*
+  end
+end
+
+def read_measurable(m: Measurable) -> I64
+  m.value()
+end
+
+def touch_void_ptr(p: Ptr[Void]?) -> Void
+  _ = p
+end
+
+# --- Test cases ---
+
+def test_bool_opt_equality() -> Void
+  t_flag: Bool? = true
+  f_flag: Bool? = false
+  n_flag: Bool? = nil
+
+  t.assert_eq_bool(t_flag == true, true, "Bool?(true) == true")
+  t.assert_eq_bool(t_flag == false, false, "Bool?(true) == false")
+  t.assert_eq_bool(t_flag != true, false, "Bool?(true) != true")
+  t.assert_eq_bool(t_flag != false, true, "Bool?(true) != false")
+
+  t.assert_eq_bool(f_flag == true, false, "Bool?(false) == true")
+  t.assert_eq_bool(f_flag == false, true, "Bool?(false) == false")
+  t.assert_eq_bool(f_flag != true, true, "Bool?(false) != true")
+  t.assert_eq_bool(f_flag != false, false, "Bool?(false) != false")
+
+  t.assert_eq_bool(n_flag == true, false, "Bool?(nil) == true")
+  t.assert_eq_bool(n_flag == false, false, "Bool?(nil) == false")
+  t.assert_eq_bool(n_flag != true, true, "Bool?(nil) != true")
+  t.assert_eq_bool(n_flag != false, true, "Bool?(nil) != false")
+
+  t.assert_eq_bool(true == t_flag, true, "true == Bool?(true)")
+  t.assert_eq_bool(false == f_flag, true, "false == Bool?(false)")
+  t.assert_eq_bool(true == n_flag, false, "true == Bool?(nil)")
+  t.assert_eq_bool(false != n_flag, true, "false != Bool?(nil)")
+
+  hits: I64 = 0
+  if t_flag == true
+    hits += 1
+  end
+  if f_flag == false
+    hits += 10
+  end
+  if n_flag != true and n_flag != false
+    hits += 100
+  end
+  t.assert_eq_i64(hits, 111, "Bool? equality in if conditions")
+end
+
+def test_compound_assign_single_eval() -> Void
+  ca_calls = 0
+  ca_slot = 10
+  get_slot_ptr().* += 5
+  t.assert_eq_i64(ca_calls, 1, "deref compound assign evaluates pointer once")
+  t.assert_eq_i64(ca_slot, 15, "deref compound assign updates value")
+
+  ca_calls = 0
+  arr = [10, 20, 30]
+  arr[next_index(1)] += 7
+  t.assert_eq_i64(ca_calls, 1, "index compound assign evaluates index once")
+  t.assert_eq_i64(arr[1], 27, "index compound assign updates element")
+
+  ca_calls = 0
+  get_arr_once(arr)[next_index(2)] *= 2
+  t.assert_eq_i64(ca_calls, 2, "call-target index compound assign evaluates target and index once each")
+  t.assert_eq_i64(arr[2], 60, "call-target index compound assign updates element")
+
+  ca_calls = 0
+  box = CaBox.new(40)
+  get_box_once(box).count += 2
+  t.assert_eq_i64(ca_calls, 1, "class field compound assign evaluates receiver once")
+  t.assert_eq_i64(box.count, 42, "class field compound assign updates field")
+
+  ca_calls = 0
+  ca_pair = CaPair.new(5, 7)
+  get_pair_ptr().x += 3
+  t.assert_eq_i64(ca_calls, 1, "ptr field compound assign evaluates receiver once")
+  t.assert_eq_i64(ca_pair.x, 8, "ptr field compound assign updates field")
+
+  ca_calls = 0
+  get_pair_ptr().*.y += 4
+  t.assert_eq_i64(ca_calls, 1, "deref field compound assign evaluates pointer once")
+  t.assert_eq_i64(ca_pair.y, 11, "deref field compound assign updates field")
+
+  # Nested places and rvalue receivers evaluate side-effecting subexpressions once
+  ca_calls = 0
+  pairs = [CaPair.new(1, 2), CaPair.new(10, 20)]
+  pairs[next_index(1)].x += 5
+  t.assert_eq_i64(ca_calls, 1, "indexed struct field compound assign evaluates index once")
+  t.assert_eq_i64(pairs[1].x, 15, "indexed struct field compound assign updates field")
+
+  ca_calls = 0
+  outer = CaOuterBox.new(CaBox.new(100), [3, 6, 9])
+  get_outer_box_once(outer).inner.count += 3
+  t.assert_eq_i64(ca_calls, 1, "nested class field compound assign evaluates receiver once")
+  t.assert_eq_i64(outer.inner.count, 103, "nested class field compound assign updates field")
+
+  ca_calls = 0
+  get_outer_box_once(outer).nums[next_index(1)] += 4
+  t.assert_eq_i64(ca_calls, 2, "class field array index compound assign evaluates receiver and index once")
+  t.assert_eq_i64(outer.nums[1], 10, "class field array index compound assign updates element")
+
+  ca_calls = 0
+  matrix = [[1, 2], [30, 40]]
+  matrix[next_index(1)][0] += 7
+  t.assert_eq_i64(ca_calls, 1, "nested 2D index compound assign evaluates outer index once")
+  t.assert_eq_i64(matrix[1][0], 37, "nested 2D index compound assign updates element")
+
+  ca_calls = 0
+  nil_box: CaBox? = nil
+  (nil_box ?? get_box_once(box)).count += 8
+  t.assert_eq_i64(ca_calls, 1, "coalesce rvalue receiver compound assign evaluates fallback once")
+  t.assert_eq_i64(box.count, 50, "coalesce rvalue receiver compound assign updates field")
+
+  ca_calls = 0
+  m_sel: I64 = 1
+  (match m_sel when 1 get_box_once(box) else outer.inner end).count += 2
+  t.assert_eq_i64(ca_calls, 1, "match rvalue receiver compound assign evaluates selected arm once")
+  t.assert_eq_i64(box.count, 52, "match rvalue receiver compound assign updates field")
+
+  ca_calls = 0
+  try_res = bump_try_box_count(box)
+  t.assert_eq_i64(ca_calls, 1, "try_op rvalue receiver compound assign evaluates operand once")
+  t.assert_eq_i64(try_res ?? -1, 53, "try_op rvalue receiver compound assign updates field")
+
+  # Simple places continue to work normally
+  sa: StaticArray[I64, 3] = [1, 2, 3]
+  sa[0] += 9
+  t.assert_eq_i64(sa[0], 10, "simple StaticArray compound assign")
+end
+
+def test_enum_repr_and_generic_disc() -> Void
+  t.assert_eq_i64(EdgeI8.min_v.to_i64, -128, "I8 enum min")
+  t.assert_eq_i64(EdgeI8.max_v.to_i64, 127, "I8 enum max")
+  t.assert_eq_u64(EdgeU8.max_v.to_u64, 255, "U8 enum max")
+  t.assert_eq_i64(EdgeI16.min_v.to_i64, -32768, "I16 enum min")
+  t.assert_eq_u64(EdgeU16.max_v.to_u64, 65535, "U16 enum max")
+  t.assert_eq_u64(EdgeU32.max_v.to_u64, 4294967295, "U32 enum max")
+  t.assert_eq_i64(EdgeI64.min_v.to_i64, -9223372036854775807 - 1, "I64 enum min")
+  t.assert_eq_i64(EdgeI64.max_v.to_i64, 9223372036854775807, "I64 enum max")
+  t.assert_eq_u64(EdgeU64.max_v.to_u64, 0xFFFFFFFFFFFFFFFF, "U64 enum max")
+
+  t.assert_eq_u64(SizedTag[U32].sz.to_u64, 4, "generic enum disc_expr U32 sz")
+  t.assert_eq_u64(SizedTag[U32].doubled.to_u64, 8, "generic enum disc_expr U32 doubled")
+  t.assert_eq_u64(SizedTag[U64].sz.to_u64, 8, "generic enum disc_expr U64 sz")
+  t.assert_eq_u64(SizedTag[U64].doubled.to_u64, 16, "generic enum disc_expr U64 doubled")
+end
+
+def test_nogc_valid_callbacks() -> Void
+  t.assert_eq_i64(run_with_default_cb(41), 42, "nogc default callback")
+  cb1: Fn(I64) -> I64 = &add_one_nogc
+  t.assert_eq_i64(cb1.apply_ufcs_nogc(9), 10, "nogc UFCS local receiver callback")
+  t.assert_eq_i64((&add_one_nogc).apply_ufcs_nogc(9), 10, "nogc UFCS receiver callback")
+  t.assert_eq_i64(cb1.apply_gen_ufcs_nogc(9), 10, "nogc generic UFCS local receiver callback")
+  t.assert_eq_i64((&add_two_nogc).apply_gen_ufcs_nogc(9), 11, "nogc generic UFCS receiver callback")
+  t.assert_eq_i64(branch_merge_nogc(true, 5), 7, "nogc branch intersection true")
+  t.assert_eq_i64(branch_merge_nogc(false, 5), 6, "nogc branch intersection false")
+  t.assert_eq_i64(match_merge_nogc(EdgeU8.max_v, 5), 7, "nogc match intersection")
+
+  # Widening @[nogc] Fn with no non-@[nogc] Fn params remains valid
+  w1: Fn(I64) -> I64 = &add_one_nogc
+  t.assert_eq_i64(w1(1), 2, "widen simple @[nogc] Fn")
+  w2: Fn(@[nogc] Fn(I64) -> I64) -> I64 = &run_strict_cb
+  t.assert_eq_i64(w2(&add_two_nogc), 12, "widen @[nogc] Fn with @[nogc] Fn param")
+end
+
+def test_const_eval_void_ptr_and_narrowing() -> Void
+  t.assert_eq_u64(u64_all_ones / 2, 0x7FFFFFFFFFFFFFFF, "const unsigned div runtime match")
+  t.assert_eq_u64(u64_shifted, 1, "const unsigned shift runtime match")
+  t.assert_eq_i64(i64_arith_shr, -4, "const signed shr runtime match")
+
+  # Ptr[Void] and Ptr[Void]? remain valid
+  vp: Ptr[Void]? = nil
+  touch_void_ptr(vp)
+  vlist = Array[Ptr[Void]].new()
+  t.assert_eq_u64(vlist.len.to_u64, 0, "Array[Ptr[Void]] remains valid")
+
+  # Mutable StaticArray.as_slice and non-optional &x remain valid
+  buf: StaticArray[I64, 3] = [1, 2, 3]
+  sl = buf.as_slice
+  sl[1] = 20
+  t.assert_eq_i64(buf[1], 20, "mutable StaticArray.as_slice works")
+
+  # Non-address-taken optional stays narrowed across unrelated deref_assign
+  n: I64 = 5
+  pn = &n
+  opt_v: I64? = 99
+  if opt_v != nil
+    pn.* = 6
+    t.assert_eq_i64(opt_v + n, 105, "unrelated deref_assign preserves narrowing")
+  end
+
+  # Zero-alloc pointer-to-interface inside with_arena remains valid
+  with_arena(128) do |a|
+    slot = a.alloc[I64]()
+    slot.* = 77
+    item = ArenaItem.new(slot)
+    t.assert_eq_i64(read_measurable(&item), 77, "non-escaping &item interface inside arena")
+  end
+end

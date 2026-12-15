@@ -1375,7 +1375,7 @@ def eval_enum_expr(raw: String, prev_items: Array[CppEnumItem]) -> I64?
     end
     ei += 1
   end
-  # Split right-to-left at lowest C precedence outside parens: | , ^ , & , +/- , << / >>
+  # Split right-to-left at lowest C/C++ precedence outside parens: | , ^ , & , << / >> , +/-
   best_prec: I64 = 99
   op_pos: I64 = -1
   op_len: Usize = 0
@@ -1404,7 +1404,19 @@ def eval_enum_expr(raw: String, prev_items: Array[CppEnumItem]) -> I64?
         op_pos = i.to_i64
         op_len = 1
         op_kind = "&"
-      elsif (c == '+' or c == '-') and i > 0 and 4 <= best_prec
+      elsif c == '<' and i + 1 < s.len and s[i + 1] == '<' and 4 <= best_prec
+        best_prec = 4
+        op_pos = i.to_i64
+        op_len = 2
+        op_kind = "<<"
+        i += 1
+      elsif c == '>' and i + 1 < s.len and s[i + 1] == '>' and 4 <= best_prec
+        best_prec = 4
+        op_pos = i.to_i64
+        op_len = 2
+        op_kind = ">>"
+        i += 1
+      elsif (c == '+' or c == '-') and i > 0 and 5 <= best_prec
         # Ignore unary +/- immediately after another operator
         pi = i - 1
         while pi > 0 and (s[pi] == ' ' or s[pi] == '\t')
@@ -1413,7 +1425,7 @@ def eval_enum_expr(raw: String, prev_items: Array[CppEnumItem]) -> I64?
         prev_ch = s[pi]
         is_unary = (prev_ch == '(' or prev_ch == '|' or prev_ch == '^' or prev_ch == '&' or prev_ch == '<' or prev_ch == '>' or prev_ch == '+' or prev_ch == '-' or prev_ch == '~')
         if !is_unary
-          best_prec = 4
+          best_prec = 5
           op_pos = i.to_i64
           op_len = 1
           if c == '+'
@@ -1422,18 +1434,6 @@ def eval_enum_expr(raw: String, prev_items: Array[CppEnumItem]) -> I64?
             op_kind = "-"
           end
         end
-      elsif c == '<' and i + 1 < s.len and s[i + 1] == '<' and 5 <= best_prec
-        best_prec = 5
-        op_pos = i.to_i64
-        op_len = 2
-        op_kind = "<<"
-        i += 1
-      elsif c == '>' and i + 1 < s.len and s[i + 1] == '>' and 5 <= best_prec
-        best_prec = 5
-        op_pos = i.to_i64
-        op_len = 2
-        op_kind = ">>"
-        i += 1
       end
     end
     i += 1

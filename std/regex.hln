@@ -1204,11 +1204,19 @@ class Regex
           j = i + 2
           if j < rep.len and rep[j] >= '0' and rep[j] <= '9'
             idx: Usize = 0
+            overflow = false
             while j < rep.len and rep[j] >= '0' and rep[j] <= '9'
-              idx = idx * 10 + (rep[j] - '0').to_usize
+              digit = (rep[j] - '0').to_usize
+              if !overflow
+                if digit >= m.groups.len or idx > (m.groups.len - 1 - digit) / 10
+                  overflow = true
+                else
+                  idx = idx * 10 + digit
+                end
+              end
               j += 1
             end
-            if j < rep.len and rep[j] == 125
+            if !overflow and j < rep.len and rep[j] == 125
               if idx < m.groups.len
                 g = m.groups[idx]
                 if g != nil
@@ -1228,11 +1236,11 @@ class Regex
           idx: Usize = 0
           parsed = false
           while j < rep.len and rep[j] >= '0' and rep[j] <= '9'
-            cand = idx * 10 + (rep[j] - '0').to_usize
-            if cand >= m.groups.len
+            digit = (rep[j] - '0').to_usize
+            if digit >= m.groups.len or idx > (m.groups.len - 1 - digit) / 10
               break
             end
-            idx = cand
+            idx = idx * 10 + digit
             parsed = true
             j += 1
           end

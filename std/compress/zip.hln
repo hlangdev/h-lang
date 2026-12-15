@@ -269,10 +269,11 @@ def parse_zip64_extra(
     need_uncomp: Bool,
     need_comp: Bool,
     need_off: Bool,
+    need_disk: Bool,
     uncomp_in: U64,
     comp_in: U64,
     off_in: U64
-  ) -> StaticArray[U64, 3]
+  ) -> Result[StaticArray[U64, 3], String]
   out = StaticArray[U64, 3].zero()
   out[0] = uncomp_in
   out[1] = comp_in
@@ -283,28 +284,43 @@ def parse_zip64_extra(
     hdr_id = binary.get_u16_le(extra, pos)
     data_sz = binary.get_u16_le(extra, pos + 2).to_usize
     pos += 4
-    if pos + data_sz > extra.len
-      break
+    if data_sz > extra.len - pos
+      return Result[StaticArray[U64, 3], String].err("truncated zip extra field")
     end
     if hdr_id == 0x0001
       fp = pos
       fend = pos + data_sz
-      if need_uncomp and fp + 8 <= fend
+      if need_uncomp
+        if fend - fp < 8
+          return Result[StaticArray[U64, 3], String].err("truncated ZIP64 extra field uncompressed size")
+        end
         out[0] = binary.get_u64_le(extra, fp)
         fp += 8
       end
-      if need_comp and fp + 8 <= fend
+      if need_comp
+        if fend - fp < 8
+          return Result[StaticArray[U64, 3], String].err("truncated ZIP64 extra field compressed size")
+        end
         out[1] = binary.get_u64_le(extra, fp)
         fp += 8
       end
-      if need_off and fp + 8 <= fend
+      if need_off
+        if fend - fp < 8
+          return Result[StaticArray[U64, 3], String].err("truncated ZIP64 extra field local header offset")
+        end
         out[2] = binary.get_u64_le(extra, fp)
+        fp += 8
       end
-      break
+      if need_disk
+        if fend - fp < 4
+          return Result[StaticArray[U64, 3], String].err("truncated ZIP64 extra field disk number")
+        end
+      end
+      return Result[StaticArray[U64, 3], String].ok(out)
     end
     pos += data_sz
   end
-  out
+  Result[StaticArray[U64, 3], String].err("missing ZIP64 extra field for ZIP64 sentinel")
 end
 
 def open_file(path: String) -> Result[ZipArchive, String]
@@ -333,6 +349,7 @@ def open_file(path: String) -> Result[ZipArchive, String]
   tail = Heap.alloc_slice[U8](scan_len.to_usize)
   defer Heap.free_slice(tail)
 
+  got_len: I64 = 0
   got_res = zip_read_at_exact(file, tail, scan_off)
   match got_res
   when .ok(got)
@@ -340,18 +357,19 @@ def open_file(path: String) -> Result[ZipArchive, String]
       file.close()
       return Result[ZipArchive, String].err("failed to read zip tail")
     end
+    got_len = got.to_i64
   when .err(e)
     file.close()
     return Result[ZipArchive, String].err(e)
   end
 
   eocd_idx: I64 = -1
-  k: I64 = scan_len - 22
+  k: I64 = got_len - 22
   while k >= 0
     ku = k.to_usize
     if binary.get_u32_le(tail, ku) == zip_sig_eocd
       comment_len = binary.get_u16_le(tail, ku + 20).to_i64
-      if k + 22 + comment_len == scan_len
+      if k + 22 + comment_len == got_len
         eocd_idx = k
         break
       end
@@ -456,6 +474,7 @@ def open_file(path: String) -> Result[ZipArchive, String]
     name_len = binary.get_u16_le(cd_buf, pos + 28).to_usize
     extra_len = binary.get_u16_le(cd_buf, pos + 30).to_usize
     comment_len = binary.get_u16_le(cd_buf, pos + 32).to_usize
+    disk_start16 = binary.get_u16_le(cd_buf, pos + 34)
     loc_off32 = binary.get_u32_le(cd_buf, pos + 42)
 
     if pos + 46 + name_len + extra_len + comment_len > cd_buf.len
@@ -470,19 +489,26 @@ def open_file(path: String) -> Result[ZipArchive, String]
     uncomp_sz: U64 = uncomp32.to_u64
     loc_off: U64 = loc_off32.to_u64
 
-    if comp32 == 0xFFFFFFFF or uncomp32 == 0xFFFFFFFF or loc_off32 == 0xFFFFFFFF
-      z64_vals = parse_zip64_extra(
+    if comp32 == 0xFFFFFFFF or uncomp32 == 0xFFFFFFFF or loc_off32 == 0xFFFFFFFF or disk_start16 == 0xFFFF
+      z64_extra_res = parse_zip64_extra(
         extra,
         uncomp32 == 0xFFFFFFFF,
         comp32 == 0xFFFFFFFF,
         loc_off32 == 0xFFFFFFFF,
+        disk_start16 == 0xFFFF,
         uncomp_sz,
         comp_sz,
         loc_off
       )
-      uncomp_sz = z64_vals[0]
-      comp_sz = z64_vals[1]
-      loc_off = z64_vals[2]
+      match z64_extra_res
+      when .ok(z64_vals)
+        uncomp_sz = z64_vals[0]
+        comp_sz = z64_vals[1]
+        loc_off = z64_vals[2]
+      when .err(ze)
+        file.close()
+        return Result[ZipArchive, String].err(ze)
+      end
     end
 
     is_dir = name.len > 0 and name[name.len - 1] == '/'

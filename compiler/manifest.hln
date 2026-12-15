@@ -115,13 +115,16 @@ def mf_join_dir(dir: String, rel: String) -> String
 end
 
 def mf_is_safe_pkg_name(name: String) -> Bool
-  if name.len == 0 or name == "." or name == ".."
+  if name.len == 0 or name[0] == '.'
     return false
   end
   i: Usize = 0
   while i < name.len
     b = name[i]
-    if b == 0 or b == '/' or b == '\\' or b == ':'
+    if b <= 32 or b == 127 or b == '/' or b == '\\' or b == ':' or b == 34 or b == 39
+      return false
+    end
+    if b == '.' and i + 1 < name.len and name[i + 1] == '.'
       return false
     end
     i += 1
@@ -879,7 +882,11 @@ def load_manifest_data(dir_path: String) -> ManifestData
           elsif section == "" or section == "package" or section == "build"
             v = mf_unquote(rhs_raw)
             if k == "name"
-              cfg.name = v
+              if !mf_is_safe_pkg_name(v)
+                cfg.err_msg = "invalid package name '#{v}' in #{mpath}"
+              else
+                cfg.name = v
+              end
             elsif k == "version"
               cfg.version = v
             elsif k == "entry"

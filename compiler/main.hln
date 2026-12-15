@@ -1459,6 +1459,40 @@ def compile_checked_to_obj(
   emit_llvm_or_obj(entry_path, tc, mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, lib_mode, debug_info, cfg_flags, false, obj_out, opt_level)
 end
 
+def escape_h_str(s: String) -> String
+  out = Array[U8].new()
+  i: Usize = 0
+  while i < s.len
+    b = s[i]
+    if b == '\\'
+      out.push('\\')
+      out.push('\\')
+    elsif b == '"'
+      out.push('\\')
+      out.push('"')
+    elsif b == '#'
+      out.push('\\')
+      out.push('#')
+    elsif b == '\n'
+      out.push('\\')
+      out.push('n')
+    elsif b == '\r'
+      out.push('\\')
+      out.push('r')
+    elsif b == '\t'
+      out.push('\\')
+      out.push('t')
+    elsif b == 0
+      out.push('\\')
+      out.push('0')
+    else
+      out.push(b)
+    end
+    i += 1
+  end
+  out.as_slice.to_string
+end
+
 def run_test_file(
   tfile: String,
   runtime_path: String,
@@ -1536,8 +1570,9 @@ def run_test_file(
   end
 
   tfile_imp = normalize_slashes(tfile)
+  tfile_esc = escape_h_str(tfile_imp)
   hsrc = "import \"std/test\" as _hl_t\n"
-  hsrc = hsrc + "import \"#{tfile_imp}\" as _hl_s\n\n"
+  hsrc = hsrc + "import \"#{tfile_esc}\" as _hl_s\n\n"
   hsrc = hsrc + "def main() -> I32\n"
   hsrc = hsrc + "  passed: I64 = 0\n"
   hsrc = hsrc + "  failed: I64 = 0\n"
@@ -1573,9 +1608,9 @@ def run_test_file(
   end
   if !freestanding_mode
     if no_gc_mode
-      hsrc = hsrc + "  _hl_t.report_summary(\"#{tfile_imp}\", passed, failed)\n"
+      hsrc = hsrc + "  _hl_t.report_summary(\"#{tfile_esc}\", passed, failed)\n"
     else
-      hsrc = hsrc + "  puts(\"#{tfile_imp}: \#{passed} passed, \#{failed} failed (\#{_hl_t.check_count()} checks)\")\n"
+      hsrc = hsrc + "  puts(\"#{tfile_esc}: \#{passed} passed, \#{failed} failed (\#{_hl_t.check_count()} checks)\")\n"
     end
   end
   hsrc = hsrc + "  if failed > 0\n"
@@ -2067,6 +2102,10 @@ def main() -> I32
         input_path = mcfg.entry
       end
       if output_path.len == 0 and !run_after and mcfg.name.len > 0
+        if !manifest.mf_is_safe_pkg_name(mcfg.name)
+          os.eputs("hlc: invalid package name '#{mcfg.name}' in h.toml")
+          return 1
+        end
         output_path = mcfg.name
       end
       if !opt_explicit and mcfg.opt >= 0

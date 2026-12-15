@@ -124,10 +124,12 @@ class CGlobal
   c_sym: String
   ty: TypeRef
   init_expr: Expr?
+  is_const: Bool
   is_thread_local: Bool
   is_weak: Bool
 
   def initialize(@owner_mod: I32, @name: String, @c_sym: String, @ty: TypeRef, @init_expr: Expr?)
+    @is_const = false
     @is_thread_local = false
     @is_weak = false
   end
@@ -138,6 +140,14 @@ class COptType
   inner: TypeRef
 
   def initialize(@mangled: String, @inner: TypeRef)
+  end
+end
+
+class CStaticArrType
+  mangled: String
+  ty: TypeRef
+
+  def initialize(@mangled: String, @ty: TypeRef)
   end
 end
 
@@ -258,6 +268,7 @@ class CEmitter
   fns: Array[CFn]
   globals: Array[CGlobal]
   opt_types: Array[COptType]
+  hdr_static_arrays: Array[CStaticArrType]
   helper_chunks: Array[String]
   body_chunks: Array[String]
   locals: Array[CLocal]
@@ -285,6 +296,7 @@ class CEmitter
     @fns = Array[CFn].new()
     @globals = Array[CGlobal].new()
     @opt_types = Array[COptType].new()
+    @hdr_static_arrays = Array[CStaticArrType].new()
     @helper_chunks = Array[String].new()
     @body_chunks = Array[String].new()
     @locals = Array[CLocal].new()
@@ -529,16 +541,20 @@ class CEmitter
     nil
   end
 
-  def find_global(name: String) -> CGlobal?
+  def find_global_in_mod(mid: I32, name: String) -> CGlobal?
     i: Usize = 0
     while i < @globals.len
       g = @globals[i]
-      if g.owner_mod == @cur_mod_id and g.name == name
+      if g.owner_mod == mid and g.name == name
         return g
       end
       i += 1
     end
     nil
+  end
+
+  def find_global(name: String) -> CGlobal?
+    self.find_global_in_mod(@cur_mod_id, name)
   end
 
   def find_import_mod(alias_name: String) -> I32
@@ -2202,9 +2218,15 @@ class CEmitter
           return CVal.new("(!(#{v.expr}))", ast.type_simple(TypeKind.bool_t), false)
         elsif e.uop == UnaryOp.neg
           v = self.emit_expr_expected(lhs, exp)
+          if v.ty.kind == TypeKind.u8_t or v.ty.kind == TypeKind.u16_t or v.ty.kind == TypeKind.i8_t or v.ty.kind == TypeKind.i16_t
+            return CVal.new("((#{self.c_type(v.ty)})(-(#{v.expr})))", v.ty, false)
+          end
           return CVal.new("(-(#{v.expr}))", v.ty, false)
         elsif e.uop == UnaryOp.bit_not
           v = self.emit_expr_expected(lhs, exp)
+          if v.ty.kind == TypeKind.u8_t or v.ty.kind == TypeKind.u16_t or v.ty.kind == TypeKind.i8_t or v.ty.kind == TypeKind.i16_t
+            return CVal.new("((#{self.c_type(v.ty)})(~(#{v.expr})))", v.ty, false)
+          end
           return CVal.new("(~(#{v.expr}))", v.ty, false)
         elsif e.uop == UnaryOp.addr_of
           if e.aux == "fn"
@@ -2491,6 +2513,36 @@ class CEmitter
         rv = self.emit_expr_expected(rhs, nil)
       end
     end
+    if e.bop == BinOp.eq or e.bop == BinOp.neq
+      opt_b_v: CVal? = nil
+      raw_b_v: CVal? = nil
+      if lv.ty.kind == TypeKind.opt_t and rv.ty.kind == TypeKind.bool_t
+        l_inn_b = lv.ty.inner
+        if l_inn_b != nil and l_inn_b.kind == TypeKind.bool_t
+          opt_b_v = lv
+          raw_b_v = rv
+        end
+      elsif rv.ty.kind == TypeKind.opt_t and lv.ty.kind == TypeKind.bool_t
+        r_inn_b = rv.ty.inner
+        if r_inn_b != nil and r_inn_b.kind == TypeKind.bool_t
+          opt_b_v = rv
+          raw_b_v = lv
+        end
+      end
+      if opt_b_v != nil
+        if raw_b_v != nil
+          ot_b = self.ensure_opt_type(bool_t)
+          otmp = self.fresh("_ob")
+          rtmp_b = self.fresh("_rb")
+          self.emit_line("#{ot_b} #{otmp} = #{opt_b_v.expr};")
+          self.emit_line("bool #{rtmp_b} = #{raw_b_v.expr};")
+          if e.bop == BinOp.eq
+            return CVal.new("(#{otmp}.has && (#{otmp}.val == #{rtmp_b}))", bool_t, false)
+          end
+          return CVal.new("(!(#{otmp}.has && (#{otmp}.val == #{rtmp_b})))", bool_t, false)
+        end
+      end
+    end
     if ast.type_is_int(lv.ty) and ast.type_is_int(rv.ty)
       lbw = ast.type_bit_width_for(lv.ty, @target_info.ptr_bits)
       rbw = ast.type_bit_width_for(rv.ty, @target_info.ptr_bits)
@@ -2509,8 +2561,13 @@ class CEmitter
       # Ensure sub-int integer widths explicitly keep their narrowed C type before C integer promotion
       if lbw < 32 or rbw < 32
         ct_n = self.c_type(lv.ty)
-        lv = CVal.new("((#{ct_n})(#{lv.expr}))", lv.ty, false)
-        rv = CVal.new("((#{ct_n})(#{rv.expr}))", lv.ty, false)
+        if (lv.ty.kind == TypeKind.u8_t or lv.ty.kind == TypeKind.u16_t) and (e.bop == BinOp.add or e.bop == BinOp.sub or e.bop == BinOp.mul)
+          lv = CVal.new("((uint32_t)((#{ct_n})(#{lv.expr})))", lv.ty, false)
+          rv = CVal.new("((uint32_t)((#{ct_n})(#{rv.expr})))", lv.ty, false)
+        else
+          lv = CVal.new("((#{ct_n})(#{lv.expr}))", lv.ty, false)
+          rv = CVal.new("((#{ct_n})(#{rv.expr}))", lv.ty, false)
+        end
       end
     elsif ast.type_is_float(lv.ty) and ast.type_is_float(rv.ty)
       if lv.ty.kind != rv.ty.kind
@@ -2650,14 +2707,18 @@ class CEmitter
       if pidx < fe.param_tys.len
         pt = fe.param_tys[pidx]
       end
-      av = self.emit_expr_expected(args[ai], pt)
-      if pt != nil
-        av = self.coerce_cval(av, pt, line)
-      end
-      if fe.is_extern and fe.sym_name == "printf" and ai == 0
-        c_args.push("(const char *)(#{av.expr})")
+      if pt == nil and fe.is_variadic and args[ai].kind == ExprKind.str_lit
+        c_args.push("(const char *)#{ce_escape_cstr(args[ai].text)}")
       else
-        c_args.push(av.expr)
+        av = self.emit_expr_expected(args[ai], pt)
+        if pt != nil
+          av = self.coerce_cval(av, pt, line)
+        end
+        if fe.is_extern and fe.sym_name == "printf" and ai == 0
+          c_args.push("(const char *)(#{av.expr})")
+        else
+          c_args.push(av.expr)
+        end
       end
       ai += 1
     end
@@ -2703,11 +2764,15 @@ class CEmitter
       if ai < fn_ty.fn_params.len
         pt = fn_ty.fn_params[ai]
       end
-      av = self.emit_expr_expected(args[ai], pt)
-      if pt != nil
-        av = self.coerce_cval(av, pt, line)
+      if pt == nil and fn_ty.fn_variadic and args[ai].kind == ExprKind.str_lit
+        c_args.push("(const char *)#{ce_escape_cstr(args[ai].text)}")
+      else
+        av = self.emit_expr_expected(args[ai], pt)
+        if pt != nil
+          av = self.coerce_cval(av, pt, line)
+        end
+        c_args.push(av.expr)
       end
-      c_args.push(av.expr)
       ai += 1
     end
     arg_list = ""
@@ -3448,6 +3513,312 @@ class CEmitter
     self.dummy_val(ast.type_simple(TypeKind.i64_t))
   end
 
+  def mask_const_i64_ce(val: I64, kind: TypeKind) -> I64
+    u = val.to_u64
+    if kind == TypeKind.u8_t or kind == TypeKind.bool_t
+      return (u & 0xFF).to_i64
+    elsif kind == TypeKind.u16_t
+      return (u & 0xFFFF).to_i64
+    elsif kind == TypeKind.u32_t or (kind == TypeKind.usize_t and @target_info.ptr_bits == 32)
+      return (u & 0xFFFFFFFF).to_i64
+    elsif kind == TypeKind.i8_t
+      w8 = u & 0xFF
+      if w8 >= 0x80
+        return w8.to_i64 - 256
+      end
+      return w8.to_i64
+    elsif kind == TypeKind.i16_t
+      w16 = u & 0xFFFF
+      if w16 >= 0x8000
+        return w16.to_i64 - 65536
+      end
+      return w16.to_i64
+    elsif kind == TypeKind.i32_t or (kind == TypeKind.isize_t and @target_info.ptr_bits == 32)
+      w32 = u & 0xFFFFFFFF
+      if w32 >= 0x80000000
+        return w32.to_i64 - 4294967296
+      end
+      return w32.to_i64
+    end
+    val
+  end
+
+  def is_const_unsigned_ce(e: Expr) -> Bool
+    it = e.inferred_ty
+    if it != nil
+      if ast.type_is_unsigned_int(it)
+        return true
+      end
+      if ast.type_is_signed_int(it)
+        return false
+      end
+    end
+    if e.kind == ExprKind.int_lit
+      return e.int_val < 0
+    end
+    if e.kind == ExprKind.ident
+      gl = self.find_global(e.text)
+      if gl != nil and ast.type_is_unsigned_int(gl.ty)
+        return true
+      end
+      return false
+    end
+    if e.kind == ExprKind.chain
+      if e.aux == "mod_global"
+        mgl = self.find_global_in_mod(e.int_val.to_i32, e.resolved_sym)
+        if mgl != nil and ast.type_is_unsigned_int(mgl.ty)
+          return true
+        end
+        return false
+      end
+      if e.args.len == 0
+        if e.text == "to_u8" or e.text == "to_u16" or e.text == "to_u32" or e.text == "to_u64" or e.text == "to_usize"
+          return true
+        end
+      end
+      return false
+    end
+    if e.kind == ExprKind.unary
+      opd = e.lhs
+      if opd != nil
+        return self.is_const_unsigned_ce(opd)
+      end
+    end
+    if e.kind == ExprKind.binary
+      bl = e.lhs
+      if bl != nil and self.is_const_unsigned_ce(bl)
+        return true
+      end
+      if e.bop != BinOp.shl and e.bop != BinOp.shr
+        br = e.rhs
+        if br != nil and self.is_const_unsigned_ce(br)
+          return true
+        end
+      end
+    end
+    false
+  end
+
+  def try_eval_const_i64_ce(e: Expr) -> I64?
+    match e.kind
+    when .int_lit, .char_lit
+      return e.int_val
+    when .bool_lit
+      if e.bool_val
+        return 1
+      end
+      return 0
+    when .ident
+      ge = self.find_global(e.text)
+      if ge != nil and ge.is_const
+        ie = ge.init_expr
+        if ie != nil
+          rv_g = self.try_eval_const_i64_ce(ie)
+          if rv_g != nil
+            return self.mask_const_i64_ce(rv_g, ge.ty.kind)
+          end
+        end
+      end
+      return nil
+    when .type_call
+      en_c: CEnum? = nil
+      ity_ec = e.inferred_ty
+      if ity_ec != nil
+        en_c = self.find_enum_by_type(ity_ec)
+      elsif e.mod_alias.len > 0
+        qmid_c = self.find_import_mod(e.mod_alias)
+        if qmid_c >= 0
+          en_c = self.find_enum_in_mod(qmid_c, e.text)
+        end
+      else
+        en_c = self.find_visible_enum(e.text)
+      end
+      if en_c != nil
+        vi: Usize = 0
+        while vi < en_c.decl.variants.len
+          if en_c.decl.variants[vi].name == e.aux
+            if vi < en_c.disc_vals.len
+              return en_c.disc_vals[vi]
+            end
+            return vi.to_i64
+          end
+          vi += 1
+        end
+      end
+      return nil
+    when .chain
+      if e.aux == "mod_global"
+        mge = self.find_global_in_mod(e.int_val.to_i32, e.resolved_sym)
+        if mge != nil and mge.is_const
+          ie = mge.init_expr
+          if ie != nil
+            saved_m = @cur_mod_id
+            @cur_mod_id = e.int_val.to_i32
+            rv = self.try_eval_const_i64_ce(ie)
+            @cur_mod_id = saved_m
+            if rv != nil
+              return self.mask_const_i64_ce(rv, mge.ty.kind)
+            end
+            return nil
+          end
+        end
+      end
+      lo_ch = e.lhs
+      if lo_ch != nil and e.args.len == 0
+        if e.text == "to_i8" or e.text == "to_i16" or e.text == "to_i32" or e.text == "to_i64" or e.text == "to_isize" or e.text == "to_u8" or e.text == "to_u16" or e.text == "to_u32" or e.text == "to_u64" or e.text == "to_usize"
+          cv_ch = self.try_eval_const_i64_ce(lo_ch)
+          if cv_ch != nil
+            if e.text == "to_u8"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.u8_t)
+            elsif e.text == "to_u16"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.u16_t)
+            elsif e.text == "to_u32"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.u32_t)
+            elsif e.text == "to_usize"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.usize_t)
+            elsif e.text == "to_i8"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.i8_t)
+            elsif e.text == "to_i16"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.i16_t)
+            elsif e.text == "to_i32"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.i32_t)
+            elsif e.text == "to_isize"
+              return self.mask_const_i64_ce(cv_ch, TypeKind.isize_t)
+            end
+            return cv_ch
+          end
+        end
+      end
+      return nil
+    when .unary
+      nl = e.lhs
+      if nl != nil
+        nv = self.try_eval_const_i64_ce(nl)
+        if nv != nil
+          et_u = e.inferred_ty
+          if e.uop == UnaryOp.neg
+            res_n = 0 - nv
+            if et_u != nil and ast.type_is_int(et_u)
+              return self.mask_const_i64_ce(res_n, et_u.kind)
+            end
+            return res_n
+          elsif e.uop == UnaryOp.bit_not
+            res_b = ~nv
+            if et_u != nil and ast.type_is_int(et_u)
+              return self.mask_const_i64_ce(res_b, et_u.kind)
+            end
+            return res_b
+          elsif e.uop == UnaryOp.not_op
+            if nv == 0
+              return 1
+            end
+            return 0
+          end
+        end
+      end
+      return nil
+    when .binary
+      bl = e.lhs
+      br = e.rhs
+      if bl != nil and br != nil
+        lv = self.try_eval_const_i64_ce(bl)
+        rv = self.try_eval_const_i64_ce(br)
+        if lv != nil and rv != nil
+          i64_min_ce: I64 = -9223372036854775807 - 1
+          is_u_ce = false
+          if e.bop == BinOp.shl or e.bop == BinOp.shr
+            is_u_ce = self.is_const_unsigned_ce(bl)
+          else
+            is_u_ce = self.is_const_unsigned_ce(bl) or self.is_const_unsigned_ce(br)
+          end
+          et_b = e.inferred_ty
+          out_ce: I64? = nil
+          match e.bop
+          when .add
+            out_ce = lv + rv
+          when .sub
+            out_ce = lv - rv
+          when .mul
+            out_ce = lv * rv
+          when .div
+            if rv != 0
+              if is_u_ce
+                out_ce = (lv.to_u64 / rv.to_u64).to_i64
+              elsif !(lv == i64_min_ce and rv == -1)
+                out_ce = lv / rv
+              end
+            end
+          when .mod
+            if rv != 0
+              if is_u_ce
+                out_ce = (lv.to_u64 % rv.to_u64).to_i64
+              elsif !(lv == i64_min_ce and rv == -1)
+                out_ce = lv % rv
+              end
+            end
+          when .shl
+            if rv >= 0 and rv < 64
+              out_ce = (lv.to_u64 << rv.to_u64).to_i64
+            end
+          when .shr
+            if rv >= 0 and rv < 64
+              if is_u_ce
+                out_ce = (lv.to_u64 >> rv.to_u64).to_i64
+              else
+                out_ce = lv >> rv
+              end
+            end
+          when .bit_and
+            out_ce = lv & rv
+          when .bit_or
+            out_ce = lv | rv
+          when .bit_xor
+            out_ce = lv ^ rv
+          else
+            out_ce = nil
+          end
+          if out_ce != nil
+            if et_b != nil and ast.type_is_int(et_b)
+              return self.mask_const_i64_ce(out_ce, et_b.kind)
+            end
+            return out_ce
+          end
+        end
+      end
+      return nil
+    else
+      return nil
+    end
+  end
+
+  def try_eval_const_str_ce(e: Expr) -> String?
+    if e.kind == ExprKind.str_lit
+      return e.text
+    end
+    if e.kind == ExprKind.ident
+      ge = self.find_global(e.text)
+      if ge != nil and ge.is_const
+        ie = ge.init_expr
+        if ie != nil
+          return self.try_eval_const_str_ce(ie)
+        end
+      end
+    elsif e.kind == ExprKind.chain and e.aux == "mod_global"
+      mge = self.find_global_in_mod(e.int_val.to_i32, e.resolved_sym)
+      if mge != nil and mge.is_const
+        ie = mge.init_expr
+        if ie != nil
+          saved_m = @cur_mod_id
+          @cur_mod_id = e.int_val.to_i32
+          rs = self.try_eval_const_str_ce(ie)
+          @cur_mod_id = saved_m
+          return rs
+        end
+      end
+    end
+    nil
+  end
+
   def resolve_pat_int(pat: MatchPat, scrut_ty: TypeRef) -> I64
     if pat.is_enum_pat
       en = self.find_enum_by_type(scrut_ty)
@@ -3466,18 +3837,9 @@ class CEmitter
     end
     pex = pat.expr
     if pex != nil
-      if pex.kind == ExprKind.int_lit or pex.kind == ExprKind.char_lit
-        return pex.int_val
-      elsif pex.kind == ExprKind.bool_lit
-        if pex.bool_val
-          return 1
-        end
-        return 0
-      elsif pex.kind == ExprKind.unary and pex.uop == UnaryOp.neg
-        nl = pex.lhs
-        if nl != nil
-          return 0 - nl.int_val
-        end
+      ev = self.try_eval_const_i64_ce(pex)
+      if ev != nil
+        return ev
       end
     end
     0
@@ -3524,12 +3886,37 @@ class CEmitter
           pat = arm.patterns[pi_s]
           pex = pat.expr
           if pex != nil
-            if pex.kind == ExprKind.str_lit
-              esc = ce_escape_cstr(pex.text)
+            cs = self.try_eval_const_str_ce(pex)
+            if cs != nil
+              esc = ce_escape_cstr(cs)
               if cond_parts.len > 0
                 cond_parts.push(" || ")
               end
-              cond_parts.push("hl_str_eq_len(#{stmp_s}.ptr, #{stmp_s}.len, (uint8_t *)#{esc}, #{pex.text.len}ULL)")
+              cond_parts.push("hl_str_eq_len(#{stmp_s}.ptr, #{stmp_s}.len, (uint8_t *)#{esc}, #{cs.len}ULL)")
+            elsif pex.kind == ExprKind.ident
+              lv_s = self.find_local(pex.text)
+              if lv_s != nil
+                if cond_parts.len > 0
+                  cond_parts.push(" || ")
+                end
+                cond_parts.push("hl_str_eq_len(#{stmp_s}.ptr, #{stmp_s}.len, #{lv_s.c_name}.ptr, #{lv_s.c_name}.len)")
+              else
+                gv_s = self.find_global(pex.text)
+                if gv_s != nil
+                  if cond_parts.len > 0
+                    cond_parts.push(" || ")
+                  end
+                  cond_parts.push("hl_str_eq_len(#{stmp_s}.ptr, #{stmp_s}.len, #{gv_s.c_sym}.ptr, #{gv_s.c_sym}.len)")
+                end
+              end
+            elsif pex.kind == ExprKind.chain and pex.aux == "mod_global"
+              mgv_s = self.find_global_in_mod(pex.int_val.to_i32, pex.resolved_sym)
+              if mgv_s != nil
+                if cond_parts.len > 0
+                  cond_parts.push(" || ")
+                end
+                cond_parts.push("hl_str_eq_len(#{stmp_s}.ptr, #{stmp_s}.len, #{mgv_s.c_sym}.ptr, #{mgv_s.c_sym}.len)")
+              end
             end
           end
           pi_s += 1
@@ -3838,7 +4225,22 @@ class CEmitter
       pidx = pi + p_offset
       pname = "_p#{pidx}"
       if pr.is_ivar
-        self.emit_line("_self->f_#{pr.name} = #{pname};")
+        iv_rhs = pname
+        if oa != nil
+          fi_iv: Usize = 0
+          while fi_iv < oa.decl.fields.len
+            fld_iv = oa.decl.fields[fi_iv]
+            if fld_iv.name == pr.name
+              if !ast.type_eql(pty, fld_iv.ty)
+                cv_iv = self.coerce_cval(CVal.new(pname, pty, false), fld_iv.ty, fd.line)
+                iv_rhs = cv_iv.expr
+              end
+              break
+            end
+            fi_iv += 1
+          end
+        end
+        self.emit_line("_self->f_#{pr.name} = #{iv_rhs};")
       end
       if pty.kind == TypeKind.va_list_t
         @locals.push(CLocal.new(pr.name, pname, pty, nil))
@@ -3901,6 +4303,7 @@ class CEmitter
       m = @mods[tg.owner_mod.to_usize]
       csym = "hlg_#{m.name}__#{tg.name}"
       cg_g = CGlobal.new(tg.owner_mod, tg.name, csym, tg.ty, tg.init_expr)
+      cg_g.is_const = tg.is_const
       cg_g.is_thread_local = tg.is_thread_local
       cg_g.is_weak = tg.is_weak
       @globals.push(cg_g)
@@ -4095,14 +4498,14 @@ class CEmitter
       hdr.push("static inline void __hl_fs_memcpy(void *d, const void *s, size_t n) { uint8_t *dp = (uint8_t *)d; const uint8_t *sp = (const uint8_t *)s; size_t i = 0; while (i < n) { dp[i] = sp[i]; i++; } }\n")
       hdr.push("static inline void hl_bounds_check(size_t index, size_t len) { if (index >= len) __builtin_trap(); }\n")
       hdr.push("static inline void hl_slice_check(size_t start, size_t stop, size_t len) { if (start > stop || stop > len) __builtin_trap(); }\n")
-      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || (!is_signed && v > (uint64_t)SIZE_MAX) || (is_signed && (int64_t)v > (int64_t)SIZE_MAX)) hl_bounds_check(0, 0); return (size_t)v; }\n")
+      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || v > (uint64_t)SIZE_MAX) hl_bounds_check(0, 0); return (size_t)v; }\n")
       hdr.push("static inline size_t hl_cstr_len(uint8_t *s) { size_t n = 0; if (!s) return 0; while (s[n]) n++; return n; }\n")
       hdr.push("static inline bool hl_str_eq_len(uint8_t *a_ptr, size_t a_len, uint8_t *b_ptr, size_t b_len) { if (a_len != b_len) return false; size_t i = 0; while (i < a_len) { if (a_ptr[i] != b_ptr[i]) return false; i++; } return true; }\n\n")
     elsif @no_gc_mode
       hdr.push("extern void hl_nogc_set_args(int32_t argc, char **argv);\n")
       hdr.push("static inline void hl_bounds_check(size_t index, size_t len) { if (index >= len) abort(); }\n")
       hdr.push("static inline void hl_slice_check(size_t start, size_t stop, size_t len) { if (start > stop || stop > len) abort(); }\n")
-      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || (!is_signed && v > (uint64_t)SIZE_MAX) || (is_signed && (int64_t)v > (int64_t)SIZE_MAX)) hl_bounds_check(0, 0); return (size_t)v; }\n")
+      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || v > (uint64_t)SIZE_MAX) hl_bounds_check(0, 0); return (size_t)v; }\n")
       hdr.push("static inline size_t __hl_checked_mul_sz(size_t a, size_t b) { if (b != 0 && a > SIZE_MAX / b) abort(); return a * b; }\n")
       hdr.push("static inline size_t hl_cstr_len(uint8_t *s) { size_t n = 0; if (!s) return 0; while (s[n]) n++; return n; }\n")
       hdr.push("static inline bool hl_str_eq_len(uint8_t *a_ptr, size_t a_len, uint8_t *b_ptr, size_t b_len) { if (a_len != b_len) return false; size_t i = 0; while (i < a_len) { if (a_ptr[i] != b_ptr[i]) return false; i++; } return true; }\n")
@@ -4132,7 +4535,7 @@ class CEmitter
       hdr.push("extern void *hl_array_pop_slot(HlArray *arr, size_t elem_size);\n")
       hdr.push("extern void hl_bounds_check(size_t index, size_t len);\n")
       hdr.push("extern void hl_slice_check(size_t start, size_t stop, size_t len);\n")
-      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || (!is_signed && v > (uint64_t)SIZE_MAX) || (is_signed && (int64_t)v > (int64_t)SIZE_MAX)) hl_bounds_check(0, 0); return (size_t)v; }\n")
+      hdr.push("static inline size_t __hl_chk_sz(uint64_t v, bool is_signed) { if ((is_signed && (int64_t)v < 0) || v > (uint64_t)SIZE_MAX) hl_bounds_check(0, 0); return (size_t)v; }\n")
       hdr.push("static inline size_t __hl_checked_mul_sz(size_t a, size_t b) { if (b != 0 && a > SIZE_MAX / b) abort(); return a * b; }\n")
       hdr.push("extern HlArena *hl_arena_create(size_t initial_cap);\n")
       hdr.push("extern void *hl_arena_alloc(HlArena *arena, size_t size, size_t align);\n")
@@ -4369,6 +4772,30 @@ class CEmitter
     ""
   end
 
+  def ensure_hdr_static_array(ty: TypeRef) -> String
+    m = ast.type_mangle_unique(ty)
+    i: Usize = 0
+    while i < @hdr_static_arrays.len
+      if @hdr_static_arrays[i].mangled == m
+        return "HlStaticArray_#{m}"
+      end
+      i += 1
+    end
+    @hdr_static_arrays.push(CStaticArrType.new(m, ty))
+    "HlStaticArray_#{m}"
+  end
+
+  def c_hdr_param_decl(ty: TypeRef, name: String) -> String
+    if ty.kind == TypeKind.static_array_t
+      st_name = self.ensure_hdr_static_array(ty)
+      if name.len == 0
+        return st_name
+      end
+      return "#{st_name} #{name}"
+    end
+    self.c_hdr_decl(ty, name)
+  end
+
   def c_hdr_decl(ty: TypeRef, name: String) -> String
     if ty.kind == TypeKind.static_array_t
       el = ty.inner
@@ -4391,7 +4818,11 @@ class CEmitter
       ret_s = "void"
       fr = ft.fn_ret
       if fr != nil
-        ret_s = self.c_type(fr)
+        if fr.kind == TypeKind.static_array_t
+          ret_s = self.ensure_hdr_static_array(fr)
+        else
+          ret_s = self.c_type(fr)
+        end
       end
       pp = Array[String].new()
       if ft.fn_params.len == 0
@@ -4402,7 +4833,7 @@ class CEmitter
           if pi > 0
             pp.push(", ")
           end
-          pp.push(self.c_hdr_decl(ft.fn_params[pi], ""))
+          pp.push(self.c_hdr_param_decl(ft.fn_params[pi], ""))
           pi += 1
         end
         if ft.fn_variadic
@@ -4594,7 +5025,9 @@ class CEmitter
       if tg.is_const and !tg.is_priv and tg.init_expr != nil
         m = @mods[tg.owner_mod.to_usize]
         gsym = "G_#{m.name}__#{tg.name}"
-        @globals.push(CGlobal.new(tg.owner_mod, tg.name, gsym, tg.ty, tg.init_expr))
+        hg_c = CGlobal.new(tg.owner_mod, tg.name, gsym, tg.ty, tg.init_expr)
+        hg_c.is_const = true
+        @globals.push(hg_c)
       end
       gi_c += 1
     end
@@ -4689,7 +5122,12 @@ class CEmitter
       fe = @fns[fi]
       if !fe.is_extern and fe.sym_name != "__hl_user_main" and fe.sym_name != "main"
         @cur_mod_id = fe.owner_mod
-        ret_s = self.c_type(fe.ret_ty)
+        ret_s = ""
+        if fe.ret_ty.kind == TypeKind.static_array_t
+          ret_s = self.ensure_hdr_static_array(fe.ret_ty)
+        else
+          ret_s = self.c_type(fe.ret_ty)
+        end
         cc_a = self.c_callconv_attr(fe.callconv)
         p_parts = Array[String].new()
         if fe.param_tys.len == 0 and !fe.is_variadic
@@ -4700,7 +5138,7 @@ class CEmitter
             if pi > 0
               p_parts.push(", ")
             end
-            p_parts.push(self.c_hdr_decl(fe.param_tys[pi], ""))
+            p_parts.push(self.c_hdr_param_decl(fe.param_tys[pi], ""))
             pi += 1
           end
           if fe.is_variadic
@@ -4724,7 +5162,7 @@ class CEmitter
       fi += 1
     end
 
-    # Also register any HlOpt_* types appearing inside value struct fields
+    # Also register any HlOpt_* types appearing inside value struct fields and StaticArray wrappers
     ai = 0
     while ai < @aggs.len
       a = @aggs[ai]
@@ -4737,6 +5175,12 @@ class CEmitter
         end
       end
       ai += 1
+    end
+    sai_pre: Usize = 0
+    while sai_pre < @hdr_static_arrays.len
+      @cur_mod_id = 0
+      _ = self.c_hdr_decl(@hdr_static_arrays[sai_pre].ty, "data")
+      sai_pre += 1
     end
 
     # Emit value structs/unions and HlOpt_* in topological dependency order
@@ -4769,6 +5213,17 @@ class CEmitter
       oi_h += 1
     end
     if @opt_types.len > 0
+      body_h.push("\n")
+    end
+
+    sai_h: Usize = 0
+    while sai_h < @hdr_static_arrays.len
+      sat = @hdr_static_arrays[sai_h]
+      @cur_mod_id = 0
+      body_h.push("typedef struct HlStaticArray_#{sat.mangled} { #{self.c_hdr_decl(sat.ty, "data")}; } HlStaticArray_#{sat.mangled};\n")
+      sai_h += 1
+    end
+    if @hdr_static_arrays.len > 0
       body_h.push("\n")
     end
 
@@ -4859,7 +5314,11 @@ class CEmitter
     ot = @opt_types[oi]
     self.emit_type_deps_topo(ot.inner, em_aggs, em_opts, out, for_header)
     @cur_mod_id = 0
-    out.push("typedef struct HlOpt_#{ot.mangled} { bool has; #{self.c_type(ot.inner)} val; } HlOpt_#{ot.mangled};\n")
+    if for_header
+      out.push("typedef struct HlOpt_#{ot.mangled} { bool has; #{self.c_hdr_decl(ot.inner, "val")}; } HlOpt_#{ot.mangled};\n")
+    else
+      out.push("typedef struct HlOpt_#{ot.mangled} { bool has; #{self.c_type(ot.inner)} val; } HlOpt_#{ot.mangled};\n")
+    end
   end
 
   def emit_value_agg_topo(ai: Usize, em_aggs: Array[Bool], em_opts: Array[Bool], out: Array[String], for_header: Bool) -> Void

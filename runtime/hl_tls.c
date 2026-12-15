@@ -26,6 +26,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #endif
 
 #include "hl_runtime.h"
@@ -45,6 +46,14 @@ static void hl_tls_set_err(char *buf, size_t cap, const char *msg) {
 #ifndef SCH_USE_STRONG_CRYPTO
 #define SCH_USE_STRONG_CRYPTO 0x00400000
 #endif
+#ifndef SP_PROT_TLS1_2_CLIENT
+#define SP_PROT_TLS1_2_CLIENT 0x00000800
+#endif
+#ifndef SP_PROT_TLS1_3_CLIENT
+#define SP_PROT_TLS1_3_CLIENT 0x00002000
+#endif
+
+#define HL_TLS_MAX_ENC_BUF (1024U * 1024U)
 
 typedef struct HlTlsConn {
     int64_t sock;
@@ -52,6 +61,7 @@ typedef struct HlTlsConn {
     CtxtHandle ctx;
     int has_cred;
     int has_ctx;
+    int eof;
     SecPkgContext_StreamSizes sizes;
     uint8_t *enc_buf;
     size_t enc_len;
@@ -78,16 +88,21 @@ static int hl_tls_send_all_raw(int64_t sock, const uint8_t *data, size_t len) {
 
 static int hl_tls_ensure_enc_cap(HlTlsConn *c, size_t add) {
     if (add > SIZE_MAX - c->enc_len) return -1;
+    if (c->enc_len >= HL_TLS_MAX_ENC_BUF) return -1;
     size_t need = c->enc_len + add;
+    if (need > HL_TLS_MAX_ENC_BUF) {
+        need = HL_TLS_MAX_ENC_BUF;
+    }
     if (need <= c->enc_cap) return 0;
     size_t ncap = c->enc_cap == 0 ? 32768 : c->enc_cap;
     while (ncap < need) {
-        if (ncap > SIZE_MAX / 2) {
-            ncap = need;
+        if (ncap >= HL_TLS_MAX_ENC_BUF / 2) {
+            ncap = HL_TLS_MAX_ENC_BUF;
             break;
         }
         ncap *= 2;
     }
+    if (ncap > HL_TLS_MAX_ENC_BUF) ncap = HL_TLS_MAX_ENC_BUF;
     uint8_t *nb = (uint8_t *)realloc(c->enc_buf, ncap);
     if (!nb) return -1;
     c->enc_buf = nb;
@@ -119,8 +134,8 @@ static int hl_schannel_handshake_loop(HlTlsConn *c, int initial, char *err_buf, 
     int need_read = initial ? 0 : 0;
     for (;;) {
         if (need_read) {
-            if (hl_tls_ensure_enc_cap(c, 16384) != 0) {
-                hl_tls_set_err(err_buf, err_cap, "out of memory in TLS handshake");
+            if (hl_tls_ensure_enc_cap(c, 16384) != 0 || c->enc_cap <= c->enc_len) {
+                hl_tls_set_err(err_buf, err_cap, "TLS handshake buffer limit exceeded");
                 return -1;
             }
             int64_t n = hl_net_tcp_recv(c->sock, c->enc_buf + c->enc_len, c->enc_cap - c->enc_len);
@@ -233,7 +248,7 @@ void *hl_tls_connect(
     char *err_buf,
     size_t err_cap
 ) {
-    if (tcp_handle < 0 || tcp_handle > (int64_t)INT_MAX) {
+    if (tcp_handle < 0) {
         hl_tls_set_err(err_buf, err_cap, "invalid TCP handle for TLS");
         return NULL;
     }
@@ -268,7 +283,7 @@ void *hl_tls_connect(
     SCHANNEL_CRED scred;
     memset(&scred, 0, sizeof(scred));
     scred.dwVersion = SCHANNEL_CRED_VERSION;
-    scred.grbitEnabledProtocols = 0;
+    scred.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT | SP_PROT_TLS1_3_CLIENT;
     scred.dwFlags = SCH_CRED_NO_DEFAULT_CREDS | SCH_USE_STRONG_CRYPTO;
     if (insecure_skip_verify) {
         scred.dwFlags |= SCH_CRED_MANUAL_CRED_VALIDATION | SCH_CRED_IGNORE_NO_REVOCATION_CHECK;
@@ -289,9 +304,25 @@ void *hl_tls_connect(
         &expiry
     );
     if (sc != SEC_E_OK) {
+        /* Older Windows builds without Schannel TLS 1.3 support reject SP_PROT_TLS1_3_CLIENT. */
+        scred.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT;
+        sc = AcquireCredentialsHandleA(
+            NULL,
+            (SEC_CHAR *)UNISP_NAME_A,
+            SECPKG_CRED_OUTBOUND,
+            NULL,
+            &scred,
+            NULL,
+            NULL,
+            &c->cred,
+            &expiry
+        );
+    }
+    if (sc != SEC_E_OK) {
         if (err_buf && err_cap > 0) {
             (void)snprintf(err_buf, err_cap, "AcquireCredentialsHandle failed (0x%08lX)", (unsigned long)sc);
         }
+        free(c->server_name);
         free(c);
         return NULL;
     }
@@ -377,6 +408,7 @@ int64_t hl_tls_read(void *tls_conn, uint8_t *buf, size_t len) {
         }
         return (int64_t)take;
     }
+    if (c->eof) return 0;
 
     int need_more = (c->enc_len == 0) ? 1 : 0;
     for (;;) {
@@ -400,6 +432,7 @@ int64_t hl_tls_read(void *tls_conn, uint8_t *buf, size_t len) {
                 need_more = 1;
             } else if (sc == SEC_I_CONTEXT_EXPIRED) {
                 c->enc_len = 0;
+                c->eof = 1;
                 return 0;
             } else if (sc == SEC_E_OK || sc == SEC_I_RENEGOTIATE) {
                 SecBuffer *data_b = NULL;
@@ -454,10 +487,11 @@ int64_t hl_tls_read(void *tls_conn, uint8_t *buf, size_t len) {
             }
         }
 
-        if (hl_tls_ensure_enc_cap(c, 16384) != 0) return -1;
+        if (hl_tls_ensure_enc_cap(c, 16384) != 0 || c->enc_cap <= c->enc_len) return -1;
         int64_t n = hl_net_tcp_recv(c->sock, c->enc_buf + c->enc_len, c->enc_cap - c->enc_len);
         if (n == 0) {
-            return c->enc_len == 0 ? 0 : -1;
+            /* Unauthenticated TCP EOF before TLS close_notify (SEC_I_CONTEXT_EXPIRED) is a truncation error. */
+            return c->eof ? 0 : -1;
         }
         if (n < 0) return -1;
         c->enc_len += (size_t)n;
@@ -697,10 +731,24 @@ static int hl_ssl_wait_io(int64_t sock, int serr, int err_no) {
         pfd.fd = (int)sock;
         pfd.events = (serr == HL_SSL_ERROR_WANT_READ) ? POLLIN : POLLOUT;
         pfd.revents = 0;
+        int timeout_ms = 1000;
+        struct timeval tv;
+        socklen_t tvlen = sizeof(tv);
+        int opt = (serr == HL_SSL_ERROR_WANT_READ) ? SO_RCVTIMEO : SO_SNDTIMEO;
+        if (getsockopt((int)sock, SOL_SOCKET, opt, &tv, &tvlen) == 0 &&
+            (tv.tv_sec > 0 || tv.tv_usec > 0)) {
+            int64_t ms = (int64_t)tv.tv_sec * 1000LL + (int64_t)(tv.tv_usec / 1000);
+            if (ms <= 0) ms = 1;
+            timeout_ms = (ms > INT_MAX) ? INT_MAX : (int)ms;
+        }
         for (;;) {
-            int pr = poll(&pfd, 1, 1000);
+            int pr = poll(&pfd, 1, timeout_ms);
             if (pr < 0 && errno == EINTR) continue;
-            return pr >= 0 ? 1 : 0;
+            if (pr == 0) {
+                errno = ETIMEDOUT;
+                return 0;
+            }
+            return pr > 0 ? 1 : 0;
         }
     }
     return 0;
@@ -744,7 +792,11 @@ void *hl_tls_connect(
         return NULL;
     }
 
-    (void)g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_MIN_PROTO_VERSION, HL_TLS1_2_VERSION, NULL);
+    if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_MIN_PROTO_VERSION, HL_TLS1_2_VERSION, NULL) != 1) {
+        g_ssl.p_SSL_CTX_free(ctx);
+        hl_tls_set_err(err_buf, err_cap, "SSL_CTX_set_min_proto_version(TLS 1.2) failed");
+        return NULL;
+    }
 
     if (insecure_skip_verify) {
         g_ssl.p_SSL_CTX_set_verify(ctx, HL_SSL_VERIFY_NONE, NULL);
@@ -820,6 +872,9 @@ void *hl_tls_connect(
         int serr = g_ssl.p_SSL_get_error(ssl, crc);
         if (hl_ssl_wait_io(tcp_handle, serr, last_errno)) {
             continue;
+        }
+        if (errno == ETIMEDOUT) {
+            last_errno = ETIMEDOUT;
         }
         break;
     }
@@ -900,7 +955,6 @@ int64_t hl_tls_read(void *tls_conn, uint8_t *buf, size_t len) {
         if (hl_ssl_wait_io(c->sock, serr, err_no)) {
             continue;
         }
-        if (n == 0 && serr == HL_SSL_ERROR_SYSCALL && err_no == 0) return 0;
         return -1;
     }
 }

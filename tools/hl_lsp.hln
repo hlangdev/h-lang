@@ -249,6 +249,55 @@ def utf16_col_to_byte_offset(ln: String, col0: I64) -> Usize
   bi
 end
 
+def byte_offset_to_utf16_col(ln: String, byte_off: Usize) -> I64
+  lim = byte_off
+  if lim > ln.len
+    lim = ln.len
+  end
+  u16_pos: I64 = 0
+  bi: Usize = 0
+  while bi < lim
+    b = ln[bi]
+    if b < 0x80
+      bi += 1
+      u16_pos += 1
+    elsif (b & 0xE0) == 0xC0
+      bi += 2
+      u16_pos += 1
+    elsif (b & 0xF0) == 0xE0
+      bi += 3
+      u16_pos += 1
+    elsif (b & 0xF8) == 0xF0
+      bi += 4
+      u16_pos += 2
+    else
+      bi += 1
+      u16_pos += 1
+    end
+  end
+  u16_pos
+end
+
+def line_byte_col_to_utf16_lsp(src: String, line0: I64, byte_col0: I64) -> I64
+  if byte_col0 <= 0
+    return 0
+  end
+  lines = str.split(src, '\n')
+  if line0 < 0 or line0.to_usize >= lines.len
+    return byte_col0
+  end
+  ln = lines[line0.to_usize]
+  n = ln.len
+  if n > 0 and ln[n - 1] == '\r'
+    n -= 1
+  end
+  bo = byte_col0.to_usize
+  if bo > n
+    bo = n
+  end
+  byte_offset_to_utf16_col(ln, bo)
+end
+
 def word_at_position(src: String, line0: I64, col0: I64) -> String
   lines = str.split(src, '\n')
   if line0 < 0 or line0.to_usize >= lines.len
@@ -373,7 +422,7 @@ def line_len_lsp(src: String, line0: I64) -> I64
   if n == 0
     return 1
   end
-  n.to_i64
+  byte_offset_to_utf16_col(l, n)
 end
 
 def find_word_col_lsp(src: String, line0: I64, word: String) -> I64
@@ -392,7 +441,7 @@ def find_word_col_lsp(src: String, line0: I64, word: String) -> I64
       left_ok = (i == 0 or !is_word_byte(ln[i - 1]))
       right_ok = (i + word.len == ln.len or !is_word_byte(ln[i + word.len]))
       if left_ok and right_ok
-        return i.to_i64
+        return byte_offset_to_utf16_col(ln, i)
       end
     end
     i += 1
@@ -811,10 +860,7 @@ def publish_diagnostics(uri: String, text: String, overlay: StrMap) -> Void
       if iln0 < 0
         iln0 = 0
       end
-      icol0 = ldr.err_col - 1
-      if icol0 < 0
-        icol0 = 0
-      end
+      icol0 = line_byte_col_to_utf16_lsp(text, iln0, ldr.err_col - 1)
       end_c = icol0 + 1
       llen = line_len_lsp(text, iln0)
       if icol0 == 0 and llen > 0
@@ -977,7 +1023,7 @@ def make_doc_symbol(name: String, kind: I64, line1: I64, col0: I64) -> JsonValue
   if c0 < 0
     c0 = 0
   end
-  r = make_range(l0, c0, c0 + name.len.to_i64)
+  r = make_range(l0, c0, c0 + byte_offset_to_utf16_col(name, name.len))
   json.j_obj([
     JsonField.new("name", json.j_str(name)),
     JsonField.new("kind", json.j_int(kind)),
@@ -1254,7 +1300,7 @@ def handle_definition(uri: String, text: String, line0: I64, col0: I64, overlay:
             c0 = find_word_col_lsp(tm.source, fl - 1, word)
             return json.j_obj([
               JsonField.new("uri", json.j_str(path_to_uri_lsp(tm.file_path))),
-              JsonField.new("range", make_range(fl - 1, c0, c0 + word.len.to_i64))
+              JsonField.new("range", make_range(fl - 1, c0, c0 + byte_offset_to_utf16_col(word, word.len)))
             ])
           end
         end
@@ -1269,7 +1315,7 @@ def handle_definition(uri: String, text: String, line0: I64, col0: I64, overlay:
       c0 = find_word_col_lsp(text, fl - 1, word)
       return json.j_obj([
         JsonField.new("uri", json.j_str(uri)),
-        JsonField.new("range", make_range(fl - 1, c0, c0 + word.len.to_i64))
+        JsonField.new("range", make_range(fl - 1, c0, c0 + byte_offset_to_utf16_col(word, word.len)))
       ])
     end
   end
@@ -1286,7 +1332,7 @@ def handle_definition(uri: String, text: String, line0: I64, col0: I64, overlay:
       end
       return json.j_obj([
         JsonField.new("uri", json.j_str(turi)),
-        JsonField.new("range", make_range(fl - 1, c0, c0 + word.len.to_i64))
+        JsonField.new("range", make_range(fl - 1, c0, c0 + byte_offset_to_utf16_col(word, word.len)))
       ])
     end
   end

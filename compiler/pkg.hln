@@ -1661,10 +1661,16 @@ def cmd_update(args: Array[String]) -> I32
     end
 
     if found_idx >= 0
-      dcur = cfg.deps[found_idx.to_usize]
+      dcur_opt: DepSpec? = nil
       if found_in_dev
-        dcur = cfg.dev_deps[found_idx.to_usize]
+        dcur_opt = cfg.dev_deps[found_idx.to_usize]
+      else
+        dcur_opt = cfg.deps[found_idx.to_usize]
       end
+      if dcur_opt == nil
+        return 1
+      end
+      dcur = dcur_opt
       if dcur.kind == 0
         os.eputs("hlpkg update: '#{target_name}' is a local path dependency")
         return 1

@@ -42,16 +42,19 @@ extern "C" def hl_os_gc_register_tls_roots_fn(cb: @[nogc] Fn() -> Void) -> Void 
 extern "C" def hl_os_atomic_load_usize(p: Ptr[Usize]) -> Usize = "hl_os_atomic_load_usize"
 extern "C" def hl_os_atomic_store_usize(p: Ptr[Usize], v: Usize) -> Void = "hl_os_atomic_store_usize"
 
-# 32-byte header for large objects (> 256 bytes); guarantees 16-byte payload alignment.
+# 32-byte header for large objects (> 256 bytes); guarantees 16-byte payload alignment
+# across both 64-bit and 32-bit targets.
 # flags bit 0 (1): marked during current collection
 # flags bit 1 (2): atomic payload (contains no GC pointers)
 @[repr(C)]
+@[align(16)]
 struct HlGcHdr
   link: Ptr[HlGcHdr]?
   size: Usize
   flags: Usize
   ptr_mask: U64
 end
+static_assert(sizeof[HlGcHdr]() % 16 == 0, "HlGcHdr size must be a multiple of 16 bytes")
 
 @[repr(C)]
 struct HlGcRange

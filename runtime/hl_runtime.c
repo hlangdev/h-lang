@@ -177,8 +177,9 @@ HlArray *hl_array_new(size_t elem_size, size_t init_len) {
     HlArray *arr = (HlArray *)hl_gc_alloc(sizeof(HlArray));
     arr->len = init_len;
     arr->cap = init_len;
-    if (init_len > 0 && elem_size > 0) {
-        arr->data = hl_gc_alloc(hl_checked_mul_size(init_len, elem_size));
+    if (init_len > 0) {
+        size_t esz = elem_size > 0 ? elem_size : 1;
+        arr->data = hl_gc_alloc(hl_checked_mul_size(init_len, esz));
     } else {
         arr->data = NULL;
     }
@@ -189,8 +190,9 @@ HlArray *hl_array_new_atomic(size_t elem_size, size_t init_len) {
     HlArray *arr = (HlArray *)hl_gc_alloc(sizeof(HlArray));
     arr->len = init_len;
     arr->cap = init_len;
-    if (init_len > 0 && elem_size > 0) {
-        arr->data = hl_gc_alloc_atomic(hl_checked_mul_size(init_len, elem_size));
+    if (init_len > 0) {
+        size_t esz = elem_size > 0 ? elem_size : 1;
+        arr->data = hl_gc_alloc_atomic(hl_checked_mul_size(init_len, esz));
     } else {
         arr->data = NULL;
     }
@@ -200,8 +202,9 @@ HlArray *hl_array_new_atomic(size_t elem_size, size_t init_len) {
 void *hl_array_push_slot(HlArray *arr, size_t elem_size) {
     if (!arr) hl_panic("null array in push");
     size_t esz = elem_size > 0 ? elem_size : 1;
-    if (arr->len >= arr->cap) {
+    if (arr->len >= arr->cap || arr->data == NULL) {
         size_t new_cap = arr->cap == 0 ? 4 : hl_checked_mul_size(arr->cap, 2);
+        if (new_cap <= arr->len) new_cap = arr->len + 1;
         void *new_data = hl_gc_alloc(hl_checked_mul_size(new_cap, esz));
         if (arr->len > 0 && arr->data != NULL) {
             memcpy(new_data, arr->data, hl_checked_mul_size(arr->len, esz));
@@ -217,8 +220,9 @@ void *hl_array_push_slot(HlArray *arr, size_t elem_size) {
 void *hl_array_push_slot_atomic(HlArray *arr, size_t elem_size) {
     if (!arr) hl_panic("null array in push");
     size_t esz = elem_size > 0 ? elem_size : 1;
-    if (arr->len >= arr->cap) {
+    if (arr->len >= arr->cap || arr->data == NULL) {
         size_t new_cap = arr->cap == 0 ? 4 : hl_checked_mul_size(arr->cap, 2);
+        if (new_cap <= arr->len) new_cap = arr->len + 1;
         void *new_data = hl_gc_alloc_atomic(hl_checked_mul_size(new_cap, esz));
         if (arr->len > 0 && arr->data != NULL) {
             memcpy(new_data, arr->data, hl_checked_mul_size(arr->len, esz));
@@ -235,6 +239,7 @@ void *hl_array_pop_slot(HlArray *arr, size_t elem_size) {
     if (!arr || arr->len == 0) return NULL;
     size_t esz = elem_size > 0 ? elem_size : 1;
     arr->len -= 1;
+    if (arr->data == NULL) return NULL;
     return (uint8_t *)arr->data + arr->len * esz;
 }
 
@@ -283,21 +288,34 @@ HlArena *hl_arena_create(size_t initial_cap) {
 }
 
 void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) {
-    if (!arena) hl_panic("null arena");
+    if (!arena || !arena->current) hl_panic("null arena");
+    const size_t max_pow2 = (SIZE_MAX >> 1) + 1;
     size_t a = align > 0 ? align : 8;
+    if (a > max_pow2) {
+        hl_panic("arena alignment overflow");
+    }
     if ((a & (a - 1)) != 0) {
         size_t p2 = 8;
-        while (p2 < a && p2 <= (SIZE_MAX >> 1)) p2 <<= 1;
+        while (p2 < a) p2 <<= 1;
         a = p2;
     }
     size_t sz = size > 0 ? size : 1;
 
     HlArenaBlock *blk = arena->current;
+    uintptr_t mask = (uintptr_t)(a - 1);
     uintptr_t base_addr = (uintptr_t)blk->data;
     uintptr_t cur_addr = base_addr + blk->used;
-    uintptr_t aligned_addr = (cur_addr + (a - 1)) & ~(uintptr_t)(a - 1);
-    size_t aligned = (size_t)(aligned_addr - base_addr);
-    if (aligned > blk->cap || sz > blk->cap - aligned) {
+    int fits = 0;
+    uintptr_t aligned_addr = 0;
+    size_t aligned = 0;
+    if (cur_addr >= base_addr && cur_addr <= UINTPTR_MAX - mask) {
+        aligned_addr = (cur_addr + mask) & ~mask;
+        aligned = (size_t)(aligned_addr - base_addr);
+        if (aligned <= blk->cap && sz <= blk->cap - aligned) {
+            fits = 1;
+        }
+    }
+    if (!fits) {
         size_t def_cap = arena->default_block_size < 256 ? 256 : arena->default_block_size;
         if (sz > SIZE_MAX - a) hl_panic("arena allocation size overflow");
         size_t need = sz + a;
@@ -310,8 +328,14 @@ void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) {
         blk = arena_new_block(blk, next_cap);
         arena->current = blk;
         base_addr = (uintptr_t)blk->data;
-        aligned_addr = (base_addr + (a - 1)) & ~(uintptr_t)(a - 1);
+        if (base_addr > UINTPTR_MAX - mask) {
+            hl_panic("arena alignment overflow");
+        }
+        aligned_addr = (base_addr + mask) & ~mask;
         aligned = (size_t)(aligned_addr - base_addr);
+        if (aligned > blk->cap || sz > blk->cap - aligned) {
+            hl_panic("arena allocation size overflow");
+        }
     }
 
     void *out = blk->data + aligned;

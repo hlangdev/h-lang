@@ -346,6 +346,27 @@ def write_tar_hdr(dst: Array[U8], name: String, sz: U64, tflag: U8) -> Void
   hdr[260] = 'a'
   hdr[261] = 'r'
   hdr[262] = 0
+  # USTAR header checksum at 148..155
+  ci: Usize = 148
+  while ci < 156
+    hdr[ci] = ' '
+    ci += 1
+  end
+  csum: U64 = 0
+  si: Usize = 0
+  while si < 512
+    csum += hdr[si].to_u64
+    si += 1
+  end
+  cpos: I64 = 153
+  crem = csum
+  while cpos >= 148
+    hdr[cpos.to_usize] = ('0'.to_u64 + (crem & 7)).to_u8
+    crem = crem >> 3
+    cpos -= 1
+  end
+  hdr[154] = 0
+  hdr[155] = ' '
   k: Usize = 0
   while k < 512
     dst.push(hdr[k])

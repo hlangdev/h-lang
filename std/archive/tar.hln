@@ -79,6 +79,59 @@ def parse_octal_u64(sl: Slice[U8]) -> U64
   parse_tar_u64_checked(sl, &err_flag)
 end
 
+@[nogc]
+def verify_tar_checksum(hdr: Slice[U8]) -> Bool
+  if hdr.len < 512
+    return false
+  end
+  cs = hdr.slice(148, 156)
+  i: Usize = 0
+  while i < cs.len and (cs[i] == ' ' or cs[i] == 0)
+    i += 1
+  end
+  stored: I64 = 0
+  has_digits = false
+  while i < cs.len
+    b = cs[i]
+    if b == 0 or b == ' '
+      break
+    end
+    if b < '0' or b > '7'
+      return false
+    end
+    has_digits = true
+    stored = (stored << 3) + (b - '0').to_i64
+    i += 1
+  end
+  while i < cs.len
+    b = cs[i]
+    if b != 0 and b != ' '
+      return false
+    end
+    i += 1
+  end
+  if !has_digits
+    return false
+  end
+  u_sum: I64 = 0
+  s_sum: I64 = 0
+  k: Usize = 0
+  while k < 512
+    b: U8 = hdr[k]
+    if k >= 148 and k < 156
+      b = ' '
+    end
+    u_sum += b.to_i64
+    if b >= 128
+      s_sum += b.to_i64 - 256
+    else
+      s_sum += b.to_i64
+    end
+    k += 1
+  end
+  stored == u_sum or stored == s_sum
+end
+
 struct PaxOverrides
   has_path: Bool
   path: String
@@ -107,36 +160,43 @@ def parse_pax_records(data: Slice[U8]) -> Result[PaxOverrides, String]
       has_digits = true
       sp += 1
     end
-    if overflow or !has_digits or sp >= data.len or data[sp] != ' ' or rec_len <= (sp - pos + 1)
-      break
+    if overflow
+      return Result[PaxOverrides, String].err("PAX record length overflow in tar entry")
+    end
+    if !has_digits or sp >= data.len or data[sp] != ' ' or rec_len <= (sp - pos + 1)
+      return Result[PaxOverrides, String].err("malformed PAX record in tar entry")
     end
     rem = data.len - pos
     if rec_len > rem
       return Result[PaxOverrides, String].err("truncated PAX record in tar entry")
     end
     rec_end = pos + rec_len
-    if rec_end <= sp + 1
-      break
+    if data[rec_end - 1] != '\n'
+      return Result[PaxOverrides, String].err("missing trailing newline in PAX record")
     end
-    val_end = rec_end
-    if val_end > sp + 1 and data[val_end - 1] == '\n'
-      val_end -= 1
-    end
-    kv = data.slice(sp + 1, val_end).to_string
+    kv = data.slice(sp + 1, rec_end - 1).to_string
     eq_idx = str.index_of(kv, "=")
-    if eq_idx != nil
-      k = kv.slice(0, eq_idx).to_string
-      v = kv.slice(eq_idx + 1, kv.len).to_string
-      if k == "path"
-        out.has_path = true
-        out.path = v
-      elsif k == "size"
-        sz_opt = str.parse_u64(v)
-        if sz_opt != nil
-          out.has_size = true
-          out.size = sz_opt
-        end
+    if eq_idx == nil
+      return Result[PaxOverrides, String].err("malformed PAX key-value record in tar entry")
+    end
+    if eq_idx == 0
+      return Result[PaxOverrides, String].err("malformed PAX key-value record in tar entry")
+    end
+    k = kv.slice(0, eq_idx).to_string
+    v = kv.slice(eq_idx + 1, kv.len).to_string
+    if k == "path"
+      out.has_path = true
+      out.path = v
+    elsif k == "size"
+      if v.len == 0 or v[0] == '+'
+        return Result[PaxOverrides, String].err("invalid PAX size value '#{v}' in tar entry")
       end
+      sz_opt = str.parse_u64(v)
+      if sz_opt == nil
+        return Result[PaxOverrides, String].err("invalid PAX size value '#{v}' in tar entry")
+      end
+      out.has_size = true
+      out.size = sz_opt
     end
     pos = rec_end
   end
@@ -159,6 +219,9 @@ def read_tar(raw: Slice[U8]) -> Result[Array[TarEntry], String]
     hdr = raw.slice(off, off + 512)
     if is_zero_block(hdr)
       break
+    end
+    if !verify_tar_checksum(hdr)
+      return Result[Array[TarEntry], String].err("invalid tar header checksum")
     end
 
     name = trim_tar_str(hdr.slice(0, 100))

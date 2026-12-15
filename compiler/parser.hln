@@ -136,18 +136,41 @@ def is_power_of_two_align(n: I64) -> Bool
   n > 0 and n <= 65536 and (n & (n - 1)) == 0
 end
 
+def is_simple_ptr_expr(ex: Expr) -> Bool
+  ex.kind == ExprKind.ident or ex.kind == ExprKind.ivar
+end
+
+def is_simple_idx_expr(ex: Expr) -> Bool
+  ex.kind == ExprKind.ident or ex.kind == ExprKind.ivar or ex.kind == ExprKind.int_lit or ex.kind == ExprKind.char_lit or ex.kind == ExprKind.bool_lit or ex.kind == ExprKind.str_lit
+end
+
+def is_call_like_expr(ex: Expr) -> Bool
+  if ex.kind == ExprKind.call or ex.kind == ExprKind.expr_call or ex.kind == ExprKind.type_call
+    return true
+  end
+  ex.kind == ExprKind.chain and (ex.has_parens or ex.args.len > 0)
+end
+
 class Parser
   tokens: Array[Token]
   pos: Usize
   err_msg: String?
   err_line: I64
   err_col: I64
+  temp_id: I64
 
   def initialize(@tokens: Array[Token])
     @pos = 0
     @err_msg = nil
     @err_line = 0
     @err_col = 0
+    @temp_id = 0
+  end
+
+  def next_ca_temp() -> String
+    id = @temp_id
+    @temp_id += 1
+    "__hl_ca_#{id}"
   end
 
   def has_err() -> Bool
@@ -1182,14 +1205,7 @@ class Parser
         evd_d = EnumVariantDecl.new(vname, payload)
         evd_d.has_val = has_val
         evd_d.disc_val = disc_val
-        is_simple_int = (dexpr.kind == ExprKind.int_lit)
-        if !is_simple_int and dexpr.kind == ExprKind.unary and dexpr.uop == UnaryOp.neg
-          dl_ex = dexpr.lhs
-          if dl_ex != nil and dl_ex.kind == ExprKind.int_lit
-            is_simple_int = true
-          end
-        end
-        if !is_simple_int
+        if dexpr.kind != ExprKind.int_lit
           evd_d.disc_expr = dexpr
         end
         variants.push(evd_d)
@@ -1718,6 +1734,15 @@ class Parser
       if p != nil
         if op_tok.kind != TokenKind.eq
           bop = token_to_compound_op(op_tok.kind)
+          if !is_simple_ptr_expr(p)
+            tmp_p = self.next_ca_temp()
+            blk_s = Array[Stmt].new()
+            blk_s.push(ast.stmt_var_assign(tmp_p, true, nil, p, ln))
+            lhs_r = ast.expr_deref(ast.expr_ident(tmp_p, ln), ln)
+            rhs_b = ast.expr_binary(bop, lhs_r, rhs, ln)
+            blk_s.push(ast.stmt_deref_assign(ast.expr_ident(tmp_p, ln), rhs_b, ln))
+            return ast.stmt_if(ast.expr_bool(true, ln), blk_s, Array[Stmt].new(), ln)
+          end
           rhs = ast.expr_binary(bop, e, rhs, ln)
         end
         return ast.stmt_deref_assign(p, rhs, ln)
@@ -1733,6 +1758,20 @@ class Parser
         if idx != nil
           if op_tok.kind != TokenKind.eq
             bop = token_to_compound_op(op_tok.kind)
+            blk_s = Array[Stmt].new()
+            ntgt = self.hoist_place_side_effects(tgt, blk_s, ln)
+            nidx = idx
+            if !is_simple_idx_expr(idx)
+              tmp_i = self.next_ca_temp()
+              blk_s.push(ast.stmt_var_assign(tmp_i, true, nil, idx, ln))
+              nidx = ast.expr_ident(tmp_i, ln)
+            end
+            if blk_s.len > 0
+              lhs_r = ast.expr_index(ntgt, nidx, ln)
+              rhs_b = ast.expr_binary(bop, lhs_r, rhs, ln)
+              blk_s.push(ast.stmt_index_assign(ntgt, nidx, rhs_b, ln))
+              return ast.stmt_if(ast.expr_bool(true, ln), blk_s, Array[Stmt].new(), ln)
+            end
             rhs = ast.expr_binary(bop, e, rhs, ln)
           end
           return ast.stmt_index_assign(tgt, idx, rhs, ln)
@@ -1747,6 +1786,14 @@ class Parser
       if recv != nil
         if op_tok.kind != TokenKind.eq
           bop = token_to_compound_op(op_tok.kind)
+          blk_s = Array[Stmt].new()
+          nrecv = self.hoist_place_side_effects(recv, blk_s, ln)
+          if blk_s.len > 0
+            lhs_r = ast.expr_chain(nrecv, e.text, false, nil, Array[Expr].new(), nil, false, ln)
+            rhs_b = ast.expr_binary(bop, lhs_r, rhs, ln)
+            blk_s.push(ast.stmt_field_assign(nrecv, e.text, rhs_b, ln))
+            return ast.stmt_if(ast.expr_bool(true, ln), blk_s, Array[Stmt].new(), ln)
+          end
           rhs = ast.expr_binary(bop, e, rhs, ln)
         end
         return ast.stmt_field_assign(recv, e.text, rhs, ln)
@@ -1754,6 +1801,44 @@ class Parser
     end
 
     ast.stmt_expr(e, ln)
+  end
+
+  def hoist_place_side_effects(ex: Expr, blk_s: Array[Stmt], ln: I64) -> Expr
+    if is_call_like_expr(ex) or ex.kind == ExprKind.try_op or ex.kind == ExprKind.binary or ex.kind == ExprKind.unary or ex.kind == ExprKind.match_e or ex.kind == ExprKind.array_lit or ex.kind == ExprKind.struct_lit
+      tmp = self.next_ca_temp()
+      blk_s.push(ast.stmt_var_assign(tmp, true, nil, ex, ln))
+      return ast.expr_ident(tmp, ln)
+    elsif ex.kind == ExprKind.deref
+      dp = ex.lhs
+      if dp != nil and !is_simple_ptr_expr(dp)
+        tmp_p = self.next_ca_temp()
+        blk_s.push(ast.stmt_var_assign(tmp_p, true, nil, dp, ln))
+        return ast.expr_deref(ast.expr_ident(tmp_p, ln), ln)
+      end
+      return ex
+    elsif ex.kind == ExprKind.index
+      tgt_i = ex.lhs
+      idx_i = ex.rhs
+      if tgt_i != nil and idx_i != nil
+        ntgt = self.hoist_place_side_effects(tgt_i, blk_s, ln)
+        nidx = idx_i
+        if !is_simple_idx_expr(idx_i)
+          tmp_i = self.next_ca_temp()
+          blk_s.push(ast.stmt_var_assign(tmp_i, true, nil, idx_i, ln))
+          nidx = ast.expr_ident(tmp_i, ln)
+        end
+        return ast.expr_index(ntgt, nidx, ln)
+      end
+      return ex
+    elsif ex.kind == ExprKind.chain and !ex.safe_nav and !ex.has_parens and ex.args.len == 0
+      recv_c = ex.lhs
+      if recv_c != nil
+        nrecv = self.hoist_place_side_effects(recv_c, blk_s, ln)
+        return ast.expr_chain(nrecv, ex.text, false, nil, Array[Expr].new(), nil, false, ln)
+      end
+      return ex
+    end
+    ex
   end
 
   def parse_if() -> Stmt

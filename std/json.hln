@@ -430,6 +430,22 @@ class JsonParser
     Result[String, String].err("unterminated JSON string")
   end
 
+  def pow10_f64(exp: I64) -> F64
+    pow10: F64 = 1.0
+    base10: F64 = 10.0
+    rem = exp
+    while rem > 0
+      if (rem & 1) != 0
+        pow10 *= base10
+      end
+      rem = rem >> 1
+      if rem > 0
+        base10 *= base10
+      end
+    end
+    pow10
+  end
+
   def parse_number() -> Result[F64, String]
     start = @pos
     neg = false
@@ -440,7 +456,9 @@ class JsonParser
     if @pos >= @src.len or @src[@pos] < '0' or @src[@pos] > '9'
       return Result[F64, String].err("invalid number at offset #{start}")
     end
-    val: F64 = 0.0
+    sig: U64 = 0
+    sig_digits: I64 = 0
+    sig_exp: I64 = 0
     if @src[@pos] == '0'
       @pos += 1
       if @pos < @src.len and @src[@pos] >= '0' and @src[@pos] <= '9'
@@ -448,7 +466,12 @@ class JsonParser
       end
     else
       while @pos < @src.len and @src[@pos] >= '0' and @src[@pos] <= '9'
-        val = val * 10.0 + (@src[@pos] - '0').to_f64
+        if sig_digits < 19
+          sig = sig * 10 + (@src[@pos] - '0').to_u64
+          sig_digits += 1
+        else
+          sig_exp += 1
+        end
         @pos += 1
       end
     end
@@ -457,20 +480,26 @@ class JsonParser
       if @pos >= @src.len or @src[@pos] < '0' or @src[@pos] > '9'
         return Result[F64, String].err("expected digit after '.' at offset #{@pos}")
       end
-      frac: F64 = 0.0
-      frac_pow: F64 = 1.0
       while @pos < @src.len and @src[@pos] >= '0' and @src[@pos] <= '9'
-        if frac_pow < 100000000000000000000.0
-          frac = frac * 10.0 + (@src[@pos] - '0').to_f64
-          frac_pow *= 10.0
+        ch = @src[@pos]
+        if sig_digits == 0
+          if ch != '0'
+            sig = (ch - '0').to_u64
+            sig_digits = 1
+          end
+          sig_exp -= 1
+        elsif sig_digits < 19
+          sig = sig * 10 + (ch - '0').to_u64
+          sig_digits += 1
+          sig_exp -= 1
         end
         @pos += 1
       end
-      val += frac / frac_pow
     end
+    exp_neg = false
+    exp: I64 = 0
     if self.peek() == 'e' or self.peek() == 'E'
       @pos += 1
-      exp_neg = false
       if self.peek() == '-'
         exp_neg = true
         @pos += 1
@@ -480,57 +509,41 @@ class JsonParser
       if @pos >= @src.len or @src[@pos] < '0' or @src[@pos] > '9'
         return Result[F64, String].err("expected digit in exponent at offset #{@pos}")
       end
-      exp: I64 = 0
       while @pos < @src.len and @src[@pos] >= '0' and @src[@pos] <= '9'
-        if exp < 10000
+        if exp < 1000000000
           exp = exp * 10 + (@src[@pos] - '0').to_i64
         end
         @pos += 1
       end
-      if exp > 400
-        exp = 400
-      end
+    end
+
+    val: F64 = 0.0
+    if sig != 0
+      val = sig.to_f64
+      signed_exp = exp
       if exp_neg
-        if val != 0.0
-          if exp > 308
-            val /= 100000000000000000000.0
-            exp -= 20
-            if exp > 308
-              exp = 308
-            end
+        signed_exp = -exp
+      end
+      total_exp = sig_exp + signed_exp
+      if total_exp < 0
+        rem_e = -total_exp
+        while rem_e > 0 and val != 0.0
+          step = rem_e
+          if step > 308
+            step = 308
           end
-          pow10: F64 = 1.0
-          base10: F64 = 10.0
-          rem_e = exp
-          while rem_e > 0
-            if (rem_e & 1) != 0
-              pow10 *= base10
-            end
-            rem_e = rem_e >> 1
-            if rem_e > 0
-              base10 *= base10
-            end
-          end
-          val /= pow10
+          val /= self.pow10_f64(step)
+          rem_e -= step
         end
-      else
-        if val != 0.0
-          if exp > 308
-            return Result[F64, String].err("JSON number out of F64 range at offset #{start}")
+      elsif total_exp > 0
+        rem_e = total_exp
+        while rem_e > 0 and ((bitcast[U64](val) >> 52) & 0x7FF) != 0x7FF
+          step = rem_e
+          if step > 308
+            step = 308
           end
-          pow10: F64 = 1.0
-          base10: F64 = 10.0
-          rem_e = exp
-          while rem_e > 0
-            if (rem_e & 1) != 0
-              pow10 *= base10
-            end
-            rem_e = rem_e >> 1
-            if rem_e > 0
-              base10 *= base10
-            end
-          end
-          val *= pow10
+          val *= self.pow10_f64(step)
+          rem_e -= step
         end
       end
     end

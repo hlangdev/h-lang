@@ -1,0 +1,481 @@
+import "std/test" as t
+import "std/http" as http
+import "std/json" as json
+import "std/regex" as regex
+import "std/archive/tar" as tar
+import "std/compress/zip" as zip
+import "std/binary" as binary
+import "std/fs" as fs
+import "std/process" as process
+import "std/str" as str
+import "std/result" as result
+import "../compiler/pkg_archive" as pa
+import "../tools/hlfmt" as hlfmt
+import "../tools/hl_bindgen_cpp" as bindgen_cpp
+import "../tools/hl_lsp" as lsp
+
+def str_to_slice(s: String) -> Slice[U8]
+  s.slice(0, s.len)
+end
+
+def append_tar_octal_field(hdr: Array[U8], off: Usize, width: Usize, val: U64) -> Void
+  digits = width - 1
+  v = val
+  i = digits
+  while i > 0
+    i -= 1
+    hdr[off + i] = ('0'.to_u64 + (v & 7)).to_u8
+    v = v >> 3
+  end
+  hdr[off + digits] = 0
+end
+
+def build_tar_block(name: String, payload_len: U64, tflag: U8, use_signed_sum: Bool, corrupt_sum: Bool) -> Array[U8]
+  hdr = Array[U8].new()
+  i: Usize = 0
+  while i < 512
+    hdr.push(0)
+    i += 1
+  end
+  ni: Usize = 0
+  while ni < name.len and ni < 100
+    hdr[ni] = name[ni]
+    ni += 1
+  end
+  append_tar_octal_field(hdr, 100, 8, 420)
+  append_tar_octal_field(hdr, 124, 12, payload_len)
+  ci: Usize = 148
+  while ci < 156
+    hdr[ci] = ' '
+    ci += 1
+  end
+  hdr[156] = tflag
+  hdr[257] = 'u'
+  hdr[258] = 's'
+  hdr[259] = 't'
+  hdr[260] = 'a'
+  hdr[261] = 'r'
+  hdr[262] = 0
+  hdr[263] = '0'
+  hdr[264] = '0'
+
+  u_sum: I64 = 0
+  s_sum: I64 = 0
+  k: Usize = 0
+  while k < 512
+    b = hdr[k]
+    u_sum += b.to_i64
+    if b >= 128
+      s_sum += b.to_i64 - 256
+    else
+      s_sum += b.to_i64
+    end
+    k += 1
+  end
+  csum = u_sum
+  if use_signed_sum
+    csum = s_sum
+  end
+  if corrupt_sum
+    csum += 7
+  end
+  append_tar_octal_field(hdr, 148, 7, csum.to_u64)
+  hdr[155] = ' '
+  hdr
+end
+
+def test_http_chunk_extensions_trailers_and_content_type() -> Void
+  # Chunk-size extensions preceded by whitespace must reject CR, LF, and NUL
+  ok_ext = "5 \t;ext=1"
+  match http.parse_hex_chunk_size(str_to_slice(ok_ext))
+  when .ok(sz)
+    t.assert_eq_u64(sz.to_u64, 5, "valid whitespace + chunk extension accepted")
+  when .err(e)
+    t.fail("unexpected chunk extension error: #{e}")
+  end
+
+  bad_ext_cr = "5 ;ext=a\rb"
+  t.assert(result.is_err(http.parse_hex_chunk_size(str_to_slice(bad_ext_cr))), "reject CR in space-prefixed chunk extension")
+
+  bad_ext_lf = "5\t;ext=a\nb"
+  t.assert(result.is_err(http.parse_hex_chunk_size(str_to_slice(bad_ext_lf))), "reject LF in tab-prefixed chunk extension")
+
+  bad_ext_nul = "5 ;ext=a\0b"
+  t.assert(result.is_err(http.parse_hex_chunk_size(str_to_slice(bad_ext_nul))), "reject NUL in space-prefixed chunk extension")
+
+  # Chunked trailers: valid trailers accepted, malformed trailers rejected
+  good_trail = "5\r\nhello\r\n0\r\nX-Check: ok\r\nX-Tag: 42\r\n\r\n"
+  t.assert_eq_i64(http.try_decode_chunked(str_to_slice(good_trail)).to_i64, 1, "valid chunked trailers complete")
+  match http.decode_chunked_bytes(str_to_slice(good_trail))
+  when .ok(bytes)
+    t.assert_eq_str(bytes.as_slice.to_string, "hello", "valid chunked body decoded with trailers")
+  when .err(e)
+    t.fail("valid chunked trailers failed: #{e}")
+  end
+
+  bad_trail_nocolon = "5\r\nhello\r\n0\r\nMalformedTrailerLine\r\n\r\n"
+  t.assert_eq_i64(http.try_decode_chunked(str_to_slice(bad_trail_nocolon)).to_i64, -1, "try_decode_chunked rejects trailer without colon")
+  t.assert(result.is_err(http.decode_chunked_bytes(str_to_slice(bad_trail_nocolon))), "decode_chunked_bytes rejects trailer without colon")
+
+  bad_trail_name = "5\r\nhello\r\n0\r\nBad Name: 1\r\n\r\n"
+  t.assert_eq_i64(http.try_decode_chunked(str_to_slice(bad_trail_name)).to_i64, -1, "try_decode_chunked rejects invalid trailer header name")
+  t.assert(result.is_err(http.decode_chunked_bytes(str_to_slice(bad_trail_name))), "decode_chunked_bytes rejects invalid trailer header name")
+
+  bad_trail_lf = "5\r\nhello\r\n0\r\nX-A: 1\nX-B: 2\r\n\r\n"
+  t.assert_eq_i64(http.try_decode_chunked(str_to_slice(bad_trail_lf)).to_i64, -1, "try_decode_chunked rejects bare LF in trailer")
+  t.assert(result.is_err(http.decode_chunked_bytes(str_to_slice(bad_trail_lf))), "decode_chunked_bytes rejects bare LF in trailer")
+
+  bad_trail_nul = "5\r\nhello\r\n0\r\nX-A: 1\0x\r\n\r\n"
+  t.assert_eq_i64(http.try_decode_chunked(str_to_slice(bad_trail_nul)).to_i64, -1, "try_decode_chunked rejects NUL in trailer")
+  t.assert(result.is_err(http.decode_chunked_bytes(str_to_slice(bad_trail_nul))), "decode_chunked_bytes rejects NUL in trailer")
+
+  # HttpResponse.set_header("Content-Type", ...) updates wire Content-Type header
+  resp = http.ok_text("payload")
+  resp.set_header("Content-Type", "application/vnd.h+json")
+  t.assert_eq_str(resp.content_type, "application/vnd.h+json", "set_header updates response content_type field")
+  t.assert_eq_str(resp.header("content-type") ?? "", "application/vnd.h+json", "header lookup returns updated Content-Type")
+  wire_hdrs = http.format_response_headers(resp)
+  t.assert(str.contains(wire_hdrs, "Content-Type: application/vnd.h+json\r\n"), "format_response_headers emits overridden Content-Type")
+  t.assert(!str.contains(wire_hdrs, "text/plain"), "format_response_headers omits default text/plain after override")
+end
+
+def test_json_rfc8259_large_exponent_scaling() -> Void
+  # Small mantissa with exponent > 308 that stays within finite F64 range
+  match json.parse("0.00001e310")
+  when .ok(jv)
+    nv = json.as_f64(jv)
+    t.assert(nv != nil, "0.00001e310 parses as F64")
+    if nv != nil
+      # 1e305 / 1e300 = 1e5; check via stringified round-trip and relative comparison
+      match json.parse("1e305")
+      when .ok(jv_ref)
+        ref_v = json.as_f64(jv_ref)
+        t.assert(ref_v != nil, "1e305 parses as F64")
+        if ref_v != nil
+          ratio = nv / ref_v
+          t.assert(ratio > 0.999999 and ratio < 1.000001, "0.00001e310 equals 1e305")
+        end
+      when .err(_)
+        t.fail("1e305 reference failed")
+      end
+    end
+  when .err(e)
+    t.fail("0.00001e310 unexpectedly failed: #{e}")
+  end
+
+  # Many integer zeros cancelled by a negative exponent
+  big_int_buf = Array[U8].new()
+  big_int_buf.push('1')
+  zi: Usize = 0
+  while zi < 310
+    big_int_buf.push('0')
+    zi += 1
+  end
+  big_num_s = big_int_buf.as_slice.to_string + "e-300"
+  match json.parse(big_num_s)
+  when .ok(jv)
+    nv = json.as_f64(jv)
+    t.assert(nv != nil, "1e310 * 1e-300 parses as F64")
+    if nv != nil
+      t.assert(nv > 9999999999.0 and nv < 10000000001.0, "1 + 310 zeros + e-300 equals 1e10")
+    end
+  when .err(e)
+    t.fail("large integer with cancelling negative exponent failed: #{e}")
+  end
+
+  # Many leading fractional zeros with cancelling positive exponent
+  match json.parse("0.00000000000000000000000001e330")
+  when .ok(jv)
+    nv = json.as_f64(jv)
+    t.assert(nv != nil, "0.000...1e330 parses as F64")
+    if nv != nil
+      match json.parse("1e304")
+      when .ok(jv_ref)
+        ref_v = json.as_f64(jv_ref)
+        t.assert(ref_v != nil, "1e304 parses as F64")
+        if ref_v != nil
+          ratio = nv / ref_v
+          t.assert(ratio > 0.999999 and ratio < 1.000001, "1e-26 * 1e330 equals 1e304")
+        end
+      when .err(_)
+        t.fail("1e304 reference failed")
+      end
+    end
+  when .err(e)
+    t.fail("leading fractional zeros with cancelling exponent failed: #{e}")
+  end
+
+  # True F64 overflow still rejected; zero with huge exponent stays 0.0
+  t.assert(result.is_err(json.parse("1e309")), "1e309 still rejected as F64 overflow")
+  match json.parse("0e999999")
+  when .ok(jv)
+    nv = json.as_f64(jv)
+    t.assert(nv != nil and nv == 0.0, "0e999999 parses as 0.0")
+  when .err(e)
+    t.fail("0e999999 failed: #{e}")
+  end
+end
+
+def test_tar_checksum_and_strict_pax_errors() -> Void
+  # Valid USTAR archive with standard unsigned checksum
+  good_tar = Array[U8].new()
+  gh = build_tar_block("ok.txt", 0, '0', false, false)
+  i: Usize = 0
+  while i < 512
+    good_tar.push(gh[i])
+    i += 1
+  end
+  z: Usize = 0
+  while z < 1024
+    good_tar.push(0)
+    z += 1
+  end
+  t.assert(result.is_ok(tar.read_tar(good_tar.as_slice)), "valid USTAR checksum accepted")
+
+  # Valid historical signed-byte checksum with non-ASCII byte in filename
+  hi_name_bytes: Array[U8] = [0xC3, 0xA9, '.', 't', 'x', 't']
+  signed_tar = Array[U8].new()
+  sh = build_tar_block(hi_name_bytes.as_slice.to_string, 0, '0', true, false)
+  i = 0
+  while i < 512
+    signed_tar.push(sh[i])
+    i += 1
+  end
+  z = 0
+  while z < 1024
+    signed_tar.push(0)
+    z += 1
+  end
+  t.assert(result.is_ok(tar.read_tar(signed_tar.as_slice)), "historical signed-byte TAR checksum accepted")
+
+  # Corrupted TAR checksum must be rejected
+  bad_tar = Array[U8].new()
+  bh = build_tar_block("bad.txt", 0, '0', false, true)
+  i = 0
+  while i < 512
+    bad_tar.push(bh[i])
+    i += 1
+  end
+  z = 0
+  while z < 1024
+    bad_tar.push(0)
+    z += 1
+  end
+  t.assert(result.is_err(tar.read_tar(bad_tar.as_slice)), "corrupted TAR header checksum rejected")
+
+  # Strict PAX record error reporting
+  valid_pax = "10 size=6\n"
+  match tar.parse_pax_records(str_to_slice(valid_pax))
+  when .ok(p)
+    t.assert(p.has_size and p.size == 6, "valid PAX size=6 parsed")
+  when .err(e)
+    t.fail("valid PAX failed: #{e}")
+  end
+
+  t.assert(result.is_err(tar.parse_pax_records(str_to_slice("abc path=x\n"))), "non-digit PAX length rejected")
+  t.assert(result.is_err(tar.parse_pax_records(str_to_slice("999999999999999999999999999 path=x\n"))), "overflowing PAX length rejected")
+  t.assert(result.is_err(tar.parse_pax_records(str_to_slice("12 size=abc\n"))), "invalid PAX size value rejected")
+  t.assert(result.is_err(tar.parse_pax_records(str_to_slice("11 size=+5\n"))), "signed PAX size value rejected")
+  t.assert(result.is_err(tar.parse_pax_records(str_to_slice("9 nocolon\n"))), "PAX record without '=' rejected")
+end
+
+def test_zip_zip64_sentinel_validation() -> Void
+  pid = process.pid()
+  zpath = "#{fs.temp_dir()}/hl_zip64_sentinel_test_#{pid}.zip"
+
+  # 1 CD entry (46 bytes) with uncomp32 = 0xFFFFFFFF and no ZIP64 extra field + EOCD (22 bytes)
+  buf = StaticArray[U8, 68].zero()
+  sl = buf.as_slice
+  binary.put_u32_le(sl, 0, 0x02014B50)
+  binary.put_u32_le(sl, 24, 0xFFFFFFFF)
+  binary.put_u32_le(sl, 46, 0x06054B50)
+  binary.put_u16_le(sl, 56, 1)
+  binary.put_u32_le(sl, 58, 46)
+  binary.put_u32_le(sl, 62, 0)
+  t.assert(fs.write_bytes(zpath, sl), "write missing-extra ZIP64 sentinel fixture")
+  defer fs.remove(zpath)
+
+  match zip.open_file(zpath)
+  when .ok(za)
+    za.close()
+    t.fail("zip.open_file must reject 0xFFFFFFFF sentinel without ZIP64 extra field")
+  when .err(_)
+    t.assert(true, "zip.open_file rejects missing ZIP64 extra field")
+  end
+
+  # Truncated 0x0001 ZIP64 extra field (header 4 bytes + only 4 bytes payload when 8 required)
+  zpath2 = "#{fs.temp_dir()}/hl_zip64_trunc_extra_#{pid}.zip"
+  buf2 = StaticArray[U8, 76].zero()
+  sl2 = buf2.as_slice
+  binary.put_u32_le(sl2, 0, 0x02014B50)
+  binary.put_u32_le(sl2, 24, 0xFFFFFFFF)
+  binary.put_u16_le(sl2, 30, 8)
+  binary.put_u16_le(sl2, 46, 0x0001)
+  binary.put_u16_le(sl2, 48, 4)
+  binary.put_u32_le(sl2, 54, 0x06054B50)
+  binary.put_u16_le(sl2, 64, 1)
+  binary.put_u32_le(sl2, 66, 54)
+  binary.put_u32_le(sl2, 70, 0)
+  t.assert(fs.write_bytes(zpath2, sl2), "write truncated ZIP64 extra fixture")
+  defer fs.remove(zpath2)
+
+  match zip.open_file(zpath2)
+  when .ok(za)
+    za.close()
+    t.fail("zip.open_file must reject truncated ZIP64 extra field")
+  when .err(_)
+    t.assert(true, "zip.open_file rejects truncated ZIP64 extra field")
+  end
+end
+
+def test_pkg_archive_zip_and_http_hardening() -> Void
+  pid = process.pid()
+  dest = "#{fs.temp_dir()}/hl_pa_zip_guard_#{pid}"
+  _ = fs.remove_all(dest)
+  defer fs.remove_all(dest)
+
+  # 1. ZIP64 cd_size == 0xFFFFFFFF rejected in hlpkg extractor
+  z64_eocd = StaticArray[U8, 22].zero()
+  z64_sl = z64_eocd.as_slice
+  binary.put_u32_le(z64_sl, 0, 0x06054B50)
+  binary.put_u16_le(z64_sl, 10, 0)
+  binary.put_u32_le(z64_sl, 12, 0xFFFFFFFF)
+  binary.put_u32_le(z64_sl, 16, 0)
+  err1 = PkgErrBox.new()
+  t.assert(!pa.pa_extract_zip_bytes(z64_sl, dest, err1), "pa_extract_zip_bytes rejects ZIP64 cd_size sentinel")
+
+  # 2. Spoofed EOCD signature inside trailing comment (comment length does not reach EOF)
+  spoof = StaticArray[U8, 48].zero()
+  spoof_sl = spoof.as_slice
+  # Real empty EOCD at offset 0 with comment length 26 (containing a fake EOCD signature at offset 22)
+  binary.put_u32_le(spoof_sl, 0, 0x06054B50)
+  binary.put_u16_le(spoof_sl, 20, 26)
+  # Fake EOCD signature at offset 22 with cd_off = 99999 and comment_len = 0 (mismatch: 48 - 44 == 4 != 0)
+  binary.put_u32_le(spoof_sl, 22, 0x06054B50)
+  binary.put_u32_le(spoof_sl, 38, 99999)
+  err2 = PkgErrBox.new()
+  t.assert(pa.pa_extract_zip_bytes(spoof_sl, dest, err2), "pa_extract_zip_bytes ignores spoofed EOCD in comment")
+
+  # 3. Overlapping / duplicate local file header offsets rejected
+  # 1 local header at offset 0 (30 + 1 + 1 = 32 bytes: "a" + "x"), 2 CD entries both pointing to lh_off = 0
+  ov = StaticArray[U8, 148].zero()
+  ov_sl = ov.as_slice
+  # Local header at 0: name "a" (1 byte), data "x" (1 byte)
+  binary.put_u32_le(ov_sl, 0, 0x04034B50)
+  binary.put_u16_le(ov_sl, 8, 0)
+  binary.put_u16_le(ov_sl, 26, 1)
+  ov_sl[30] = 'a'
+  ov_sl[31] = 'x'
+  # CD entry 1 at 32 (47 bytes): name "a", lh_off = 0
+  binary.put_u32_le(ov_sl, 32, 0x02014B50)
+  binary.put_u32_le(ov_sl, 52, 1)
+  binary.put_u32_le(ov_sl, 56, 1)
+  binary.put_u16_le(ov_sl, 60, 1)
+  binary.put_u32_le(ov_sl, 74, 0)
+  ov_sl[78] = 'a'
+  # CD entry 2 at 79 (47 bytes): name "b", lh_off = 0 (duplicate!)
+  binary.put_u32_le(ov_sl, 79, 0x02014B50)
+  binary.put_u32_le(ov_sl, 99, 1)
+  binary.put_u32_le(ov_sl, 103, 1)
+  binary.put_u16_le(ov_sl, 107, 1)
+  binary.put_u32_le(ov_sl, 121, 0)
+  ov_sl[125] = 'b'
+  # EOCD at 126 (22 bytes)
+  binary.put_u32_le(ov_sl, 126, 0x06054B50)
+  binary.put_u16_le(ov_sl, 136, 2)
+  binary.put_u32_le(ov_sl, 138, 94)
+  binary.put_u32_le(ov_sl, 142, 32)
+  err3 = PkgErrBox.new()
+  t.assert(!pa.pa_extract_zip_bytes(ov_sl, dest, err3), "pa_extract_zip_bytes rejects duplicate/overlapping local header offsets")
+
+  # 4. hlpkg HTTP framing: reject bare LF, TE+CL conflict, truncated 0\r\n, incremental chunk advance
+  err_h = PkgErrBox.new()
+  bare_lf_resp = "HTTP/1.1 200 OK\nContent-Length: 2\r\n\r\nok"
+  t.assert(pa.pa_decode_http_resp(str_to_slice(bare_lf_resp), err_h) == nil, "pa_decode_http_resp rejects bare LF")
+
+  err_tecl = PkgErrBox.new()
+  tecl_resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n0\r\n\r\n"
+  t.assert(pa.pa_decode_http_resp(str_to_slice(tecl_resp), err_tecl) == nil, "pa_decode_http_resp rejects Transfer-Encoding + Content-Length")
+
+  err_mte = PkgErrBox.new()
+  mte_resp = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: gzip\r\n\r\n0\r\n\r\n"
+  t.assert(pa.pa_decode_http_resp(str_to_slice(mte_resp), err_mte) == nil, "pa_decode_http_resp rejects Transfer-Encoding after chunked")
+
+  err_trunc = PkgErrBox.new()
+  t.assert(pa.pa_decode_chunked(str_to_slice("3\r\nabc\r\n0\r\n"), err_trunc) == nil, "pa_decode_chunked rejects missing trailing CRLF after 0-chunk")
+
+  # Incremental PaWireState advances chunk_pos monotonically across reads
+  wst = PaWireState.new()
+  part1 = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n"
+  t.assert_eq_i64(pa.pa_wire_step(str_to_slice(part1), wst).to_i64, 0, "incremental chunked read 1 incomplete")
+  t.assert(wst.chunk_pos > 0, "incremental chunk_pos advanced past first chunk")
+  part2 = part1 + "0\r\nX-Hash: ok\r\n\r\n"
+  t.assert_eq_i64(pa.pa_wire_step(str_to_slice(part2), wst).to_i64, 1, "incremental chunked read 2 completes with valid trailer")
+end
+
+def test_hlfmt_edge_cases() -> Void
+  # 1. Char literals inside string interpolation #{...} do not corrupt scanning
+  src1 = "def f(c: U8) -> String\n  s = \"v=\#{c == '\"' or c == '}' or c == '\\''}\"\n  s\nend\n"
+  t.assert_eq_str(hlfmt.format_source(src1), src1, "hlfmt preserves indentation with char literals inside interpolation")
+
+  # 2. Single-line blocks do not shift subsequent indentation
+  src2 = "def f(x: I64?) -> I64\n  if x == nil return 0 end\n  def g() -> I64; 1; end\n  x + 1\nend\n"
+  t.assert_eq_str(hlfmt.format_source(src2), src2, "hlfmt balances single-line if and def blocks")
+
+  # 3. Trailing backslash inside comments does not trigger continuation indent
+  t.assert(!hlfmt.has_trailing_backslash("# C:\\"), "comment-only trailing backslash ignored")
+  t.assert(!hlfmt.has_trailing_backslash("x = 1 # path C:\\"), "inline comment trailing backslash ignored")
+  t.assert(hlfmt.has_trailing_backslash("s = \"# ok\" + \\"), "code trailing backslash after string with # kept")
+  src3 = "def f() -> I64\n  # C:\\\n  x = 1 # D:\\\n  x\nend\n"
+  t.assert_eq_str(hlfmt.format_source(src3), src3, "hlfmt does not over-indent lines after comment ending with backslash")
+end
+
+def test_bindgen_cpp_enum_precedence() -> Void
+  empty = Array[CppEnumItem].new()
+  r1 = bindgen_cpp.eval_enum_expr("1 << 2 + 1", empty)
+  t.assert(r1 != nil and r1 == 8, "1 << 2 + 1 evaluates as 1 << (2 + 1) == 8")
+
+  r2 = bindgen_cpp.eval_enum_expr("1 << 16 - 1", empty)
+  t.assert(r2 != nil and r2 == 32768, "1 << 16 - 1 evaluates as 1 << (16 - 1) == 32768")
+
+  r3 = bindgen_cpp.eval_enum_expr("(1 << 16) - 1", empty)
+  t.assert(r3 != nil and r3 == 65535, "(1 << 16) - 1 evaluates as 65535")
+
+  r4 = bindgen_cpp.eval_enum_expr("16 >> 1 + 1", empty)
+  t.assert(r4 != nil and r4 == 4, "16 >> 1 + 1 evaluates as 16 >> (1 + 1) == 4")
+
+  r5 = bindgen_cpp.eval_enum_expr("1 << 2 | 1 << 3", empty)
+  t.assert(r5 != nil and r5 == 12, "1 << 2 | 1 << 3 evaluates as 12")
+end
+
+def test_lsp_outgoing_utf16_columns() -> Void
+  # Line: "# " (2) + U+00E9 (2 UTF-8 bytes, 1 UTF-16 unit) + U+4E2D (3 UTF-8 bytes, 1 UTF-16 unit) + U+1F600 (4 UTF-8 bytes, 2 UTF-16 units) + " foo" (4)
+  # Total UTF-8 bytes: 2 + 2 + 3 + 4 + 4 = 15
+  # Total UTF-16 code units: 2 + 1 + 1 + 2 + 4 = 10; "foo" starts at UTF-8 byte 12, UTF-16 col 7
+  ln_bytes: Array[U8] = [
+    '#', ' ',
+    0xC3, 0xA9,
+    0xE4, 0xB8, 0xAD,
+    0xF0, 0x9F, 0x98, 0x80,
+    ' ', 'f', 'o', 'o'
+  ]
+  ln = ln_bytes.as_slice.to_string
+  t.assert_eq_i64(lsp.byte_offset_to_utf16_col(ln, ln.len), 10, "byte_offset_to_utf16_col converts mixed UTF-8 to UTF-16 units")
+  t.assert_eq_i64(lsp.line_len_lsp(ln, 0), 10, "line_len_lsp reports UTF-16 code unit length")
+  t.assert_eq_i64(lsp.find_word_col_lsp(ln, 0, "foo"), 7, "find_word_col_lsp reports UTF-16 code unit column")
+  t.assert_eq_i64(lsp.line_byte_col_to_utf16_lsp(ln, 0, 12), 7, "line_byte_col_to_utf16_lsp converts diagnostic byte column to UTF-16")
+end
+
+def test_regex_replacement_group_index_overflow() -> Void
+  match regex.compile("a(b)c")
+  when .ok(re)
+    t.assert_eq_str(re.replace("abc", "${0}:${1}"), "abc:b", "valid braced capture groups expand normally")
+    t.assert_eq_str(re.replace("abc", "${18446744073709551616}"), "${18446744073709551616}", "overflowing braced group index 2^64 preserves literal text")
+    t.assert_eq_str(re.replace("abc", "${18446744073709551617}"), "${18446744073709551617}", "overflowing braced group index 2^64+1 preserves literal text")
+    t.assert_eq_str(re.replace("abc", "${18446744073709551616}-${1}"), "${18446744073709551616}-b", "valid braced group after overflowing group still expands")
+    t.assert_eq_str(re.replace("abc", "$0:$1"), "abc:b", "valid unbraced capture groups expand normally")
+    t.assert_eq_str(re.replace("abc", "$18446744073709551616"), "b8446744073709551616", "unbraced group stops before out-of-range digit without overflow")
+  when .err(e)
+    t.fail("regex.compile failed: #{e}")
+  end
+end

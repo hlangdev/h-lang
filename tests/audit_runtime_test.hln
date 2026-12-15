@@ -1,0 +1,367 @@
+import test
+import thread
+import net
+import time
+
+extern "C" def hl_gc_collect() -> Void = "hl_gc_collect"
+extern "C" def hl_gc_live_bytes() -> Usize = "hl_gc_live_bytes"
+extern "C" def hl_gc_total_collections() -> Usize = "hl_gc_total_collections"
+
+@[repr(C)]
+struct AuditHlArray
+  data: Ptr[Void]?
+  len: Usize
+  cap: Usize
+end
+
+extern "C" def hl_array_new(elem_size: Usize, init_len: Usize) -> Ptr[AuditHlArray] = "hl_array_new"
+extern "C" def hl_array_new_atomic(elem_size: Usize, init_len: Usize) -> Ptr[AuditHlArray] = "hl_array_new_atomic"
+extern "C" def hl_array_push_slot(arr: Ptr[AuditHlArray], elem_size: Usize) -> Ptr[Void] = "hl_array_push_slot"
+extern "C" def hl_array_push_slot_atomic(arr: Ptr[AuditHlArray], elem_size: Usize) -> Ptr[Void] = "hl_array_push_slot_atomic"
+extern "C" def hl_array_pop_slot(arr: Ptr[AuditHlArray], elem_size: Usize) -> Ptr[Void]? = "hl_array_pop_slot"
+
+@[cfg(not(os = "windows"))]
+extern "C" def c_fcntl_fd(fd: I32, cmd: I32, ...) -> I32 = "fcntl"
+
+@[cfg(not(os = "windows"))]
+def fd_has_cloexec(handle: I64) -> Bool
+  if handle < 0
+    return false
+  end
+  # POSIX F_GETFD = 1, FD_CLOEXEC = 1 on Linux, FreeBSD, and macOS.
+  flags = c_fcntl_fd(handle.to_i32, 1)
+  flags >= 0 and (flags & 1) != 0
+end
+
+@[cfg(os = "windows")]
+def fd_has_cloexec(handle: I64) -> Bool
+  handle >= 0
+end
+
+def make_live_interior_slice(tag: I64) -> Slice[U8]
+  combined = "head-#{tag}-payload-alpha-beta-tail"
+  combined.slice(5, combined.len - 5)
+end
+
+def test_runtime_gc_mt_string_slice_survival() -> Void
+  ch = Channel[Bool].new()
+  workers = Array[Thread].new()
+  w: I64 = 0
+  while w < 4
+    wid = w
+    t = thread.spawn(fn() -> Void do
+      keep_str = "worker-#{wid}-persistent-string"
+      keep_sl = make_live_interior_slice(wid)
+      expected_str = "worker-#{wid}-persistent-string"
+      expected_sl = "#{wid}-payload-alpha-beta"
+
+      ok = true
+      i: I64 = 0
+      while i < 400
+        tmp = "churn-#{wid}-#{i}-0123456789abcdef"
+        if tmp.len == 0
+          ok = false
+        end
+        if i % 40 == 0
+          if keep_str != expected_str or keep_sl.to_string != expected_sl
+            ok = false
+          end
+        end
+        i += 1
+      end
+
+      if keep_str != expected_str or keep_sl.to_string != expected_sl
+        ok = false
+      end
+      _ = ch.send(ok)
+    end)
+    workers.push(t)
+    w += 1
+  end
+
+  c: I64 = 0
+  while c < 20
+    garbage = Array[String].new()
+    g: I64 = 0
+    while g < 64
+      garbage.push("main-gc-pressure-#{c}-#{g}")
+      g += 1
+    end
+    hl_gc_collect()
+    c += 1
+  end
+
+  wi: Usize = 0
+  while wi < workers.len
+    test.assert(workers[wi].join(), "GC string/slice worker joined")
+    wi += 1
+  end
+
+  seen: I64 = 0
+  while seen < 4
+    res = ch.recv()
+    test.assert(res == true, "worker String and interior Slice survived concurrent STW GC")
+    seen += 1
+  end
+  ch.close()
+  ch.destroy()
+end
+
+def test_runtime_gc_lock_transition_and_large_allocs() -> Void
+  hl_gc_collect()
+  colls_before = hl_gc_total_collections()
+  _ = hl_gc_live_bytes()
+
+  ch = Channel[I64].new()
+  workers = Array[Thread].new()
+  w: I64 = 0
+  while w < 4
+    wid = w
+    t = thread.spawn(fn() -> Void do
+      acc: I64 = 0
+      i: I64 = 0
+      while i < 60
+        large = Array[I64].new()
+        j: I64 = 0
+        while j < 128
+          large.push(wid + i + j)
+          j += 1
+        end
+        acc += large[0] + large[127]
+        i += 1
+      end
+      _ = ch.send(acc)
+    end)
+    workers.push(t)
+    w += 1
+  end
+
+  wi: Usize = 0
+  while wi < workers.len
+    test.assert(workers[wi].join(), "large-alloc GC worker joined")
+    wi += 1
+  end
+
+  total: I64 = 0
+  seen: I64 = 0
+  while seen < 4
+    total += ch.recv() ?? 0
+    seen += 1
+  end
+  ch.close()
+  ch.destroy()
+
+  hl_gc_collect()
+  test.assert(total > 0, "concurrent large GC allocations produced valid checksum")
+  test.assert(hl_gc_total_collections() > colls_before, "GC collections completed cleanly")
+end
+
+def test_runtime_array_zero_elem_size_edges() -> Void
+  a1 = hl_array_new(0, 4)
+  test.assert_eq(a1.len, 4, "hl_array_new(0, 4) preserves len")
+  test.assert_eq(a1.cap, 4, "hl_array_new(0, 4) preserves cap")
+  test.assert(a1.data != nil, "hl_array_new(0, 4) allocates non-null backing buffer")
+
+  p3 = hl_array_pop_slot(a1, 0)
+  p2 = hl_array_pop_slot(a1, 0)
+  p1 = hl_array_pop_slot(a1, 0)
+  p0 = hl_array_pop_slot(a1, 0)
+  test.assert(p3 != nil and p2 != nil and p1 != nil and p0 != nil, "pop_slot returns valid non-null slots")
+  test.assert_eq(a1.len, 0, "array length reaches 0 after popping all slots")
+  test.assert(hl_array_pop_slot(a1, 0) == nil, "pop_slot on empty array returns nil")
+
+  i: Usize = 0
+  while i < 6
+    _ = hl_array_push_slot(a1, 0)
+    i += 1
+  end
+  test.assert_eq(a1.len, 6, "push_slot with elem_size 0 grows cleanly")
+  test.assert(a1.cap >= 6, "push_slot with elem_size 0 expands cap")
+  test.assert(a1.data != nil, "push_slot backing buffer remains non-null")
+
+  a2 = hl_array_new_atomic(0, 3)
+  test.assert_eq(a2.len, 3, "hl_array_new_atomic(0, 3) preserves len")
+  test.assert(a2.data != nil, "hl_array_new_atomic(0, 3) allocates non-null backing buffer")
+  test.assert(hl_array_pop_slot(a2, 0) != nil, "atomic pop_slot returns non-null slot")
+  _ = hl_array_push_slot_atomic(a2, 0)
+  _ = hl_array_push_slot_atomic(a2, 0)
+  test.assert_eq(a2.len, 4, "atomic push_slot with elem_size 0 updates len")
+end
+
+struct ArenaAlignBox
+  a: U64
+  b: U64
+end
+
+def test_runtime_arena_edge_cases() -> Void
+  ok = false
+  with_arena(256) do |a|
+    b1 = a.alloc[ArenaAlignBox]()
+    b1.a = 111
+    b1.b = 222
+    big = a.alloc_slice[U64](256)
+    i: Usize = 0
+    while i < big.len
+      big[i] = (i * 3 + 7).to_u64
+      i += 1
+    end
+    aligned = (b1.to_usize & 7) == 0 and (big.ptr.to_usize & 7) == 0
+    vals_ok = b1.a == 111 and b1.b == 222 and big[0] == 7 and big[255] == 772
+    ok = aligned and vals_ok
+  end
+  test.assert(ok, "arena handles growth and 8-byte alignment cleanly")
+end
+
+def test_runtime_tcp_write_after_close_and_cloexec() -> Void
+  match net.tcp_listen("127.0.0.1", 0)
+  when .err(e)
+    test.fail("tcp_listen failed: #{e}")
+    return
+  when .ok(listener)
+    test.assert(fd_has_cloexec(listener.raw_handle()), "listening TCP socket has FD_CLOEXEC")
+    port = listener.local_port()
+    test.assert(port > 0, "ephemeral listener port allocated")
+
+    done_ch = Channel[Bool].new()
+    srv_t = thread.spawn(fn() -> Void do
+      acc_ok = false
+      match listener.accept()
+      when .ok(srv)
+        acc_ok = fd_has_cloexec(srv.raw_handle())
+        srv.close()
+      when .err(_)
+        acc_ok = false
+      end
+      listener.close()
+      _ = done_ch.send(acc_ok)
+    end)
+
+    match net.tcp_connect_timeout("127.0.0.1", port, 3000)
+    when .err(ce)
+      _ = done_ch.recv()
+      _ = srv_t.join()
+      done_ch.close()
+      done_ch.destroy()
+      test.fail("tcp_connect_timeout failed: #{ce}")
+      return
+    when .ok(cli)
+      test.assert(fd_has_cloexec(cli.raw_handle()), "connected TCP socket has FD_CLOEXEC")
+      _ = cli.set_timeout_ms(2000)
+
+      acc_cloexec = done_ch.recv()
+      test.assert(srv_t.join(), "TCP accept server thread joined")
+      test.assert(acc_cloexec == true, "accepted TCP socket has FD_CLOEXEC")
+      done_ch.close()
+      done_ch.destroy()
+
+      saw_err = false
+      attempt: I64 = 0
+      while attempt < 64
+        match cli.write_str("write-after-peer-close-check-0123456789abcdef")
+        when .err(_)
+          saw_err = true
+          break
+        when .ok(_)
+          time.sleep_ms(2)
+        end
+        attempt += 1
+      end
+      cli.close()
+      test.assert(saw_err, "writing to peer-closed TCP socket returns error without SIGPIPE")
+    end
+  end
+end
+
+extern "C" def rt_arena_create(initial_cap: Usize) -> Ptr[Void] = "hl_arena_create"
+extern "C" def rt_arena_alloc(arena: Ptr[Void], size: Usize, align: Usize) -> Ptr[Void] = "hl_arena_alloc"
+extern "C" def rt_arena_destroy(arena: Ptr[Void]) -> Void = "hl_arena_destroy"
+extern "C" def rt_gc_alloc_atomic(sz: Usize) -> Ptr[Void] = "hl_gc_alloc_atomic"
+extern "C" def rt_net_tcp_accept(listen_handle: I64) -> I64 = "hl_net_tcp_accept"
+extern "C" def rt_net_tcp_send(handle: I64, buf: Ptr[U8], len: Usize) -> I64 = "hl_net_tcp_send"
+extern "C" def rt_net_tcp_recv(handle: I64, buf: Ptr[U8], len: Usize) -> I64 = "hl_net_tcp_recv"
+extern "C" def rt_file_is_pipe(handle: I64) -> I32 = "hl_file_is_pipe"
+
+@[cfg(not(os = "windows"))]
+extern "C" def rt_spawn_argv(prog: Ptr[U8], args: Ptr[Ptr[U8]?]?, argc: Usize) -> I32 = "hl_spawn_argv"
+
+@[cfg(not(os = "windows"))]
+extern "C" def rt_spawn_piped(
+  prog: Ptr[U8],
+  args: Ptr[Ptr[U8]?]?,
+  argc: Usize,
+  out_in: Ptr[I64],
+  out_out: Ptr[I64],
+  out_err: Ptr[I64]
+) -> I32 = "hl_spawn_piped"
+
+@[cfg(not(os = "windows"))]
+def check_posix_fd_upper_bound_and_spawn_overflow() -> Void
+  buf = StaticArray[U8, 4].zero()
+  hi_fd0: I64 = 0x100000000
+  hi_fd1: I64 = 0x100000001
+  test.assert(rt_net_tcp_accept(hi_fd0) == -1, "hl_net_tcp_accept rejects FD > INT_MAX")
+  test.assert(rt_net_tcp_send(hi_fd0, buf.as_slice.ptr, 1) == -1, "hl_net_tcp_send rejects FD > INT_MAX")
+  test.assert(rt_net_tcp_recv(hi_fd0, buf.as_slice.ptr, 1) == -1, "hl_net_tcp_recv rejects FD > INT_MAX")
+  test.assert(rt_file_is_pipe(hi_fd0) == 0, "hl_file_is_pipe rejects FD > INT_MAX (0x100000000)")
+  test.assert(rt_file_is_pipe(hi_fd1) == 0, "hl_file_is_pipe rejects FD > INT_MAX (0x100000001)")
+
+  usize_max: Usize = ~(0.to_usize)
+  huge_argc: Usize = usize_max - 1
+  test.assert(rt_spawn_argv("/bin/true", nil, huge_argc) < 0, "hl_spawn_argv rejects overflowing argc")
+
+  in_h: I64 = 0
+  out_h: I64 = 0
+  err_h: I64 = 0
+  rc = rt_spawn_piped("/bin/true", nil, huge_argc, &in_h, &out_h, &err_h)
+  test.assert(rc < 0, "hl_spawn_piped rejects overflowing argc")
+  test.assert(in_h == -1 and out_h == -1 and err_h == -1, "hl_spawn_piped leaves handles -1 on overflow")
+end
+
+@[cfg(os = "windows")]
+def check_posix_fd_upper_bound_and_spawn_overflow() -> Void
+end
+
+def test_runtime_arena_alignment_edges() -> Void
+  a = rt_arena_create(256)
+  p0 = rt_arena_alloc(a, 0, 0)
+  test.assert((p0.to_usize & 7) == 0, "arena zero size/align defaults to 8-byte alignment")
+
+  p1 = rt_arena_alloc(a, 13, 24)
+  test.assert((p1.to_usize & 31) == 0, "arena non-power-of-two align 24 rounds up to 32")
+  b1 = p1.as_ptr[U8]()
+  test.assert(b1[0] == 0 and b1[12] == 0, "arena allocation is zero-initialized")
+  b1[0] = 0x5A
+  b1[12] = 0xA5
+  test.assert(b1[0] == 0x5A and b1[12] == 0xA5, "arena rounded-alignment memory is writable")
+
+  p2 = rt_arena_alloc(a, 64, 4096)
+  test.assert((p2.to_usize & 4095) == 0, "arena large power-of-two align 4096 grows block cleanly")
+  b2 = p2.as_ptr[U8]()
+  test.assert(b2[0] == 0 and b2[63] == 0, "grown arena block is zero-initialized")
+  b2[63] = 0x77
+  test.assert(b2[63] == 0x77, "grown arena block is writable")
+
+  p3 = rt_arena_alloc(a, 16, 3000)
+  test.assert((p3.to_usize & 4095) == 0, "arena non-power-of-two align 3000 rounds up to 4096")
+
+  rt_arena_destroy(a)
+end
+
+def test_runtime_gc_large_alloc_alignment() -> Void
+  p = rt_gc_alloc_atomic(512)
+  addr = p.to_usize
+  if Target.is_64bit
+    test.assert((addr & 15) == 0, "large GC allocation payload is 16-byte aligned on 64-bit")
+  else
+    test.assert((addr & 7) == 0, "large GC allocation payload is at least 8-byte aligned on 32-bit")
+  end
+end
+
+def test_runtime_fd_bounds_and_spawn_overflow() -> Void
+  buf = StaticArray[U8, 4].zero()
+  test.assert(rt_net_tcp_accept(-1) == -1, "hl_net_tcp_accept rejects negative handle")
+  test.assert(rt_net_tcp_send(-1, buf.as_slice.ptr, 1) == -1, "hl_net_tcp_send rejects negative handle")
+  test.assert(rt_net_tcp_recv(-1, buf.as_slice.ptr, 1) == -1, "hl_net_tcp_recv rejects negative handle")
+  test.assert(rt_file_is_pipe(-1) == 0, "hl_file_is_pipe rejects negative handle")
+  check_posix_fd_upper_bound_and_spawn_overflow()
+end
