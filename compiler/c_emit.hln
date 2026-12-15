@@ -532,6 +532,75 @@ class CEmitter
     nil
   end
 
+  def bop_to_op_method(bop: BinOp) -> String
+    match bop
+    when .add
+      "__op_add"
+    when .sub
+      "__op_sub"
+    when .mul
+      "__op_mul"
+    when .div
+      "__op_div"
+    when .mod
+      "__op_mod"
+    when .shl
+      "__op_shl"
+    when .shr
+      "__op_shr"
+    when .bit_and
+      "__op_band"
+    when .bit_or
+      "__op_bor"
+    when .bit_xor
+      "__op_bxor"
+    when .eq
+      "__op_eq"
+    when .neq
+      "__op_neq"
+    when .lt
+      "__op_lt"
+    when .lte
+      "__op_lte"
+    when .gt
+      "__op_gt"
+    when .gte
+      "__op_gte"
+    else
+      ""
+    end
+  end
+
+  def spill_agg_recv(ae: CAgg, recv: CVal) -> String
+    if ae.decl.is_class
+      ctmp = self.fresh("_cls")
+      self.emit_line("#{ae.c_sym} *#{ctmp} = #{recv.expr};")
+      return ctmp
+    end
+    stmp = self.fresh("_sv")
+    self.emit_line("#{ae.c_sym} #{stmp} = #{recv.expr};")
+    "&#{stmp}"
+  end
+
+  def emit_fn_call_cargs(fe: CFn, c_args: Array[String]) -> CVal
+    arg_list = ""
+    ci: Usize = 0
+    while ci < c_args.len
+      if ci > 0
+        arg_list = "#{arg_list}, "
+      end
+      arg_list = "#{arg_list}#{c_args[ci]}"
+      ci += 1
+    end
+    if fe.ret_ty.kind == TypeKind.void_t
+      self.emit_line("#{fe.c_sym}(#{arg_list});")
+      return self.dummy_val(fe.ret_ty)
+    end
+    rtmp = self.fresh("_op")
+    self.emit_line("#{self.c_type(fe.ret_ty)} #{rtmp} = #{fe.c_sym}(#{arg_list});")
+    CVal.new(rtmp, fe.ret_ty, false)
+  end
+
   def find_local(name: String) -> CLocal?
     i = @locals.len
     while i > 0
@@ -1414,6 +1483,16 @@ class CEmitter
 
   def emit_place_lvalue(ex: Expr) -> CVal?
     if ex.kind == ExprKind.ident
+      if ex.text == "self"
+        sa_s = @cur_self_agg
+        if sa_s != nil
+          sty_s = ast.type_named_mod(sa_s.decl.name, sa_s.owner_mod)
+          if sa_s.decl.is_class
+            return CVal.new("_self", sty_s, false)
+          end
+          return CVal.new("(*_self)", sty_s, false)
+        end
+      end
       lv = self.find_local(ex.text)
       if lv != nil
         nr = lv.narrowed
@@ -1527,6 +1606,42 @@ class CEmitter
                 return CVal.new("((#{ptmp2})->f_#{fld2.name})", fld2.ty, false)
               end
               fi2 += 1
+            end
+          end
+        end
+      end
+    elsif ex.kind == ExprKind.index
+      ix_lhs = ex.lhs
+      ix_rhs = ex.rhs
+      if ix_lhs != nil and ix_rhs != nil
+        ix_lty = ix_lhs.inferred_ty
+        if ix_lty != nil and (ix_lty.kind == TypeKind.array_t or ix_lty.kind == TypeKind.slice_t or ix_lty.kind == TypeKind.ptr_t)
+          bv_p = self.emit_expr_expected(ix_lhs, nil)
+          inn_p = bv_p.ty.inner
+          if inn_p != nil
+            ct_p = self.c_type(inn_p)
+            if bv_p.ty.kind == TypeKind.array_t
+              btmp_p = self.fresh("_pl_base")
+              self.emit_line("#{self.c_type(bv_p.ty)} #{btmp_p} = #{bv_p.expr};")
+              iv_p = self.emit_expr_expected(ix_rhs, ast.type_simple(TypeKind.usize_t))
+              itmp_p = self.fresh("_pl_idx")
+              self.emit_line("size_t #{itmp_p} = #{self.ce_checked_usize_expr(iv_p, ex.line)};")
+              self.emit_line("hl_bounds_check(#{itmp_p}, #{btmp_p}->len);")
+              return CVal.new("(((#{ct_p} *)(#{btmp_p}->data))[#{itmp_p}])", inn_p, false)
+            elsif bv_p.ty.kind == TypeKind.slice_t
+              btmp_p = self.fresh("_pl_base")
+              self.emit_line("#{self.c_type(bv_p.ty)} #{btmp_p} = #{bv_p.expr};")
+              iv_p = self.emit_expr_expected(ix_rhs, ast.type_simple(TypeKind.usize_t))
+              itmp_p = self.fresh("_pl_idx")
+              self.emit_line("size_t #{itmp_p} = #{self.ce_checked_usize_expr(iv_p, ex.line)};")
+              self.emit_line("hl_bounds_check(#{itmp_p}, #{btmp_p}.len);")
+              return CVal.new("(((#{ct_p} *)(#{btmp_p}.ptr))[#{itmp_p}])", inn_p, false)
+            elsif bv_p.ty.kind == TypeKind.ptr_t
+              btmp_p = self.fresh("_pl_base")
+              self.emit_line("#{self.c_type(bv_p.ty)} #{btmp_p} = #{bv_p.expr};")
+              iv_p = self.emit_expr_expected(ix_rhs, ast.type_simple(TypeKind.usize_t))
+              ic_p = self.coerce_cval(iv_p, ast.type_simple(TypeKind.usize_t), ex.line)
+              return CVal.new("((#{btmp_p})[#{ic_p.expr}])", inn_p, false)
             end
           end
         end
@@ -1918,7 +2033,42 @@ class CEmitter
       if tgt != nil
         if idx_ex != nil
           if val_ex != nil
+            tgt_it = tgt.inferred_ty
+            if tgt_it != nil and tgt_it.kind == TypeKind.named_t
+              ae_m = self.find_agg_by_type(tgt_it)
+              if ae_m != nil and !ae_m.decl.is_class
+                mfe_m = self.find_method(ae_m, "__op_index_set")
+                if mfe_m != nil and mfe_m.is_mut and mfe_m.param_tys.len == 3
+                  pl_ia = self.emit_place_lvalue(tgt)
+                  if pl_ia != nil
+                    ptmp_ia = self.fresh("_ia_self")
+                    self.emit_line("#{ae_m.c_sym} *#{ptmp_ia} = &(#{pl_ia.expr});")
+                    iv_o = self.emit_expr_expected(idx_ex, mfe_m.param_tys[1])
+                    ic_o = self.coerce_cval(iv_o, mfe_m.param_tys[1], st.line)
+                    vv_o = self.emit_expr_expected(val_ex, mfe_m.param_tys[2])
+                    vc_o = self.coerce_cval(vv_o, mfe_m.param_tys[2], st.line)
+                    _ = self.emit_fn_call_cargs(mfe_m, [ptmp_ia, ic_o.expr, vc_o.expr])
+                    return
+                  end
+                end
+              end
+            end
             bv = self.emit_expr_expected(tgt, nil)
+            if bv.ty.kind == TypeKind.named_t
+              ae_ia = self.find_agg_by_type(bv.ty)
+              if ae_ia != nil
+                mfe_ia = self.find_method(ae_ia, "__op_index_set")
+                if mfe_ia != nil and mfe_ia.param_tys.len == 3
+                  recv_ia = self.spill_agg_recv(ae_ia, bv)
+                  iv_o2 = self.emit_expr_expected(idx_ex, mfe_ia.param_tys[1])
+                  ic_o2 = self.coerce_cval(iv_o2, mfe_ia.param_tys[1], st.line)
+                  vv_o2 = self.emit_expr_expected(val_ex, mfe_ia.param_tys[2])
+                  vc_o2 = self.coerce_cval(vv_o2, mfe_ia.param_tys[2], st.line)
+                  _ = self.emit_fn_call_cargs(mfe_ia, [recv_ia, ic_o2.expr, vc_o2.expr])
+                  return
+                end
+              end
+            end
             btmp = ""
             if bv.ty.kind == TypeKind.array_t or bv.ty.kind == TypeKind.slice_t
               btmp = self.fresh("_ia_base")
@@ -2290,6 +2440,18 @@ class CEmitter
       if lhs != nil
         if rhs != nil
           bv = self.emit_expr_expected(lhs, nil)
+          if bv.ty.kind == TypeKind.named_t
+            ae_ix = self.find_agg_by_type(bv.ty)
+            if ae_ix != nil
+              mfe_ix = self.find_method(ae_ix, "__op_index")
+              if mfe_ix != nil and mfe_ix.param_tys.len == 2
+                recv_ix = self.spill_agg_recv(ae_ix, bv)
+                iv_o = self.emit_expr_expected(rhs, mfe_ix.param_tys[1])
+                ic_o = self.coerce_cval(iv_o, mfe_ix.param_tys[1], e.line)
+                return self.emit_fn_call_cargs(mfe_ix, [recv_ix, ic_o.expr])
+              end
+            end
+          end
           btmp = ""
           if bv.ty.kind == TypeKind.string_t or bv.ty.kind == TypeKind.array_t or bv.ty.kind == TypeKind.slice_t
             btmp = self.fresh("_ix_base")
@@ -2340,13 +2502,43 @@ class CEmitter
           v = self.emit_expr_expected(lhs, ast.type_simple(TypeKind.bool_t))
           return CVal.new("(!(#{v.expr}))", ast.type_simple(TypeKind.bool_t), false)
         elsif e.uop == UnaryOp.neg
-          v = self.emit_expr_expected(lhs, exp)
+          u_exp = exp
+          lit_neg = lhs.inferred_ty
+          if lit_neg != nil and lit_neg.kind == TypeKind.named_t
+            u_exp = lit_neg
+          end
+          v = self.emit_expr_expected(lhs, u_exp)
+          if v.ty.kind == TypeKind.named_t
+            ae_u = self.find_agg_by_type(v.ty)
+            if ae_u != nil
+              mfe_u = self.find_method(ae_u, "__op_neg")
+              if mfe_u != nil and mfe_u.param_tys.len == 1
+                recv_u = self.spill_agg_recv(ae_u, v)
+                return self.emit_fn_call_cargs(mfe_u, [recv_u])
+              end
+            end
+          end
           if v.ty.kind == TypeKind.u8_t or v.ty.kind == TypeKind.u16_t or v.ty.kind == TypeKind.i8_t or v.ty.kind == TypeKind.i16_t
             return CVal.new("((#{self.c_type(v.ty)})(-(#{v.expr})))", v.ty, false)
           end
           return CVal.new("(-(#{v.expr}))", v.ty, false)
         elsif e.uop == UnaryOp.bit_not
-          v = self.emit_expr_expected(lhs, exp)
+          u_exp = exp
+          lit_bn = lhs.inferred_ty
+          if lit_bn != nil and lit_bn.kind == TypeKind.named_t
+            u_exp = lit_bn
+          end
+          v = self.emit_expr_expected(lhs, u_exp)
+          if v.ty.kind == TypeKind.named_t
+            ae_u = self.find_agg_by_type(v.ty)
+            if ae_u != nil
+              mfe_u = self.find_method(ae_u, "__op_bitnot")
+              if mfe_u != nil and mfe_u.param_tys.len == 1
+                recv_u = self.spill_agg_recv(ae_u, v)
+                return self.emit_fn_call_cargs(mfe_u, [recv_u])
+              end
+            end
+          end
           if v.ty.kind == TypeKind.u8_t or v.ty.kind == TypeKind.u16_t or v.ty.kind == TypeKind.i8_t or v.ty.kind == TypeKind.i16_t
             return CVal.new("((#{self.c_type(v.ty)})(~(#{v.expr})))", v.ty, false)
           end
@@ -2629,7 +2821,36 @@ class CEmitter
       rv = self.emit_expr_expected(rhs, op_exp)
       lv = self.emit_expr_expected(lhs, rv.ty)
     else
-      lv = self.emit_expr_expected(lhs, op_exp)
+      lhs_exp = op_exp
+      lit_bin = lhs.inferred_ty
+      if lit_bin != nil and lit_bin.kind == TypeKind.named_t
+        lhs_exp = lit_bin
+      end
+      lv = self.emit_expr_expected(lhs, lhs_exp)
+      if lv.ty.kind == TypeKind.named_t
+        ae_op = self.find_agg_by_type(lv.ty)
+        if ae_op != nil
+          op_m = self.bop_to_op_method(e.bop)
+          if op_m.len > 0
+            mfe_op = self.find_method(ae_op, op_m)
+            if mfe_op != nil and mfe_op.param_tys.len == 2
+              recv_op = self.spill_agg_recv(ae_op, lv)
+              rv_op = self.emit_expr_expected(rhs, mfe_op.param_tys[1])
+              rc_op = self.coerce_cval(rv_op, mfe_op.param_tys[1], e.line)
+              return self.emit_fn_call_cargs(mfe_op, [recv_op, rc_op.expr])
+            elsif e.bop == BinOp.neq
+              eq_fe = self.find_method(ae_op, "__op_eq")
+              if eq_fe != nil and eq_fe.param_tys.len == 2
+                recv_op = self.spill_agg_recv(ae_op, lv)
+                rv_op = self.emit_expr_expected(rhs, eq_fe.param_tys[1])
+                rc_op = self.coerce_cval(rv_op, eq_fe.param_tys[1], e.line)
+                eq_v = self.emit_fn_call_cargs(eq_fe, [recv_op, rc_op.expr])
+                return CVal.new("(!(#{eq_v.expr}))", bool_t, false)
+              end
+            end
+          end
+        end
+      end
       if ce_is_plain_num_expr(rhs) and ast.type_is_numeric(lv.ty)
         rv = self.emit_expr_expected(rhs, lv.ty)
       else

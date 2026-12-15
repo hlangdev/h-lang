@@ -4110,4 +4110,229 @@ assert "type MyWord = U64" in out, f"Expected hover 'type MyWord = U64', got:\n{
 PY
 echo "  @[weak] override, bitwise/unary op overloads, type aliases, and hl-lsp alias checks passed"
 
+# C backend user-defined operator overloads on value types (and classes/generics)
+cat << 'EOF' > "$TMP_DIR/c_backend_ops.hln"
+struct Vec2
+  x: I64
+  y: I64
+
+  @[nogc]
+  def +(o: Vec2) -> Vec2
+    Vec2.new(@x + o.x, @y + o.y)
+  end
+
+  @[nogc]
+  def -(o: Vec2) -> Vec2
+    Vec2.new(@x - o.x, @y - o.y)
+  end
+
+  @[nogc]
+  def *(s: I32) -> Vec2
+    Vec2.new(@x * s.to_i64, @y * s.to_i64)
+  end
+
+  @[nogc]
+  def /(s: I64) -> Vec2
+    Vec2.new(@x / s, @y / s)
+  end
+
+  @[nogc]
+  def %(m: I64) -> Vec2
+    Vec2.new(@x % m, @y % m)
+  end
+
+  @[nogc]
+  def -() -> Vec2
+    Vec2.new(-@x, -@y)
+  end
+
+  @[nogc]
+  def ==(o: Vec2) -> Bool
+    @x == o.x and @y == o.y
+  end
+
+  @[nogc]
+  def <(o: Vec2) -> Bool
+    @x + @y < o.x + o.y
+  end
+
+  @[nogc]
+  def <=(o: Vec2) -> Bool
+    @x + @y <= o.x + o.y
+  end
+
+  @[nogc]
+  def >(o: Vec2) -> Bool
+    @x + @y > o.x + o.y
+  end
+
+  @[nogc]
+  def >=(o: Vec2) -> Bool
+    @x + @y >= o.x + o.y
+  end
+
+  @[nogc]
+  def [](idx: I64) -> I64
+    if idx == 0
+      return @x
+    end
+    @y
+  end
+
+  @[nogc]
+  mut def []=(idx: I64, val: I64) -> Void
+    if idx == 0
+      @x = val
+    else
+      @y = val
+    end
+  end
+end
+
+struct Bits
+  v: U32
+
+  @[nogc]
+  def &(o: Bits) -> Bits
+    Bits.new(@v & o.v)
+  end
+
+  @[nogc]
+  def |(o: Bits) -> Bits
+    Bits.new(@v | o.v)
+  end
+
+  @[nogc]
+  def ^(o: Bits) -> Bits
+    Bits.new(@v ^ o.v)
+  end
+
+  @[nogc]
+  def <<(n: U32) -> Bits
+    Bits.new(@v << n)
+  end
+
+  @[nogc]
+  def >>(n: U32) -> Bits
+    Bits.new(@v >> n)
+  end
+
+  @[nogc]
+  def ~() -> Bits
+    Bits.new(~@v)
+  end
+
+  @[nogc]
+  def ==(o: Bits) -> Bool
+    @v == o.v
+  end
+
+  @[nogc]
+  def !=(o: Bits) -> Bool
+    @v != o.v
+  end
+end
+
+struct Holder
+  v: Vec2
+end
+
+struct BoxVal[T]
+  v: T
+
+  @[nogc]
+  def +(o: BoxVal[T]) -> BoxVal[T]
+    BoxVal[T].new(@v + o.v)
+  end
+
+  @[nogc]
+  def ==(o: BoxVal[T]) -> Bool
+    @v == o.v
+  end
+end
+
+struct PtrView
+  p: Ptr[I64]
+
+  @[nogc]
+  def [](idx: I64) -> I64
+    @p[idx]
+  end
+
+  @[nogc]
+  def []=(idx: I64, val: I64) -> Void
+    @p[idx] = val
+  end
+end
+
+@[nogc]
+def main() -> I32
+  a = Vec2.new(3, 4)
+  b = Vec2.new(10, 20)
+  c = a + b
+  if c.x != 13 or c.y != 24
+    return 1
+  end
+  if (b - a) != Vec2.new(7, 16)
+    return 2
+  end
+  e = (a + b) * 2
+  if (e / 2) != c or !(e / 2 == c)
+    return 3
+  end
+  if (b % 6) != Vec2.new(4, 2)
+    return 4
+  end
+  if -a != Vec2.new(-3, -4)
+    return 5
+  end
+  if !(a < b and a <= b and a <= a and b > a and b >= a and b >= b)
+    return 6
+  end
+  if a[0] != 3 or a[1] != 4
+    return 7
+  end
+  a[0] = 30
+  a[1] += 6
+  a += Vec2.new(5, 6)
+  if a != Vec2.new(35, 16)
+    return 8
+  end
+  h = Holder.new(Vec2.new(1, 2))
+  h.v[0] = 10
+  h.v[1] += 20
+  if h.v != Vec2.new(10, 22)
+    return 9
+  end
+  b1 = Bits.new(0x0F)
+  b2 = Bits.new(0x33)
+  if (b1 & b2).v != 0x03 or (b1 | b2).v != 0x3F or (b1 ^ b2).v != 0x3C
+    return 10
+  end
+  if (b1 << 4).v != 0xF0 or (b2 >> 2).v != 0x0C or (~Bits.new(0)).v != 0xFFFFFFFF
+    return 11
+  end
+  if !(b1 != b2) or (b1 != b1)
+    return 12
+  end
+  if (BoxVal[I64].new(12) + BoxVal[I64].new(30)) != BoxVal[I64].new(42)
+    return 13
+  end
+  slot: I64 = 0
+  const pv = PtrView.new(&slot)
+  pv[0] = 42
+  if pv[0] != 42 or slot != 42
+    return 14
+  end
+  0
+end
+EOF
+for copt in -O0 -O2; do
+  "$HLC" --backend c --no-gc "$copt" "$TMP_DIR/c_backend_ops.hln" -o "$TMP_DIR/c_backend_ops_${copt}"
+  "$TMP_DIR/c_backend_ops_${copt}"
+done
+"$HLC" --backend c -O2 --runtime "$RT" "$TMP_DIR/c_backend_ops.hln" -o "$TMP_DIR/c_backend_ops_gc"
+"$TMP_DIR/c_backend_ops_gc"
+echo "  C backend value-type operator overload checks passed"
+
 echo "All verification suites passed (zero libgc)."
