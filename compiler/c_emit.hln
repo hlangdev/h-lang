@@ -124,11 +124,13 @@ class CGlobal
   c_sym: String
   ty: TypeRef
   init_expr: Expr?
+  static_init: String?
   is_const: Bool
   is_thread_local: Bool
   is_weak: Bool
 
   def initialize(@owner_mod: I32, @name: String, @c_sym: String, @ty: TypeRef, @init_expr: Expr?)
+    @static_init = nil
     @is_const = false
     @is_thread_local = false
     @is_weak = false
@@ -555,6 +557,127 @@ class CEmitter
 
   def find_global(name: String) -> CGlobal?
     self.find_global_in_mod(@cur_mod_id, name)
+  end
+
+  def try_emit_const_init(e: Expr, ty: TypeRef) -> String?
+    match e.kind
+    when .int_lit
+      if ast.type_is_float(ty)
+        return "((#{self.c_type(ty)})#{e.int_val})"
+      end
+      if ast.type_is_int(ty)
+        if e.int_val == -9223372036854775807 - 1
+          return "((#{self.c_type(ty)})(-9223372036854775807LL - 1LL))"
+        end
+        return "((#{self.c_type(ty)})(#{e.int_val}LL))"
+      end
+      return nil
+    when .char_lit
+      if ast.type_is_int(ty)
+        return "((#{self.c_type(ty)})#{e.int_val})"
+      end
+      return nil
+    when .float_lit
+      if ast.type_is_float(ty)
+        return "((#{self.c_type(ty)})(#{e.float_val}))"
+      end
+      return nil
+    when .bool_lit
+      if ty.kind == TypeKind.bool_t
+        if e.bool_val
+          return "true"
+        end
+        return "false"
+      end
+      return nil
+    when .nil_lit
+      if ty.kind == TypeKind.ptr_t
+        return "NULL"
+      end
+      if ty.kind == TypeKind.opt_t
+        inn = ty.inner
+        if inn != nil and self.opt_uses_npo(inn)
+          return "NULL"
+        end
+      end
+      return nil
+    when .str_lit
+      esc = ce_escape_cstr(e.text)
+      if ty.kind == TypeKind.ptr_t
+        return "((uint8_t *)#{esc})"
+      end
+      if ty.kind == TypeKind.string_t
+        return "{ (uint8_t *)#{esc}, #{e.text.len}ULL }"
+      end
+      return nil
+    when .ident
+      g = self.find_global(e.text)
+      if g != nil and g.is_const
+        si = g.static_init
+        if si != nil
+          if ast.type_is_int(ty) or ast.type_is_float(ty) or ty.kind == TypeKind.bool_t
+            return "((#{self.c_type(ty)})(#{si}))"
+          end
+        end
+      end
+      return nil
+    when .unary
+      sub = e.lhs
+      if sub != nil
+        sv = self.try_emit_const_init(sub, ty)
+        if sv != nil
+          if e.uop == UnaryOp.neg and (ast.type_is_int(ty) or ast.type_is_float(ty))
+            return "((#{self.c_type(ty)})(-(#{sv})))"
+          end
+          if e.uop == UnaryOp.bit_not and ast.type_is_int(ty)
+            return "((#{self.c_type(ty)})(~(#{sv})))"
+          end
+          if e.uop == UnaryOp.not_op and ty.kind == TypeKind.bool_t
+            return "(!(#{sv}))"
+          end
+        end
+      end
+      return nil
+    when .binary
+      l = e.lhs
+      r = e.rhs
+      if l != nil
+        if r != nil
+          if ast.type_is_int(ty)
+            lv = self.try_emit_const_init(l, ty)
+            rv = self.try_emit_const_init(r, ty)
+            if lv != nil
+              if rv != nil
+                ct = self.c_type(ty)
+                match e.bop
+                when .add
+                  return "((#{ct})((#{lv}) + (#{rv})))"
+                when .sub
+                  return "((#{ct})((#{lv}) - (#{rv})))"
+                when .mul
+                  return "((#{ct})((#{lv}) * (#{rv})))"
+                when .bit_and
+                  return "((#{ct})((#{lv}) & (#{rv})))"
+                when .bit_or
+                  return "((#{ct})((#{lv}) | (#{rv})))"
+                when .bit_xor
+                  return "((#{ct})((#{lv}) ^ (#{rv})))"
+                when .shl
+                  return "((#{ct})((#{lv}) << (#{rv})))"
+                when .shr
+                  return "((#{ct})((#{lv}) >> (#{rv})))"
+                else
+                  return nil
+                end
+              end
+            end
+          end
+        end
+      end
+      return nil
+    else
+      return nil
+    end
   end
 
   def find_import_mod(alias_name: String) -> I32
@@ -4306,6 +4429,11 @@ class CEmitter
       cg_g.is_const = tg.is_const
       cg_g.is_thread_local = tg.is_thread_local
       cg_g.is_weak = tg.is_weak
+      @cur_mod_id = tg.owner_mod
+      iex0 = tg.init_expr
+      if iex0 != nil
+        cg_g.static_init = self.try_emit_const_init(iex0, tg.ty)
+      end
       @globals.push(cg_g)
       gi += 1
     end
@@ -4390,7 +4518,7 @@ class CEmitter
           end
         end
         iex = rg.init_expr
-        if iex != nil
+        if iex != nil and rg.static_init == nil
           @locals = Array[CLocal].new()
           @cleanups = Array[CCleanup].new()
           @loops = Array[CLoop].new()
@@ -4422,7 +4550,7 @@ class CEmitter
       lgi: Usize = 0
       while lgi < @globals.len
         lg = @globals[lgi]
-        if lg.init_expr != nil or (!@no_gc_mode and self.type_may_hold_gc_ptr(lg.ty))
+        if (lg.init_expr != nil and lg.static_init == nil) or (!@no_gc_mode and self.type_may_hold_gc_ptr(lg.ty))
           need_linit = true
           break
         end
@@ -4443,7 +4571,7 @@ class CEmitter
             end
           end
           iex = rg.init_expr
-          if iex != nil
+          if iex != nil and rg.static_init == nil
             @locals = Array[CLocal].new()
             @cleanups = Array[CCleanup].new()
             @loops = Array[CLoop].new()
@@ -4672,7 +4800,16 @@ class CEmitter
       if g.is_weak
         g_stor = "#ifndef _MSC_VER\n__attribute__((weak))\n#endif\n"
       end
-      hdr.push("#{g_stor}#{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
+      sinit = g.static_init
+      if sinit != nil
+        c_qual = ""
+        if g.is_const and !g.is_thread_local and !g.is_weak and !self.type_may_hold_gc_ptr(g.ty)
+          c_qual = "const "
+        end
+        hdr.push("#{g_stor}#{tl_pfx}#{c_qual}#{self.c_type(g.ty)} #{g.c_sym} = #{sinit};\n")
+      else
+        hdr.push("#{g_stor}#{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
+      end
       gi += 1
     end
     if tls_gc_lines.len > 0
