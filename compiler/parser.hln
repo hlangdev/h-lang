@@ -48,27 +48,64 @@ def parse_int_lexeme(s: String) -> I64
 end
 
 def parse_float_lexeme(s: String) -> F64
-  val: F64 = 0.0
-  frac: F64 = 0.0
-  scale: F64 = 0.1
+  u64_max: U64 = 0xFFFFFFFFFFFFFFFF
+  int_val: F64 = 0.0
   in_frac = false
+  frac_lead: I64 = 0
+  frac_started = false
+  frac_mant: U64 = 0
+  frac_digits: I64 = 0
+  frac_overflow = false
   i: Usize = 0
   while i < s.len
     c = s[i]
     if c == '.'
       in_frac = true
     elsif c != '_'
-      d = (c - '0').to_f64
-      if in_frac
-        frac += d * scale
-        scale *= 0.1
+      d = (c - '0').to_u64
+      if !in_frac
+        int_val = int_val * 10.0 + d.to_f64
       else
-        val = val * 10.0 + d
+        if !frac_started and d == 0
+          frac_lead += 1
+        else
+          frac_started = true
+          if !frac_overflow
+            if frac_mant <= (u64_max - d) / 10
+              frac_mant = frac_mant * 10 + d
+              frac_digits += 1
+            else
+              frac_overflow = true
+              if d >= 5 and frac_mant < u64_max
+                frac_mant += 1
+              end
+            end
+          end
+        end
       end
     end
     i += 1
   end
-  val + frac
+  if frac_mant == 0
+    return int_val
+  end
+  frac = frac_mant.to_f64
+  neg = frac_lead + frac_digits
+  while neg > 0
+    step = neg
+    if step > 22
+      step = 22
+    end
+    p: F64 = 1.0
+    k: I64 = 0
+    while k < step
+      p *= 10.0
+      k += 1
+    end
+    frac /= p
+    neg -= step
+  end
+  int_val + frac
 end
 
 def token_to_compound_op(k: TokenKind) -> BinOp
@@ -206,6 +243,14 @@ class Parser
     end
   end
 
+  def set_err_at(tok: Token, msg: String) -> Void
+    if @err_msg == nil
+      @err_msg = "#{msg} (got '#{tok.lexeme}')"
+      @err_line = tok.line
+      @err_col = tok.col
+    end
+  end
+
   def skip_seps() -> Void
     # Semicolons and newlines quietly ushered out the back door before anyone notices.
     while self.cur().kind == TokenKind.newline or self.cur().kind == TokenKind.semicolon
@@ -267,8 +312,12 @@ class Parser
         sv = self.advance().lexeme
         return CfgExpr.new(CfgKind.kv_str, kname, sv, 0, Array[CfgExpr].new())
       elsif self.cur().kind == TokenKind.int_lit
-        iv = parse_int_lexeme(self.advance().lexeme)
-        return CfgExpr.new(CfgKind.kv_int, kname, "", iv, Array[CfgExpr].new())
+        itok = self.advance()
+        iv_opt = parse_int_lexeme_opt(itok.lexeme)
+        if iv_opt == nil
+          self.set_err_at(itok, "integer literal '#{itok.lexeme}' in cfg(#{kname} = ...) overflows 64-bit unsigned range")
+        end
+        return CfgExpr.new(CfgKind.kv_int, kname, "", iv_opt ?? 0, Array[CfgExpr].new())
       else
         self.set_err("expected string or integer literal in cfg(#{kname} = ...)")
         return CfgExpr.new(CfgKind.flag, kname, "", 0, Array[CfgExpr].new())
@@ -370,9 +419,10 @@ class Parser
           esym = ""
           if self.cur().kind == TokenKind.lparen
             _ = self.advance()
-            esym = self.expect(TokenKind.string_lit, "expected symbol string in @[export(\"name\")]").lexeme
+            etok = self.expect(TokenKind.string_lit, "expected symbol string in @[export(\"name\")]")
+            esym = etok.lexeme
             if esym.len == 0
-              self.set_err("@[export] symbol name cannot be empty")
+              self.set_err_at(etok, "@[export] symbol name cannot be empty")
             end
             _ = self.expect(TokenKind.rparen, "expected ')' after @[export(\"name\")]")
           end
@@ -386,7 +436,7 @@ class Parser
           _ = self.expect(TokenKind.lparen, "expected '(' after callconv")
           cctok = self.expect(TokenKind.string_lit, "expected calling convention string in @[callconv(...)]")
           if !is_valid_callconv(cctok.lexeme, true)
-            self.set_err("unsupported calling convention '#{cctok.lexeme}'")
+            self.set_err_at(cctok, "unsupported calling convention '#{cctok.lexeme}'")
           end
           callconv = ast.norm_callconv(cctok.lexeme)
           _ = self.expect(TokenKind.rparen, "expected ')' after @[callconv(...)]")
@@ -394,19 +444,19 @@ class Parser
           is_thread_local = true
         elsif attr.lexeme == "visibility"
           _ = self.expect(TokenKind.lparen, "expected '(' after visibility")
-          vtok = self.expect(TokenKind.string_lit, "expected visibility string in @[visibility(...)]").lexeme
-          if vtok != "default" and vtok != "hidden" and vtok != "protected"
-            self.set_err("unsupported visibility '#{vtok}'; expected default, hidden, or protected")
+          vtok = self.expect(TokenKind.string_lit, "expected visibility string in @[visibility(...)]")
+          if vtok.lexeme != "default" and vtok.lexeme != "hidden" and vtok.lexeme != "protected"
+            self.set_err_at(vtok, "unsupported visibility '#{vtok.lexeme}'; expected default, hidden, or protected")
           end
-          visibility = vtok
+          visibility = vtok.lexeme
           _ = self.expect(TokenKind.rparen, "expected ')' after @[visibility(...)]")
         elsif attr.lexeme == "section"
           _ = self.expect(TokenKind.lparen, "expected '(' after section")
-          stok = self.expect(TokenKind.string_lit, "expected section name string in @[section(...)]").lexeme
-          if stok.len == 0
-            self.set_err("@[section] name cannot be empty")
+          stok = self.expect(TokenKind.string_lit, "expected section name string in @[section(...)]")
+          if stok.lexeme.len == 0
+            self.set_err_at(stok, "@[section] name cannot be empty")
           end
-          section = stok
+          section = stok.lexeme
           _ = self.expect(TokenKind.rparen, "expected ')' after @[section(...)]")
         elsif attr.lexeme == "used"
           is_used = true
@@ -436,6 +486,9 @@ class Parser
       end
 
       k = self.cur().kind
+      if callconv == "naked" and k != TokenKind.kw_def
+        self.set_err("@[callconv(\"naked\")] can only be applied to function definitions")
+      end
       if k == TokenKind.kw_import
         if is_priv
           self.set_err("'priv' cannot be applied to 'import'")
@@ -492,7 +545,7 @@ class Parser
         _ = self.expect(TokenKind.kw_extern, "expected 'extern'")
         abi_tok = self.expect(TokenKind.string_lit, "expected ABI string after 'extern'")
         if !is_valid_callconv(abi_tok.lexeme, false)
-          self.set_err("unsupported extern ABI '#{abi_tok.lexeme}'")
+          self.set_err_at(abi_tok, "unsupported extern ABI '#{abi_tok.lexeme}'")
         end
         ext_cc = ast.norm_callconv(abi_tok.lexeme)
         if callconv.len > 0
@@ -516,7 +569,11 @@ class Parser
           ext_sym = gname_e
           if self.cur().kind == TokenKind.eq
             _ = self.advance()
-            ext_sym = self.expect(TokenKind.string_lit, "expected external symbol string after '='").lexeme
+            ext_sym_tok = self.expect(TokenKind.string_lit, "expected external symbol string after '='")
+            ext_sym = ext_sym_tok.lexeme
+            if ext_sym.len == 0
+              self.set_err_at(ext_sym_tok, "external symbol name cannot be empty")
+            end
           end
           gd_e = GlobalDecl.new(gname_e, gty_e, ext_const)
           gd_e.has_ty = true
@@ -536,7 +593,7 @@ class Parser
           self.set_err("expected 'def', 'const', or 'name: Type' after extern")
           break
         end
-      elsif k == TokenKind.ident and self.cur().lexeme == "type"
+      elsif k == TokenKind.ident and self.cur().lexeme == "type" and self.peek(1).kind != TokenKind.colon
         if is_weak or is_nogc or is_export or export_name.len > 0 or export_aliases.len > 0 or callconv.len > 0 or is_thread_local or visibility.len > 0 or section.len > 0 or is_used or is_packed or repr_c or repr_int.len > 0 or align_bytes > 0 or align_expr != nil
           self.set_err("only 'priv' and @[cfg(...)] are supported on 'type' aliases")
         end
@@ -745,6 +802,9 @@ class Parser
       end
     end
     _ = self.expect(TokenKind.rbracket, "expected ']' after type parameters")
+    if tps.len == 0
+      self.set_err("expected at least one type parameter inside '[...]'")
+    end
     tps
   end
 
@@ -853,7 +913,7 @@ class Parser
     scan: Usize = 1
     bdepth: I64 = 1
     in_attr: I64 = 0
-    while scan < 512
+    while @pos + scan < @tokens.len
       tk = self.peek(scan).kind
       if tk == TokenKind.eof
         return false
@@ -1097,6 +1157,9 @@ class Parser
           end
         end
         _ = self.expect(TokenKind.rbracket, "expected ']' after generic type arguments")
+        if targs.len == 0
+          self.set_err("expected at least one type argument inside '[...]'")
+        end
         if qual_mod.len > 0
           base = ast.type_named_qual_gen(qual_mod, t.lexeme, targs)
         else
@@ -1156,7 +1219,11 @@ class Parser
     link_name = name
     if self.cur().kind == TokenKind.eq
       _ = self.advance()
-      link_name = self.expect(TokenKind.string_lit, "expected C symbol string after '='").lexeme
+      link_tok = self.expect(TokenKind.string_lit, "expected C symbol string after '='")
+      link_name = link_tok.lexeme
+      if link_name.len == 0
+        self.set_err_at(link_tok, "external symbol name cannot be empty")
+      end
     end
 
     ed = ExternDecl.new(name, link_name, params, ret, is_var)
@@ -1439,6 +1506,14 @@ class Parser
     elsif raw_name == "__op_bitnot"
       if param_count != 0
         self.set_err("unary operator '~' expects 0 parameters")
+      end
+    elsif raw_name == "__op_index"
+      if param_count != 1
+        self.set_err("index operator '[]' expects 1 parameter")
+      end
+    elsif raw_name == "__op_index_set"
+      if param_count != 2
+        self.set_err("index assignment operator '[]=' expects 2 parameters")
       end
     elsif raw_name == "__op_add" or raw_name == "__op_mul" or raw_name == "__op_div" or raw_name == "__op_mod" or raw_name == "__op_band" or raw_name == "__op_bor" or raw_name == "__op_bxor" or raw_name == "__op_shl" or raw_name == "__op_shr" or raw_name == "__op_eq" or raw_name == "__op_neq" or raw_name == "__op_lt" or raw_name == "__op_lte" or raw_name == "__op_gt" or raw_name == "__op_gte"
       if param_count != 1
@@ -2338,10 +2413,10 @@ class Parser
     end
 
     if t.kind == TokenKind.int_lit
-      _ = self.advance()
-      iv_opt = parse_int_lexeme_opt(t.lexeme)
+      itok = self.advance()
+      iv_opt = parse_int_lexeme_opt(itok.lexeme)
       if iv_opt == nil
-        self.set_err("integer literal '#{t.lexeme}' overflows 64-bit unsigned range")
+        self.set_err_at(itok, "integer literal '#{itok.lexeme}' overflows 64-bit unsigned range")
       end
       return ast.expr_int(iv_opt ?? 0, ln)
     end

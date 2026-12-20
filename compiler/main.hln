@@ -467,13 +467,17 @@ def is_abs_path(path: String) -> Bool
 end
 
 def strip_trailing_slash(path: String) -> String
-  if path.len == 3 and path[1] == ':' and is_sep(path[2])
+  end_n = path.len
+  while end_n > 1 and is_sep(path[end_n - 1])
+    if end_n == 3 and path[1] == ':'
+      break
+    end
+    end_n -= 1
+  end
+  if end_n == path.len
     return path
   end
-  if path.len > 1 and is_sep(path[path.len - 1])
-    return path.slice(0, path.len - 1).to_string
-  end
-  path
+  path.slice(0, end_n).to_string
 end
 
 def normalize_slashes(path: String) -> String
@@ -575,7 +579,20 @@ def strip_hl_ext(path: String) -> String
 end
 
 def path_dirname(path: String) -> String
-  i = path.len
+  end_n = path.len
+  while end_n > 1 and is_sep(path[end_n - 1])
+    if end_n == 3 and path[1] == ':'
+      break
+    end
+    end_n -= 1
+  end
+  if end_n == 1 and is_sep(path[0])
+    return "/"
+  end
+  if end_n == 3 and path[1] == ':' and is_sep(path[2])
+    return path.slice(0, 3).to_string
+  end
+  i = end_n
   while i > 0
     i -= 1
     if is_sep(path[i])
@@ -585,10 +602,50 @@ def path_dirname(path: String) -> String
       if i == 2 and path[1] == ':'
         return path.slice(0, 3).to_string
       end
-      return path.slice(0, i).to_string
+      j = i
+      while j > 1 and is_sep(path[j - 1])
+        j -= 1
+      end
+      return path.slice(0, j).to_string
     end
   end
   "."
+end
+
+def find_project_dir_for_test(input_path: String) -> String
+  if input_path.len > 0
+    cleaned = strip_trailing_slash(input_path)
+    if !has_suffix(cleaned, ".hln") and os.file_exists("#{cleaned}/h.toml")
+      return cleaned
+    end
+    cur = path_dirname(cleaned)
+    depth: I32 = 0
+    while depth < 64
+      cand = "h.toml"
+      if cur != "."
+        if cur == "/"
+          cand = "/h.toml"
+        elsif cur.len == 3 and cur[1] == ':' and is_sep(cur[2])
+          cand = "#{cur}h.toml"
+        else
+          cand = "#{cur}/h.toml"
+        end
+      end
+      if os.file_exists(cand)
+        return cur
+      end
+      parent = path_dirname(cur)
+      if parent == cur
+        break
+      end
+      cur = parent
+      depth += 1
+    end
+  end
+  if os.file_exists("h.toml")
+    return "."
+  end
+  ""
 end
 
 def path_stem(path: String) -> String
@@ -1118,6 +1175,14 @@ def link_windows_msvc(
       i += 1
       args.push("/ENTRY:#{extra_link[i]}")
       has_entry = true
+    elsif el == "-l" and i + 1 < extra_link.len
+      i += 1
+      libn = extra_link[i]
+      if has_suffix(libn, ".lib") or has_suffix(libn, ".a")
+        args.push(libn)
+      else
+        args.push("#{libn}.lib")
+      end
     elsif has_prefix(el, "-l") and el.len > 2
       libn = el.slice(2, el.len).to_string
       if has_suffix(libn, ".lib") or has_suffix(libn, ".a")
@@ -1125,6 +1190,9 @@ def link_windows_msvc(
       else
         args.push("#{libn}.lib")
       end
+    elsif el == "-L" and i + 1 < extra_link.len
+      i += 1
+      args.push("/LIBPATH:#{extra_link[i]}")
     elsif has_prefix(el, "-L") and el.len > 2
       args.push("/LIBPATH:#{el.slice(2, el.len).to_string}")
     else
@@ -2347,7 +2415,7 @@ def main() -> I32
       inc_dirs.push(os.argv(i))
     elsif has_prefix(arg, "-I") and arg.len > 2
       inc_dirs.push(arg.slice(2, arg.len).to_string)
-    elsif arg == "-T" or arg == "-e" or arg == "--entry"
+    elsif arg == "-T" or arg == "-e" or arg == "--entry" or arg == "-l" or arg == "-L"
       if i + 1 >= n
         os.eputs("hlc: expected argument after '#{arg}'")
         return 1
@@ -2475,14 +2543,11 @@ def main() -> I32
 
   if test_mode
     test_target = input_path
-    proj_dir = ""
+    proj_dir = find_project_dir_for_test(input_path)
     if input_path.len > 0 and !has_suffix(input_path, ".hln") and os.file_exists("#{strip_trailing_slash(input_path)}/h.toml")
-      proj_dir = strip_trailing_slash(input_path)
       if os.is_dir("#{proj_dir}/tests")
         test_target = "#{proj_dir}/tests"
       end
-    elsif os.file_exists("h.toml")
-      proj_dir = "."
     end
 
     if proj_dir.len > 0
@@ -2748,16 +2813,21 @@ def main() -> I32
           os.eputs("hlc: failed to write '#{output_path}'")
           return 1
         end
-        if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "c_source", output_path, cert_key_arg)
-          return 1
+        if emit_c_header_path.len == 0
+          if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "c_source", output_path, cert_key_arg)
+            return 1
+          end
+          return 0
         end
-        return 0
+      else
+        _ = os.c_printf("%s", c_src.cstr)
+        if emit_c_header_path.len == 0
+          if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "check_only", "", cert_key_arg)
+            return 1
+          end
+          return 0
+        end
       end
-      _ = os.c_printf("%s", c_src.cstr)
-      if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "check_only", "", cert_key_arg)
-        return 1
-      end
-      return 0
     end
   end
 
@@ -2780,8 +2850,19 @@ def main() -> I32
         return 1
       end
     end
-    if !emit_obj_only and !emit_shared and !emit_static_lib and !emit_llvm and output_path.len == 0
-      if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "c_header", emit_c_header_path, cert_key_arg)
+    if emit_c or (!emit_obj_only and !emit_shared and !emit_static_lib and !emit_llvm and output_path.len == 0)
+      c_cert_kind = "c_header"
+      c_cert_path = emit_c_header_path
+      if emit_c
+        if output_path.len > 0
+          c_cert_kind = "c_source"
+          c_cert_path = output_path
+        else
+          c_cert_kind = "check_only"
+          c_cert_path = ""
+        end
+      end
+      if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, c_cert_kind, c_cert_path, cert_key_arg)
         return 1
       end
       return 0

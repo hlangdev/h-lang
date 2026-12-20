@@ -1809,7 +1809,7 @@ def pa_normalize_url_target(raw_t: String) -> String
     end
     i += 1
   end
-  if path_part.len >= 2 and (pa_starts_with(path_part, "/.") or path_part == "..")
+  if path_part == "/." or path_part == "/.." or path_part == "." or path_part == ".."
     trailing = true
   end
   if path_part.len >= 3 and path_part.slice(path_part.len - 3, path_part.len).to_string == "/.."

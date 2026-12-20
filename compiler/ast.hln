@@ -521,13 +521,14 @@ def type_subst(t: TypeRef, names: Array[String], vals: Array[TypeRef]) -> TypeRe
       new_args.push(type_subst(t.type_args[i], names, vals))
       i += 1
     end
-    if t.mod_alias.len > 0
-      return type_named_qual_gen(t.mod_alias, t.name, new_args)
-    end
     if t.resolved_mod >= 0
       nt = type_named_gen(t.name, new_args)
       nt.resolved_mod = t.resolved_mod
+      nt.mod_alias = t.mod_alias
       return nt
+    end
+    if t.mod_alias.len > 0
+      return type_named_qual_gen(t.mod_alias, t.name, new_args)
     end
     return type_named_gen(t.name, new_args)
   end

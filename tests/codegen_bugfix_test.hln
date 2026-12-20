@@ -1,0 +1,108 @@
+import "std/test" as t
+
+struct InitVal
+  x: I64
+  y: I64
+
+  mut def initialize(@x: I64, y: I64)
+    @x = @x * 2
+    @y = y + 7
+  end
+end
+
+@[repr(C)]
+struct InitBfVal
+  a: U32 : 4
+  b: I32 : 5
+
+  mut def initialize(x: U32, y: I32)
+    @a = x + 1
+    @b = y - 1
+  end
+end
+
+@[repr(C)]
+@[align(64)]
+struct Align64Box
+  v: U64
+end
+
+struct PtVal
+  x: I64
+  y: I64
+end
+
+def test_struct_mut_initialize() -> Void
+  s = InitVal.new(5, 10)
+  t.assert_eq_i64(s.x, 10, "value struct initialize mutates @x")
+  t.assert_eq_i64(s.y, 17, "value struct initialize sets @y")
+
+  b = InitBfVal.new(3, -2)
+  t.assert_eq_u64(b.a.to_u64, 4, "bitfield struct initialize sets unsigned field")
+  t.assert_eq_i64(b.b.to_i64, -3, "bitfield struct initialize sets signed field")
+end
+
+def test_arena_custom_alignment() -> Void
+  with_arena(128) do |a|
+    pad = a.alloc[U8]()
+    pad.* = 1
+    p1 = a.alloc[Align64Box]()
+    p2 = a.alloc_slice[Align64Box](2)
+    p1.v = 0x1234
+    p2[1].v = 0x5678
+    t.assert_eq_u64((p1.to_usize % 64).to_u64, 0, "inline arena alloc respects align(64)")
+    t.assert_eq_u64((p2.ptr.to_usize % 64).to_u64, 0, "inline arena alloc_slice respects align(64)")
+    t.assert_eq_u64(p1.v, 0x1234, "inline arena aligned value preserved")
+    t.assert_eq_u64(p2[1].v, 0x5678, "inline arena aligned slice element preserved")
+  end
+
+  with_arena(2048) do |a|
+    pad = a.alloc[U8]()
+    pad.* = 2
+    p1 = a.alloc[Align64Box]()
+    p2 = a.alloc_slice[Align64Box](2)
+    t.assert_eq_u64((p1.to_usize % 64).to_u64, 0, "heap arena alloc respects align(64)")
+    t.assert_eq_u64((p2.ptr.to_usize % 64).to_u64, 0, "heap arena alloc_slice respects align(64)")
+  end
+end
+
+def test_array_opt_pop_and_self_push() -> Void
+  ai: Array[I64?] = [10, nil, 30]
+  t.assert_eq_i64(ai.pop() ?? -1, 30, "pop Some(30)")
+  t.assert_eq_i64(ai.pop() ?? -2, -2, "pop nil element stays nil")
+  t.assert_eq_i64(ai.pop() ?? -3, 10, "pop Some(10)")
+  t.assert_eq_i64(ai.pop() ?? -4, -4, "pop empty array returns nil")
+
+  ab: Array[Bool?] = [false, nil, true]
+  b1 = ab.pop()
+  b2 = ab.pop()
+  b3 = ab.pop()
+  b4 = ab.pop()
+  t.assert_eq_bool(b1 == true, true, "pop Some(true)")
+  t.assert_eq_bool(b2 == nil, true, "pop Bool? nil stays nil")
+  t.assert_eq_bool(b3 == false, true, "pop Some(false)")
+  t.assert_eq_bool(b4 == nil, true, "pop empty Bool? returns nil")
+
+  v: I64 = 42
+  p: Ptr[I64]? = &v
+  ap: Array[Ptr[I64]?] = [p, nil]
+  t.assert_eq_bool(ap.pop() == nil, true, "pop Ptr? nil stays nil")
+  t.assert_eq_bool(ap.pop() != nil, true, "pop Ptr? non-nil")
+  t.assert_eq_bool(ap.pop() == nil, true, "pop empty Ptr? returns nil")
+
+  as_: Array[PtVal?] = [PtVal.new(1, 2), nil, PtVal.new(3, 4)]
+  s1 = as_.pop()
+  s2 = as_.pop()
+  s3 = as_.pop()
+  if s1 != nil
+    t.assert_eq_i64(s1.x, 3, "pop Some(PtVal) value")
+  else
+    t.assert_eq_bool(false, true, "pop Some(PtVal) expected non-nil")
+  end
+  t.assert_eq_bool(s2 == nil, true, "pop PtVal? nil stays nil")
+  t.assert_eq_bool(s3 != nil, true, "pop Some(PtVal) #2")
+
+  nums: Array[I64] = [1, 2, 3]
+  nums.push(nums.len.to_i64)
+  t.assert_eq_i64(nums[3], 3, "push evaluates rhs len before growing array")
+end

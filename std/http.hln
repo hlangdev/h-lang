@@ -518,6 +518,35 @@ def parse_response(raw: String) -> Result[HttpResponse, String]
   Result[HttpResponse, String].err("incomplete HTTP response headers")
 end
 
+def http_strip_transfer_encoding_header(head: String) -> String
+  lines_res = http_split_crlf_lines(head)
+  match lines_res
+  when .err(_)
+    return head
+  when .ok(lines)
+    kept = Array[String].new()
+    i: Usize = 0
+    while i < lines.len
+      ln = lines[i]
+      if i == 0
+        kept.push(ln)
+      else
+        cpos = str.index_of(ln, ":")
+        if cpos != nil
+          hname = str.to_lower(str.trim(ln.slice(0, cpos).to_string))
+          if hname == "transfer-encoding"
+            i += 1
+            next
+          end
+        end
+        kept.push(ln)
+      end
+      i += 1
+    end
+    return str.join(kept, "\r\n")
+  end
+end
+
 def read_http_stream(
     stream: TcpStream,
     req_method: String = "",
@@ -636,7 +665,8 @@ def read_http_stream(
           return Result[String, String].err("malformed chunked HTTP body")
         elsif st[0] == 1
           decoded = decode_chunked_bytes(acc.as_slice.slice(body_start, body_start + chunk_pos))?
-          return Result[String, String].ok(head_str + "\r\n\r\n" + decoded.as_slice.to_string)
+          clean_head = http_strip_transfer_encoding_header(head_str)
+          return Result[String, String].ok(clean_head + "\r\n\r\n" + decoded.as_slice.to_string)
         end
       elsif has_clen
         if acc.len - body_start >= need
@@ -827,7 +857,26 @@ def http_request(
   if str.contains(host, ":") and !(host.len >= 2 and host[0] == '[' and host[host.len - 1] == ']')
     host_hdr = "[#{host}]"
   end
-  req = "#{method} #{path} HTTP/1.1\r\nHost: #{host_hdr}:#{port}\r\nContent-Type: #{content_type}\r\nContent-Length: #{body.len}\r\nConnection: close\r\n"
+  has_extra_ctype = false
+  if extra_headers != nil
+    eks = extra_headers.all_keys()
+    ei: Usize = 0
+    while ei < eks.len
+      low_e = str.to_lower(eks[ei])
+      if low_e == "transfer-encoding"
+        return Result[HttpResponse, String].err("custom Transfer-Encoding header is not permitted with Content-Length framing")
+      end
+      if low_e == "content-type"
+        has_extra_ctype = true
+      end
+      ei += 1
+    end
+  end
+  req = "#{method} #{path} HTTP/1.1\r\nHost: #{host_hdr}:#{port}\r\n"
+  if !has_extra_ctype
+    req = req + "Content-Type: #{content_type}\r\n"
+  end
+  req = req + "Content-Length: #{body.len}\r\nConnection: close\r\n"
   if extra_headers != nil
     seen = StrMap.new()
     ks = extra_headers.all_keys()
@@ -835,10 +884,7 @@ def http_request(
     while i < ks.len
       k = ks[i]
       low = str.to_lower(k)
-      if low == "transfer-encoding"
-        return Result[HttpResponse, String].err("custom Transfer-Encoding header is not permitted with Content-Length framing")
-      end
-      if low != "host" and low != "content-type" and low != "content-length" and low != "connection" and !seen.has(low)
+      if low != "host" and low != "content-length" and low != "connection" and !seen.has(low)
         v = extra_headers.get(k) ?? ""
         if !http_valid_header_name(k) or http_has_crlf_or_nul(v)
           return Result[HttpResponse, String].err("invalid HTTP request header")
@@ -1614,7 +1660,7 @@ def request_url(
         if cur_url.scheme == "https" and next_url.scheme != "https"
           return Result[HttpResponse, String].err("refusing HTTPS to HTTP downgrade redirect")
         end
-        if next_url.host != cur_url.host or next_url.scheme != cur_url.scheme or next_url.port != cur_url.port
+        if str.to_lower(next_url.host) != str.to_lower(cur_url.host) or next_url.scheme != cur_url.scheme or next_url.port != cur_url.port
           keep_auth = false
         end
         if resp.status == 303

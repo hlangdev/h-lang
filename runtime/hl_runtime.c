@@ -281,8 +281,12 @@ const char *hl_read_file(const char *path, size_t *out_len) {
     for (;;) {
         size_t rem = cap - len;
         if (rem == 0) {
+            if (cap > (SIZE_MAX >> 1) - 1) {
+                fclose(f);
+                return NULL;
+            }
             size_t new_cap = cap * 2;
-            if (new_cap <= cap) {
+            if (new_cap <= cap || new_cap >= SIZE_MAX) {
                 fclose(f);
                 return NULL;
             }
@@ -309,10 +313,10 @@ const char *hl_read_file(const char *path, size_t *out_len) {
 }
 
 int32_t hl_write_file(const char *path, const char *data, size_t len) {
-    if (!path) return -1;
+    if (!path || (len > 0 && !data)) return -1;
     FILE *f = (FILE *)hl_os_fopen_utf8(path, "wb");
     if (!f) return -1;
-    if (len > 0 && data) {
+    if (len > 0) {
         if (fwrite(data, 1, len, f) != len) {
             fclose(f);
             return -1;
@@ -365,6 +369,10 @@ void *hl_gc_alloc_small(size_t cls, size_t slot_sz) {
 }
 
 void hl_gc_set_thread_tlab(HlGcTlabView *tv) {
+    (void)tv;
+}
+
+void hl_gc_unregister_tlab(HlGcTlabView *tv) {
     (void)tv;
 }
 
@@ -804,6 +812,7 @@ const char *hl_i64_to_str_len(int64_t val, size_t *out_len) {
     char tmp[32];
     int n = snprintf(tmp, sizeof(tmp), "%" PRId64, val);
     if (n < 0) n = 0;
+    else if ((size_t)n >= sizeof(tmp)) n = (int)(sizeof(tmp) - 1);
     char *buf = (char *)hl_gc_alloc_atomic((size_t)n + 1);
     if (n > 0) memcpy(buf, tmp, (size_t)n);
     buf[n] = '\0';
@@ -815,6 +824,7 @@ const char *hl_u64_to_str_len(uint64_t val, size_t *out_len) {
     char tmp[32];
     int n = snprintf(tmp, sizeof(tmp), "%" PRIu64, val);
     if (n < 0) n = 0;
+    else if ((size_t)n >= sizeof(tmp)) n = (int)(sizeof(tmp) - 1);
     char *buf = (char *)hl_gc_alloc_atomic((size_t)n + 1);
     if (n > 0) memcpy(buf, tmp, (size_t)n);
     buf[n] = '\0';
@@ -826,6 +836,7 @@ const char *hl_f64_to_str_len(double val, size_t *out_len) {
     char tmp[64];
     int n = snprintf(tmp, sizeof(tmp), "%.15g", val);
     if (n < 0) n = 0;
+    else if ((size_t)n >= sizeof(tmp)) n = (int)(sizeof(tmp) - 1);
     char *buf = (char *)hl_gc_alloc_atomic((size_t)n + 1);
     if (n > 0) memcpy(buf, tmp, (size_t)n);
     buf[n] = '\0';

@@ -112,7 +112,7 @@ static int hl_tls_ensure_enc_cap(HlTlsConn *c, size_t add) {
 
 static int hl_schannel_query_sizes(HlTlsConn *c) {
     SECURITY_STATUS sc = QueryContextAttributesA(&c->ctx, SECPKG_ATTR_STREAM_SIZES, &c->sizes);
-    if (sc != SEC_E_OK) return -1;
+    if (sc != SEC_E_OK || c->sizes.cbMaximumMessage == 0) return -1;
     size_t need_dec = (size_t)c->sizes.cbMaximumMessage + 4096;
     if (need_dec > c->dec_cap) {
         uint8_t *nd = (uint8_t *)realloc(c->dec_buf, need_dec);
@@ -131,7 +131,8 @@ static int hl_schannel_query_sizes(HlTlsConn *c) {
 }
 
 static int hl_schannel_handshake_loop(HlTlsConn *c, int initial, char *err_buf, size_t err_cap) {
-    int need_read = initial ? 0 : 0;
+    (void)initial;
+    int need_read = 0;
     for (;;) {
         if (need_read) {
             if (hl_tls_ensure_enc_cap(c, 16384) != 0 || c->enc_cap <= c->enc_len) {
@@ -736,8 +737,13 @@ static int hl_ssl_wait_io(int64_t sock, int serr, int err_no) {
         socklen_t tvlen = sizeof(tv);
         int opt = (serr == HL_SSL_ERROR_WANT_READ) ? SO_RCVTIMEO : SO_SNDTIMEO;
         if (getsockopt((int)sock, SOL_SOCKET, opt, &tv, &tvlen) == 0 &&
-            (tv.tv_sec > 0 || tv.tv_usec > 0)) {
-            int64_t ms = (int64_t)tv.tv_sec * 1000LL + (int64_t)(tv.tv_usec / 1000);
+            tv.tv_sec >= 0 && (tv.tv_sec > 0 || tv.tv_usec > 0)) {
+            int64_t ms = 0;
+            if ((int64_t)tv.tv_sec >= (int64_t)INT_MAX / 1000LL) {
+                ms = (int64_t)INT_MAX;
+            } else {
+                ms = (int64_t)tv.tv_sec * 1000LL + (int64_t)(tv.tv_usec / 1000);
+            }
             if (ms <= 0) ms = 1;
             timeout_ms = (ms > INT_MAX) ? INT_MAX : (int)ms;
         }

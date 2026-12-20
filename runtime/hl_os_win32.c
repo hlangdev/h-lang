@@ -157,7 +157,8 @@ int64_t hl_file_size(const char *path) {
     if (!ok) {
         return -1;
     }
-    return ((int64_t)fad.nFileSizeHigh << 32) | (int64_t)fad.nFileSizeLow;
+    uint64_t sz = ((uint64_t)fad.nFileSizeHigh << 32) | (uint64_t)fad.nFileSizeLow;
+    return sz > (uint64_t)INT64_MAX ? -1 : (int64_t)sz;
 }
 
 int32_t hl_mkdir(const char *path, int32_t mode) {
@@ -1056,10 +1057,15 @@ int64_t hl_time_monotonic_ns(void) {
     LARGE_INTEGER freq;
     LARGE_INTEGER cnt;
     if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0) return 0;
-    if (!QueryPerformanceCounter(&cnt)) return 0;
-    int64_t sec = cnt.QuadPart / freq.QuadPart;
-    int64_t rem = cnt.QuadPart % freq.QuadPart;
-    return sec * 1000000000LL + (rem * 1000000000LL) / freq.QuadPart;
+    if (!QueryPerformanceCounter(&cnt) || cnt.QuadPart < 0) return 0;
+    uint64_t c = (uint64_t)cnt.QuadPart;
+    uint64_t f = (uint64_t)freq.QuadPart;
+    uint64_t sec = c / f;
+    uint64_t rem = c % f;
+    uint64_t frac = (rem <= UINT64_MAX / 1000000000ULL)
+        ? (rem * 1000000000ULL) / f
+        : (uint64_t)(((double)rem * 1000000000.0) / (double)f);
+    return (int64_t)(sec * 1000000000ULL + frac);
 }
 
 void hl_time_sleep_ms(int64_t ms) {
@@ -1575,6 +1581,7 @@ static void hl_unregister_current_thread_locked(void) {
         HlGcThread *cur = *pp;
         if (cur->tid == tid) {
             *pp = cur->next;
+            hl_gc_unregister_tlab(&cur->tlab_view);
             InterlockedDecrement(&g_gc_thread_count);
             if (cur->hThread != NULL) CloseHandle(cur->hThread);
             free(cur->tls_roots);
@@ -1881,7 +1888,9 @@ void hl_os_gc_stop_and_scan_ex(HlGcMarkFn mark_cb, HlGcMarkFn bump_cb) {
             HlGcTlsRoot *r = &t->tls_roots[ri];
             if (r->ptr != NULL && r->size > 0) {
                 uintptr_t rp = (uintptr_t)r->ptr;
-                mark_cb(rp, rp + r->size);
+                if (r->size <= UINTPTR_MAX - rp) {
+                    mark_cb(rp, rp + r->size);
+                }
             }
         }
         if (t->tid == self_tid) {
@@ -2145,11 +2154,11 @@ void hl_os_flush_stdout(void) {
 
 static wchar_t *hl_win_utf8_to_wide(const char *s) {
     if (!s) return NULL;
-    int need = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    int need = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
     if (need <= 0) return NULL;
     wchar_t *w = (wchar_t *)malloc((size_t)need * sizeof(wchar_t));
     if (!w) return NULL;
-    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, w, need) <= 0) {
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, need) <= 0) {
         free(w);
         return NULL;
     }
@@ -2533,7 +2542,11 @@ int64_t hl_fs_readlink(const char *path, char *buf, size_t cap) {
     free(wp);
     if (h == INVALID_HANDLE_VALUE) return hl_win_neg_err();
 
-    unsigned char raw[16384];
+#if defined(_MSC_VER)
+    __declspec(align(8)) unsigned char raw[16384];
+#else
+    _Alignas(8) unsigned char raw[16384];
+#endif
     DWORD bytes_ret = 0;
     BOOL ok = DeviceIoControl(
         h,
@@ -2564,7 +2577,8 @@ int64_t hl_fs_readlink(const char *path, char *buf, size_t cap) {
             off_bytes = rdb->u.Sym.SubstituteNameOffset;
             len_bytes = rdb->u.Sym.SubstituteNameLength;
         }
-        if (hdr_bytes > bytes_ret || off_bytes > bytes_ret - hdr_bytes || len_bytes > bytes_ret - hdr_bytes - off_bytes) {
+        if (((off_bytes | len_bytes) & (sizeof(WCHAR) - 1)) != 0 ||
+            hdr_bytes > bytes_ret || off_bytes > bytes_ret - hdr_bytes || len_bytes > bytes_ret - hdr_bytes - off_bytes) {
             return -ERROR_INVALID_DATA;
         }
         target_w = rdb->u.Sym.PathBuffer + (off_bytes / sizeof(WCHAR));
@@ -2578,7 +2592,8 @@ int64_t hl_fs_readlink(const char *path, char *buf, size_t cap) {
             off_bytes = rdb->u.Mnt.SubstituteNameOffset;
             len_bytes = rdb->u.Mnt.SubstituteNameLength;
         }
-        if (hdr_bytes > bytes_ret || off_bytes > bytes_ret - hdr_bytes || len_bytes > bytes_ret - hdr_bytes - off_bytes) {
+        if (((off_bytes | len_bytes) & (sizeof(WCHAR) - 1)) != 0 ||
+            hdr_bytes > bytes_ret || off_bytes > bytes_ret - hdr_bytes || len_bytes > bytes_ret - hdr_bytes - off_bytes) {
             return -ERROR_INVALID_DATA;
         }
         target_w = rdb->u.Mnt.PathBuffer + (off_bytes / sizeof(WCHAR));
@@ -2594,7 +2609,7 @@ int64_t hl_fs_readlink(const char *path, char *buf, size_t cap) {
     int ccap = (cap - 1) > (size_t)INT_MAX ? INT_MAX : (int)(cap - 1);
     int wlen = target_wchars > (size_t)INT_MAX ? INT_MAX : (int)target_wchars;
     int ulen = WideCharToMultiByte(CP_UTF8, 0, target_w, wlen, buf, ccap, NULL, NULL);
-    if (ulen <= 0 && target_wchars > 0) return hl_win_neg_err();
+    if (ulen < 0 || (ulen == 0 && target_wchars > 0)) return hl_win_neg_err();
     buf[ulen] = '\0';
     return (int64_t)ulen;
 }

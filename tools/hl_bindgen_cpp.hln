@@ -658,7 +658,11 @@ def cpp_parse_uint_dec(s: String) -> I64
     if b < '0' or b > '9'
       return -1
     end
-    acc = acc * 10 + (b - '0').to_i64
+    d = (b - '0').to_i64
+    if acc > (0x7FFFFFFFFFFFFFFF - d) / 10
+      return -1
+    end
+    acc = acc * 10 + d
     i += 1
   end
   acc

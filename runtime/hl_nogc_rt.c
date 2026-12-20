@@ -401,12 +401,18 @@ void hl_process_exit(int32_t code) {
 int64_t hl_time_monotonic_ns(void) {
 #ifdef _WIN32
     LARGE_INTEGER freq, counter;
-    if (!QueryPerformanceFrequency(&freq) || !QueryPerformanceCounter(&counter) || freq.QuadPart <= 0) {
+    if (!QueryPerformanceFrequency(&freq) || !QueryPerformanceCounter(&counter) ||
+        freq.QuadPart <= 0 || counter.QuadPart < 0) {
         return 0;
     }
-    int64_t sec = counter.QuadPart / freq.QuadPart;
-    int64_t rem = counter.QuadPart % freq.QuadPart;
-    return sec * 1000000000LL + (rem * 1000000000LL) / freq.QuadPart;
+    uint64_t c = (uint64_t)counter.QuadPart;
+    uint64_t f = (uint64_t)freq.QuadPart;
+    uint64_t sec = c / f;
+    uint64_t rem = c % f;
+    uint64_t frac = (rem <= UINT64_MAX / 1000000000ULL)
+        ? (rem * 1000000000ULL) / f
+        : (uint64_t)(((double)rem * 1000000000.0) / (double)f);
+    return (int64_t)(sec * 1000000000ULL + frac);
 #else
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
@@ -421,8 +427,14 @@ void hl_time_sleep_ms(int64_t ms) {
     Sleep(d);
 #else
     struct timespec req;
-    req.tv_sec = (time_t)(ms / 1000);
-    req.tv_nsec = (long)((ms % 1000) * 1000000L);
+    int64_t secs = ms / 1000;
+    int64_t rem_ms = ms % 1000;
+    if (sizeof(time_t) <= 4 && secs > INT32_MAX) {
+        secs = INT32_MAX;
+        rem_ms = 999;
+    }
+    req.tv_sec = (time_t)secs;
+    req.tv_nsec = (long)(rem_ms * 1000000L);
     while (nanosleep(&req, &req) != 0) {
         if (errno == EINTR) continue;
         break;
@@ -661,24 +673,38 @@ HlArena *hl_arena_create(size_t initial_cap) {
 }
 
 void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) {
-    if (!arena) {
+    if (!arena || !arena->current) {
         fprintf(stderr, "H runtime panic: null arena\n");
         abort();
     }
+    const size_t max_pow2 = (SIZE_MAX >> 1) + 1;
     size_t a = align > 0 ? align : 8;
+    if (a > max_pow2) {
+        fprintf(stderr, "H runtime panic: arena alignment overflow\n");
+        abort();
+    }
     if ((a & (a - 1)) != 0) {
         size_t p2 = 8;
-        while (p2 < a && p2 <= (SIZE_MAX >> 1)) p2 <<= 1;
+        while (p2 < a) p2 <<= 1;
         a = p2;
     }
     size_t sz = size > 0 ? size : 1;
 
     HlArenaBlock *blk = arena->current;
+    uintptr_t mask = (uintptr_t)(a - 1);
     uintptr_t base_addr = (uintptr_t)blk->data;
     uintptr_t cur_addr = base_addr + blk->used;
-    uintptr_t aligned_addr = (cur_addr + (a - 1)) & ~(uintptr_t)(a - 1);
-    size_t aligned = (size_t)(aligned_addr - base_addr);
-    if (aligned > blk->cap || sz > blk->cap - aligned) {
+    int fits = 0;
+    uintptr_t aligned_addr = 0;
+    size_t aligned = 0;
+    if (cur_addr >= base_addr && cur_addr <= UINTPTR_MAX - mask) {
+        aligned_addr = (cur_addr + mask) & ~mask;
+        aligned = (size_t)(aligned_addr - base_addr);
+        if (aligned <= blk->cap && sz <= blk->cap - aligned) {
+            fits = 1;
+        }
+    }
+    if (!fits) {
         size_t def_cap = arena->default_block_size < 256 ? 256 : arena->default_block_size;
         if (sz > SIZE_MAX - a) {
             fprintf(stderr, "H runtime panic: arena allocation size overflow\n");
@@ -694,8 +720,16 @@ void *hl_arena_alloc(HlArena *arena, size_t size, size_t align) {
         blk = nogc_arena_new_block(blk, next_cap);
         arena->current = blk;
         base_addr = (uintptr_t)blk->data;
-        aligned_addr = (base_addr + (a - 1)) & ~(uintptr_t)(a - 1);
+        if (base_addr > UINTPTR_MAX - mask) {
+            fprintf(stderr, "H runtime panic: arena alignment overflow\n");
+            abort();
+        }
+        aligned_addr = (base_addr + mask) & ~mask;
         aligned = (size_t)(aligned_addr - base_addr);
+        if (aligned > blk->cap || sz > blk->cap - aligned) {
+            fprintf(stderr, "H runtime panic: arena allocation size overflow\n");
+            abort();
+        }
     }
 
     void *out = blk->data + aligned;

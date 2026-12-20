@@ -1,0 +1,193 @@
+import test
+import fs
+import path
+import time
+import thread
+import net
+
+extern "C" def rt_write_file(p: Ptr[U8]?, data: Ptr[U8]?, len: Usize) -> I32 = "hl_write_file"
+extern "C" def rt_gc_add_root(ptr: Ptr[Void]?, size: Usize) -> Void = "hl_gc_add_root"
+extern "C" def rt_gc_collect() -> Void = "hl_gc_collect"
+extern "C" def rt_gc_live_bytes() -> Usize = "hl_gc_live_bytes"
+extern "C" def rt_gc_alloc_typed(sz: Usize, mask: U64) -> Ptr[Void] = "hl_gc_alloc_typed"
+extern "C" def rt_arena_create(initial_cap: Usize) -> Ptr[Void] = "hl_arena_create"
+extern "C" def rt_arena_alloc(arena: Ptr[Void], size: Usize, align: Usize) -> Ptr[Void] = "hl_arena_alloc"
+extern "C" def rt_arena_destroy(arena: Ptr[Void]) -> Void = "hl_arena_destroy"
+extern "C" def rt_net_set_timeout(handle: I64, timeout_ms: I64) -> I32 = "hl_net_set_timeout"
+
+@[repr(C)]
+struct RtBugMemStats
+  gc_alloc_bytes: U64
+  gc_alloc_count: U64
+  gc_live_bytes: U64
+  gc_collections: U64
+  gc_pause_ns_total: U64
+  gc_pause_ns_max: U64
+  gc_pause_ns_last: U64
+  arena_alloc_bytes: U64
+  arena_alloc_count: U64
+  arena_blocks_created: U64
+  heap_alloc_bytes: U64
+  heap_alloc_count: U64
+  heap_free_count: U64
+end
+
+@[repr(C)]
+struct RtBugTlabView
+  counts: Ptr[Usize]
+  slots: Ptr[Ptr[Void]?]
+  bump_cur: Ptr[Usize]
+  bump_end: Ptr[Usize]
+end
+
+extern "C" def rt_mem_stats_snapshot(out: Ptr[RtBugMemStats]) -> Void = "hl_mem_stats_snapshot"
+extern "C" def rt_gc_unregister_tlab(tv: Ptr[RtBugTlabView]?) -> Void = "hl_gc_unregister_tlab"
+
+class RtBugBox
+  val: I64
+  label: String
+
+  def initialize(@val: I64, @label: String)
+  end
+end
+
+def test_rt_write_file_null_data_rejected() -> Void
+  tmp_dir = path.join(fs.temp_dir(), "hl_rt_wf_#{time.now_ns()}")
+  test.assert(fs.mkdir_all(tmp_dir), "mkdir tmp_dir")
+  defer fs.remove_all(tmp_dir)
+
+  fpath = path.join(tmp_dir, "keep.txt")
+  test.assert(fs.write_file(fpath, "keep-me"), "seed keep.txt")
+
+  rc = rt_write_file(fpath.cstr, nil, 5)
+  test.assert(rc == -1, "hl_write_file rejects nil data with len > 0")
+  after = fs.read_file(fpath) ?? ""
+  test.assert_eq_str(after, "keep-me", "hl_write_file leaves existing file intact on nil data")
+
+  rc_empty = rt_write_file(fpath.cstr, nil, 0)
+  test.assert_eq(rc_empty, 0, "hl_write_file allows nil data with len == 0")
+  after_empty = fs.read_file(fpath) ?? "ERR"
+  test.assert_eq_str(after_empty, "", "hl_write_file with len == 0 truncates to empty")
+end
+
+def test_rt_gc_unregister_tlab_idempotent_and_stats() -> Void
+  keeper = RtBugBox.new(42, "stats-keeper")
+  _ = rt_gc_alloc_typed(32, 1)
+
+  before = RtBugMemStats.zero()
+  rt_mem_stats_snapshot(&before)
+
+  counts = StaticArray[Usize, 16].zero()
+  slots = StaticArray[Ptr[Void]?, 4096].zero()
+  bcur = StaticArray[Usize, 16].zero()
+  bend = StaticArray[Usize, 16].zero()
+  counts[0] = 64
+  bcur[0] = 0x10000
+  bend[0] = 0x11000
+
+  fake = RtBugTlabView.zero()
+  fake.counts = counts.as_slice.ptr
+  fake.slots = slots.as_slice.ptr
+  fake.bump_cur = bcur.as_slice.ptr
+  fake.bump_end = bend.as_slice.ptr
+
+  rt_gc_unregister_tlab(nil)
+  rt_gc_unregister_tlab(&fake)
+  rt_gc_unregister_tlab(&fake)
+
+  after = RtBugMemStats.zero()
+  rt_mem_stats_snapshot(&after)
+
+  test.assert(after.gc_alloc_bytes >= before.gc_alloc_bytes, "unregistering unknown TLAB does not subtract gc_alloc_bytes")
+  test.assert(after.gc_alloc_count >= before.gc_alloc_count, "unregistering unknown TLAB does not subtract gc_alloc_count")
+  test.assert_eq(keeper.val, 42, "keeper remains valid")
+  test.assert_eq_str(keeper.label, "stats-keeper", "keeper label remains valid")
+end
+
+def test_rt_gc_add_root_overflow_rejected() -> Void
+  keeper = RtBugBox.new(99, "root-overflow-keeper")
+  slot: Usize = 0
+  usize_max: Usize = ~(0.to_usize)
+  rt_gc_add_root((&slot).as_ptr[Void](), usize_max)
+  rt_gc_collect()
+  test.assert_eq(keeper.val, 99, "keeper survived GC after rejecting overflowing root range")
+  test.assert_eq_str(keeper.label, "root-overflow-keeper", "keeper label intact after rejecting overflowing root range")
+end
+
+def test_rt_gc_mt_thread_exit_and_tlab_cleanup() -> Void
+  ch = Channel[I64].new()
+  workers = Array[Thread].new()
+  w: I64 = 0
+  while w < 8
+    wid = w
+    t = thread.spawn(fn() -> Void do
+      keep = Array[RtBugBox].new()
+      i: I64 = 0
+      while i < 128
+        keep.push(RtBugBox.new(wid * 1000 + i, "w#{wid}-#{i}"))
+        if i % 32 == 0
+          _ = rt_gc_alloc_typed(48, 2)
+        end
+        i += 1
+      end
+      _ = ch.send(keep[0].val + keep[127].val)
+    end)
+    workers.push(t)
+    w += 1
+  end
+
+  wi: Usize = 0
+  while wi < workers.len
+    test.assert(workers[wi].join(), "worker joined")
+    wi += 1
+  end
+
+  total: I64 = 0
+  got: I64 = 0
+  while got < 8
+    total += ch.recv() ?? 0
+    got += 1
+  end
+  ch.close()
+  ch.destroy()
+
+  rt_gc_collect()
+  st = RtBugMemStats.zero()
+  rt_mem_stats_snapshot(&st)
+  test.assert(total > 0, "worker checksum valid")
+  test.assert(st.gc_alloc_bytes >= st.gc_live_bytes, "gc_alloc_bytes >= gc_live_bytes after thread exit")
+end
+
+def test_rt_arena_alignment_and_zero_edges() -> Void
+  a = rt_arena_create(256)
+  p0 = rt_arena_alloc(a, 0, 0)
+  test.assert((p0.to_usize & 7) == 0, "zero size/align defaults to 8-byte alignment")
+  p1 = rt_arena_alloc(a, 15, 24)
+  test.assert((p1.to_usize & 31) == 0, "non-power-of-two align 24 rounds up to 32")
+  p2 = rt_arena_alloc(a, 32, 4096)
+  test.assert((p2.to_usize & 4095) == 0, "large power-of-two align 4096 succeeds")
+  b = p2.as_ptr[U8]()
+  test.assert(b[0] == 0 and b[31] == 0, "aligned arena allocation is zeroed")
+  rt_arena_destroy(a)
+end
+
+@[cfg(not(os = "windows"))]
+def test_rt_list_dir_root_and_timeout_bounds() -> Void
+  match fs.list_dir("/")
+  when .ok(entries)
+    test.assert(entries.len > 0, "list_dir('/') returns entries without path joining error")
+  when .err(e)
+    test.fail("list_dir('/') failed: #{e}")
+  end
+
+  match net.tcp_listen("127.0.0.1", 0)
+  when .ok(ln)
+    defer ln.close()
+    rc = rt_net_set_timeout(ln.raw_handle(), 1000)
+    test.assert_eq(rc, 0, "hl_net_set_timeout accepts valid timeout")
+    rc0 = rt_net_set_timeout(ln.raw_handle(), 0)
+    test.assert_eq(rc0, 0, "hl_net_set_timeout accepts 0 timeout")
+  when .err(e)
+    test.fail("tcp_listen failed: #{e}")
+  end
+end

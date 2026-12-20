@@ -21,13 +21,14 @@ def ml_is_sep(ch: U8) -> Bool
 end
 
 def ml_strip_trailing_slash(path: String) -> String
-  if path.len == 3 and path[1] == ':' and ml_is_sep(path[2])
-    return path
+  out = path
+  while out.len > 1 and ml_is_sep(out[out.len - 1])
+    if out.len == 3 and out[1] == ':'
+      return out
+    end
+    out = out.slice(0, out.len - 1).to_string
   end
-  if path.len > 1 and ml_is_sep(path[path.len - 1])
-    return path.slice(0, path.len - 1).to_string
-  end
-  path
+  out
 end
 
 def ml_normalize_slashes(path: String) -> String
@@ -371,14 +372,26 @@ class ModuleLoader
       mid = @mods.len.to_i32
       m.id = mid
       if !is_entry
-        mi_chk: Usize = 0
-        while mi_chk < @mods.len
-          if @mods[mi_chk].name == m.name
-            m.name = "#{m.name}_m#{mid}"
+        base_name = m.name
+        cand_name = base_name
+        suffix_id = mid
+        while true
+          collided = false
+          mi_chk: Usize = 0
+          while mi_chk < @mods.len
+            if @mods[mi_chk].name == cand_name
+              collided = true
+              break
+            end
+            mi_chk += 1
+          end
+          if !collided
             break
           end
-          mi_chk += 1
+          cand_name = "#{base_name}_m#{suffix_id}"
+          suffix_id += 1
         end
+        m.name = cand_name
       end
       @mods.push(m)
       @loaded_paths.push(file_path)

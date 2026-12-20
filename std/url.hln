@@ -251,6 +251,63 @@ def has_uri_scheme(s: String) -> Bool
   false
 end
 
+def normalize_dot_segments(path: String) -> String
+  if path.len == 0
+    return "/"
+  end
+  start: Usize = 0
+  if path[0] == '/'
+    start = 1
+  end
+  segs = Array[String].new()
+  trailing = path[path.len - 1] == '/'
+  last_was_dot = false
+  i = start
+  while i <= path.len
+    if i == path.len or path[i] == '/'
+      seg = path.slice(start, i).to_string
+      if seg == ".."
+        if segs.len > 0
+          _ = segs.pop
+        end
+        last_was_dot = (i == path.len)
+      elsif seg == "."
+        last_was_dot = (i == path.len)
+      elsif seg.len > 0 or i < path.len
+        segs.push(seg)
+        last_was_dot = false
+      end
+      start = i + 1
+    end
+    i += 1
+  end
+  if last_was_dot
+    trailing = true
+  end
+  out = "/"
+  si: Usize = 0
+  while si < segs.len
+    if si > 0
+      out = out + "/"
+    end
+    out = out + segs[si]
+    si += 1
+  end
+  if trailing and segs.len > 0 and out[out.len - 1] != '/'
+    out = out + "/"
+  end
+  out
+end
+
+def normalize_url_res(res: Result[Url, String]) -> Result[Url, String]
+  match res
+  when .ok(u)
+    return Result[Url, String].ok(Url.new(u.scheme, u.host, u.port, normalize_dot_segments(u.path), u.query))
+  when .err(e)
+    return Result[Url, String].err(e)
+  end
+end
+
 def resolve_redirect(base: Url, location: String) -> Result[Url, String]
   loc = trim_url_ows(location)
   if loc.len == 0
@@ -266,13 +323,13 @@ def resolve_redirect(base: Url, location: String) -> Result[Url, String]
   end
   loc_low = str.to_lower(loc)
   if str.starts_with(loc_low, "http://") or str.starts_with(loc_low, "https://")
-    return parse(loc)
+    return normalize_url_res(parse(loc))
   end
   if str.starts_with(loc, "//")
-    return parse("#{base.scheme}:#{loc}")
+    return normalize_url_res(parse("#{base.scheme}:#{loc}"))
   end
   if loc[0] == '/'
-    return parse("#{base.origin()}#{loc}")
+    return normalize_url_res(parse("#{base.origin()}#{loc}"))
   end
   if loc[0] == '#'
     return parse("#{base.origin()}#{base.request_target()}")
@@ -284,5 +341,5 @@ def resolve_redirect(base: Url, location: String) -> Result[Url, String]
     return parse(loc)
   end
   dir = base_dir_path(base.path)
-  parse("#{base.origin()}#{dir}#{loc}")
+  normalize_url_res(parse("#{base.origin()}#{dir}#{loc}"))
 end

@@ -441,6 +441,10 @@ def tc_is_pure_builtin_call(name: String) -> Bool
   name == "sizeof" or name == "alignof" or name == "offsetof" or name == "bitcast" or name == "field_parent_ptr"
 end
 
+def tc_type_call_is_pure(e: Expr) -> Bool
+  e.text == "Target" or e.text == "Embed" or (e.text == "Atomic" and e.aux == "pause") or e.aux == "zero" or e.aux == "from_raw"
+end
+
 def tc_chain_may_call_or_write(e: Expr) -> Bool
   e.has_parens or e.args.len > 0 or e.aux == "method" or e.aux == "ufcs" or e.aux == "iface_method" or e.aux == "mod_fn" or e.aux == "mod_gen_fn" or e.aux == "mod_call" or e.aux == "mod_global_fn"
 end
@@ -544,7 +548,7 @@ def tc_expr_has_deref_assign(ex: Expr) -> Bool
   if ex.kind == ExprKind.expr_call
     return true
   end
-  if ex.kind == ExprKind.type_call and ex.text != "Target"
+  if ex.kind == ExprKind.type_call and !tc_type_call_is_pure(ex)
     return true
   end
   if ex.kind == ExprKind.chain
@@ -752,6 +756,14 @@ def tc_stmts_have_yield(stmts: Array[Stmt]) -> Bool
       return true
     end
     if tc_stmts_have_yield(st.then_body) or tc_stmts_have_yield(st.else_body)
+      return true
+    end
+    tgt = st.target
+    if tgt != nil and tc_expr_has_yield(tgt)
+      return true
+    end
+    ix = st.index_expr
+    if ix != nil and tc_expr_has_yield(ix)
       return true
     end
     ex = st.expr
@@ -5963,9 +5975,6 @@ class TypeChecker
       fi: Usize = 0
       while fi < m.fns.len
         fd = m.fns[fi]
-        if fd.type_params.len > 0 and fd.is_variadic
-          self.add_err(fd.line, "generic functions cannot have variadic '...' parameters")
-        end
         if fd.type_params.len == 0
           fe = self.find_fn_in_mod(m.id, fd.name)
           if fe != nil
@@ -7942,7 +7951,7 @@ class TypeChecker
 
     when .type_call
       res_tc = self.check_type_call(e)
-      if e.text != "Target"
+      if !tc_type_call_is_pure(e)
         self.invalidate_addr_taken_locals(e.line)
       end
       res_tc
@@ -8850,7 +8859,7 @@ class TypeChecker
           if !self.compatible(pt, fe.param_tys[i]) or is_nil_defer
             if arg_idx_ok and aidx < args.len
               aex = args[aidx]
-              if aex.kind == ExprKind.int_lit or aex.kind == ExprKind.char_lit or aex.kind == ExprKind.float_lit or aex.kind == ExprKind.nil_lit or aex.kind == ExprKind.unary
+              if aex.kind == ExprKind.int_lit or aex.kind == ExprKind.char_lit or aex.kind == ExprKind.float_lit or aex.kind == ExprKind.str_lit or aex.kind == ExprKind.nil_lit or (aex.kind == ExprKind.unary and (aex.uop == UnaryOp.neg or aex.uop == UnaryOp.bit_not))
                 pt = self.check_expr(aex, fe.param_tys[i])
               end
             end
@@ -8998,7 +9007,7 @@ class TypeChecker
         while i < e.args.len
           if i < ct.fn_params.len
             at = self.check_expr(e.args[i], ct.fn_params[i])
-            self.check_assignable(at, ct.fn_params[i], e.line)
+            self.check_assignable_ex(at, ct.fn_params[i], e.line, e.args[i])
             self.check_nogc_fn_arg(e.args[i], ct.fn_params[i], is_nogc_cal, e.line)
           else
             _ = self.check_expr(e.args[i], nil)
@@ -9012,7 +9021,7 @@ class TypeChecker
       i: Usize = 0
       while i < e.args.len
         at = self.check_expr(e.args[i], ct.fn_params[i])
-        self.check_assignable(at, ct.fn_params[i], e.line)
+        self.check_assignable_ex(at, ct.fn_params[i], e.line, e.args[i])
         self.check_nogc_fn_arg(e.args[i], ct.fn_params[i], is_nogc_cal, e.line)
         i += 1
       end
@@ -9519,7 +9528,12 @@ class TypeChecker
       if rty_raw.kind == TypeKind.array_t and e.aux == "new"
         inn_an = rty_raw.inner
         if inn_an != nil
-          rty = ast.type_array(self.resolve_type(inn_an, e.line))
+          r_inn_an = self.resolve_type(inn_an, e.line)
+          if !self.is_err_ty(r_inn_an) and r_inn_an.kind == TypeKind.void_t
+            self.add_err(e.line, "Array element type cannot be Void")
+            return @err_ty
+          end
+          rty = ast.type_array(r_inn_an)
         else
           rty = rty_raw
         end
@@ -10447,8 +10461,8 @@ class TypeChecker
               fail_ll = succ_ll
             end
           end
-          if fail_ll > succ_ll
-            self.add_err(e.line, "#{e.text} failure ordering cannot be stronger than success ordering")
+          if fail_ll > succ_ll or (succ_ll == 5 and fail_ll == 4)
+            self.add_err(e.line, "#{e.text} failure ordering cannot be stronger than success ordering (use monotonic when success is release)")
           end
           e.int_val = (succ_ll << 8) | fail_ll
           if e.text == "atomic_cas"
@@ -10778,41 +10792,43 @@ class TypeChecker
 
     # UFCS free function fallback (concrete + generic)
     d_ufcs = @diags.len
-    fe = self.find_visible_fn(e.text, e.line)
-    if fe != nil
-      if !fe.is_nogc
-        self.mark_gc_callee(e.line, "method:#{e.text}", "function", e.text, "@[nogc] function cannot call non-@[nogc] function '#{e.text}'", fe.fn_id)
-      end
-      self.record_fn_call_edge(fe.fn_id, e.line, "method:#{e.text}", e.text)
-      if fe.param_tys.len >= 1 and self.check_default_arity(fe.ast_decl, fe.param_tys, 0, e.args.len + 1)
-        e.aux = "ufcs"
-        e.resolved_sym = fe.sym_name
-        e.resolved_fn_id = fe.fn_id
-        self.check_assignable(rty, fe.param_tys[0], e.line)
-        if rex != nil
-          self.check_nogc_fn_arg(rex, fe.param_tys[0], fe.is_nogc, e.line)
-        end
-        i: Usize = 0
-        while i < e.args.len
-          at = self.check_expr(e.args[i], fe.param_tys[i + 1])
-          self.check_assignable(at, fe.param_tys[i + 1], e.line)
-          self.check_nogc_fn_arg(e.args[i], fe.param_tys[i + 1], fe.is_nogc, e.line)
-          i += 1
-        end
-        if fe.uses_yield
-          if blk == nil
-            self.add_err(e.line, "'#{fe.short_name}' uses 'yield' and requires a 'do |...| ... end' block")
-          else
-            self.check_yield_inline(fe, rty, blk, e.line)
+    if e.type_args.len == 0
+      fe = self.find_visible_fn(e.text, e.line)
+      if fe != nil
+        if fe.param_tys.len >= 1 and self.check_default_arity(fe.ast_decl, fe.param_tys, 0, e.args.len + 1)
+          if !fe.is_nogc
+            self.mark_gc_callee(e.line, "method:#{e.text}", "function", e.text, "@[nogc] function cannot call non-@[nogc] function '#{e.text}'", fe.fn_id)
           end
-        elsif blk != nil
-          self.add_err(e.line, "unexpected 'do' block on non-yield function '#{fe.short_name}'")
+          self.record_fn_call_edge(fe.fn_id, e.line, "method:#{e.text}", e.text)
+          e.aux = "ufcs"
+          e.resolved_sym = fe.sym_name
+          e.resolved_fn_id = fe.fn_id
+          self.check_assignable(rty, fe.param_tys[0], e.line)
+          if rex != nil
+            self.check_nogc_fn_arg(rex, fe.param_tys[0], fe.is_nogc, e.line)
+          end
+          i: Usize = 0
+          while i < e.args.len
+            at = self.check_expr(e.args[i], fe.param_tys[i + 1])
+            self.check_assignable(at, fe.param_tys[i + 1], e.line)
+            self.check_nogc_fn_arg(e.args[i], fe.param_tys[i + 1], fe.is_nogc, e.line)
+            i += 1
+          end
+          if fe.uses_yield
+            if blk == nil
+              self.add_err(e.line, "'#{fe.short_name}' uses 'yield' and requires a 'do |...| ... end' block")
+            else
+              self.check_yield_inline(fe, rty, blk, e.line)
+            end
+          elsif blk != nil
+            self.add_err(e.line, "unexpected 'do' block on non-yield function '#{fe.short_name}'")
+          end
+          return fe.ret_ty
         end
-        return fe.ret_ty
-      end
-      if self.find_visible_gen_fn(e.text, e.line) == nil
-        self.add_err(e.line, "wrong argument count for '#{fe.short_name}'")
-        return fe.ret_ty
+        if self.find_visible_gen_fn(e.text, e.line) == nil
+          self.add_err(e.line, "wrong argument count for '#{fe.short_name}'")
+          return fe.ret_ty
+        end
       end
     end
 
@@ -11080,6 +11096,15 @@ class TypeChecker
                         produce = false
                       end
                     end
+                  elsif lex.kind == ExprKind.match_e
+                    nmo2 = self.check_match_full(lex, res_ty)
+                    lex.inferred_ty = nmo2.ty
+                    if nmo2.terminated
+                      arm_term = true
+                    else
+                      self.check_assignable(nmo2.ty, res_ty, arm.line)
+                      any_arm_val = true
+                    end
                   else
                     vt = self.check_expr(lex, res_ty)
                     self.check_assignable(vt, res_ty, arm.line)
@@ -11208,6 +11233,15 @@ class TypeChecker
                       any_arm_val = true
                     else
                       produce = false
+                    end
+                  elsif lex.kind == ExprKind.match_e
+                    nmo_e2 = self.check_match_full(lex, res_ty)
+                    lex.inferred_ty = nmo_e2.ty
+                    if nmo_e2.terminated
+                      el_term = true
+                    else
+                      self.check_assignable(nmo_e2.ty, res_ty, e.line)
+                      any_arm_val = true
                     end
                   else
                     vt = self.check_expr(lex, res_ty)

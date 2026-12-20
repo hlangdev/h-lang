@@ -238,6 +238,62 @@ def ce_escape_cstr(s: String) -> String
   ce_join_chunks(parts)
 end
 
+def ce_hex_digit(v: U64) -> String
+  digits = "0123456789abcdef"
+  digits.slice(v.to_usize, v.to_usize + 1).to_string
+end
+
+def ce_fmt_f64(val: F64) -> String
+  bits = bitcast[U64](val)
+  sign = (bits >> 63) & 1
+  exp = (bits >> 52) & 0x7ff
+  frac = bits & 0x000fffffffffffff
+  if exp == 0x7ff
+    if frac != 0
+      return "(0.0/0.0)"
+    end
+    if sign != 0
+      return "(-1.0/0.0)"
+    end
+    return "(1.0/0.0)"
+  end
+  if exp == 0 and frac == 0
+    if sign != 0
+      return "-0.0"
+    end
+    return "0.0"
+  end
+  parts = Array[String].new()
+  if sign != 0
+    parts.push("-")
+  end
+  if exp == 0
+    parts.push("0x0.")
+  else
+    parts.push("0x1.")
+  end
+  shift: U64 = 48
+  while true
+    nib = (frac >> shift) & 0xf
+    parts.push(ce_hex_digit(nib))
+    if shift == 0
+      break
+    end
+    shift -= 4
+  end
+  if exp == 0
+    parts.push("p-1022")
+  else
+    e_val = exp.to_i64 - 1023
+    if e_val >= 0
+      parts.push("p+#{e_val}")
+    else
+      parts.push("p#{e_val}")
+    end
+  end
+  ce_join_chunks(parts)
+end
+
 def ce_i64_lit(v: I64) -> String
   i64_min: I64 = -9223372036854775807 - 1
   if v == i64_min
@@ -670,7 +726,7 @@ class CEmitter
       return nil
     when .float_lit
       if ast.type_is_float(ty)
-        return "((#{self.c_type(ty)})(#{e.float_val}))"
+        return "((#{self.c_type(ty)})(#{ce_fmt_f64(e.float_val)}))"
       end
       return nil
     when .bool_lit
@@ -1961,12 +2017,6 @@ class CEmitter
         then_gens.push(then_n[tgi].assign_gen)
         tgi += 1
       end
-      else_gens = Array[I64].new()
-      egi: Usize = 0
-      while egi < else_n.len
-        else_gens.push(else_n[egi].assign_gen)
-        egi += 1
-      end
 
       self.emit_line("if (#{cond_tmp}) {")
       saved_term = @terminated
@@ -2012,7 +2062,7 @@ class CEmitter
         cleared_in_else.push(0)
         bi += 1
       end
-      egi = 0
+      egi: Usize = 0
       while egi < else_n.len
         else_assigned.push(0)
         egi += 1
@@ -2025,6 +2075,12 @@ class CEmitter
         while bi < base_snaps.len
           else_base_gens.push(base_snaps[bi].lv.assign_gen)
           bi += 1
+        end
+        else_gens = Array[I64].new()
+        egi = 0
+        while egi < else_n.len
+          else_gens.push(else_n[egi].assign_gen)
+          egi += 1
         end
         _ = self.apply_narrowings(else_n)
         self.emit_stmt_block(st.else_body, is_tail)
@@ -2616,7 +2672,7 @@ class CEmitter
           ty = exp
         end
       end
-      return CVal.new("((#{self.c_type(ty)})(#{e.float_val}))", ty, false)
+      return CVal.new("((#{self.c_type(ty)})(#{ce_fmt_f64(e.float_val)}))", ty, false)
 
     when .bool_lit
       if e.bool_val
@@ -2938,7 +2994,7 @@ class CEmitter
 
     when .type_call
       res_tc = self.emit_type_call(e)
-      if e.text != "Target"
+      if !typecheck.tc_type_call_is_pure(e)
         self.invalidate_addr_taken_locals_ce()
       end
       return res_tc
@@ -3953,6 +4009,13 @@ class CEmitter
       end
     end
 
+    if e.aux == "mod_call" and e.resolved_sym.len > 0
+      fe_mc = self.find_fn_by_sym(e.resolved_sym)
+      if fe_mc != nil
+        return self.emit_fn_call(fe_mc, nil, e.args, e.line)
+      end
+    end
+
     # Module-qualified global read or function call (`mod.fn(...)`)
     if lhs.kind == ExprKind.ident and self.find_local(lhs.text) == nil and self.find_global(lhs.text) == nil
       mid = self.find_import_mod(lhs.text)
@@ -3966,7 +4029,13 @@ class CEmitter
             gi_m += 1
           end
         end
-        fe = self.find_fn_in_mod(mid, e.text)
+        fe: CFn? = nil
+        if e.resolved_sym.len > 0
+          fe = self.find_fn_by_sym(e.resolved_sym)
+        end
+        if fe == nil
+          fe = self.find_fn_in_mod(mid, e.text)
+        end
         if fe != nil
           return self.emit_fn_call(fe, nil, e.args, e.line)
         end
@@ -4195,15 +4264,22 @@ class CEmitter
           av = self.emit_expr_expected(e.args[0], inn)
           ac = self.coerce_cval(av, inn, e.line)
           ct = self.c_type(inn)
+          pv_tmp = self.fresh("_pv")
+          self.emit_line("#{ct} #{pv_tmp} = #{ac.expr};")
           apush = self.array_push_rt_name(inn)
-          self.emit_line("(*(#{ct} *)#{apush}(#{recv.expr}, sizeof(#{ct}))) = #{ac.expr};")
+          self.emit_line("(*(#{ct} *)#{apush}(#{recv.expr}, sizeof(#{ct}))) = #{pv_tmp};")
           return self.dummy_val(ast.type_simple(TypeKind.void_t))
         end
         if e.text == "pop" and e.args.len == 0
           ct = self.c_type(inn)
-          opt_ty = ast.type_opt(inn)
           sp = self.fresh("_popp")
           self.emit_line("void *#{sp} = hl_array_pop_slot(#{recv.expr}, sizeof(#{ct}));")
+          if inn.kind == TypeKind.opt_t
+            res = self.fresh("_popv")
+            self.emit_line("#{ct} #{res} = #{self.c_zero_init(inn)}; if (#{sp} != NULL) { #{res} = *(#{ct} *)#{sp}; }")
+            return CVal.new(res, inn, false)
+          end
+          opt_ty = ast.type_opt(inn)
           if self.opt_uses_npo(inn)
             res = self.fresh("_popv")
             self.emit_line("#{ct} #{res} = (#{sp} != NULL) ? (*(#{ct} *)#{sp}) : NULL;")
@@ -5968,10 +6044,7 @@ class CEmitter
       end
       return "#{e.int_val}LL"
     when .float_lit
-      if e.text.len > 0
-        return e.text
-      end
-      return "#{e.float_val}"
+      return ce_fmt_f64(e.float_val)
     when .bool_lit
       if e.bool_val
         return "true"

@@ -1,0 +1,184 @@
+import "std/test" as test
+import "std/url" as url
+import "std/http" as http
+import "std/net" as net
+import "std/thread" as th
+import "std/map" as m
+import "compiler/manifest" as mf
+import "compiler/pkg" as pk
+import "compiler/pkg_archive" as pa
+import "compiler/os" as cos
+import "compiler/mcp_json" as mj
+
+def test_url_resolve_redirect_dot_segments() -> Void
+  match url.parse("https://example.com/a/b/c")
+  when .ok(ub)
+    match url.resolve_redirect(ub, "../d")
+    when .ok(u1)
+      test.assert_eq_str(u1.to_string(), "https://example.com/a/d", "resolve_redirect normalizes ../")
+    when .err(e)
+      test.fail("resolve_redirect ../d failed: #{e}")
+    end
+    match url.resolve_redirect(ub, "/x/./y/../z")
+    when .ok(u2)
+      test.assert_eq_str(u2.to_string(), "https://example.com/x/z", "resolve_redirect normalizes root-relative dot segments")
+    when .err(e)
+      test.fail("resolve_redirect /x/./y/../z failed: #{e}")
+    end
+    match url.resolve_redirect(ub, "..")
+    when .ok(u3)
+      test.assert_eq_str(u3.to_string(), "https://example.com/a/", "resolve_redirect trailing .. preserves slash")
+    when .err(e)
+      test.fail("resolve_redirect .. failed: #{e}")
+    end
+    match url.resolve_redirect(ub, "/.hidden")
+    when .ok(u4)
+      test.assert_eq_str(u4.to_string(), "https://example.com/.hidden", "resolve_redirect preserves dotfile without trailing slash")
+    when .err(e)
+      test.fail("resolve_redirect /.hidden failed: #{e}")
+    end
+    match url.resolve_redirect(ub, "https://other.example/p/./q/../r?k=v")
+    when .ok(u5)
+      test.assert_eq_str(u5.to_string(), "https://other.example/p/r?k=v", "resolve_redirect normalizes absolute URL path")
+    when .err(e)
+      test.fail("resolve_redirect absolute failed: #{e}")
+    end
+  when .err(e)
+    test.fail("url.parse failed: #{e}")
+  end
+end
+
+def test_pkg_archive_dotfile_url_target() -> Void
+  test.assert_eq_str(pa.pa_normalize_url_target("/.hidden"), "/.hidden", "pa_normalize_url_target preserves dotfile path")
+  test.assert_eq_str(pa.pa_normalize_url_target("/."), "/", "pa_normalize_url_target collapses /.")
+  test.assert_eq_str(pa.pa_normalize_url_target("/.."), "/", "pa_normalize_url_target collapses /..")
+  test.assert_eq_str(pa.pa_normalize_url_target("/a/b/.."), "/a/", "pa_normalize_url_target preserves trailing slash for /..")
+end
+
+def test_manifest_join_dir_and_legacy_libs() -> Void
+  test.assert_eq_str(mf.mf_join_dir("C:\\", "foo"), "C:\\foo", "mf_join_dir avoids mixed slash after Windows drive root")
+  test.assert_eq_str(mf.mf_join_dir("C:/", "foo"), "C:/foo", "mf_join_dir avoids duplicate slash after forward drive root")
+  test.assert_eq_str(mf.mf_join_dir("/", "foo"), "/foo", "mf_join_dir preserves POSIX root")
+  mdata = mf.ManifestData.new()
+  mdata.found = true
+  mdata.dir_path = "/tmp/myproj"
+  mdata.libs = "native/libfoo.a m"
+  lout = Array[String].new()
+  mf.collect_link_flags_for_os(mdata, "linux", lout)
+  test.assert_eq_i64(lout.len.to_i64, 2, "legacy mf.libs emits two entries")
+  if lout.len == 2
+    test.assert_eq_str(lout[0], "/tmp/myproj/native/libfoo.a", "legacy mf.libs resolves relative lib file path")
+    test.assert_eq_str(lout[1], "-lm", "legacy mf.libs prefixes bare library name")
+  end
+end
+
+def test_os_parent_dir_slashes() -> Void
+  test.assert_eq_str(cos.parent_dir_os("foo/"), ".", "parent_dir_os strips trailing slash")
+  test.assert_eq_str(cos.parent_dir_os("a/b/"), "a", "parent_dir_os strips trailing slash on nested path")
+  test.assert_eq_str(cos.parent_dir_os("a//b"), "a", "parent_dir_os collapses repeated separators")
+  test.assert_eq_str(cos.parent_dir_os("a///b///"), "a", "parent_dir_os handles trailing and repeated separators")
+  test.assert_eq_str(cos.parent_dir_os("///"), "/", "parent_dir_os preserves root slash")
+end
+
+def test_pkg_uint_slice_overflow_and_short_ref() -> Void
+  out_max = Array[U64].new()
+  test.assert(pk.pk_parse_uint_slice("18446744073709551615", 0, 20, out_max), "pk_parse_uint_slice accepts U64 max")
+  if out_max.len > 0
+    test.assert(out_max[0] == 0xFFFFFFFFFFFFFFFF.to_u64, "pk_parse_uint_slice returns exact U64 max")
+  end
+  out_ov = Array[U64].new()
+  test.assert(!pk.pk_parse_uint_slice("18446744073709551616", 0, 20, out_ov), "pk_parse_uint_slice rejects 2^64")
+  out_ov2 = Array[U64].new()
+  test.assert(!pk.pk_parse_uint_slice("18446744073709551619", 0, 20, out_ov2), "pk_parse_uint_slice rejects 2^64 + 3")
+end
+
+def test_mcp_json_surrogates_and_content_length_ws() -> Void
+  jp1 = mj.McpJsonParser.new("\"\\uD800\"")
+  jv1 = jp1.parse_value(0)
+  test.assert(jv1 != nil, "mcp_json replaces lone high surrogate")
+  if jv1 != nil
+    s1 = jv1.str_val
+    test.assert_eq_i64(s1.len.to_i64, 3, "lone high surrogate becomes 3-byte U+FFFD")
+    if s1.len == 3
+      test.assert_eq_i64(s1[0].to_i64, 0xEF, "U+FFFD byte 0")
+      test.assert_eq_i64(s1[1].to_i64, 0xBF, "U+FFFD byte 1")
+      test.assert_eq_i64(s1[2].to_i64, 0xBD, "U+FFFD byte 2")
+    end
+  end
+  jp2 = mj.McpJsonParser.new("\"\\uDC00\"")
+  jv2 = jp2.parse_value(0)
+  test.assert(jv2 != nil, "mcp_json replaces lone low surrogate")
+  if jv2 != nil
+    s2 = jv2.str_val
+    test.assert_eq_i64(s2.len.to_i64, 3, "lone low surrogate becomes 3-byte U+FFFD")
+    if s2.len == 3
+      test.assert_eq_i64(s2[0].to_i64, 0xEF, "U+FFFD byte 0 for low surrogate")
+      test.assert_eq_i64(s2[1].to_i64, 0xBF, "U+FFFD byte 1 for low surrogate")
+      test.assert_eq_i64(s2[2].to_i64, 0xBD, "U+FFFD byte 2 for low surrogate")
+    end
+  end
+  mr = mj.McpStdio.new()
+  mr.in_fd = -1
+  mr.out_fd = -1
+  payload = "  Content-Length: 2\r\n\r\n{}"
+  pi: Usize = 0
+  while pi < payload.len
+    mr.buf.push(payload[pi])
+    pi += 1
+  end
+  msg = mr.read_message()
+  test.assert(msg != nil, "read_message accepts leading whitespace before Content-Length")
+  if msg != nil
+    test.assert_eq_str(msg, "{}", "read_message returns exact framed payload")
+  end
+end
+
+def test_http_chunked_strips_te_and_preserves_content_type() -> Void
+  ln_res = http.http_listen("127.0.0.1", 0)
+  match ln_res
+  when .err(e)
+    test.fail("http_listen failed: #{e}")
+  when .ok(srv)
+    port = srv.local_port()
+    seen_ct = Array[String].new()
+    t = th.spawn(fn() -> Void do
+      cres = srv.listener.accept()
+      match cres
+      when .ok(conn)
+        r = http.read_http_stream(conn, "", false)
+        match r
+        when .ok(raw_req)
+          match http.parse_request(raw_req)
+          when .ok(pr)
+            seen_ct.push(pr.header("content-type") ?? "")
+          when .err(_)
+            seen_ct.push("PARSE_ERR")
+          end
+        when .err(_)
+          seen_ct.push("READ_ERR")
+        end
+        _ = conn.write_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nX-Check: yes\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n")
+        conn.close()
+      when .err(_)
+        seen_ct.push("ACCEPT_ERR")
+      end
+      srv.close()
+    end)
+    xh = m.StrMap.new()
+    xh.set("Content-Type", "application/json")
+    resp_r = http.http_request("127.0.0.1", port, "POST", "/x", "{}", "text/plain", xh)
+    t.join()
+    match resp_r
+    when .err(e)
+      test.fail("http_request failed: #{e}")
+    when .ok(resp)
+      test.assert_eq_str(resp.body, "hello", "chunked body decoded")
+      test.assert(resp.header("transfer-encoding") == nil, "Transfer-Encoding header stripped after dechunking")
+      test.assert_eq_str(resp.header("x-check") ?? "", "yes", "unrelated response header preserved")
+    end
+    test.assert_eq_i64(seen_ct.len.to_i64, 1, "server captured request Content-Type")
+    if seen_ct.len == 1
+      test.assert_eq_str(seen_ct[0], "application/json", "http_request preserves extra_headers Content-Type")
+    end
+  end
+end

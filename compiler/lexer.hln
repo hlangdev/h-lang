@@ -189,6 +189,10 @@ class Lexer
         return Token.new(TokenKind.str_part, bytes.as_slice.to_string, ln, cl)
       end
       if c == '\\'
+        if self.peek(0) == 0 or self.peek(0) == '\n'
+          self.set_err("unterminated string literal")
+          return Token.new(TokenKind.eof, "", ln, cl)
+        end
         bytes.push(self.read_escape_byte())
       else
         bytes.push(c)
@@ -317,8 +321,20 @@ class Lexer
 
     if ch == '\''
       c = self.advance()
+      if c == 0 or c == '\n'
+        self.set_err("unterminated char literal")
+        return Token.new(TokenKind.char_lit, "", ln, cl)
+      end
+      if c == '\''
+        self.set_err("empty char literal")
+        return Token.new(TokenKind.char_lit, "", ln, cl)
+      end
       b = c
       if c == '\\'
+        if self.peek(0) == 0 or self.peek(0) == '\n'
+          self.set_err("unterminated char literal")
+          return Token.new(TokenKind.char_lit, "", ln, cl)
+        end
         b = self.read_escape_byte()
       end
       if self.advance() != '\''

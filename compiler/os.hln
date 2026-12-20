@@ -198,7 +198,20 @@ def write_bytes(path: String, data: Slice[U8]) -> Bool
 end
 
 def parent_dir_os(p: String) -> String
-  i = p.len
+  end_n = p.len
+  while end_n > 1 and (p[end_n - 1] == '/' or p[end_n - 1] == '\\')
+    if end_n == 3 and p[1] == ':'
+      break
+    end
+    end_n -= 1
+  end
+  if end_n == 1 and (p[0] == '/' or p[0] == '\\')
+    return p.slice(0, 1).to_string
+  end
+  if end_n == 3 and p[1] == ':' and (p[2] == '/' or p[2] == '\\')
+    return p.slice(0, 3).to_string
+  end
+  i = end_n
   while i > 0
     i -= 1
     if p[i] == '/' or p[i] == '\\'
@@ -208,7 +221,11 @@ def parent_dir_os(p: String) -> String
       if i == 2 and p[1] == ':'
         return p.slice(0, 3).to_string
       end
-      return p.slice(0, i).to_string
+      j = i
+      while j > 1 and (p[j - 1] == '/' or p[j - 1] == '\\')
+        j -= 1
+      end
+      return p.slice(0, j).to_string
     end
   end
   "."

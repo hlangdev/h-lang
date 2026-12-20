@@ -1,0 +1,59 @@
+import "std/test" as t
+
+type: I64 = 17
+
+def deep_id[T](x: T) -> T
+  x
+end
+
+def test_float_literal_precision() -> Void
+  v_01: F64 = 0.1
+  v_02: F64 = 0.2
+  v_03: F64 = 0.3
+  v_07: F64 = 0.7
+  v_11: F64 = 1.1
+  v_23: F64 = 2.3
+  v_999: F64 = 9.99
+  v_1e4: F64 = 0.0001
+  v_1e16: F64 = 0.0000000000000001
+  v_1e20: F64 = 0.00000000000000000001
+  v_pi: F64 = 3.141592653589793
+  v_123: F64 = 1.23
+  v_100: F64 = 100.001
+  v_eps: F64 = 1.0000000000000002
+
+  t.assert_eq_u64(bitcast[U64](v_01), 4591870180066957722, "0.1 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_02), 4596373779694328218, "0.2 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_03), 4599075939470750515, "0.3 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_07), 4604480259023595110, "0.7 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_11), 4607632778762754458, "1.1 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_23), 4612361558371493478, "2.3 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_999), 4621813488089437307, "9.99 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_1e4), 4547007122018943789, "0.0001 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_1e16), 4367597403136100796, "1e-16 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_1e20), 4307583784117748259, "1e-20 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_pi), 4614256656552045848, "pi IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_123), 4608218246714312622, "1.23 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_100), 4636737361723380466, "100.001 IEEE-754 bits")
+  t.assert_eq_u64(bitcast[U64](v_eps), 4607182418800017409, "1.0+eps IEEE-754 bits")
+end
+
+def test_contextual_type_global_and_escapes() -> Void
+  t.assert_eq_i64(type, 17, "module global named type")
+  sq: U8 = '\''
+  nl: U8 = '\n'
+  bs: U8 = '\\'
+  zr: U8 = '\0'
+  t.assert_eq_u64(sq.to_u64, 39, "escaped single quote char literal")
+  t.assert_eq_u64(nl.to_u64, 10, "escaped newline char literal")
+  t.assert_eq_u64(bs.to_u64, 92, "escaped backslash char literal")
+  t.assert_eq_u64(zr.to_u64, 0, "escaped nul char literal")
+  s = "x=#{ '}' }"
+  t.assert_eq_u64(s.len.to_u64, 5, "string interpolation with char brace")
+end
+
+def test_deep_generic_type_args() -> Void
+  p: Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[I32]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]? = nil
+  q = deep_id[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[Ptr[I32]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]?](p)
+  t.assert_eq_bool(q == nil, true, "deep generic type arg over 512 tokens")
+end

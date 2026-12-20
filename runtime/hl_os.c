@@ -108,6 +108,17 @@ static int hl_child_evacuate_stdio_fd(int fd) {
     return fd;
 }
 
+static void hl_dup2_stdio_no_cloexec(int src_fd, int target_fd) {
+    if (src_fd == target_fd) {
+        int fl = fcntl(target_fd, F_GETFD, 0);
+        if (fl >= 0 && (fl & FD_CLOEXEC) != 0) {
+            (void)fcntl(target_fd, F_SETFD, fl & ~FD_CLOEXEC);
+        }
+        return;
+    }
+    (void)dup2(src_fd, target_fd);
+}
+
 static int32_t mode_to_kind(mode_t mode) {
     mode_t fmt = mode & S_IFMT;
     if (fmt == S_IFREG) return 1;
@@ -191,30 +202,36 @@ const char **hl_list_dir(const char *path, uint8_t **out_kinds, size_t *out_coun
         } else if (ent->d_type == DT_LNK) {
             k = 3;
         } else if (ent->d_type == DT_UNKNOWN) {
-            size_t flen = plen + 1 + nlen;
-            char *full = (char *)malloc(flen + 1);
-            if (full) {
-                memcpy(full, path, plen);
-                full[plen] = '/';
-                memcpy(full + plen + 1, nm, nlen);
-                full[flen] = '\0';
-                int32_t lk = hl_lpath_kind(full);
-                k = lk > 0 ? (uint8_t)lk : 4;
-                free(full);
+            size_t need_slash = (plen > 0 && path[plen - 1] == '/') ? 0 : 1;
+            if (plen <= SIZE_MAX - nlen - 2) {
+                size_t flen = plen + need_slash + nlen;
+                char *full = (char *)malloc(flen + 1);
+                if (full) {
+                    memcpy(full, path, plen);
+                    if (need_slash) full[plen] = '/';
+                    memcpy(full + plen + need_slash, nm, nlen);
+                    full[flen] = '\0';
+                    int32_t lk = hl_lpath_kind(full);
+                    k = lk > 0 ? (uint8_t)lk : 4;
+                    free(full);
+                }
             }
         }
 #else
         {
-            size_t flen = plen + 1 + nlen;
-            char *full = (char *)malloc(flen + 1);
-            if (full) {
-                memcpy(full, path, plen);
-                full[plen] = '/';
-                memcpy(full + plen + 1, nm, nlen);
-                full[flen] = '\0';
-                int32_t lk = hl_lpath_kind(full);
-                k = lk > 0 ? (uint8_t)lk : 4;
-                free(full);
+            size_t need_slash = (plen > 0 && path[plen - 1] == '/') ? 0 : 1;
+            if (plen <= SIZE_MAX - nlen - 2) {
+                size_t flen = plen + need_slash + nlen;
+                char *full = (char *)malloc(flen + 1);
+                if (full) {
+                    memcpy(full, path, plen);
+                    if (need_slash) full[plen] = '/';
+                    memcpy(full + plen + need_slash, nm, nlen);
+                    full[flen] = '\0';
+                    int32_t lk = hl_lpath_kind(full);
+                    k = lk > 0 ? (uint8_t)lk : 4;
+                    free(full);
+                }
             }
         }
 #endif
@@ -459,8 +476,8 @@ int32_t hl_capture_argv(
         exec_pipe[1] = hl_child_evacuate_stdio_fd(exec_pipe[1]);
         int out_fd = hl_child_evacuate_stdio_fd(out_pipe[1]);
         int err_fd = hl_child_evacuate_stdio_fd(err_pipe[1]);
-        (void)dup2(out_fd, STDOUT_FILENO);
-        (void)dup2(err_fd, STDERR_FILENO);
+        hl_dup2_stdio_no_cloexec(out_fd, STDOUT_FILENO);
+        hl_dup2_stdio_no_cloexec(err_fd, STDERR_FILENO);
         if (out_fd > STDERR_FILENO) close(out_fd);
         if (err_fd > STDERR_FILENO && err_fd != out_fd) close(err_fd);
 
@@ -708,8 +725,14 @@ void hl_time_sleep_ms(int64_t ms) {
     if (ms <= 0) return;
     struct timespec req;
     struct timespec rem;
-    req.tv_sec = (time_t)(ms / 1000);
-    req.tv_nsec = (long)((ms % 1000) * 1000000LL);
+    int64_t secs = ms / 1000;
+    int64_t rem_ms = ms % 1000;
+    if (sizeof(time_t) <= 4 && secs > INT32_MAX) {
+        secs = INT32_MAX;
+        rem_ms = 999;
+    }
+    req.tv_sec = (time_t)secs;
+    req.tv_nsec = (long)(rem_ms * 1000000LL);
     while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
         req = rem;
     }
@@ -953,8 +976,14 @@ int32_t hl_net_set_timeout(int64_t handle, int64_t timeout_ms) {
         tv.tv_sec = 0;
         tv.tv_usec = 0;
     } else {
-        tv.tv_sec = (time_t)(timeout_ms / 1000);
-        tv.tv_usec = (suseconds_t)((timeout_ms % 1000) * 1000);
+        int64_t secs = timeout_ms / 1000;
+        int64_t rem_ms = timeout_ms % 1000;
+        if (sizeof(time_t) <= 4 && secs > INT32_MAX) {
+            secs = INT32_MAX;
+            rem_ms = 999;
+        }
+        tv.tv_sec = (time_t)secs;
+        tv.tv_usec = (suseconds_t)(rem_ms * 1000);
     }
     int r1 = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     int r2 = setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
@@ -1335,6 +1364,7 @@ static void hl_unregister_thread_locked(pthread_t tid) {
         HlGcThread *cur = *pp;
         if (pthread_equal(cur->tid, tid)) {
             *pp = cur->next;
+            hl_gc_unregister_tlab(&cur->tlab_view);
             __atomic_sub_fetch(&g_gc_thread_count, 1, __ATOMIC_RELAXED);
             free(cur->tls_roots);
             free(cur);
@@ -1900,7 +1930,9 @@ void hl_os_gc_stop_and_scan_ex(HlGcMarkFn mark_cb, HlGcMarkFn bump_cb) {
             HlGcTlsRoot *r = &t->tls_roots[ri];
             if (r->ptr != NULL && r->size > 0) {
                 uintptr_t rp = (uintptr_t)r->ptr;
-                mark_cb(rp, rp + r->size);
+                if (r->size <= UINTPTR_MAX - rp) {
+                    mark_cb(rp, rp + r->size);
+                }
             }
         }
         if (!t->signaled) continue;
@@ -2597,9 +2629,9 @@ int32_t hl_spawn_piped(
         out_p[1] = hl_child_evacuate_stdio_fd(out_p[1]);
         err_p[1] = hl_child_evacuate_stdio_fd(err_p[1]);
         exec_p[1] = hl_child_evacuate_stdio_fd(exec_p[1]);
-        (void)dup2(in_p[0], STDIN_FILENO);
-        (void)dup2(out_p[1], STDOUT_FILENO);
-        (void)dup2(err_p[1], STDERR_FILENO);
+        hl_dup2_stdio_no_cloexec(in_p[0], STDIN_FILENO);
+        hl_dup2_stdio_no_cloexec(out_p[1], STDOUT_FILENO);
+        hl_dup2_stdio_no_cloexec(err_p[1], STDERR_FILENO);
         if (in_p[0] > STDERR_FILENO) close(in_p[0]);
         if (out_p[1] > STDERR_FILENO) close(out_p[1]);
         if (err_p[1] > STDERR_FILENO) close(err_p[1]);

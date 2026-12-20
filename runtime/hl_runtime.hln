@@ -263,6 +263,9 @@ end
 
 @[nogc]
 def hl_write_file(path: Ptr[U8]?, data: Ptr[U8]?, len: Usize) -> I32
+  if path == nil or (len > 0 and data == nil)
+    return -1
+  end
   if path != nil
     f = hl_os_fopen_utf8(path, "wb")
     if f != nil

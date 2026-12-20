@@ -619,7 +619,20 @@ def detect_h_home_lsp() -> String
 end
 
 def path_dir_lsp(path: String) -> String
-  i = path.len
+  end_n = path.len
+  while end_n > 1 and (path[end_n - 1] == '/' or path[end_n - 1] == '\\')
+    if end_n == 3 and path[1] == ':'
+      break
+    end
+    end_n -= 1
+  end
+  if end_n == 1 and (path[0] == '/' or path[0] == '\\')
+    return "/"
+  end
+  if end_n == 3 and path[1] == ':' and (path[2] == '/' or path[2] == '\\')
+    return path.slice(0, 3).to_string
+  end
+  i = end_n
   while i > 0
     i -= 1
     if path[i] == '/' or path[i] == '\\'
@@ -629,7 +642,11 @@ def path_dir_lsp(path: String) -> String
       if i == 2 and path[1] == ':'
         return path.slice(0, 3).to_string
       end
-      return path.slice(0, i).to_string
+      j = i
+      while j > 1 and (path[j - 1] == '/' or path[j - 1] == '\\')
+        j -= 1
+      end
+      return path.slice(0, j).to_string
     end
   end
   "."

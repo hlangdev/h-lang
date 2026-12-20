@@ -3808,10 +3808,15 @@ class Codegen
       ar_hdr_sz = self.ll_size_of_usize(ar_st)
       blk_hdr_sz = self.ll_size_of_usize(blk_st)
 
+      blk_bytes = llvm_c.build_add(@builder, blk_hdr_sz, cap, "bbytes")
+      ov_cap = llvm_c.build_icmp(@builder, 36, blk_bytes, cap, "bov")
+      alloc_b = llvm_c.append_bb(@ctx, fn_v, "alloc")
+      _ = self.build_cond_br_unlikely(ov_cap, tb, alloc_b)
+
+      llvm_c.position_at_end(@builder, alloc_b)
       ma_fn = self.declare_c_helper("malloc", [@usize_ll_ty], @ptr_ty, 0)
       ma_ty = mk_fn_ty(@ptr_ty, [@usize_ll_ty], 0)
       ar = mk_call(@builder, ma_ty, ma_fn, [ar_hdr_sz], "ar")
-      blk_bytes = llvm_c.build_add(@builder, blk_hdr_sz, cap, "bbytes")
       blk = mk_call(@builder, ma_ty, ma_fn, [blk_bytes], "blk")
       n1 = llvm_c.build_is_null(@builder, ar, "n1")
       n2 = llvm_c.build_is_null(@builder, blk, "n2")
@@ -9496,8 +9501,7 @@ class Codegen
             len_v = llvm_c.build_extract_value(@builder, iv.ll, 1, "sl")
           elsif iv.ty.kind == TypeKind.static_array_t
             elem_ty = iv.ty.inner
-            sall = self.ll_type(iv.ty)
-            tmp = self.emit_alloca(sall, "for.sa")
+            tmp = self.emit_alloca_ty(iv.ty, "for.sa")
             _ = llvm_c.build_store(@builder, iv.ll, tmp)
             data_ptr = tmp
             len_v = llvm_c.const_int(@usize_ll_ty, iv.ty.arr_len, 0)
@@ -9522,7 +9526,7 @@ class Codegen
             llvm_c.position_at_end(@builder, body_bb)
             gep = llvm_c.build_gep2(@builder, ell, data_ptr, [cur_i].as_slice.ptr, 1, "feptr")
             ev = llvm_c.build_load2(@builder, ell, gep, "fev")
-            v_slot = self.emit_alloca(ell, st.name)
+            v_slot = self.emit_alloca_ty(elem_ty, st.name)
             _ = llvm_c.build_store(@builder, ev, v_slot)
             saved_len = @locals.len
             @locals.push(LocalVar.new(st.name, elem_ty, v_slot, true, nil))
@@ -10043,12 +10047,6 @@ class Codegen
         then_gens.push(then_vars[tgi].assign_gen)
         tgi += 1
       end
-      else_gens = Array[I64].new()
-      egi: Usize = 0
-      while egi < else_vars.len
-        else_gens.push(else_vars[egi].assign_gen)
-        egi += 1
-      end
 
       then_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.then")
       else_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.else")
@@ -10112,6 +10110,12 @@ class Codegen
       while bi < base_snaps.len
         else_base_gens.push(base_snaps[bi].lv.assign_gen)
         bi += 1
+      end
+      else_gens = Array[I64].new()
+      egi: Usize = 0
+      while egi < else_vars.len
+        else_gens.push(else_vars[egi].assign_gen)
+        egi += 1
       end
       _ = self.apply_narrowings(else_vars)
       self.emit_stmt_list(st.else_body, implicit_ret)
@@ -10760,7 +10764,7 @@ class Codegen
       return v
     end
     if target.kind == TypeKind.iface_t and v.ty.kind != TypeKind.iface_t
-      data_ptr = @ptr_ty
+      data_ptr = llvm_c.const_null(@ptr_ty)
       if v.ty.kind == TypeKind.ptr_t
         data_ptr = v.ll
       elsif v.ty.kind == TypeKind.named_t
@@ -11224,7 +11228,7 @@ class Codegen
 
     when .type_call
       res_tc = self.emit_type_call(e)
-      if e.text != "Target"
+      if !typecheck.tc_type_call_is_pure(e)
         self.invalidate_addr_taken_locals_cg()
       end
       res_tc
@@ -11708,7 +11712,7 @@ class Codegen
           if elem_ty != nil
             idx_ll = self.coerce_checked_index_static(idx_opt, iv, tv.ty.arr_len)
             sall = self.ll_type(tv.ty)
-            tmp = self.emit_alloca(sall, "satmp")
+            tmp = self.emit_alloca_ty(tv.ty, "satmp")
             _ = llvm_c.build_store(@builder, tv.ll, tmp)
             z0 = llvm_c.const_int(@i64_ty, 0, 0)
             gep = llvm_c.build_inbounds_gep2(@builder, sall, tmp, [z0, idx_ll].as_slice.ptr, 2, "sae")
@@ -13291,7 +13295,7 @@ class Codegen
 
       param_off: Usize = 0
       if self_val != nil
-        self_slot = self.emit_alloca(self.ll_type(self_val.ty), "self")
+        self_slot = self.emit_alloca_ty(self_val.ty, "self")
         _ = llvm_c.build_store(@builder, self_val.ll, self_slot)
         @locals.push(LocalVar.new("self", self_val.ty, self_slot, !@cur_is_mut, nil))
         param_off = 1
@@ -13301,7 +13305,7 @@ class Codegen
       while pi < fd.params.len
         if pi < arg_vals.len
           av = arg_vals[pi]
-          slot = self.emit_alloca(self.ll_type(av.ty), fd.params[pi].name)
+          slot = self.emit_alloca_ty(av.ty, fd.params[pi].name)
           _ = llvm_c.build_store(@builder, av.ll, slot)
           @locals.push(LocalVar.new(fd.params[pi].name, av.ty, slot, true, nil))
         else
@@ -13311,7 +13315,7 @@ class Codegen
               pty = fe.param_tys[param_off + pi]
               dv = self.emit_expr_expected(def_ex, pty)
               cv = self.coerce_val(dv, pty, line)
-              slot = self.emit_alloca(self.ll_type(pty), fd.params[pi].name)
+              slot = self.emit_alloca_ty(pty, fd.params[pi].name)
               _ = llvm_c.build_store(@builder, cv.ll, slot)
               @locals.push(LocalVar.new(fd.params[pi].name, pty, slot, true, nil))
             end
@@ -14115,6 +14119,29 @@ class Codegen
             return Val.new(obj, out_aty)
           end
         else
+          init_name = "#{ae.llvm_name}__initialize"
+          init_fe = self.find_fn_by_llvm(init_name)
+          if init_fe != nil
+            slot_si = self.emit_alloca_ty(out_aty, "snew")
+            self.emit_store_zero_mem(slot_si, out_aty)
+            ll_args = [slot_si]
+            i_si: Usize = 0
+            while i_si < e.args.len and i_si + 1 < init_fe.param_tys.len
+              pty = init_fe.param_tys[i_si + 1]
+              av = self.emit_expr_expected(e.args[i_si], pty)
+              if self.block_terminated()
+                return self.dummy_val(out_aty)
+              end
+              cv = self.coerce_val(av, pty, e.line)
+              ll_args.push(cv.ll)
+              i_si += 1
+            end
+            if e.args.len + 1 < init_fe.param_tys.len
+              _ = self.fill_default_args_in_mod(init_fe.owner_mod, init_fe.ast_decl, init_fe.param_tys, 1, e.args.len, ll_args, e.line)
+            end
+            _ = self.call_fn_entry(init_fe, ll_args, "")
+            return Val.new(llvm_c.build_load2(@builder, ae.ll_struct_ty, slot_si, "snval"), out_aty)
+          end
           if ae.has_bitfields
             slot_sn = self.emit_alloca_ty(out_aty, "snew")
             _ = llvm_c.build_store(@builder, llvm_c.const_null(ae.ll_struct_ty), slot_sn)
@@ -14664,7 +14691,7 @@ class Codegen
       if e.text == "as_slice"
         elem_ty = recv.ty.inner
         if elem_ty != nil
-          tmp = self.emit_alloca(self.ll_type(recv.ty), "satmp.sl")
+          tmp = self.emit_alloca_ty(recv.ty, "satmp.sl")
           _ = llvm_c.build_store(@builder, recv.ll, tmp)
           s0 = llvm_c.get_undef(@str_ty)
           s1 = llvm_c.build_insert_value(@builder, s0, tmp, 0, "sp")
@@ -14917,7 +14944,7 @@ class Codegen
           if fa != nil
             tll = self.ll_type(targ)
             sz = self.ll_size_of_usize(tll)
-            al = self.ll_align_of_usize(tll)
+            al = llvm_c.const_int(@usize_ll_ty, self.type_align_bytes(targ).to_u64, 0)
             p = mk_call(@builder, fa.ll_ty, fa.ll_fn, [recv.ll, sz, al], "aalloc")
             return Val.new(p, ast.type_ptr(targ))
           end
@@ -14932,7 +14959,7 @@ class Codegen
             end
             cnt = self.coerce_to_usize(cv)
             tot = self.emit_checked_mul_usize(cnt, self.ll_size_of_usize(tll), "amul")
-            al = self.ll_align_of_usize(tll)
+            al = llvm_c.const_int(@usize_ll_ty, self.type_align_bytes(targ).to_u64, 0)
             p = mk_call(@builder, fa.ll_ty, fa.ll_fn, [recv.ll, tot, al], "aslice")
             s0 = llvm_c.get_undef(@str_ty)
             s1 = llvm_c.build_insert_value(@builder, s0, p, 0, "sp")

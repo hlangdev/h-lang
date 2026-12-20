@@ -1,0 +1,86 @@
+import "std/test" as t
+
+struct ZeroPair
+  a: I32
+  b: I32
+end
+
+enum TwoBranch
+  first
+  second
+end
+
+def init_opt_ptr(out: Ptr[Ptr[U8]?], target: Ptr[U8]) -> I32
+  out.* = target
+  0
+end
+
+def use_non_null_ptr(p: Ptr[U8]) -> U8
+  p[0]
+end
+
+def nested_diverging_match(x: TwoBranch, y: TwoBranch) -> I64
+  v: I64? = 10
+  if v == nil
+    return 0
+  end
+  res = match x
+  when .first
+    1
+  when .second
+    v = nil
+    match y
+    when .first
+      return 2
+    when .second
+      return 3
+    end
+  end
+  _ = res
+  v + 5
+end
+
+def ufcs_pick(x: I64, y: I64) -> I64
+  x + y
+end
+
+def ufcs_pick[T](x: I64, y: T) -> T
+  _ = x
+  y
+end
+
+def gen_with_cstr[T](x: T, msg: Ptr[U8]) -> U8
+  _ = x
+  msg[0]
+end
+
+def test_pure_type_call_preserves_narrowing() -> Void
+  b: U8 = 77
+  p: Ptr[U8]? = nil
+  if init_opt_ptr(&p, &b) != 0
+    t.assert(false, "init_opt_ptr failed")
+    return
+  end
+  if p == nil
+    t.assert(false, "p should not be nil")
+    return
+  end
+  z = ZeroPair.zero()
+  _ = z
+  t.assert_eq(use_non_null_ptr(p).to_i64, 77, "ZeroPair.zero must preserve addr-taken narrowing")
+end
+
+def test_nested_diverging_match_in_inferred_arm() -> Void
+  t.assert_eq(nested_diverging_match(TwoBranch.first, TwoBranch.first), 15, "first branch keeps v narrowed")
+  t.assert_eq(nested_diverging_match(TwoBranch.second, TwoBranch.first), 2, "second/first diverges")
+  t.assert_eq(nested_diverging_match(TwoBranch.second, TwoBranch.second), 3, "second/second diverges")
+end
+
+def test_ufcs_explicit_type_args_selects_generic() -> Void
+  s: String = 1.ufcs_pick[String]("ok")
+  t.assert(s == "ok", "explicit type args on UFCS select generic overload")
+end
+
+def test_generic_call_coerces_plain_str_lit_to_ptr_u8() -> Void
+  t.assert_eq(gen_with_cstr(42, "H").to_i64, 72, "plain string literal coerces to Ptr[U8] in inferred generic call")
+end

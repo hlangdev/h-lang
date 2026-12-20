@@ -108,8 +108,8 @@ def mf_join_dir(dir: String, rel: String) -> String
     return rel
   end
   clean_d = mf_strip_slash(dir)
-  if clean_d == "/"
-    return "/#{rel}"
+  if clean_d.len > 0 and mf_is_sep(clean_d[clean_d.len - 1])
+    return "#{clean_d}#{rel}"
   end
   "#{clean_d}/#{rel}"
 end
@@ -1986,7 +1986,11 @@ def collect_link_flags_for_os(mf: ManifestData, target_os: String, out: Array[St
         next
       end
       if mf_is_lib_file_arg(tok)
-        mf_push_link_unique(out, tok)
+        if !mf_starts_with(tok, "-") and !mf_starts_with(tok, "/LIBPATH:") and !mf_is_abs(tok)
+          mf_push_link_unique(out, mf_resolve_rel_to_base(tok, mf.dir_path))
+        else
+          mf_push_link_unique(out, tok)
+        end
       else
         mf_push_link_unique(out, "-l" + tok)
       end

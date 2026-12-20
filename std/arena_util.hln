@@ -142,6 +142,9 @@ priv def fmt_f64_prec_into(dst: Ptr[U8], cap: Usize, val: F64, precision: I32) -
   pos: Usize = 0
   av = val
   if neg
+    if cap < 2
+      return 0
+    end
     dst[pos] = '-'
     pos += 1
     av = -val
@@ -160,6 +163,9 @@ priv def fmt_f64_prec_into(dst: Ptr[U8], cap: Usize, val: F64, precision: I32) -
   # Split integer and rounded fractional parts safely.
   if av >= 18446744073709551615.0
     # Clamp magnitude display for out-of-U64 floats without UB.
+    if pos + 20 > cap
+      return 0
+    end
     n_big = fmt_u64_into(dst.offset(pos.to_i64), 18446744073709551615)
     pos += n_big
     if prec > 0 and pos + 1 + prec.to_usize <= cap

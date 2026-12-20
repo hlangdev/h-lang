@@ -784,7 +784,7 @@ def pk_parse_uint_slice(s: String, start: Usize, end_idx: Usize, out_val: Array[
       return false
     end
     d = (b - '0').to_u64
-    if acc > (0xFFFFFFFFFFFFFFFF.to_u64 / 10)
+    if acc > (0xFFFFFFFFFFFFFFFF.to_u64 - d) / 10
       return false
     end
     acc = acc * 10 + d
@@ -971,7 +971,7 @@ def pk_parse_git_upload_pack_refs(body: Slice[U8]) -> PkGitRefInfo
       next
     end
 
-    if line_end - p_start > 42 and body[p_start + 40] == ' '
+    if line_end - p_start >= 42 and body[p_start + 40] == ' '
       sha = body.slice(p_start, p_start + 40).to_string
       if !pk_is_hex40(sha)
         next

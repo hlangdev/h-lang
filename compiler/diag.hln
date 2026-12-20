@@ -121,6 +121,7 @@ def diag_has_ident_token(s: String, word: String) -> Bool
   end
   limit = s.len - word.len
   in_str = false
+  in_sq = false
   esc = false
   i: Usize = 0
   while i <= limit
@@ -139,11 +140,25 @@ def diag_has_ident_token(s: String, word: String) -> Bool
       i += 1
       next
     end
+    if in_sq
+      if c == '\\'
+        esc = true
+      elsif c == '\''
+        in_sq = false
+      end
+      i += 1
+      next
+    end
     if c == '#'
       break
     end
     if c == '"'
       in_str = true
+      i += 1
+      next
+    end
+    if c == '\''
+      in_sq = true
       i += 1
       next
     end
@@ -558,6 +573,7 @@ def diag_find_interp_span(s: String) -> DiagSpan
         depth: I64 = 1
         j = i + 2
         inner_dq = false
+        inner_sq = false
         inner_esc = false
         while j < s.len
           jc = s[j]
@@ -575,8 +591,19 @@ def diag_find_interp_span(s: String) -> DiagSpan
             j += 1
             next
           end
+          if inner_sq
+            if jc == '\\'
+              inner_esc = true
+            elsif jc == '\''
+              inner_sq = false
+            end
+            j += 1
+            next
+          end
           if jc == '"'
             inner_dq = true
+          elsif jc == '\''
+            inner_sq = true
           elsif jc == '{'
             depth += 1
           elsif jc == '}'
@@ -1076,8 +1103,10 @@ def diag_find_op_span(s: String, op: String) -> DiagSpan
       end
       if c == '"'
         in_dq = true
+        prev_nw = '"'
       elsif c == '\''
         in_sq = true
+        prev_nw = '\''
       elsif i >= min_i and c == '[' and (diag_is_ident_char(prev_nw) or prev_nw == ']' or prev_nw == ')')
         return DiagSpan.new((i + 1).to_i64, 1, true)
       end
