@@ -68,6 +68,11 @@
         <a href="./" aria-current="page">Blog</a>
       </nav>
       <div class="header-actions">
+        <button class="cmdk-btn" id="cmdk-trigger" type="button" aria-label="Quick jump (Ctrl+K)" title="Quick jump (Ctrl+K)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16" y2="16"></line></svg>
+          <span class="cmdk-btn-label">Jump</span>
+          <kbd class="cmdk-kbd">Ctrl K</kbd>
+        </button>
         <a class="text-link" href="../wiki/">Docs</a>
         <a class="text-link" href="https://github.com/hlangdev/h-lang">GitHub</a>
         <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark theme">
@@ -92,6 +97,30 @@
     <section class="section">
       <div class="container">
         <div class="blog-feed">
+          <article class="hllib-card blog-post" id="h-0-5-1">
+            <div class="blog-post-meta">
+              <span class="hllib-badge">0.5.1 Release</span>
+              <time datetime="2026-12-20">December 20, 2026</time>
+              <span>&middot;</span>
+              <span>By <strong>Buntatoes</strong></span>
+            </div>
+            <h2 class="blog-post-title"><a href="#h-0-5-1">H 0.5.1: C Backend Loops, Expanded Built-In MCP Server, and hllibs Hardening</a></h2>
+            <div class="blog-post-body">
+              <p>H <code>0.5.1</code> is the first maintenance release on the frozen <code>0.5.x</code> core. It closes gaps in the C11 backend, expands the built-in <code>hlc --mcp</code> server, updates the <code>hllibs</code> package collection, and rolls in compiler, runtime, and standard library fixes backed by 5 new regression suites (38 suites total).</p>
+              <p>The C11 backend (<code>--backend c</code> and <code>--emit-c</code>) now lowers <code>for .. in</code> loops over exclusive (<code>..</code>) and overflow-safe inclusive (<code>..=</code>) integer ranges as well as <code>Array</code>, <code>Slice</code>, and <code>String</code> collections. Lowering preserves snapshot iteration, <code>break</code>, <code>next</code>, <code>defer</code>, <code>with_arena</code>, loop-variable shadowing, and optional narrowing invalidation, while formatting <code>F64</code> literals as exact IEEE-754 hex floats.</p>
+              <p>Inside <code>hlc --mcp</code>, the compiler now adds <code>hl_diff_abi</code> for cross-target aggregate layout diffs, <code>hl_check_manifest</code> for read-only <code>h.toml</code> and offline <code>h.lock</code> inspection, <code>format: "c_header"</code> with symbol filtering and UTF-8-safe pagination in <code>hl_emit_ir</code>, and fuller metadata in <code>hl_inspect_symbols</code>. Read-only resources (<code>hlc://targets</code>, <code>hlc://stdlib/modules</code>, and <code>hlc://stdlib/module/&lt;path&gt;</code>) and audit prompts (<code>audit_nogc_safety</code>, <code>verify_c_abi_layout</code>, <code>check_freestanding_compat</code>) are also available, with stricter <code>--mcp-root</code> path confinement across builds and certificate verification.</p>
+              <p>Alongside the compiler, <code>hllibs v0.5.1</code> hardens 19 packages across crypto, SQLite, YAML, XML, Markdown, WebSockets, the HTTP server, TUI, thread pools, graphics, shaders, GPU compute, and event loops. On the performance side, GC TLAB and slab cache tuning plus the <code>0.5.1</code> benchmark pass are now live in the interactive <a href="../#benchmarks">Benchmarks</a> section.</p>
+            </div>
+            <div class="blog-post-foot">
+              <div class="hero-secondary-actions">
+                <a class="btn btn-primary" href="https://github.com/hlangdev/h-lang/releases/tag/v0.5.1">Release v0.5.1</a>
+                <a class="btn btn-outline" href="../#mcp">Try MCP Explorer</a>
+                <a class="btn btn-outline" href="../#benchmarks">View Benchmarks</a>
+              </div>
+              <a class="hllib-open-link" href="../#overview">Back to Home</a>
+            </div>
+          </article>
+
           <article class="hllib-card blog-post" id="h-0-5-0">
             <div class="blog-post-meta">
               <span class="hllib-badge">0.5.0 Release</span>

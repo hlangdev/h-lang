@@ -91,12 +91,19 @@
       </a>
       <nav class="site-nav" id="site-nav" aria-label="Primary">
         <a href="#overview">Overview</a>
+        <a href="#memory">Memory</a>
+        <a href="#mcp">MCP</a>
         <a href="hllib/">hllib</a>
         <a href="#benchmarks">Benchmarks</a>
         <a href="#install">Get Started</a>
         <a href="blog/">Blog</a>
       </nav>
       <div class="header-actions">
+        <button class="cmdk-btn" id="cmdk-trigger" type="button" aria-label="Quick jump (Ctrl+K)" title="Quick jump (Ctrl+K)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16" y2="16"></line></svg>
+          <span class="cmdk-btn-label">Jump</span>
+          <kbd class="cmdk-kbd">Ctrl K</kbd>
+        </button>
         <a class="text-link" href="wiki/">Docs</a>
         <a class="text-link" href="https://github.com/hlangdev/h-lang">GitHub</a>
         <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to dark theme">
@@ -125,28 +132,28 @@
           <p class="hero-subtitle">A hybrid high-level and low-level compiled language for x86_64 and ARM.</p>
 
           <div class="download-group">
-            <a class="download-main" id="hero-download-btn" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-linux-x86_64.tar.gz">
+            <a class="download-main" id="hero-download-btn" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-linux-x86_64.tar.gz">
               <span class="dl-os-icon" id="hero-download-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.2c-2.3 0-3.7 1.7-3.7 4.2 0 .9.2 1.7.4 2.4-.9 1.2-2.2 3-2.5 5.4-.2 1.5.2 2.8.8 3.6-.9.4-1.7 1.1-1.6 1.8.1.9 1.6 1.3 3.2 1.1 1-.1 1.8-.5 2.4-.9.6.2 1.4.2 2 0 .6.4 1.4.8 2.4.9 1.6.2 3.1-.2 3.2-1.1.1-.7-.7-1.4-1.6-1.8.6-.8 1-2.1.8-3.6-.3-2.4-1.6-4.2-2.5-5.4.2-.7.4-1.5.4-2.4 0-2.5-1.4-4.2-3.7-4.2zm-1.1 3.1a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zm2.2 0a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zM12 7.2c.9 0 1.8.4 1.8.8 0 .4-.9 1-1.8 1s-1.8-.6-1.8-1c0-.4.9-.8 1.8-.8zm0 3.2c1.8 0 3 1.9 3 4.3 0 1.8-.9 3.1-3 3.1s-3-1.3-3-3.1c0-2.4 1.2-4.3 3-4.3z"/></svg>
               </span>
               <span id="hero-download-label">Download H</span>
             </a>
-            <a class="os-btn" data-os="linux" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-linux-x86_64.tar.gz" title="Download for Linux (x86_64)" aria-label="Download for Linux x86_64">
+            <a class="os-btn" data-os="linux" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-linux-x86_64.tar.gz" title="Download for Linux (x86_64)" aria-label="Download for Linux x86_64">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2c-2.3 0-3.7 1.7-3.7 4.2 0 .9.2 1.7.4 2.4-.9 1.2-2.2 3-2.5 5.4-.2 1.5.2 2.8.8 3.6-.9.4-1.7 1.1-1.6 1.8.1.9 1.6 1.3 3.2 1.1 1-.1 1.8-.5 2.4-.9.6.2 1.4.2 2 0 .6.4 1.4.8 2.4.9 1.6.2 3.1-.2 3.2-1.1.1-.7-.7-1.4-1.6-1.8.6-.8 1-2.1.8-3.6-.3-2.4-1.6-4.2-2.5-5.4.2-.7.4-1.5.4-2.4 0-2.5-1.4-4.2-3.7-4.2zm-1.1 3.1a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zm2.2 0a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zM12 7.2c.9 0 1.8.4 1.8.8 0 .4-.9 1-1.8 1s-1.8-.6-1.8-1c0-.4.9-.8 1.8-.8zm0 3.2c1.8 0 3 1.9 3 4.3 0 1.8-.9 3.1-3 3.1s-3-1.3-3-3.1c0-2.4 1.2-4.3 3-4.3z"/></svg>
             </a>
-            <a class="os-btn" data-os="macos" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-macos-arm64.tar.gz" title="Download for macOS (Apple Silicon)" aria-label="Download for macOS Apple Silicon">
+            <a class="os-btn" data-os="macos" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-macos-arm64.tar.gz" title="Download for macOS (Apple Silicon)" aria-label="Download for macOS Apple Silicon">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.36 12.68c-.02-2.16 1.76-3.2 1.84-3.25-1-1.47-2.56-1.67-3.12-1.69-1.33-.14-2.6.78-3.28.78-.68 0-1.72-.76-2.83-.74-1.45.02-2.8.85-3.55 2.15-1.52 2.63-.39 6.52 1.09 8.65.72 1.04 1.58 2.21 2.71 2.17 1.09-.04 1.5-.7 2.82-.7 1.31 0 1.68.7 2.83.68 1.17-.02 1.91-1.06 2.62-2.11.83-1.21 1.17-2.38 1.19-2.44-.03-.01-2.3-.88-2.32-3.5zM14.2 6.27c.6-.73 1.01-1.74.9-2.75-.87.04-1.93.58-2.55 1.31-.56.64-1.05 1.67-.92 2.66.97.08 1.97-.49 2.57-1.22z"/></svg>
             </a>
-            <a class="os-btn" data-os="windows" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-windows-x86_64.zip" title="Download for Windows (x86_64)" aria-label="Download for Windows x86_64">
+            <a class="os-btn" data-os="windows" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-windows-x86_64.zip" title="Download for Windows (x86_64)" aria-label="Download for Windows x86_64">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.8 4.4v7H3v-5.9zm8.8-1.2L21 3v8.4h-9.2V4.3zM3 12.6h7.8v7L3 18.5v-5.9zm8.8 0H21V21l-9.2-1.3v-7.1z"/></svg>
             </a>
-            <a class="os-btn" data-os="freebsd" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-freebsd-x86_64.tar.gz" title="Download for FreeBSD (x86_64)" aria-label="Download for FreeBSD x86_64">
+            <a class="os-btn" data-os="freebsd" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-freebsd-x86_64.tar.gz" title="Download for FreeBSD (x86_64)" aria-label="Download for FreeBSD x86_64">
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.2 3.6c-.8.4-.7 2.2.2 3.9A7.8 7.8 0 0 0 4 10c0 4.5 3.6 8.2 8 8.2s8-3.7 8-8.2c0-.9-.1-1.7-.4-2.5.9-1.7 1-3.5.2-3.9-.8-.4-2.4.5-3.7 1.8A7.9 7.9 0 0 0 12 4.2c-1.5 0-2.9.4-4.1 1.2C6.6 4.1 5 3.2 4.2 3.6zM12 6.4a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6z"/></svg>
             </a>
           </div>
 
           <div class="hero-meta">
-            <strong>v0.5.0</strong>
+            <a class="release-pill" href="https://github.com/hlangdev/h-lang/releases/tag/v0.5.1"><strong>v0.5.1</strong></a>
             <span class="sep">|</span>
             <a href="https://github.com/hlangdev/h-lang/releases">All releases</a>
             <span class="sep">|</span>
@@ -161,7 +168,7 @@
           </div>
         </div>
 
-        <figure class="code-box" aria-label="H code examples">
+        <figure class="code-box glow-card" id="code-explorer" aria-label="Interactive H code explorer">
           <div class="code-bar">
             <div class="code-bar-left">
               <div class="code-dots" aria-hidden="true">
@@ -169,18 +176,33 @@
                 <span class="code-dot y"></span>
                 <span class="code-dot g"></span>
               </div>
-              <div class="tabs" role="tablist" aria-label="Example files" id="hero-tabs">
-                <button class="tab" type="button" role="tab" aria-selected="true" data-sample="vec2">vec2.hln</button>
-                <button class="tab" type="button" role="tab" aria-selected="false" data-sample="nil">nil.hln</button>
-                <button class="tab" type="button" role="tab" aria-selected="false" data-sample="ffi">native_ffi.hln</button>
+              <div class="tabs" role="tablist" aria-label="Interactive H examples" id="hero-tabs">
+                <button class="tab" type="button" role="tab" aria-selected="true" data-sample="nil">Nil Safety</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-sample="arena">@[nogc] &amp; Arenas</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-sample="ffi">C Backend &amp; FFI</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-sample="mcp">Built-in MCP</button>
+                <button class="tab" type="button" role="tab" aria-selected="false" data-sample="loops">For Loops &amp; Ranges</button>
               </div>
             </div>
-            <button class="copy-btn" type="button" id="hero-copy">Copy</button>
+            <div class="code-bar-actions">
+              <button class="inspect-btn" type="button" id="hero-mode-toggle" aria-pressed="false" title="Toggle source and output inspector">Run / Output</button>
+              <button class="copy-btn" type="button" id="hero-copy">Copy</button>
+            </div>
           </div>
-          <pre class="code-pre"><code id="hero-code"></code></pre>
-          <div class="code-out">
-            <div class="out-cmd" id="hero-cmd"></div>
-            <pre class="out-text" id="hero-out"></pre>
+          <div class="code-pane" id="hero-source-pane">
+            <pre class="code-pre"><code id="hero-code"></code></pre>
+            <div class="code-out">
+              <div class="out-cmd" id="hero-cmd"></div>
+              <pre class="out-text" id="hero-out"></pre>
+            </div>
+          </div>
+          <div class="code-pane code-inspect-pane" id="hero-inspect-pane" hidden>
+            <div class="inspect-head">
+              <span class="inspect-cmd" id="hero-inspect-cmd"></span>
+              <span class="inspect-badge" id="hero-inspect-badge"></span>
+            </div>
+            <pre class="code-pre code-inspect-pre"><code id="hero-inspect-code"></code></pre>
+            <div class="code-note" id="hero-inspect-note"></div>
           </div>
         </figure>
       </div>
@@ -226,7 +248,7 @@
           <p>H was built originally for my own projects to move smoothly between high-level applications and low-level systems code without switching languages.</p>
           <p>Write everyday code with clean syntax, compile-time <code>nil</code> checks, and a built-in garbage collector. Drop down to <code>@[nogc]</code>, C/C++ bitfields, <code>Simd[T, N]</code> vectors, manual memory, or inline assembly whenever a hot path or hardware boundary needs direct control.</p>
           <p>As a real-world example, <a href="https://github.com/buntatoes/cinderboot">Cinderboot</a> (a cross-platform bootable USB utility for Linux and Windows) implements its GPT, FAT32, ISO9660, UDF, and WIM core in H.</p>
-          <p class="subject-note">As of H 0.5.0, language features, syntax, and grammar are frozen; further updates focus on bug fixes.</p>
+          <p class="subject-note">Language features, syntax, and grammar froze at H 0.5.0. Version 0.5.1 and later updates focus on compiler, runtime, and tooling bug fixes.</p>
         </div>
       </div>
     </section>
@@ -234,7 +256,7 @@
     <hr class="divider">
 
     <!-- 6-ITEM FEATURE GRID -->
-    <section class="section">
+    <section class="section" data-reveal>
       <div class="container feature-grid">
         <div class="feature-row">
           <div class="icon-circle" aria-hidden="true">
@@ -242,7 +264,7 @@
           </div>
           <div class="feature-content">
             <h3>LLVM &amp; C backends</h3>
-            <p>Compiles ahead of time to native binaries through LLVM with no runtime VM. An optional C backend also builds and runs the bootstrap subset without LLVM.</p>
+            <p>Compiles ahead of time to native binaries through LLVM with no runtime VM. The optional C11 backend lowers <code>for .. in</code> ranges and collection loops and runs zero-LLVM bootstrap builds.</p>
           </div>
         </div>
 
@@ -261,8 +283,8 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
           </div>
           <div class="feature-content">
-            <h3>Self-hosted toolchain</h3>
-            <p><code>hlc</code> (with built-in <code>--mcp</code> server and SHA-256/Ed25519 verification certificates via <code>--emit-cert</code>), <code>hlpkg</code>, <code>hlfmt</code>, <code>hlproj</code>, and zero-LLVM <code>hl-lsp</code> are written in H and bootstrap from C11.</p>
+            <h3>Self-hosted toolchain &amp; <code>hlc --mcp</code></h3>
+            <p><code>hlc</code> ships a built-in JSON-RPC 2.0 MCP server (<code>hl_check</code>, <code>hl_diff_abi</code>, <code>hl_inspect_symbols</code>, <code>hl_check_manifest</code>, <code>hl_emit_ir</code>, and <code>hlc://</code> resources) plus SHA-256/Ed25519 proof certificates, <code>hlpkg</code>, <code>hlfmt</code>, <code>hlproj</code>, and zero-LLVM <code>hl-lsp</code>.</p>
           </div>
         </div>
 
@@ -282,7 +304,7 @@
           </div>
           <div class="feature-content">
             <h3>Frozen core &amp; bug-fix updates</h3>
-            <p>As of H <code>0.5.0</code>, features, syntax, and grammar are frozen, with ongoing updates focused on compiler, runtime, and standard library bug fixes.</p>
+            <p>Core features, syntax, and grammar are frozen as of <code>0.5.0</code>. Release <code>0.5.1</code> focuses on compiler, runtime, standard library, and MCP reliability fixes across 38 test suites.</p>
           </div>
         </div>
 
@@ -300,23 +322,200 @@
 
     <hr class="divider">
 
+    <!-- INTERACTIVE MEMORY-TIER DIAL -->
+    <section class="section" id="memory" data-reveal>
+      <div class="container">
+        <div class="section-head-split">
+          <div>
+            <h2>Four Memory Tiers, <span class="gradient-text">One Language</span></h2>
+            <p class="lede">Start with default garbage collection and drop down tier by tier as latency, binary size, or hardware constraints require. Click a tier or drag the dial to compare compiler rules and code.</p>
+          </div>
+          <a class="btn btn-outline" href="wiki/gc-and-systems-guide/">GC &amp; Systems Guide &rarr;</a>
+        </div>
+
+        <div class="mem-dial-wrap">
+          <div class="mem-tier-cards" role="tablist" aria-label="H memory tiers" id="mem-tier-tabs">
+            <button class="mem-tier-card glow-card is-active" type="button" role="tab" aria-selected="true" data-tier="0">
+              <span class="mem-tier-num">Tier 1</span>
+              <strong>Default GC</strong>
+              <span class="mem-tier-sub">Automatic memory &amp; TLAB</span>
+            </button>
+            <button class="mem-tier-card glow-card" type="button" role="tab" aria-selected="false" data-tier="1">
+              <span class="mem-tier-num">Tier 2</span>
+              <strong>@[nogc] &amp; Arenas</strong>
+              <span class="mem-tier-sub">Scoped scratch on hot paths</span>
+            </button>
+            <button class="mem-tier-card glow-card" type="button" role="tab" aria-selected="false" data-tier="2">
+              <span class="mem-tier-num">Tier 3</span>
+              <strong>--no-gc</strong>
+              <span class="mem-tier-sub">Zero collector linked</span>
+            </button>
+            <button class="mem-tier-card glow-card" type="button" role="tab" aria-selected="false" data-tier="3">
+              <span class="mem-tier-num">Tier 4</span>
+              <strong>--freestanding</strong>
+              <span class="mem-tier-sub">Zero libc, bare metal</span>
+            </button>
+          </div>
+
+          <div class="mem-slider-row">
+            <span class="mem-slider-end">High-level ergonomics</span>
+            <input class="mem-slider" id="mem-slider" type="range" min="0" max="3" step="1" value="0" aria-label="Select memory tier">
+            <span class="mem-slider-end">Direct hardware control</span>
+          </div>
+
+          <div class="mem-deck">
+            <div class="mem-spec-card glow-card" id="mem-spec-card">
+              <div class="mem-spec-head">
+                <div>
+                  <span class="hllib-badge" id="mem-spec-badge">Tier 1 &middot; Default</span>
+                  <h3 id="mem-spec-title">Garbage-Collected Runtime</h3>
+                </div>
+              </div>
+              <p class="mem-spec-desc" id="mem-spec-desc"></p>
+              <dl class="mem-spec-list">
+                <div class="mem-spec-row">
+                  <dt>Allocator</dt>
+                  <dd id="mem-spec-alloc"></dd>
+                </div>
+                <div class="mem-spec-row">
+                  <dt>Runtime Overhead</dt>
+                  <dd id="mem-spec-overhead"></dd>
+                </div>
+                <div class="mem-spec-row">
+                  <dt>Safety Checks</dt>
+                  <dd id="mem-spec-safety"></dd>
+                </div>
+                <div class="mem-spec-row">
+                  <dt>Compiler Flag</dt>
+                  <dd><button class="mem-flag-pill" type="button" id="mem-spec-flag" title="Copy compiler command"></button></dd>
+                </div>
+                <div class="mem-spec-row">
+                  <dt>Best For</dt>
+                  <dd id="mem-spec-best"></dd>
+                </div>
+              </dl>
+            </div>
+
+            <figure class="code-box glow-card" aria-label="Memory tier code example">
+              <div class="code-bar">
+                <div class="code-bar-left">
+                  <div class="code-dots" aria-hidden="true">
+                    <span class="code-dot r"></span>
+                    <span class="code-dot y"></span>
+                    <span class="code-dot g"></span>
+                  </div>
+                  <span class="hllib-code-label" id="mem-file">tier1_gc.hln</span>
+                </div>
+                <button class="copy-btn" type="button" id="mem-copy">Copy</button>
+              </div>
+              <pre class="code-pre"><code id="mem-code"></code></pre>
+              <figcaption class="code-note" id="mem-note"></figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <hr class="divider">
+
+    <!-- INTERACTIVE HLC MCP SERVER EXPLORER -->
+    <section class="section" id="mcp" data-reveal>
+      <div class="container">
+        <div class="section-head-split">
+          <div>
+            <h2>Built-In Compiler <span class="gradient-text">MCP Server</span></h2>
+            <p class="lede"><code>hlc --mcp</code> embeds a JSON-RPC 2.0 Model Context Protocol server directly inside the compiler binary, with no external daemon or runtime wrapper. It defaults to read-only static analysis and compilation confined to <code>--mcp-root</code>.</p>
+          </div>
+          <a class="btn btn-outline" href="wiki/tooling-and-lsp/">Tooling &amp; MCP Docs &rarr;</a>
+        </div>
+
+        <div class="mcp-explorer">
+          <div class="mcp-tool-strip" role="tablist" aria-label="hlc MCP tools and resources" id="mcp-tools">
+            <button class="mcp-tool-btn is-active" type="button" role="tab" aria-selected="true" data-mcp="hl_check">
+              <span class="mcp-kind">tool</span>
+              <code>hl_check</code>
+            </button>
+            <button class="mcp-tool-btn" type="button" role="tab" aria-selected="false" data-mcp="hl_inspect_symbols">
+              <span class="mcp-kind">tool</span>
+              <code>hl_inspect_symbols</code>
+            </button>
+            <button class="mcp-tool-btn" type="button" role="tab" aria-selected="false" data-mcp="hl_diff_abi">
+              <span class="mcp-kind">tool</span>
+              <code>hl_diff_abi</code>
+            </button>
+            <button class="mcp-tool-btn" type="button" role="tab" aria-selected="false" data-mcp="hl_emit_ir">
+              <span class="mcp-kind">tool</span>
+              <code>hl_emit_ir (c_header)</code>
+            </button>
+            <button class="mcp-tool-btn" type="button" role="tab" aria-selected="false" data-mcp="hl_check_manifest">
+              <span class="mcp-kind">tool</span>
+              <code>hl_check_manifest</code>
+            </button>
+            <button class="mcp-tool-btn" type="button" role="tab" aria-selected="false" data-mcp="targets">
+              <span class="mcp-kind is-res">resource</span>
+              <code>hlc://targets</code>
+            </button>
+          </div>
+
+          <div class="mcp-terminal glow-card">
+            <div class="code-bar">
+              <div class="code-bar-left">
+                <div class="code-dots" aria-hidden="true">
+                  <span class="code-dot r"></span>
+                  <span class="code-dot y"></span>
+                  <span class="code-dot g"></span>
+                </div>
+                <span class="mcp-cmd-pill">$ hlc --mcp --mcp-root ./project</span>
+              </div>
+              <div class="code-bar-actions">
+                <button class="inspect-btn" type="button" id="mcp-replay">Replay</button>
+                <button class="copy-btn" type="button" id="mcp-copy-req">Copy Request</button>
+              </div>
+            </div>
+            <div class="mcp-summary-bar">
+              <span id="mcp-desc"></span>
+              <span class="mcp-status-pill" id="mcp-meta"></span>
+            </div>
+            <div class="mcp-split">
+              <div class="mcp-pane">
+                <div class="mcp-pane-head">
+                  <span>Client Request</span>
+                  <span class="mcp-wire-tag" id="mcp-method-tag">tools/call</span>
+                </div>
+                <pre class="code-pre mcp-pre"><code id="mcp-req"></code></pre>
+              </div>
+              <div class="mcp-pane mcp-pane-res">
+                <div class="mcp-pane-head">
+                  <span>hlc Response</span>
+                  <span class="mcp-wire-tag is-ok" id="mcp-ok-tag">200 OK &middot; stdio</span>
+                </div>
+                <pre class="code-pre mcp-pre"><code id="mcp-res"></code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <hr class="divider">
+
     <!-- HLLIB (STDLIB + HLLIBS) -->
-    <section class="section" id="hllib">
+    <section class="section" id="hllib" data-reveal>
       <div class="container">
         <div class="hllib-band-head">
           <div>
             <h2><code>hllib</code> &mdash; Standard Library &amp; <code>hllibs</code></h2>
-            <p class="lede">Searchable API reference for the 45 built-in <code>std/*</code> modules and the 31-package <code>hllibs</code> monorepo (30 Apache-2.0, <code>hlgpu</code> BSD 3-Clause).</p>
+            <p class="lede">Searchable API reference for the 45 built-in <code>std/*</code> modules and the 31-package <code>hllibs</code> monorepo (<code>v0.5.1</code>, with 19-package reliability and test hardening; 30 Apache-2.0, <code>hlgpu</code> BSD 3-Clause).</p>
           </div>
           <a class="btn btn-primary" href="hllib/">Browse hllib docs &rarr;</a>
         </div>
 
         <div class="hllib-band-grid">
-          <div class="hllib-panel">
+          <div class="hllib-panel glow-card">
             <div class="hllib-panel-body">
               <div class="hllib-panel-head">
                 <h3>std/*</h3>
-                <span class="hllib-badge">45 modules &middot; Apache-2.0</span>
+                <span class="hllib-badge">45 modules &middot; v0.5.1</span>
               </div>
               <p>Included directly with <code>hlc</code>. Covers files, regex, JSON/TOML/CSV, Base64, UUID, structured logging, Unicode, CPU probing, compression, hashing, atomics, OS threads, dual-stack sockets, HTTP/1.1, and client TLS.</p>
               <div class="hllib-chip-row">
@@ -353,13 +552,13 @@
             </div>
           </div>
 
-          <div class="hllib-panel">
+          <div class="hllib-panel glow-card">
             <div class="hllib-panel-body">
               <div class="hllib-panel-head">
                 <h3>hllibs</h3>
-                <span class="hllib-badge">31 packages &middot; Apache-2.0 / BSD-3</span>
+                <span class="hllib-badge">31 packages &middot; v0.5.1</span>
               </div>
-              <p>Unified <a href="https://github.com/hlangdev/hllibs">hlangdev/hllibs</a> monorepo installed with <code>hlpkg pin</code> or declared in <code>h.toml</code>.</p>
+              <p>Unified <a href="https://github.com/hlangdev/hllibs">hlangdev/hllibs</a> monorepo (<code>v0.5.1</code>: 19 packages hardened for bounds, protocol parsing, and concurrency) installed with <code>hlpkg pin</code> or declared in <code>h.toml</code>.</p>
               <div class="hllib-eco-list">
                 <a class="hllib-eco-item" href="hllib/#hllibs/hlwin"><span class="hllib-eco-name">hlwin</span><span class="hllib-eco-desc">Wayland, X11, Win32 &amp; Cocoa windowing</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hlgraphics"><span class="hllib-eco-name">hlgraphics</span><span class="hllib-eco-desc">2D SDF, FreeType &amp; Vulkan</span></a>
@@ -406,12 +605,12 @@
     <hr class="divider">
 
     <!-- BENCHMARKS -->
-    <section class="section" id="benchmarks">
+    <section class="section" id="benchmarks" data-reveal>
       <div class="container">
         <div class="bench-head">
           <div>
             <h2>Benchmarks</h2>
-            <p class="bench-lead">Interactive results from <code>hlc 0.5.0</code> (<code>ce653bf</code> post-GC-tuning, 11-language interleaved runtime suite), plus <code>hlc 0.4.0</code> compile-time scaling and <code>8&times;8</code> source distance across synthetic <a href="https://github.com/hlangdev/hbench">hbench</a> workloads.</p>
+            <p class="bench-lead">Interactive results from <code>hlc 0.5.1</code> (20-workload cold suite) and <code>hlc 0.5.0</code> (11-language interleaved suite), plus compile-time scaling and <code>8&times;8</code> source distance across <a href="https://github.com/hlangdev/hbench">hbench</a> workloads.</p>
           </div>
           <div class="seg-tabs" role="tablist" aria-label="Benchmark category" id="bench-tabs">
             <button class="seg-tab" type="button" role="tab" aria-selected="true" data-bench="runtime">Runtime (20)</button>
@@ -594,25 +793,25 @@
     <hr class="divider">
 
     <!-- GET STARTED & INSTALL -->
-    <section class="section" id="install">
+    <section class="section" id="install" data-reveal>
       <div class="container">
         <h2 class="centered-heading"><span class="gradient-text">Get</span> Started</h2>
         <div class="start-grid">
-          <a class="start-card" href="https://github.com/hlangdev/h-lang/releases/tag/v0.5.0">
+          <a class="start-card glow-card" href="https://github.com/hlangdev/h-lang/releases/tag/v0.5.1">
             <div class="start-card-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
             </div>
             <h3>Download</h3>
-            <p>Prebuilt <code>v0.5.0</code> binaries for Linux (x64 &amp; ARM64), macOS, FreeBSD, and Windows.</p>
+            <p>Prebuilt <code>v0.5.1</code> binaries for Linux (x64 &amp; ARM64), macOS, FreeBSD, and Windows.</p>
           </a>
-          <a class="start-card" href="wiki/">
+          <a class="start-card glow-card" href="wiki/">
             <div class="start-card-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
             </div>
             <h3>Learn</h3>
             <p>Read the wiki guides and <code>SPEC.md</code> reference.</p>
           </a>
-          <a class="start-card" href="blog/">
+          <a class="start-card glow-card" href="blog/">
             <div class="start-card-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
             </div>
@@ -624,29 +823,29 @@
         <div class="install-grid">
           <div>
             <h3>Build from source or grab a release</h3>
-            <p class="lede">Download <code>v0.5.0</code> binaries from GitHub Releases, or bootstrap from source with a C11 compiler and optional LLVM 19+.</p>
+            <p class="lede">Download <code>v0.5.1</code> binaries from GitHub Releases, or bootstrap from source with a C11 compiler and optional LLVM 19+.</p>
             <div class="actions">
-              <a class="btn btn-primary" data-dl-os="linux" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-linux-x86_64.tar.gz">
+              <a class="btn btn-primary" data-dl-os="linux" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-linux-x86_64.tar.gz">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2c-2.3 0-3.7 1.7-3.7 4.2 0 .9.2 1.7.4 2.4-.9 1.2-2.2 3-2.5 5.4-.2 1.5.2 2.8.8 3.6-.9.4-1.7 1.1-1.6 1.8.1.9 1.6 1.3 3.2 1.1 1-.1 1.8-.5 2.4-.9.6.2 1.4.2 2 0 .6.4 1.4.8 2.4.9 1.6.2 3.1-.2 3.2-1.1.1-.7-.7-1.4-1.6-1.8.6-.8 1-2.1.8-3.6-.3-2.4-1.6-4.2-2.5-5.4.2-.7.4-1.5.4-2.4 0-2.5-1.4-4.2-3.7-4.2zm-1.1 3.1a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zm2.2 0a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zM12 7.2c.9 0 1.8.4 1.8.8 0 .4-.9 1-1.8 1s-1.8-.6-1.8-1c0-.4.9-.8 1.8-.8zm0 3.2c1.8 0 3 1.9 3 4.3 0 1.8-.9 3.1-3 3.1s-3-1.3-3-3.1c0-2.4 1.2-4.3 3-4.3z"/></svg>
                 Linux x86_64
               </a>
-              <a class="btn btn-outline" data-dl-os="linux-arm64" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-linux-aarch64.tar.gz">
+              <a class="btn btn-outline" data-dl-os="linux-arm64" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-linux-aarch64.tar.gz">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.2c-2.3 0-3.7 1.7-3.7 4.2 0 .9.2 1.7.4 2.4-.9 1.2-2.2 3-2.5 5.4-.2 1.5.2 2.8.8 3.6-.9.4-1.7 1.1-1.6 1.8.1.9 1.6 1.3 3.2 1.1 1-.1 1.8-.5 2.4-.9.6.2 1.4.2 2 0 .6.4 1.4.8 2.4.9 1.6.2 3.1-.2 3.2-1.1.1-.7-.7-1.4-1.6-1.8.6-.8 1-2.1.8-3.6-.3-2.4-1.6-4.2-2.5-5.4.2-.7.4-1.5.4-2.4 0-2.5-1.4-4.2-3.7-4.2zm-1.1 3.1a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zm2.2 0a.7.7 0 1 1 0 1.4.7.7 0 0 1 0-1.4zM12 7.2c.9 0 1.8.4 1.8.8 0 .4-.9 1-1.8 1s-1.8-.6-1.8-1c0-.4.9-.8 1.8-.8zm0 3.2c1.8 0 3 1.9 3 4.3 0 1.8-.9 3.1-3 3.1s-3-1.3-3-3.1c0-2.4 1.2-4.3 3-4.3z"/></svg>
                 Linux ARM64
               </a>
-              <a class="btn btn-outline" data-dl-os="macos" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-macos-arm64.tar.gz">
+              <a class="btn btn-outline" data-dl-os="macos" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-macos-arm64.tar.gz">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.36 12.68c-.02-2.16 1.76-3.2 1.84-3.25-1-1.47-2.56-1.67-3.12-1.69-1.33-.14-2.6.78-3.28.78-.68 0-1.72-.76-2.83-.74-1.45.02-2.8.85-3.55 2.15-1.52 2.63-.39 6.52 1.09 8.65.72 1.04 1.58 2.21 2.71 2.17 1.09-.04 1.5-.7 2.82-.7 1.31 0 1.68.7 2.83.68 1.17-.02 1.91-1.06 2.62-2.11.83-1.21 1.17-2.38 1.19-2.44-.03-.01-2.3-.88-2.32-3.5zM14.2 6.27c.6-.73 1.01-1.74.9-2.75-.87.04-1.93.58-2.55 1.31-.56.64-1.05 1.67-.92 2.66.97.08 1.97-.49 2.57-1.22z"/></svg>
                 macOS arm64
               </a>
-              <a class="btn btn-outline" data-dl-os="windows" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-windows-x86_64.zip">
+              <a class="btn btn-outline" data-dl-os="windows" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-windows-x86_64.zip">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.8 4.4v7H3v-5.9zm8.8-1.2L21 3v8.4h-9.2V4.3zM3 12.6h7.8v7L3 18.5v-5.9zm8.8 0H21V21l-9.2-1.3v-7.1z"/></svg>
                 Windows x86_64
               </a>
-              <a class="btn btn-outline" data-dl-os="freebsd" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/h-0.5.0-freebsd-x86_64.tar.gz">
+              <a class="btn btn-outline" data-dl-os="freebsd" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/h-0.5.1-freebsd-x86_64.tar.gz">
                 <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.2 3.6c-.8.4-.7 2.2.2 3.9A7.8 7.8 0 0 0 4 10c0 4.5 3.6 8.2 8 8.2s8-3.7 8-8.2c0-.9-.1-1.7-.4-2.5.9-1.7 1-3.5.2-3.9-.8-.4-2.4.5-3.7 1.8A7.9 7.9 0 0 0 12 4.2c-1.5 0-2.9.4-4.1 1.2C6.6 4.1 5 3.2 4.2 3.6zM12 6.4a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6z"/></svg>
                 FreeBSD x86_64
               </a>
-              <a class="btn btn-outline" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.0/SHA256SUMS.txt">SHA256SUMS</a>
+              <a class="btn btn-outline" href="https://github.com/hlangdev/h-lang/releases/download/v0.5.1/SHA256SUMS.txt">SHA256SUMS</a>
             </div>
             <p class="fine">
               Links: <a href="wiki/">Wiki</a> &middot;
