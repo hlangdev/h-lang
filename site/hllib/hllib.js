@@ -331,7 +331,7 @@
 
     if (showHl) {
       html += '<section class="hllib-dir-section" id="dir-hllibs">';
-      html += '<div class="hllib-dir-head"><h2><code>hllibs</code> &mdash; Ecosystem Packages (' + CAT.packages.length + ')</h2><p>Official Apache-2.0 library collection in <a href="https://github.com/hlangdev/hllibs" target="_blank" rel="noopener">hlangdev/hllibs</a>, installed with <code>hlpkg pin</code> or declared in <code>h.toml</code>.</p></div>';
+      html += '<div class="hllib-dir-head"><h2><code>hllibs</code> &mdash; Ecosystem Packages (' + CAT.packages.length + ')</h2><p>Official library collection (30 Apache-2.0, <code>hlgpu</code> BSD 3-Clause) in <a href="https://github.com/hlangdev/hllibs" target="_blank" rel="noopener">hlangdev/hllibs</a>, installed with <code>hlpkg pin</code> or declared in <code>h.toml</code>.</p></div>';
       html += '<div class="hllib-pkg-grid">';
       CAT.packages.forEach(function (p) {
         const subLinks = p.moduleIds.map(function (id) {

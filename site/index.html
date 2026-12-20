@@ -306,7 +306,7 @@
         <div class="hllib-band-head">
           <div>
             <h2><code>hllib</code> &mdash; Standard Library &amp; <code>hllibs</code></h2>
-            <p class="lede">Searchable API reference for the 45 built-in <code>std/*</code> modules and the 28-package Apache-2.0 <code>hllibs</code> monorepo.</p>
+            <p class="lede">Searchable API reference for the 45 built-in <code>std/*</code> modules and the 31-package <code>hllibs</code> monorepo (30 Apache-2.0, <code>hlgpu</code> BSD 3-Clause).</p>
           </div>
           <a class="btn btn-primary" href="hllib/">Browse hllib docs &rarr;</a>
         </div>
@@ -357,18 +357,18 @@
             <div class="hllib-panel-body">
               <div class="hllib-panel-head">
                 <h3>hllibs</h3>
-                <span class="hllib-badge">28 packages &middot; Apache-2.0</span>
+                <span class="hllib-badge">31 packages &middot; Apache-2.0 / BSD-3</span>
               </div>
               <p>Unified <a href="https://github.com/hlangdev/hllibs">hlangdev/hllibs</a> monorepo installed with <code>hlpkg pin</code> or declared in <code>h.toml</code>.</p>
               <div class="hllib-eco-list">
-                <a class="hllib-eco-item" href="hllib/#hllibs/hlwin"><span class="hllib-eco-name">hlwin</span><span class="hllib-eco-desc">Wayland, X11 &amp; Win32 windowing</span></a>
+                <a class="hllib-eco-item" href="hllib/#hllibs/hlwin"><span class="hllib-eco-name">hlwin</span><span class="hllib-eco-desc">Wayland, X11, Win32 &amp; Cocoa windowing</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hlgraphics"><span class="hllib-eco-name">hlgraphics</span><span class="hllib-eco-desc">2D SDF, FreeType &amp; Vulkan</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hlgui"><span class="hllib-eco-name">hlgui</span><span class="hllib-eco-desc">Immediate-mode GUI widgets</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hlshaders"><span class="hllib-eco-name">hlshaders</span><span class="hllib-eco-desc">SPIR-V PBR, ocean &amp; cloth</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hltensor"><span class="hllib-eco-name">hltensor</span><span class="hllib-eco-desc">Q8/Q4 GEMV &amp; safetensors</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_zip"><span class="hllib-eco-name">hl_zip</span><span class="hllib-eco-desc">HLZ1, LZ4 &amp; Zstd compression</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_zbench"><span class="hllib-eco-name">hl_zbench</span><span class="hllib-eco-desc">Zip &amp; tensor benchmarks</span></a>
-                <a class="hllib-eco-item" href="hllib/#hllibs/hlev"><span class="hllib-eco-name">hlev</span><span class="hllib-eco-desc">epoll &amp; IOCP event loop</span></a>
+                <a class="hllib-eco-item" href="hllib/#hllibs/hlev"><span class="hllib-eco-name">hlev</span><span class="hllib-eco-desc">epoll, kqueue &amp; IOCP event loop</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_crypto"><span class="hllib-eco-name">hl_crypto</span><span class="hllib-eco-desc">SHA-3, Argon2id, BLAKE3 &amp; AEAD</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_cli"><span class="hllib-eco-name">hl_cli</span><span class="hllib-eco-desc">Flags, subcommands &amp; completions</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_datetime"><span class="hllib-eco-name">hl_datetime</span><span class="hllib-eco-desc">RFC 3339 &amp; HTTP dates</span></a>
@@ -380,7 +380,7 @@
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_pool"><span class="hllib-eco-name">hl_pool</span><span class="hllib-eco-desc">Thread pool, channels &amp; TaskScope</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_audio"><span class="hllib-eco-name">hl_audio</span><span class="hllib-eco-desc">DSP, WAV/QOA/FLAC &amp; spatial audio</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_ecs"><span class="hllib-eco-name">hl_ecs</span><span class="hllib-eco-desc">Generational ECS &amp; scheduler</span></a>
-                <a class="hllib-eco-item" href="hllib/#hllibs/hl_gamepad"><span class="hllib-eco-name">hl_gamepad</span><span class="hllib-eco-desc">evdev &amp; XInput gamepads</span></a>
+                <a class="hllib-eco-item" href="hllib/#hllibs/hl_gamepad"><span class="hllib-eco-name">hl_gamepad</span><span class="hllib-eco-desc">evdev, XInput &amp; IOKit gamepads</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_markdown"><span class="hllib-eco-name">hl_markdown</span><span class="hllib-eco-desc">CommonMark &amp; GFM parser</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_physics"><span class="hllib-eco-name">hl_physics</span><span class="hllib-eco-desc">2D/3D collisions, BVH &amp; rigid bodies</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_wire"><span class="hllib-eco-name">hl_wire</span><span class="hllib-eco-desc">MessagePack, CBOR &amp; Protobuf</span></a>
@@ -389,11 +389,14 @@
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_tui"><span class="hllib-eco-name">hl_tui</span><span class="hllib-eco-desc">Cell-buffer TUI &amp; widgets</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_web"><span class="hllib-eco-name">hl_web</span><span class="hllib-eco-desc">HTTP/1.1 router, middleware &amp; SSE</span></a>
                 <a class="hllib-eco-item" href="hllib/#hllibs/hl_redis"><span class="hllib-eco-name">hl_redis</span><span class="hllib-eco-desc">RESP2/RESP3 client &amp; pub/sub</span></a>
+                <a class="hllib-eco-item" href="hllib/#hllibs/hlgpu"><span class="hllib-eco-name">hlgpu</span><span class="hllib-eco-desc">Vulkan compute &amp; SPIR-V 1.3 (BSD-3)</span></a>
+                <a class="hllib-eco-item" href="hllib/#hllibs/hlflock"><span class="hllib-eco-name">hlflock</span><span class="hllib-eco-desc">100k-bird CPU/GPU boids demo</span></a>
+                <a class="hllib-eco-item" href="hllib/#hllibs/hl_nogc_io"><span class="hllib-eco-name">hl_nogc_io</span><span class="hllib-eco-desc">@[nogc] file I/O, sockets &amp; parsers</span></a>
               </div>
             </div>
             <div class="hllib-panel-foot">
               <code>hlpkg pin hllibs &middot; hlpkg pin hl_web</code>
-              <a href="hllib/#hllibs">All 28 hllibs &rarr;</a>
+              <a href="hllib/#hllibs">All 31 hllibs &rarr;</a>
             </div>
           </div>
         </div>
@@ -408,7 +411,7 @@
         <div class="bench-head">
           <div>
             <h2>Benchmarks</h2>
-            <p class="bench-lead">Interactive results from <code>hlc 0.4.0</code> across all 20 synthetic <a href="https://github.com/hlangdev/hbench">hbench</a> workloads, compile-time scaling, and cross-language source distance.</p>
+            <p class="bench-lead">Interactive results from <code>hlc 0.5.0</code> (9-language runtime suite adding Alien), plus <code>hlc 0.4.0</code> compile-time scaling and <code>8&times;8</code> source distance across synthetic <a href="https://github.com/hlangdev/hbench">hbench</a> workloads. <code>hbench</code> now covers 11 full languages (Zig replacing C3, plus Alien, Metal, and Sweat, and 5 Fire workloads).</p>
           </div>
           <div class="seg-tabs" role="tablist" aria-label="Benchmark category" id="bench-tabs">
             <button class="seg-tab" type="button" role="tab" aria-selected="true" data-bench="runtime">Runtime (20)</button>
@@ -437,6 +440,7 @@
                 <option value="d">D (ldc2)</option>
                 <option value="v">V (v -prod)</option>
                 <option value="go">Go (go)</option>
+                <option value="aln">Alien (alien)</option>
                 <option value="cs">C# (.NET)</option>
                 <option value="h">H (hlc)</option>
               </select>
@@ -486,7 +490,7 @@
             <table class="bench-table" id="rt-full-table"></table>
           </div>
 
-          <p class="fine">Measured on Linux <code>x86_64</code> (AMD Ryzen 9 7950X 16-Core Processor, Gen5 NVMe) across 2 passes &times; 5 timed runs via <code>hlbench</code> (average of per-pass medians; 1 warmup per pass) with <code>gcc 16.2.1</code>, <code>c3c 0.8.6</code>, <code>rustc 1.100.1</code>, <code>ldc2 1.43.0</code>, <code>V 0.5.3</code>, <code>go 1.27.4</code>, <code>.NET 10.0.114</code>, and <code>hlc 0.4.0 -O3</code>. Wall-clock timing includes startup (notably affecting C# JIT on short kernels); <code>08_binary_trees</code> and <code>20_mt_binary_trees</code> compare GC against manual/RAII allocation in C/C3/Rust; synthetic microbenchmarks do not reflect real applications. Full details in <a href="https://github.com/hlangdev/h-lang/blob/main/BENCHMARKS.md">BENCHMARKS.md</a>.</p>
+          <p class="fine">Measured on Linux <code>7.3.4+deb13-amd64</code> <code>x86_64</code> (AMD Ryzen 9 7950X 16-Core / 32-Thread Processor, Gen5 NVMe) across 2 passes &times; 5 timed runs via <code>python3 scripts/run.py --langs c,c3,rs,d,v,go,cs,h,aln --warmup 1 --runs 5</code> (10-sample medians; 1 warmup per pass) with <code>gcc 14.2.0</code>, <code>c3c 0.8.7</code>, <code>rustc 1.100.1</code>, <code>LDC 1.43.0</code>, <code>V 0.5.3</code>, <code>go 1.27.5</code>, <code>.NET 10.0.405</code>, <code>alien bdce9247</code>, and <code>hlc 0.5.0 -O3</code>. Wall-clock timing includes startup (notably affecting C# JIT on short kernels); Alien emits AVX2/FMA3 by default while the others target baseline <code>x86_64</code>; <code>08_binary_trees</code> and <code>20_mt_binary_trees</code> compare GC against manual/RAII allocation in C/C3/Rust; synthetic microbenchmarks do not reflect real applications. Full details in <a href="https://github.com/hlangdev/h-lang/blob/main/BENCHMARKS.md">BENCHMARKS.md</a>.</p>
         </div>
 
         <!-- COMPILE TIME INTERACTIVE PANEL -->

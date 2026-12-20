@@ -652,6 +652,12 @@ def pk_resolve_hllib_spec(raw_name: String) -> PkHllibSpec?
     return PkHllibSpec.new("hlangdev/hllibs", "hl_web")
   elsif raw_name == "hl-redis" or raw_name == "hl_redis"
     return PkHllibSpec.new("hlangdev/hllibs", "hl_redis")
+  elsif raw_name == "hlgpu"
+    return PkHllibSpec.new("hlangdev/hllibs", "hlgpu")
+  elsif raw_name == "hlflock"
+    return PkHllibSpec.new("hlangdev/hllibs", "hlflock")
+  elsif raw_name == "hl-nogc-io" or raw_name == "hl_nogc_io"
+    return PkHllibSpec.new("hlangdev/hllibs", "hl_nogc_io")
   elsif raw_name == "hlinfer"
     return PkHllibSpec.new("hlangdev/hlinfer", "")
   end

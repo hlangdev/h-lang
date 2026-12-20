@@ -291,7 +291,8 @@ def test_pkg_shorthand_and_latest_ref_parsers() -> Void
     "hl-markdown", "hl_markdown", "hl-physics", "hl_physics",
     "hl-wire", "hl_wire", "hl-xml", "hl_xml",
     "hl-gltf", "hl_gltf", "hl-tui", "hl_tui",
-    "hl-web", "hl_web", "hl-redis", "hl_redis"
+    "hl-web", "hl_web", "hl-redis", "hl_redis",
+    "hlgpu", "hlflock", "hl-nogc-io", "hl_nogc_io"
   ]
   exp_subs = [
     "hlev", "hlwin", "hlgraphics", "hlgui", "hlshaders", "hltensor",
@@ -305,7 +306,8 @@ def test_pkg_shorthand_and_latest_ref_parsers() -> Void
     "hl_markdown", "hl_markdown", "hl_physics", "hl_physics",
     "hl_wire", "hl_wire", "hl_xml", "hl_xml",
     "hl_gltf", "hl_gltf", "hl_tui", "hl_tui",
-    "hl_web", "hl_web", "hl_redis", "hl_redis"
+    "hl_web", "hl_web", "hl_redis", "hl_redis",
+    "hlgpu", "hlflock", "hl_nogc_io", "hl_nogc_io"
   ]
   si: Usize = 0
   while si < shorts.len

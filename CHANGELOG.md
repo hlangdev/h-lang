@@ -1,6 +1,52 @@
 # Changelog
 
-All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/buntatoes/h-lang/releases).
+All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
+
+## [Unreleased]
+
+### Changed
+- **Repository Migration & Contributor Policy:**
+  - Removed `CLA.md` and the CLA checkbox from `.github/PULL_REQUEST_TEMPLATE.md`; contributions are submitted under Apache License 2.0 Section 5 (`CONTRIBUTING.md`).
+  - Updated repository URLs from `buntatoes/*` to `hlangdev/*` across `compiler/pkg.hln`, `tests/pkg_manifest_test.hln`, documentation, editor manifests, man pages, packaging files, and `site/`.
+- **GC TLAB & Slab Cache Tuning (`runtime/hl_gc.hln`):**
+  - Raised single-threaded `max_free_slabs` from `64` to `512` (keeping multi-threaded at `2048`).
+  - Raised TLAB `bump_cap` targets from `4096 / slot_size` to `16384 / slot_size` (single-threaded) and `65536 / slot_size` (multi-threaded), removing the multi-threaded `g_hl_gc_slabs_len >= 64` cap that disabled bump refill.
+  - Changed the multi-threaded `skip_dense` threshold (when `g_hl_gc_slabs_len > 32` and `s.bump_idx >= s.slot_count`) from `surv_count * 2 > s.slot_count` to `surv_count * 4 > s.slot_count`.
+- **Benchmarks & Website Mirror:**
+  - Updated `BENCHMARKS.md` with two-pass `0.5.0` 9-language `hbench` results (adding Alien) and head-to-head H vs. Alien vs. C charts (`assets/benchmarks/hbench_9lang_050.png`, `assets/benchmarks/h_vs_alien_050.png`).
+  - Synced `site/` pages, wiki HTML mirror (including `site/wiki/gc-and-systems-guide/index.html`), blog, sitemap, `site/benchmarks.js` (9-language `0.5.0` runtime suite), and `site/hllib/catalog.js` (all 31 `hllibs` packages, 170 modules) for H `0.5.0`.
+  - Registered `hlgpu`, `hlflock`, and `hl-nogc-io`/`hl_nogc_io` package shorthands in `compiler/pkg.hln` (`pk_resolve_hllib_spec`) with coverage in `tests/pkg_manifest_test.hln`, updated `wiki/Tooling-and-LSP.md` and `wiki/Home.md`, and updated `SPEC.md` tooling/manifest lists (`memory`/`[memory]`, `hlpkg memory`, `--strict-memory`, `hlproj`, and all 11 `editors/` configs).
+
+### Fixed
+- **Compiler Frontend & Parser (`compiler/{ast,lexer,parser,diag,typecheck}.hln`):**
+  - Preserved `mod_alias` alongside `resolved_mod` when substituting generic named types (`type_subst` in `compiler/ast.hln`).
+  - Replaced decimal float accumulation in `parse_float_lexeme` with `U64`-mantissa scaling (22-digit steps) to preserve IEEE-754 `F64` rounding accuracy for decimal literals.
+  - Rejected empty and unterminated char literals and trailing backslashes at EOF or newline in strings and chars (`compiler/lexer.hln`), reporting token locations through `set_err_at`.
+  - Added validation in `compiler/parser.hln`: `cfg(k = int)` 64-bit unsigned overflow checks, non-empty `@[export]`, `@[section]`, and `extern` symbol names, `@[callconv("naked")]` restricted to `def`, non-empty generic type parameter and argument lists, arity checks for `[]` (1 parameter) and `[]=` (2 parameters), contextual `type` global names followed by `:`, and removed the 512-token scan limit in `looks_like_type_arg_list`.
+  - Tracked single-quoted char literals in `compiler/diag.hln` (`diag_has_ident_token`, `diag_find_interp_span`, `diag_find_op_span`) so characters like `}` or keywords inside char literals do not skew diagnostic spans.
+  - In `compiler/typecheck.hln`: added `tc_type_call_is_pure` (`Target`, `Embed`, `Atomic.pause`, `*.zero`, `*.from_raw`) so pure type calls preserve address-taken optional narrowings; inspected `st.target` and `st.index_expr` in `tc_stmts_have_yield`; removed the generic variadic rejection check; allowed plain string literal coercion to `Ptr[U8]` in inferred generic calls and limited unary re-checking to `-`/`~`; passed argument ASTs to `check_assignable_ex`; rejected `Array[Void].new()`; rejected `release` success with `acq_rel` failure on `atomic_cas`/`atomic_rmw`; skipped non-generic UFCS candidates when explicit type arguments are provided; and handled nested diverging `match` expressions in inferred `match` and `if`/`else` arms.
+- **Compiler Codegen & C Backend (`compiler/{codegen,c_emit}.hln`):**
+  - In `compiler/codegen.hln`: checked `blk_hdr_sz + cap` overflow before `malloc` in inline arena creation; switched `for`, `StaticArray`, `self`, and parameter allocas to `emit_alloca_ty` to keep declared alignment; snapshotted `else_gens` after emitting `then` so `then`-branch mutations do not leak into `else` narrowing restores; initialized `Interface` null `data_ptr` with `llvm_c.const_null(@ptr_ty)`; used `tc_type_call_is_pure` for address-taken invalidation; invoked value `struct` `mut def initialize` after zero-initializing the stack slot; and passed `type_align_bytes(targ)` directly to inline/heap arena `alloc` and `alloc_slice`.
+  - In `compiler/c_emit.hln`: formatted `F64` literals as exact IEEE-754 hex floats (`ce_fmt_f64`, covering `-0.0`, subnormals, `Inf`, and `NaN`); deferred `else_gens` snapshotting to match `codegen.hln`; used `tc_type_call_is_pure`; resolved `mod_call` by `resolved_sym` before module lookup; saved `Array.push` RHS expressions into a temporary before growing the buffer; and preserved `nil` vs. `Some` in `Array[T?].pop()`.
+- **Runtime & OS Layer (`runtime/{hl_gc.hln,hl_runtime.hln,hl_runtime.c,hl_runtime.h,hl_nogc_rt.c,hl_os.c,hl_os_win32.c,hl_tls.c}`):**
+  - Added `hl_gc_unregister_tlab` (clearing `t_hl_gc_tlab` and unregistering only entries present in `g_hl_gc_tlabs`, preventing stats underflow for unknown TLABs), called on thread exit in `hl_os.c` and `hl_os_win32.c`.
+  - Added overflow guards in `hl_gc__mark_range`, `hl_gc__ensure_scratch`, `hl_gc__collect_locked`, `hl_gc__alloc_small_slow`, `hl_gc__alloc_small_fast`, `hl_gc_add_root`, and `hl_os_gc_stop_and_scan_ex`.
+  - Rejected `len > 0` with `nil` data in `hl_write_file`, guarded `hl_read_file` buffer growth overflow, clamped `snprintf` truncation in `hl_*_to_str_len`, and hardened `hl_arena_alloc` against null `current` blocks and alignment/address overflow.
+  - Guarded Windows QPC `hl_time_monotonic_ns` against overflow, clamped 32-bit `time_t` in `hl_time_sleep_ms` and `hl_net_set_timeout`, fixed root `"/"` joining and length overflow in `hl_list_dir`, cleared `FD_CLOEXEC` when `src_fd == target_fd` in `hl_dup2_stdio_no_cloexec`, guarded `INT64_MAX` in Win32 `hl_file_size`, passed `MB_ERR_INVALID_CHARS` in `hl_win_utf8_to_wide`, aligned the `raw` buffer to 8 bytes and validated `WCHAR`-aligned offsets in Win32 `hl_fs_readlink`, rejected zero `cbMaximumMessage` in Schannel, and guarded `tv_sec` overflow in OpenSSL `hl_ssl_wait_io`.
+- **Standard Library (`std/{arena_util,http,url}.hln`):**
+  - Guarded `fmt_f64_prec_into` against small buffer underflow (`cap < 2` for negative sign, `pos + 20 > cap` for out-of-`U64` clamping) in `std/arena_util.hln`.
+  - Stripped `Transfer-Encoding` headers after dechunking in `read_http_stream`, let `extra_headers` `Content-Type` override the default `content_type` parameter in `http_request` without emitting duplicate headers, and lowercased host comparison before stripping `Authorization` on cross-origin redirects in `std/http.hln`.
+  - Added `normalize_dot_segments` for `resolve_redirect` in `std/url.hln` to resolve `.`/`..` while preserving dotfiles and trailing slashes.
+- **CLI, Package Manager & Tools (`compiler/{loader,main,manifest,mcp_json,os,pkg,pkg_archive}.hln`, `tools/{hl_bindgen_cpp,hl_lsp}.hln`):**
+  - Collapsed repeated and trailing separators in `ml_strip_trailing_slash`, `strip_trailing_slash`, `path_dirname`, `parent_dir_os`, and `path_dir_lsp` while preserving POSIX `/` and Windows drive roots, and added `find_project_dir_for_test` to walk up to `h.toml` during `hlc test`.
+  - Looped `_m<id>` suffixes in `ModuleLoader` until the module name does not collide with any loaded module.
+  - Accepted separated `-l <lib>` and `-L <dir>` arguments in `compiler/main.hln` and `link_windows_msvc`, and fixed combined `--emit-c` + `--emit-c-header` runs so header output and `--emit-cert` complete instead of returning early.
+  - Fixed `mf_join_dir` on Windows drive roots and resolved relative legacy `mf.libs` entries in `collect_link_flags_for_os`.
+  - Fixed `pk_parse_uint_slice` overflow checking (`(U64_MAX - d) / 10`), `pk_parse_git_upload_pack_refs` exact 42-byte line handling (`>= 42`), and `pa_normalize_url_target` dotfile preservation (`/.hidden`).
+  - Replaced lone UTF-16 surrogates with `U+FFFD` and skipped leading whitespace before `Content-Length:` in `compiler/mcp_json.hln`.
+  - Added signed `I64` overflow checks in `cpp_parse_uint_dec` (`tools/hl_bindgen_cpp.hln`).
+- **Regression Tests & Bootstrap Snapshots (`tests/`, `bootstrap/`):**
+  - Added 5 new test suites (`tests/{codegen_bugfix,frontend_bugfix,runtime_bugfix,stdlib_tools_bugfix,typecheck_bugfix}_test.hln`, bringing `tests/*.hln` to 38 files) and regenerated `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`.
 
 ## [0.5.0] - 2026-12-17
 

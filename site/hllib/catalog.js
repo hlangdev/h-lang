@@ -508,6 +508,58 @@ window.HLLIB_CATALOG = {
         "hllibs/hl_redis",
         "hllibs/hl_redis/resp"
       ]
+    },
+    {
+      "pkg": "hlgpu",
+      "alias": "hlgpu",
+      "repo": "hlangdev/hllibs",
+      "repoUrl": "https://github.com/hlangdev/hllibs/tree/main/hlgpu",
+      "version": "v0.1.0",
+      "license": "BSD-3-Clause",
+      "category": "Graphics & GPU",
+      "tagline": "Standalone pure-H Vulkan 1.1+ compute runtime, SPIR-V 1.3 KernelBuilder, verifier, disassembler, memory sub-allocator, and built-in math/ML kernels.",
+      "pinCmd": "hlpkg pin hlgpu",
+      "rootId": "hllibs/hlgpu",
+      "moduleIds": [
+        "hllibs/hlgpu",
+        "hllibs/hlgpu/device",
+        "hllibs/hlgpu/vk_compute",
+        "hllibs/hlgpu/kernel",
+        "hllibs/hlgpu/kernels"
+      ]
+    },
+    {
+      "pkg": "hlflock",
+      "alias": "hlflock",
+      "repo": "hlangdev/hllibs",
+      "repoUrl": "https://github.com/hlangdev/hllibs/tree/main/hlflock",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Games & Simulation",
+      "tagline": "100,000-bird murmuration demo with @[nogc] multi-threaded CPU spatial-hash boids and zero-copy hlgpu Vulkan compute boids.",
+      "pinCmd": "hlpkg pin hlflock",
+      "rootId": "hllibs/hlflock",
+      "moduleIds": [
+        "hllibs/hlflock",
+        "hllibs/hlflock/gpu_flock"
+      ]
+    },
+    {
+      "pkg": "hl_nogc_io",
+      "alias": "hl-nogc-io",
+      "repo": "hlangdev/hllibs",
+      "repoUrl": "https://github.com/hlangdev/hllibs/tree/main/hl_nogc_io",
+      "version": "v0.1.0",
+      "license": "Apache-2.0",
+      "category": "Networking & Web",
+      "tagline": "@[nogc] and --no-gc file I/O, cross-platform IPv4 TCP/UDP sockets, and zero-copy/arena byte, KV, HTTP, CSV, and JSON parsers.",
+      "pinCmd": "hlpkg pin hl_nogc_io",
+      "rootId": "hllibs/hl_nogc_io",
+      "moduleIds": [
+        "hllibs/hl_nogc_io",
+        "hllibs/hl_nogc_io/io_nogc",
+        "hllibs/hl_nogc_io/parse_nogc"
+      ]
     }
   ],
   "modules": [
@@ -45315,6 +45367,6168 @@ window.HLLIB_CATALOG = {
         {
           "sig": "def decode_value(data: Slice[U8], offset: Usize) -> Result[RespDecodeResult, String]",
           "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlgpu",
+      "scope": "hllibs",
+      "title": "hlgpu",
+      "shortName": "hlgpu",
+      "pkg": "hlgpu",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": true,
+      "group": "Graphics & GPU",
+      "license": "BSD-3-Clause",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hlgpu/src/lib.hln",
+      "nogcModule": false,
+      "summary": "Standalone pure-H Vulkan 1.1+ compute runtime, SPIR-V 1.3 KernelBuilder, verifier, disassembler, memory sub-allocator, and built-in math/ML kernels.",
+      "note": "Part of hlgpu (v0.1.0, BSD-3-Clause) in hlangdev/hllibs.",
+      "importCode": "import \"hlgpu\"\n# hlpkg pin hlgpu   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": []
+    },
+    {
+      "id": "hllibs/hlgpu/device",
+      "scope": "hllibs",
+      "title": "hlgpu/device",
+      "shortName": "hlgpu/device",
+      "pkg": "hlgpu",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "BSD-3-Clause",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hlgpu/src/device.hln",
+      "nogcModule": false,
+      "summary": "High-level GpuDevice, GpuBuffer, ComputePipeline, ComputeEncoder, fences, and push constants.",
+      "note": "Part of hlgpu (v0.1.0, BSD-3-Clause) in hlangdev/hllibs.",
+      "importCode": "import \"hlgpu/device\"\n# hlpkg pin hlgpu   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "GpuDeviceInfo",
+          "header": "struct GpuDeviceInfo",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "name: String",
+            "vendor_id: U32",
+            "device_id: U32",
+            "device_type: U32",
+            "device_type_name: String",
+            "api_major: U32",
+            "api_minor: U32",
+            "api_patch: U32",
+            "vram_bytes: U64",
+            "max_storage_buffer_range: U32",
+            "max_push_constants_size: U32",
+            "max_compute_shared_memory_size: U32",
+            "max_workgroup_count_x: U32",
+            "max_workgroup_count_y: U32",
+            "max_workgroup_count_z: U32",
+            "max_workgroup_invocations: U32",
+            "max_workgroup_size_x: U32",
+            "max_workgroup_size_y: U32",
+            "max_workgroup_size_z: U32",
+            "non_coherent_atom_size: U64",
+            "compute_queue_family: U32",
+            "min_storage_buffer_offset_alignment: U64",
+            "timestamp_period: F32",
+            "timestamp_valid_bits: U32",
+            "subgroup_size: U32",
+            "subgroup_ops: U32",
+            "supports_f64: Bool",
+            "supports_i64: Bool",
+            "supports_f16: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "SpecConstants",
+          "header": "class SpecConstants",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ids: Array[U32]",
+            "vals: Array[U32]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_u32(constant_id: U32, value: U32) -> SpecConstants",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_i32(constant_id: U32, value: I32) -> SpecConstants",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_f32(constant_id: U32, value: F32) -> SpecConstants",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def set_bool(constant_id: U32, value: Bool) -> SpecConstants",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "PushPacker",
+          "header": "class PushPacker",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "bytes: Array[U8]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize()",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def clear() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def len() -> Usize",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_u32(v: U32) -> PushPacker",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_i32(v: I32) -> PushPacker",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_f32(v: F32) -> PushPacker",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def align_to(align: Usize) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_u64(v: U64) -> PushPacker",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_i64(v: I64) -> PushPacker",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_f64(v: F64) -> PushPacker",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def as_slice() -> Slice[U8]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "BufferBinding",
+          "header": "struct BufferBinding",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buffer: GpuBuffer",
+            "offset: U64",
+            "size: U64"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "GpuBuffer",
+          "header": "class GpuBuffer",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ctx: Ptr[VkComputeCtx]?",
+            "handle: VkBufferHandle",
+            "alive: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@ctx: Ptr[VkComputeCtx]?, @handle: VkBufferHandle)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_valid() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def size_bytes() -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_host_visible() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_host_coherent() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_vk_buffer() -> U64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def binding(offset: U64, size: U64) -> BufferBinding",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def binding_full() -> BufferBinding",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_bytes_at(offset: U64, data: Slice[U8]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_bytes(data: Slice[U8]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_bytes_at(offset: U64, dst: Slice[U8]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_bytes(dst: Slice[U8]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_raw(src_bytes: Ptr[U8], n_bytes: U64, offset: U64 = 0) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_raw(dst_bytes: Ptr[U8], n_bytes: U64, offset: U64 = 0) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_f32_at(offset: U64, values: Slice[F32]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_f32(values: Slice[F32]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_f32_at_into(offset: U64, dst: Slice[F32]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_f32_into(dst: Slice[F32]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_f32(count: Usize) -> Array[F32]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_u32(values: Slice[U32]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_u32_into(dst: Slice[U32]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_u32(count: Usize) -> Array[U32]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_i32(values: Slice[I32]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_i32(count: Usize) -> Array[I32]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_f64(values: Slice[F64]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_f64(count: Usize) -> Array[F64]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_u64(values: Slice[U64]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_u64(count: Usize) -> Array[U64]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def upload_u16(values: Slice[U16]) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def download_u16(count: Usize) -> Array[U16]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "ComputePipeline",
+          "header": "class ComputePipeline",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ctx: Ptr[VkComputeCtx]?",
+            "handle: VkPipelineHandle",
+            "alive: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@ctx: Ptr[VkComputeCtx]?, @handle: VkPipelineHandle)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_valid() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def binding_count() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_bytes() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_handle() -> VkPipelineHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "BoundDescSet",
+          "header": "struct BoundDescSet",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pool: U64",
+            "set: U64"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "GpuFence",
+          "header": "class GpuFence",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ctx: Ptr[VkComputeCtx]?",
+            "fence: U64",
+            "cmd: Ptr[U8]?",
+            "bound_sets: Array[BoundDescSet]",
+            "alive: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@ctx: Ptr[VkComputeCtx]?, @fence: U64, @cmd: Ptr[U8]?, @bound_sets: Array[BoundDescSet])",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_valid() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_signaled() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wait() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "class",
+          "name": "ComputeEncoder",
+          "header": "class ComputeEncoder",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ctx: Ptr[VkComputeCtx]?",
+            "cmd: Ptr[U8]?",
+            "is_async: Bool",
+            "recording: Bool",
+            "bound_sets: Array[BoundDescSet]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@ctx: Ptr[VkComputeCtx]?, @cmd: Ptr[U8]?, @is_async: Bool, @recording: Bool)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def release_sets() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def dispatch_ranges(pipe: ComputePipeline, bindings: Slice[BufferBinding], push_bytes: Slice[U8], gx: U32, gy: U32 = 1, gz: U32 = 1) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def dispatch(pipe: ComputePipeline, buffers: Slice[GpuBuffer], push_bytes: Slice[U8], gx: U32, gy: U32 = 1, gz: U32 = 1) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def dispatch_indirect(pipe: ComputePipeline, buffers: Slice[GpuBuffer], push_bytes: Slice[U8], indirect_buf: GpuBuffer, indirect_offset: U64 = 0) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def barrier() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def compute_to_indirect_barrier() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def transfer_to_compute_barrier() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def compute_to_transfer_barrier() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def write_timestamp() -> I32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def copy_buffer(src: GpuBuffer, dst: GpuBuffer, bytes: U64, src_offset: U64 = 0, dst_offset: U64 = 0) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def submit() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def submit_async() -> GpuFence?",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "GpuMemoryStats",
+          "header": "struct GpuMemoryStats",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pool_blocks: U32",
+            "suballoc_count: U64",
+            "dedicated_count: U64",
+            "reused_span_count: U64",
+            "pooled_bytes: U64"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "GpuDevice",
+          "header": "class GpuDevice",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ctx: Ptr[VkComputeCtx]?",
+            "valid: Bool",
+            "cache_keys: Array[String]",
+            "cache_pipes: Array[ComputePipeline]"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(device_index: I32 = -1)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def init_from_external(instance: Ptr[U8], phys_dev: Ptr[U8], device: Ptr[U8], queue: Ptr[U8], queue_family: U32) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_valid() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_vk_instance() -> Ptr[U8]?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_vk_phys_device() -> Ptr[U8]?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_vk_device() -> Ptr[U8]?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_vk_queue() -> Ptr[U8]?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def raw_vk_queue_family() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def memory_stats() -> GpuMemoryStats",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wrap_external_buffer(vk_buffer: U64, size_bytes: U64) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def save_pipeline_cache(path: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load_pipeline_cache(path: String) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_cached_pipeline(key: String) -> ComputePipeline?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cache_pipeline(key: String, pipe: ComputePipeline) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_or_create_pipeline(key: String, kb: KernelBuilder) -> ComputePipeline?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def info() -> GpuDeviceInfo",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_storage_buffer(bytes: U64, host_visible: Bool = true) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_buffer_f32(values: Slice[F32], host_visible: Bool = true) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_buffer_u32(values: Slice[U32], host_visible: Bool = true) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_buffer_i32(values: Slice[I32], host_visible: Bool = true) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_buffer_f64(values: Slice[F64], host_visible: Bool = true) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_buffer_u64(values: Slice[U64], host_visible: Bool = true) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_buffer_u16(values: Slice[U16], host_visible: Bool = true) -> GpuBuffer?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_pipeline(spv_words: Slice[U32], binding_count: U32, push_bytes: U32 = 0) -> ComputePipeline?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_pipeline_with_spec(spv_words: Slice[U32], binding_count: U32, push_bytes: U32, spec: SpecConstants) -> ComputePipeline?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_pipeline_from_builder(kb: KernelBuilder) -> ComputePipeline?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def create_pipeline_from_builder_with_spec(kb: KernelBuilder, spec: SpecConstants) -> ComputePipeline?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def copy_buffer(src: GpuBuffer, dst: GpuBuffer, bytes: U64) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def begin_compute() -> ComputeEncoder?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def begin_compute_async() -> ComputeEncoder?",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def timestamp_ns(start_slot: I32, end_slot: I32) -> F64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def timestamp_ms(start_slot: I32, end_slot: I32) -> F64",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def dispatch(pipe: ComputePipeline, buffers: Slice[GpuBuffer], push_bytes: Slice[U8], gx: U32, gy: U32 = 1, gz: U32 = 1) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def wait_idle() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def gpu_info_from_props(p: Ptr[VkComputeProps]) -> GpuDeviceInfo",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def gpu_enumerate_devices() -> Array[GpuDeviceInfo]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def gpu_load_spirv_file(path: String) -> Array[U32]?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def gpu_save_spirv_file(path: String, words: Slice[U32]) -> Bool",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def div_ceil_u32(total: U32, group_size: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def gpu_device_type_label(dtype: U32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def gpu_create_device(device_index: I32 = -1) -> GpuDevice?",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def gpu_create_device_from_vulkan(instance: Ptr[U8], phys_dev: Ptr[U8], device: Ptr[U8], queue: Ptr[U8], queue_family: U32) -> GpuDevice?",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlgpu/vk_compute",
+      "scope": "hllibs",
+      "title": "hlgpu/vk_compute",
+      "shortName": "hlgpu/vk_compute",
+      "pkg": "hlgpu",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "BSD-3-Clause",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hlgpu/src/vk_compute.hln",
+      "nogcModule": true,
+      "summary": "Low-level dynamic Vulkan 1.1+ compute loader, slab/free-list VkDeviceMemory sub-allocator, and pipeline cache.",
+      "note": "Part of hlgpu (v0.1.0, BSD-3-Clause) in hlangdev/hllibs.",
+      "importCode": "import \"hlgpu/vk_compute\"\n# hlpkg pin hlgpu   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const vkc_rtld_lazy: I32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_app_info: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_inst_create: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_dev_queue_create: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_dev_create: U32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_submit_info: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_mem_alloc: U32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_mapped_mem_range: U32 = 6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_fence_create: U32 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_query_pool_create: U32 = 11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_buffer_create: U32 = 12",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_shader_module_create: U32 = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_pipeline_cache_create: U32 = 17",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_pipeline_stage_create: U32 = 18",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_compute_pipeline_create: U32 = 29",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_pipeline_layout_create: U32 = 30",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_desc_set_layout_create: U32 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_desc_pool_create: U32 = 33",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_desc_set_alloc: U32 = 34",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_write_desc_set: U32 = 35",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_cmd_pool_create: U32 = 39",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_cmd_buf_alloc: U32 = 40",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_cmd_buf_begin: U32 = 42",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_memory_barrier: U32 = 46",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_phys_dev_features2: U32 = 1000059000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_phys_dev_props2: U32 = 1000059001",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_shader_f16_i8_features: U32 = 1000082000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_16bit_storage_features: U32 = 1000083000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stype_subgroup_props: U32 = 1000094000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_queue_graphics_bit: U32 = 0x1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_queue_compute_bit: U32 = 0x2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_shader_stage_compute: U32 = 0x20",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_pipeline_bind_compute: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_desc_type_storage_buffer: U32 = 7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_buf_usage_transfer_src: U32 = 0x1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_buf_usage_transfer_dst: U32 = 0x2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_buf_usage_storage: U32 = 0x20",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_buf_usage_indirect: U32 = 0x100",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_buf_usage_storage_rw: U32 = 0x123",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_mem_device_local: U32 = 0x1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_mem_host_visible: U32 = 0x2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_mem_host_coherent: U32 = 0x4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_mem_host_cached: U32 = 0x8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_mem_host_vis_coh: U32 = 0x6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_mem_host_vis_coh_cached: U32 = 0xE",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stage_top_of_pipe: U32 = 0x1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stage_draw_indirect: U32 = 0x2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stage_compute: U32 = 0x800",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stage_transfer: U32 = 0x1000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_stage_bottom_of_pipe: U32 = 0x2000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_access_indirect_read: U32 = 0x1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_access_shader_read: U32 = 0x20",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_access_shader_write: U32 = 0x40",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_access_transfer_read: U32 = 0x800",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_access_transfer_write: U32 = 0x1000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_query_type_timestamp: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_query_result_64_wait: U32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_max_timestamps: U32 = 64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_whole_size: U64 = 0xFFFFFFFFFFFFFFFF",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_max_bindings: U32 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_max_spec_entries: U32 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_pool_max_blocks: Usize = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_pool_max_free_spans: Usize = 256",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_pool_block_size: U64 = 67108864       # 64 MiB per slab",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const vkc_pool_max_suballoc_size: U64 = 33554432 # 32 MiB threshold; larger uses dedicated alloc",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "VkComputeProps",
+          "header": "struct VkComputeProps",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "vendor_id: U32",
+            "device_id: U32",
+            "device_type: U32",
+            "api_major: U32",
+            "api_minor: U32",
+            "api_patch: U32",
+            "device_name: StaticArray[U8, 256]",
+            "device_name_len: Usize",
+            "max_storage_buffer_range: U32",
+            "max_push_constants_size: U32",
+            "max_compute_shared_memory_size: U32",
+            "max_workgroup_count_x: U32",
+            "max_workgroup_count_y: U32",
+            "max_workgroup_count_z: U32",
+            "max_workgroup_invocations: U32",
+            "max_workgroup_size_x: U32",
+            "max_workgroup_size_y: U32",
+            "max_workgroup_size_z: U32",
+            "non_coherent_atom_size: U64",
+            "device_local_bytes: U64",
+            "compute_queue_family: U32",
+            "min_storage_buffer_offset_alignment: U64",
+            "timestamp_period: F32",
+            "timestamp_valid_bits: U32",
+            "subgroup_size: U32",
+            "subgroup_stages: U32",
+            "subgroup_ops: U32",
+            "supports_f64: Bool",
+            "supports_i64: Bool",
+            "supports_f16: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VkBufferHandle",
+          "header": "struct VkBufferHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buffer: U64",
+            "memory: U64",
+            "size: U64",
+            "alloc_size: U64",
+            "host_visible: Bool",
+            "host_coherent: Bool",
+            "mapped_ptr: Ptr[U8]?",
+            "mem_offset: U64",
+            "pool_block: I32",
+            "owns_buffer: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VkMemBlock",
+          "header": "struct VkMemBlock",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "memory: U64",
+            "size: U64",
+            "used: U64",
+            "mem_type: U32",
+            "host_visible: Bool",
+            "host_coherent: Bool",
+            "mapped_ptr: Ptr[U8]?",
+            "active: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VkMemSpan",
+          "header": "struct VkMemSpan",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "block_idx: I32",
+            "offset: U64",
+            "size: U64",
+            "active: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VkSubAllocStats",
+          "header": "struct VkSubAllocStats",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pool_blocks: U32",
+            "suballoc_count: U64",
+            "dedicated_count: U64",
+            "reused_span_count: U64",
+            "pooled_bytes: U64"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VkPipelineHandle",
+          "header": "struct VkPipelineHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "desc_set_layout: U64",
+            "pipeline_layout: U64",
+            "pipeline: U64",
+            "desc_pool: U64",
+            "binding_count: U32",
+            "push_bytes: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VkComputeCtx",
+          "header": "struct VkComputeCtx",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ready: Bool",
+            "owns_device: Bool",
+            "dl_handle: Ptr[U8]?",
+            "instance: Ptr[U8]?",
+            "phys_dev: Ptr[U8]?",
+            "device: Ptr[U8]?",
+            "queue: Ptr[U8]?",
+            "cmd_pool: U64",
+            "cmd_buf: Ptr[U8]?",
+            "fence: U64",
+            "query_pool: U64",
+            "pipeline_cache: U64",
+            "ts_cursor: U32",
+            "queue_family: U32",
+            "props: VkComputeProps",
+            "mem_props: StaticArray[U8, 520]",
+            "staging_up: VkBufferHandle",
+            "staging_down: VkBufferHandle",
+            "pool_blocks: StaticArray[VkMemBlock, 32]",
+            "pool_free_spans: StaticArray[VkMemSpan, 256]",
+            "pool_stats: VkSubAllocStats",
+            "fn_destroy_instance: Ptr[U8]?",
+            "fn_destroy_device: Ptr[U8]?",
+            "fn_device_wait_idle: Ptr[U8]?",
+            "fn_create_buffer: Ptr[U8]?",
+            "fn_destroy_buffer: Ptr[U8]?",
+            "fn_get_buf_mem_req: Ptr[U8]?",
+            "fn_bind_buf_mem: Ptr[U8]?",
+            "fn_alloc_mem: Ptr[U8]?",
+            "fn_free_mem: Ptr[U8]?",
+            "fn_map_mem: Ptr[U8]?",
+            "fn_unmap_mem: Ptr[U8]?",
+            "fn_flush_mem: Ptr[U8]?",
+            "fn_invalidate_mem: Ptr[U8]?",
+            "fn_create_shader_module: Ptr[U8]?",
+            "fn_destroy_shader_module: Ptr[U8]?",
+            "fn_create_pipeline_cache: Ptr[U8]?",
+            "fn_destroy_pipeline_cache: Ptr[U8]?",
+            "fn_get_pipeline_cache_data: Ptr[U8]?",
+            "fn_create_desc_set_layout: Ptr[U8]?",
+            "fn_destroy_desc_set_layout: Ptr[U8]?",
+            "fn_create_pipeline_layout: Ptr[U8]?",
+            "fn_destroy_pipeline_layout: Ptr[U8]?",
+            "fn_create_compute_pipelines: Ptr[U8]?",
+            "fn_destroy_pipeline: Ptr[U8]?",
+            "fn_create_desc_pool: Ptr[U8]?",
+            "fn_destroy_desc_pool: Ptr[U8]?",
+            "fn_alloc_desc_sets: Ptr[U8]?",
+            "fn_free_desc_sets: Ptr[U8]?",
+            "fn_update_desc_sets: Ptr[U8]?",
+            "fn_create_cmd_pool: Ptr[U8]?",
+            "fn_destroy_cmd_pool: Ptr[U8]?",
+            "fn_alloc_cmd_bufs: Ptr[U8]?",
+            "fn_free_cmd_bufs: Ptr[U8]?",
+            "fn_reset_cmd_buf: Ptr[U8]?",
+            "fn_begin_cmd_buf: Ptr[U8]?",
+            "fn_end_cmd_buf: Ptr[U8]?",
+            "fn_cmd_bind_pipe: Ptr[U8]?",
+            "fn_cmd_bind_desc_sets: Ptr[U8]?",
+            "fn_cmd_push_const: Ptr[U8]?",
+            "fn_cmd_dispatch: Ptr[U8]?",
+            "fn_cmd_dispatch_indirect: Ptr[U8]?",
+            "fn_cmd_pipeline_barrier: Ptr[U8]?",
+            "fn_cmd_copy_buffer: Ptr[U8]?",
+            "fn_create_fence: Ptr[U8]?",
+            "fn_destroy_fence: Ptr[U8]?",
+            "fn_reset_fences: Ptr[U8]?",
+            "fn_wait_fences: Ptr[U8]?",
+            "fn_get_fence_status: Ptr[U8]?",
+            "fn_queue_submit: Ptr[U8]?",
+            "fn_create_query_pool: Ptr[U8]?",
+            "fn_destroy_query_pool: Ptr[U8]?",
+            "fn_cmd_reset_query_pool: Ptr[U8]?",
+            "fn_cmd_write_timestamp: Ptr[U8]?",
+            "fn_get_query_pool_results: Ptr[U8]?"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def vkc_put_u32(b: Ptr[U8], off: Usize, v: U32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_put_i32(b: Ptr[U8], off: Usize, v: I32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_put_u64(b: Ptr[U8], off: Usize, v: U64) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_put_ptr(b: Ptr[U8], off: Usize, v: Ptr[U8]?) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_get_u32(b: Ptr[U8], off: Usize) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_get_u64(b: Ptr[U8], off: Usize) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_get_f32(b: Ptr[U8], off: Usize) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cstr_eq(a: Ptr[U8], b: Ptr[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_copy_cstr_256(dst: Ptr[U8], src: Ptr[U8]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_lib_sym(handle: Ptr[U8], symbol: Ptr[U8]) -> Ptr[U8]?",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_lib_close(handle: Ptr[U8]) -> Void",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_open_vulkan_lib() -> Ptr[U8]?",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_find_mem_type(ctx: Ptr[VkComputeCtx], type_bits: U32, req_flags: U32, out_coherent: Ptr[Bool]) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_compute_vram_bytes(mem_props: Ptr[U8]) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_align_up(val: U64, align: U64) -> U64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_destroy_pool_blocks(ctx: Ptr[VkComputeCtx]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_destroy(ctx: Ptr[VkComputeCtx]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_populate_props(inst: Ptr[U8], get_iproc: @[nogc] Fn(Ptr[U8]?, Ptr[U8]) -> Ptr[U8]?,",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_enumerate_devices(out_props: Ptr[VkComputeProps], max_count: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_init(ctx: Ptr[VkComputeCtx], preferred_device_index: I32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_init_external(ctx: Ptr[VkComputeCtx], instance: Ptr[U8], phys_dev: Ptr[U8], device: Ptr[U8], queue: Ptr[U8], queue_family: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_load_pipeline_cache(ctx: Ptr[VkComputeCtx], data: Ptr[U8]?, bytes: Usize) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_get_pipeline_cache_size(ctx: Ptr[VkComputeCtx]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_get_pipeline_cache_data(ctx: Ptr[VkComputeCtx], dst: Ptr[U8], cap: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_suballoc_free(ctx: Ptr[VkComputeCtx], block_idx: I32, offset: U64, size: U64) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_suballoc_alloc(ctx: Ptr[VkComputeCtx], size: U64, alignment: U64, mem_type: U32, is_host_vis: Bool, coherent: Bool, out_mem: Ptr[U64], out_offset: Ptr[U64], out_block: Ptr[I32], out_mapped: Ptr[Ptr[U8]?]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_create_buffer(ctx: Ptr[VkComputeCtx], size: U64, usage: U32, host_visible: Bool, prefer_cached: Bool, out_buf: Ptr[VkBufferHandle]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_destroy_buffer(ctx: Ptr[VkComputeCtx], buf: Ptr[VkBufferHandle]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_map_write_at(ctx: Ptr[VkComputeCtx], buf: Ptr[VkBufferHandle], offset: U64, src: Ptr[U8], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_map_write(ctx: Ptr[VkComputeCtx], buf: Ptr[VkBufferHandle], src: Ptr[U8], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_map_read_at(ctx: Ptr[VkComputeCtx], buf: Ptr[VkBufferHandle], offset: U64, dst: Ptr[U8], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_map_read(ctx: Ptr[VkComputeCtx], buf: Ptr[VkBufferHandle], dst: Ptr[U8], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_ensure_staging_up(ctx: Ptr[VkComputeCtx], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_ensure_staging_down(ctx: Ptr[VkComputeCtx], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_upload_staged(ctx: Ptr[VkComputeCtx], dst_buf: U64, dst_offset: U64, src: Ptr[U8], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_download_staged(ctx: Ptr[VkComputeCtx], src_buf: U64, src_offset: U64, dst: Ptr[U8], bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_destroy_pipeline(ctx: Ptr[VkComputeCtx], pipe: Ptr[VkPipelineHandle]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_create_pipeline_spec(ctx: Ptr[VkComputeCtx], spv_words: Ptr[U32], word_count: Usize, binding_count: U32, push_bytes: U32, spec_ids: Ptr[U32]?, spec_vals: Ptr[U32]?, spec_count: U32, out_pipe: Ptr[VkPipelineHandle]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_create_pipeline(ctx: Ptr[VkComputeCtx], spv_words: Ptr[U32], word_count: Usize, binding_count: U32, push_bytes: U32, out_pipe: Ptr[VkPipelineHandle]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_alloc_and_bind_desc_set_ranges(ctx: Ptr[VkComputeCtx], pipe: Ptr[VkPipelineHandle], buf_handles: Ptr[U64], buf_offsets: Ptr[U64]?, buf_sizes: Ptr[U64], buf_count: U32, out_set: Ptr[U64]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_alloc_and_bind_desc_set(ctx: Ptr[VkComputeCtx], pipe: Ptr[VkPipelineHandle], buf_handles: Ptr[U64], buf_sizes: Ptr[U64], buf_count: U32, out_set: Ptr[U64]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_free_desc_set(ctx: Ptr[VkComputeCtx], desc_pool: U64, desc_set: U64) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_alloc_one(ctx: Ptr[VkComputeCtx], out_cmd: Ptr[Ptr[U8]?]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_free_one(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_begin_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8], do_reset: Bool, reset_queries: Bool) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_begin(ctx: Ptr[VkComputeCtx]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_write_timestamp_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8], stage: U32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_read_timestamp_ns(ctx: Ptr[VkComputeCtx], start_slot: I32, end_slot: I32) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_dispatch_pass_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8], pipe: Ptr[VkPipelineHandle], desc_set: U64, push_ptr: Ptr[U8]?, push_bytes: U32, gx: U32, gy: U32, gz: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_dispatch_pass(ctx: Ptr[VkComputeCtx], pipe: Ptr[VkPipelineHandle], desc_set: U64, push_ptr: Ptr[U8]?, push_bytes: U32, gx: U32, gy: U32, gz: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_dispatch_indirect_pass_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8], pipe: Ptr[VkPipelineHandle], desc_set: U64, push_ptr: Ptr[U8]?, push_bytes: U32, indirect_buf: U64, indirect_offset: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_memory_barrier_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8], src_stage: U32, dst_stage: U32, src_access: U32, dst_access: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_memory_barrier(ctx: Ptr[VkComputeCtx], src_stage: U32, dst_stage: U32, src_access: U32, dst_access: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_compute_barrier_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_compute_barrier(ctx: Ptr[VkComputeCtx]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_copy_buffer_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8], src_buf: U64, dst_buf: U64, src_offset: U64, dst_offset: U64, bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_copy_buffer(ctx: Ptr[VkComputeCtx], src_buf: U64, dst_buf: U64, src_offset: U64, dst_offset: U64, bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_end_and_submit_buf(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_end_and_submit(ctx: Ptr[VkComputeCtx]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_cmd_end_and_submit_async(ctx: Ptr[VkComputeCtx], cmd: Ptr[U8], out_fence: Ptr[U64]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_fence_is_signaled(ctx: Ptr[VkComputeCtx], fence: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_fence_wait_and_destroy(ctx: Ptr[VkComputeCtx], fence: U64, cmd: Ptr[U8]?) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def vkc_copy_buffer_sync(ctx: Ptr[VkComputeCtx], src_buf: U64, dst_buf: U64, bytes: U64) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlgpu/kernel",
+      "scope": "hllibs",
+      "title": "hlgpu/kernel",
+      "shortName": "hlgpu/kernel",
+      "pkg": "hlgpu",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "BSD-3-Clause",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hlgpu/src/kernel.hln",
+      "nogcModule": false,
+      "summary": "Pure-H SPIR-V 1.3 KernelBuilder, structural verifier, and disassembler.",
+      "note": "Part of hlgpu (v0.1.0, BSD-3-Clause) in hlangdev/hllibs.",
+      "importCode": "import \"hlgpu/kernel\"\n# hlpkg pin hlgpu   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const spv_magic: U32 = 0x07230203",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_version_1_3: U32 = 0x00010300",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_generator_id: U32 = 0x00080000",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_exec_gl_compute: U32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_mode_local_size: U32 = 17",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_shader: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_float16: U32 = 9",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_float64: U32 = 10",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_int64: U32 = 11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_group_non_uniform: U32 = 61",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_group_non_uniform_vote: U32 = 62",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_group_non_uniform_arithmetic: U32 = 63",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_group_non_uniform_ballot: U32 = 64",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_group_non_uniform_shuffle: U32 = 65",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_group_non_uniform_shuffle_rel: U32 = 66",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_cap_storage_buffer_16bit: U32 = 4433",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_input: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_workgroup: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_function: U32 = 7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_push_constant: U32 = 9",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sc_storage_buffer: U32 = 12",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_spec_id: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_block: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_array_stride: U32 = 6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_builtin: U32 = 11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_binding: U32 = 33",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_descriptor_set: U32 = 34",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_dec_offset: U32 = 35",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_num_workgroups: U32 = 24",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_workgroup_id: U32 = 26",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_local_invocation_id: U32 = 27",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_global_invocation_id: U32 = 28",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_local_invocation_index: U32 = 29",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_subgroup_size: U32 = 36",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_num_subgroups: U32 = 38",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_subgroup_id: U32 = 40",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_bi_subgroup_local_id: U32 = 41",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_scope_device: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_scope_workgroup: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_scope_subgroup: U32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_group_op_reduce: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_group_op_inclusive_scan: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_group_op_exclusive_scan: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sem_none: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sem_workgroup_acq_rel: U32 = 0x108",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_sem_buffer_acq_rel: U32 = 0x48",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_extension: U32 = 10",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ext_inst_import: U32 = 11",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ext_inst: U32 = 12",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_memory_model: U32 = 14",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_entry_point: U32 = 15",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_execution_mode: U32 = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_capability: U32 = 17",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_void: U32 = 19",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_bool: U32 = 20",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_int: U32 = 21",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_float: U32 = 22",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_vector: U32 = 23",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_array: U32 = 28",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_runtime_array: U32 = 29",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_struct: U32 = 30",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_pointer: U32 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_type_function: U32 = 33",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_constant_true: U32 = 41",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_constant_false: U32 = 42",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_constant: U32 = 43",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_spec_constant_true: U32 = 48",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_spec_constant_false: U32 = 49",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_spec_constant: U32 = 50",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_function: U32 = 54",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_function_end: U32 = 56",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_variable: U32 = 59",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_load: U32 = 61",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_store: U32 = 62",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_access_chain: U32 = 65",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_decorate: U32 = 71",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_member_decorate: U32 = 72",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_composite_construct: U32 = 80",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_composite_extract: U32 = 81",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_convert_ftou: U32 = 109",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_convert_ftos: U32 = 110",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_convert_stof: U32 = 111",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_convert_utof: U32 = 112",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_sconvert: U32 = 114",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_uconvert: U32 = 113",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_fconvert: U32 = 115",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_bitcast: U32 = 124",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_snegate: U32 = 126",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_fnegate: U32 = 127",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_iadd: U32 = 128",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_fadd: U32 = 129",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_isub: U32 = 130",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_fsub: U32 = 131",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_imul: U32 = 132",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_fmul: U32 = 133",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_udiv: U32 = 134",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_sdiv: U32 = 135",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_fdiv: U32 = 136",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_umod: U32 = 137",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_srem: U32 = 138",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_frem: U32 = 140",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_dot: U32 = 148",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_logical_or: U32 = 166",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_logical_and: U32 = 167",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_logical_not: U32 = 168",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_select: U32 = 169",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_iequal: U32 = 170",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_inot_equal: U32 = 171",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ugreater_than: U32 = 172",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_sgreater_than: U32 = 173",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ugreater_than_equal: U32 = 174",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_sgreater_than_equal: U32 = 175",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_uless_than: U32 = 176",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_sless_than: U32 = 177",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_uless_than_equal: U32 = 178",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_sless_than_equal: U32 = 179",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ford_equal: U32 = 180",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ford_not_equal: U32 = 182",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ford_less_than: U32 = 184",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ford_greater_than: U32 = 186",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ford_less_than_equal: U32 = 188",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_ford_greater_than_equal: U32 = 190",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_shr_logical: U32 = 194",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_shr_arith: U32 = 195",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_shl: U32 = 196",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_bitwise_or: U32 = 197",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_bitwise_xor: U32 = 198",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_bitwise_and: U32 = 199",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_bit_not: U32 = 200",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_control_barrier: U32 = 224",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_memory_barrier: U32 = 225",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_exchange: U32 = 229",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_compare_exchange: U32 = 230",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_iadd: U32 = 234",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_isub: U32 = 235",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_smin: U32 = 236",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_umin: U32 = 237",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_smax: U32 = 238",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_umax: U32 = 239",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_and: U32 = 240",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_or: U32 = 241",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_atomic_xor: U32 = 242",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_loop_merge: U32 = 246",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_selection_merge: U32 = 247",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_label: U32 = 248",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_branch: U32 = 249",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_branch_conditional: U32 = 250",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_return: U32 = 253",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_elect: U32 = 333",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_all: U32 = 334",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_any: U32 = 335",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_broadcast_first: U32 = 338",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_shuffle: U32 = 345",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_shuffle_xor: U32 = 346",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_shuffle_down: U32 = 348",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_iadd: U32 = 349",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_fadd: U32 = 350",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_imul: U32 = 351",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_fmul: U32 = 352",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_smin: U32 = 353",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_umin: U32 = 354",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_fmin: U32 = 355",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_smax: U32 = 356",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_umax: U32 = 357",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_op_group_non_uniform_fmax: U32 = 358",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fabs: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_sabs: U32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_floor: U32 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_ceil: U32 = 9",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fract: U32 = 10",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_sin: U32 = 13",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_cos: U32 = 14",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_asin: U32 = 16",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_acos: U32 = 17",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_atan: U32 = 18",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_sinh: U32 = 19",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_cosh: U32 = 20",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_tanh: U32 = 21",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_pow: U32 = 26",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_exp: U32 = 27",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_log: U32 = 28",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_exp2: U32 = 29",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_log2: U32 = 30",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_sqrt: U32 = 31",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_inv_sqrt: U32 = 32",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fmin: U32 = 37",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_umin: U32 = 38",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_smin: U32 = 39",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fmax: U32 = 40",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_umax: U32 = 41",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_smax: U32 = 42",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fclamp: U32 = 43",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_uclamp: U32 = 44",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_sclamp: U32 = 45",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fmix: U32 = 46",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const glsl_fma: U32 = 50",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_none: U32 = 0",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_too_short: U32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_bad_magic: U32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_bad_version: U32 = 3",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_bad_header: U32 = 4",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_truncated_inst: U32 = 5",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_section_order: U32 = 6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_unbalanced_fn: U32 = 7",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_unterminated_block: U32 = 8",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const spv_err_id_out_of_bound: U32 = 9",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "enum",
+          "name": "ScalarType",
+          "header": "enum ScalarType",
+          "attrs": [
+            "@[repr(U32)]"
+          ],
+          "doc": "",
+          "fields": [
+            "f32 = 0",
+            "i32 = 1",
+            "u32 = 2",
+            "bool_t = 3",
+            "f64 = 4",
+            "i64 = 5",
+            "u64 = 6",
+            "f16 = 7"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "KernelVal",
+          "header": "struct KernelVal",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "id: U32",
+            "ty: ScalarType"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VecVal",
+          "header": "struct VecVal",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "id: U32",
+            "lanes: U32",
+            "elem_ty: ScalarType"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "BufferHandle",
+          "header": "struct BufferHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "binding: U32",
+            "var_id: U32",
+            "elem_ty: ScalarType"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "VecBufferHandle",
+          "header": "struct VecBufferHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "binding: U32",
+            "var_id: U32",
+            "lanes: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SharedArrayHandle",
+          "header": "struct SharedArrayHandle",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "var_id: U32",
+            "len: U32",
+            "elem_ty: ScalarType"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "PushField",
+          "header": "struct PushField",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "index: U32",
+            "ty: ScalarType",
+            "offset: U32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "LocalVar",
+          "header": "struct LocalVar",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "var_id: U32",
+            "ty: ScalarType"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "IfFrame",
+          "header": "struct IfFrame",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "else_label: U32",
+            "merge_label: U32",
+            "has_else: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "LoopFrame",
+          "header": "struct LoopFrame",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "header_label: U32",
+            "body_label: U32",
+            "continue_label: U32",
+            "merge_label: U32",
+            "in_latch: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "SpirvVerifyResult",
+          "header": "struct SpirvVerifyResult",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "valid: Bool",
+            "version: U32",
+            "major: U32",
+            "minor: U32",
+            "id_bound: U32",
+            "word_count: Usize",
+            "instruction_count: Usize",
+            "has_gl_compute: Bool",
+            "has_local_size: Bool",
+            "local_x: U32",
+            "local_y: U32",
+            "local_z: U32",
+            "storage_buffer_count: U32",
+            "has_push_constants: Bool",
+            "has_workgroup_memory: Bool",
+            "has_control_barrier: Bool",
+            "error_code: U32",
+            "has_subgroups: Bool",
+            "has_spec_constants: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "class",
+          "name": "KernelBuilder",
+          "header": "class KernelBuilder",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "next_id: U32",
+            "local_x: U32",
+            "local_y: U32",
+            "local_z: U32",
+            "finalized: Bool",
+            "block_terminated: Bool",
+            "caps: Array[U32]",
+            "emitted_caps: Array[U32]",
+            "exts: Array[U32]",
+            "has_ext_16bit_storage: Bool",
+            "ext_imps: Array[U32]",
+            "mem_models: Array[U32]",
+            "entries: Array[U32]",
+            "modes: Array[U32]",
+            "decos: Array[U32]",
+            "types: Array[U32]",
+            "fn_vars: Array[U32]",
+            "fn_body: Array[U32]",
+            "entry_ifaces: Array[U32]",
+            "pc_fields: Array[ScalarType]",
+            "pc_offsets: Array[U32]",
+            "pc_bytes: U32",
+            "if_stack: Array[IfFrame]",
+            "loop_stack: Array[LoopFrame]",
+            "cached_words: Array[U32]",
+            "ext_glsl_id: U32",
+            "main_fn_id: U32",
+            "entry_label_id: U32",
+            "void_t: U32",
+            "bool_t: U32",
+            "i32_t: U32",
+            "u32_t: U32",
+            "f32_t: U32",
+            "f64_t: U32",
+            "i64_t: U32",
+            "u64_t: U32",
+            "f16_t: U32",
+            "uvec3_t: U32",
+            "vec2_f32_t: U32",
+            "vec3_f32_t: U32",
+            "vec4_f32_t: U32",
+            "fn_void_t: U32",
+            "ptr_in_uvec3_t: U32",
+            "ptr_in_u32_t: U32",
+            "ptr_fn_f32_t: U32",
+            "ptr_fn_i32_t: U32",
+            "ptr_fn_u32_t: U32",
+            "ptr_fn_bool_t: U32",
+            "ptr_fn_f64_t: U32",
+            "ptr_fn_i64_t: U32",
+            "ptr_fn_u64_t: U32",
+            "ptr_fn_f16_t: U32",
+            "ptr_sb_f32_t: U32",
+            "ptr_sb_i32_t: U32",
+            "ptr_sb_u32_t: U32",
+            "ptr_sb_f64_t: U32",
+            "ptr_sb_i64_t: U32",
+            "ptr_sb_u64_t: U32",
+            "ptr_sb_f16_t: U32",
+            "ptr_sb_vec4_f32_t: U32",
+            "ptr_pc_f32_t: U32",
+            "ptr_pc_i32_t: U32",
+            "ptr_pc_u32_t: U32",
+            "ptr_pc_f64_t: U32",
+            "ptr_pc_i64_t: U32",
+            "ptr_pc_u64_t: U32",
+            "ptr_wg_f32_t: U32",
+            "ptr_wg_i32_t: U32",
+            "ptr_wg_u32_t: U32",
+            "ptr_wg_f64_t: U32",
+            "ptr_wg_i64_t: U32",
+            "ptr_wg_u64_t: U32",
+            "rt_arr_f32_t: U32",
+            "rt_arr_i32_t: U32",
+            "rt_arr_u32_t: U32",
+            "rt_arr_f64_t: U32",
+            "rt_arr_i64_t: U32",
+            "rt_arr_u64_t: U32",
+            "rt_arr_f16_t: U32",
+            "rt_arr_vec4_f32_t: U32",
+            "bi_gid_var: U32",
+            "bi_lid_var: U32",
+            "bi_wid_var: U32",
+            "bi_nwg_var: U32",
+            "bi_lidx_var: U32",
+            "bi_sg_size_var: U32",
+            "bi_sg_num_var: U32",
+            "bi_sg_id_var: U32",
+            "bi_sg_lid_var: U32",
+            "pc_var_id: U32",
+            "buffer_count: U32",
+            "c_i32_0: U32",
+            "c_u32_0: U32",
+            "c_u32_1: U32",
+            "c_u32_2: U32",
+            "c_u32_3: U32",
+            "c_u32_wg_sem: U32",
+            "c_u32_buf_sem: U32"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(lx: U32, ly: U32 = 1, lz: U32 = 1)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fresh() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_str(dst: Array[U32], s: String) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit0(dst: Array[U32], op: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit1(dst: Array[U32], op: U32, a: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit2(dst: Array[U32], op: U32, a: U32, b: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit3(dst: Array[U32], op: U32, a: U32, b: U32, c: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit4(dst: Array[U32], op: U32, a: U32, b: U32, c: U32, d: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit5(dst: Array[U32], op: U32, a: U32, b: U32, c: U32, d: U32, e: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit6(dst: Array[U32], op: U32, a: U32, b: U32, c: U32, d: U32, e: U32, f: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit_ext_glsl450() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def require_cap(cap: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def require_ext_16bit_storage() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_float_ty(ty: ScalarType) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_signed_ty(ty: ScalarType) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def scalar_size_bytes(ty: ScalarType) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_vec_f32_type(lanes: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def type_id(ty: ScalarType) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_i32_zero() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def get_u32_const(v: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ptr_type_fn(ty: ScalarType) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ptr_type_sb(ty: ScalarType) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ptr_type_pc(ty: ScalarType) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ptr_type_wg(ty: ScalarType) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def runtime_array_type(ty: ScalarType) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer(binding: U32, elem_ty: ScalarType) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_f32(binding: U32) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_i32(binding: U32) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_u32(binding: U32) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_f64(binding: U32) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_i64(binding: U32) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_u64(binding: U32) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_f16(binding: U32) -> BufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_vec4_f32(binding: U32) -> VecBufferHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_field(ty: ScalarType) -> PushField",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_f32() -> PushField",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_i32() -> PushField",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_u32() -> PushField",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_f64() -> PushField",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_i64() -> PushField",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_u64() -> PushField",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def push_constant_bytes() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def storage_buffer_count() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shared_array(elem_ty: ScalarType, count: U32) -> SharedArrayHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shared_array_f32(count: U32) -> SharedArrayHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shared_array_i32(count: U32) -> SharedArrayHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shared_array_u32(count: U32) -> SharedArrayHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shared_array_f64(count: U32) -> SharedArrayHandle",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_f32(v: F32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_i32(v: I32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_u32(v: U32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_f64(v: F64) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_u64(v: U64) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_i64(v: I64) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def const_bool(v: Bool) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def spec_const_u32(spec_id: U32, default_val: U32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def spec_const_i32(spec_id: U32, default_val: I32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def spec_const_f32(spec_id: U32, default_val: F32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def spec_const_bool(spec_id: U32, default_val: Bool) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_ptr_in_uvec3() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_ptr_in_u32() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load_builtin_uvec3_comp(var_id: U32, comp: U32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_builtin_uvec3(slot: U32, builtin_enum: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def global_id_x() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def global_id_y() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def global_id_z() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_id_x() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_id_y() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_id_z() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def workgroup_id_x() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def workgroup_id_y() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def workgroup_id_z() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def num_workgroups_x() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def num_workgroups_y() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def num_workgroups_z() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_invocation_index() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_builtin_u32(slot: U32, builtin_enum: U32) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_size() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def num_subgroups() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_id() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_local_id() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_var(init: KernelVal) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_f32(init: F32) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_i32(init: I32) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_u32(init: U32) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_f64(init: F64) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_i64(init: I64) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_u64(init: U64) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def local_bool(init: Bool) -> LocalVar",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load_local(v: LocalVar) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def store_local(v: LocalVar, val: KernelVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def buffer_ptr(buf: BufferHandle, idx: KernelVal) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load_buffer(buf: BufferHandle, idx: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def store_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ensure_ptr_sb_vec4_f32() -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load_buffer_vec4(buf: VecBufferHandle, idx: KernelVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def store_buffer_vec4(buf: VecBufferHandle, idx: KernelVal, val: VecVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load_push(f: PushField) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shared_ptr(arr: SharedArrayHandle, idx: KernelVal) -> U32",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def load_shared(arr: SharedArrayHandle, idx: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def store_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def binop(op: U32, ty: ScalarType, a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def add(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sub(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def mul(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def div(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def rem(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def neg(a: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def bit_and(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def bit_or(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def bit_xor(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def bit_not(a: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shl(a: KernelVal, shift: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def shr(a: KernelVal, shift: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def eq(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ne(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def lt(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def le(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def gt(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ge(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def log_and(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def log_or(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def log_not(a: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def select(cond: KernelVal, when_true: KernelVal, when_false: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_u32_to_f32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_i32_to_f32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_f32_to_u32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_f32_to_i32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_f32_to_f64(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_f64_to_f32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_f16_to_f32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_f32_to_f16(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_u32_to_u64(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_u64_to_u32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_i32_to_i64(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_i64_to_i32(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_u64_to_f64(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cast_f64_to_u64(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def bitcast_val(v: KernelVal, dst_ty: ScalarType) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec2_f32(x: KernelVal, y: KernelVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec3_f32(x: KernelVal, y: KernelVal, z: KernelVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec4_f32(x: KernelVal, y: KernelVal, z: KernelVal, w: KernelVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_splat_f32(x: KernelVal, lanes: U32) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_extract(v: VecVal, lane: U32) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_binop(op: U32, a: VecVal, b: VecVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_add(a: VecVal, b: VecVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_sub(a: VecVal, b: VecVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_mul(a: VecVal, b: VecVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_div(a: VecVal, b: VecVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_fma(a: VecVal, b: VecVal, c: VecVal) -> VecVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def vec_dot(a: VecVal, b: VecVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ext1(ty: ScalarType, inst: U32, a: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ext2(ty: ScalarType, inst: U32, a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ext3(ty: ScalarType, inst: U32, a: KernelVal, b: KernelVal, c: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fma(a: KernelVal, b: KernelVal, c: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sqrt(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def inv_sqrt(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def exp(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def exp2(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def log(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def log2(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def pow(x: KernelVal, y: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sin(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cos(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def tanh(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fabs(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def floor(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def ceil(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fmin(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fmax(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fclamp(x: KernelVal, lo: KernelVal, hi: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fmix(x: KernelVal, y: KernelVal, a: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def fract(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sabs(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def asin(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def acos(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atan(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sinh(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def cosh(x: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def umin(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def umax(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def smin(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def smax(a: KernelVal, b: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def uclamp(x: KernelVal, lo: KernelVal, hi: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def sclamp(x: KernelVal, lo: KernelVal, hi: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_elect() -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_all(cond: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_any(cond: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_broadcast_first(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_shuffle(v: KernelVal, lane: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_shuffle_xor(v: KernelVal, mask: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_shuffle_down(v: KernelVal, delta: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit_subgroup_arith(op: U32, group_op: U32, v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_add(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_inclusive_add(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_exclusive_add(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_mul(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_min(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def subgroup_max(v: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def barrier() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def memory_barrier_workgroup() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def memory_barrier_buffer() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit_atomic(op: U32, elem_ty: ScalarType, ptr_id: U32, scope: U32, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_add_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_max_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_min_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_add_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_max_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_min_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit_atomic_cas(elem_ty: ScalarType, ptr_id: U32, scope: U32, expected: KernelVal, desired: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_cas_buffer(buf: BufferHandle, idx: KernelVal, expected: KernelVal, desired: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_cas_shared(arr: SharedArrayHandle, idx: KernelVal, expected: KernelVal, desired: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_exchange_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_exchange_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_sub_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_sub_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_and_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_or_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_xor_buffer(buf: BufferHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_and_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_or_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_xor_shared(arr: SharedArrayHandle, idx: KernelVal, val: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def atomic_add_f32_buffer(buf_u32: BufferHandle, idx: KernelVal, delta_f32: KernelVal) -> KernelVal",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit_label(lbl: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit_branch(target: U32) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def emit_return() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def begin_if(cond: KernelVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def begin_else() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def end_if() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def begin_loop() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def loop_break() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def loop_break_if(cond: KernelVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def loop_continue() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def loop_continue_if(cond: KernelVal) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def loop_latch() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def end_loop() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def append_all(dst: Array[U32], src: Array[U32]) -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def finalize_once() -> Void",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def build() -> Array[U32]",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def build_bytes() -> Array[U8]",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def spirv_to_bytes(words: Slice[U32]) -> Array[U8]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def spv_is_terminator(op: U32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def spv_section_rank(op: U32) -> U32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def verify_spirv(words: Slice[U32]) -> SpirvVerifyResult",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def spv_opcode_name(op: U32) -> String",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def disassemble_spirv(words: Slice[U32]) -> String",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlgpu/kernels",
+      "scope": "hllibs",
+      "title": "hlgpu/kernels",
+      "shortName": "hlgpu/kernels",
+      "pkg": "hlgpu",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": false,
+      "group": "Graphics & GPU",
+      "license": "BSD-3-Clause",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hlgpu/src/kernels.hln",
+      "nogcModule": false,
+      "summary": "Built-in compute kernels for vector math, reductions, GEMV/GEMM, RMSNorm, softmax, SwiGLU, and RoPE.",
+      "note": "Part of hlgpu (v0.1.0, BSD-3-Clause) in hlangdev/hllibs.",
+      "importCode": "import \"hlgpu/kernels\"\n# hlpkg pin hlgpu   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def kernel_vec_add_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_vec_add_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_saxpy_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_saxpy_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_relu_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_relu_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gelu_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gelu_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_matmul_f32_builder(tile: U32 = 16) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_matmul_f32(tile: U32 = 16) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_reduce_sum_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_reduce_sum_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_silu_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_silu_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_sigmoid_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_sigmoid_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_softmax_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_softmax_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_rmsnorm_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_rmsnorm_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_layernorm_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_layernorm_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_transpose_f32_builder(tile: U32 = 16) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_transpose_f32(tile: U32 = 16) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gemv_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gemv_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_dot_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_dot_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_reduce_max_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_reduce_max_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_reduce_sum_subgroup_f32_builder(local_x: U32 = 256) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_reduce_sum_subgroup_f32(local_x: U32 = 256) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_prefix_sum_u32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_prefix_sum_u32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_histogram_u32_builder() -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_histogram_u32() -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_matmul_reg_f32_builder() -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_matmul_reg_f32() -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_batched_matmul_f32_builder(tile: U32 = 16) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_batched_matmul_f32(tile: U32 = 16) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_swiglu_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_swiglu_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_rope_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_rope_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gemv_q8_0_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gemv_q8_0_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gemv_q4_0_f32_builder(local_x: U32 = 64) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_gemv_q4_0_f32(local_x: U32 = 64) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlflock",
+      "scope": "hllibs",
+      "title": "hlflock",
+      "shortName": "hlflock",
+      "pkg": "hlflock",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": true,
+      "group": "Games & Simulation",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hlflock/src/hlflock.hln",
+      "nogcModule": false,
+      "summary": "100,000-bird murmuration demo with @[nogc] multi-threaded CPU spatial-hash boids and zero-copy hlgpu Vulkan compute boids.",
+      "note": "Part of hlflock (v0.1.0, Apache-2.0) in hlangdev/hllibs.",
+      "importCode": "import \"hlflock\"\n# hlpkg pin hlflock   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Sim",
+          "header": "struct Sim",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "count: I32",
+            "px: Ptr[F32]",
+            "py: Ptr[F32]",
+            "vx: Ptr[F32]",
+            "vy: Ptr[F32]",
+            "nx: Ptr[F32]",
+            "ny: Ptr[F32]",
+            "nvx: Ptr[F32]",
+            "nvy: Ptr[F32]",
+            "head: Ptr[I32]",
+            "nxt: Ptr[I32]",
+            "cols: I32",
+            "rows: I32",
+            "cell_sz: F32",
+            "w: F32",
+            "h: F32",
+            "mx: F32",
+            "my: F32",
+            "m_inside: Bool",
+            "m_left: Bool",
+            "m_right: Bool"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "WorkerArg",
+          "header": "struct WorkerArg",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "pool: Ptr[Pool]?",
+            "id: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "Pool",
+          "header": "struct Pool",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "n_workers: I32",
+            "gen: I32",
+            "done: I32",
+            "quit: I32",
+            "sim: Ptr[Sim]?",
+            "out: Ptr[GlowTriInstance]?",
+            "dt: F32",
+            "sim_t: F32",
+            "frame: U32",
+            "threads: StaticArray[U64, 16]",
+            "args: StaticArray[WorkerArg, 16]"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def fl_clamp_i32(v: I32, lo: I32, hi: I32) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fl_clamp_f32(v: F32, lo: F32, hi: F32) -> F32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sim_init(s: Ptr[Sim], count: I32, w: F32, h: F32) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sim_rebuild_grid(s: Ptr[Sim]) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def sim_step_range(s: Ptr[Sim], out: Ptr[GlowTriInstance], lo: I32, hi: I32, dt: F32, sim_t: F32, frame: U32) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def worker_entry(raw: Ptr[Void]?) -> Ptr[Void]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def main() -> I32",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hlflock/gpu_flock",
+      "scope": "hllibs",
+      "title": "hlflock/gpu_flock",
+      "shortName": "hlflock/gpu_flock",
+      "pkg": "hlflock",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": false,
+      "group": "Games & Simulation",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hlflock/src/gpu_flock.hln",
+      "nogcModule": false,
+      "summary": "SPIR-V 1.3 boids compute shader kernel and zero-copy hlgpu/hlgraphics stream buffer integration.",
+      "note": "Part of hlflock (v0.1.0, Apache-2.0) in hlangdev/hllibs.",
+      "importCode": "import \"hlflock/gpu_flock\"\n# hlpkg pin hlflock   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [],
+      "types": [
+        {
+          "kind": "class",
+          "name": "GpuFlock",
+          "header": "class GpuFlock",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "dev: GpuDevice",
+            "state_buf: GpuBuffer",
+            "inst_buf: GpuBuffer",
+            "pipe: ComputePipeline",
+            "count: U32",
+            "valid: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def initialize(@dev: GpuDevice, @state_buf: GpuBuffer, @inst_buf: GpuBuffer, @pipe: ComputePipeline, @count: U32)",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def is_valid() -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def step_into_swapchain(sw: Ptr[VkSwapchainRenderer], sbuf: Ptr[VkStreamBuffer], dt: F32, sim_t: F32, w: F32, h: F32, mx: F32, my: F32, m_inside: Bool, m_left: Bool, m_right: Bool) -> Bool",
+              "attrs": [],
+              "doc": ""
+            },
+            {
+              "sig": "def destroy() -> Void",
+              "attrs": [],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def kernel_flock_step_f32_builder(local_x: U32 = 256) -> KernelBuilder",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def kernel_flock_step_f32(local_x: U32 = 256) -> Array[U32]",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "def gpu_flock_attach(sw: Ptr[VkSwapchainRenderer], sbuf: Ptr[VkStreamBuffer], px: Ptr[F32], py: Ptr[F32], vx: Ptr[F32], vy: Ptr[F32], count: U32) -> GpuFlock?",
+          "attrs": [],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_nogc_io",
+      "scope": "hllibs",
+      "title": "hl_nogc_io",
+      "shortName": "hl_nogc_io",
+      "pkg": "hl_nogc_io",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": true,
+      "group": "Networking & Web",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hl_nogc_io/src/lib.hln",
+      "nogcModule": true,
+      "summary": "@[nogc] and --no-gc file I/O, cross-platform IPv4 TCP/UDP sockets, and zero-copy/arena byte, KV, HTTP, CSV, and JSON parsers.",
+      "note": "Part of hl_nogc_io (v0.1.0, Apache-2.0) in hlangdev/hllibs.",
+      "importCode": "import \"hl_nogc_io\"\n# hlpkg pin hl_nogc_io   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [],
+      "types": [],
+      "funcs": [
+        {
+          "sig": "def str_slice(s: String) -> Slice[U8]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_nogc_io/io_nogc",
+      "scope": "hllibs",
+      "title": "hl_nogc_io/io_nogc",
+      "shortName": "hl_nogc_io/io_nogc",
+      "pkg": "hl_nogc_io",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": false,
+      "group": "Networking & Web",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hl_nogc_io/src/io_nogc.hln",
+      "nogcModule": true,
+      "summary": "NogcFile, arena/heap file readers, SliceLineReader, and cross-platform IPv4 TCP/UDP sockets.",
+      "note": "Part of hl_nogc_io (v0.1.0, Apache-2.0) in hlangdev/hllibs.",
+      "importCode": "import \"hl_nogc_io/io_nogc\"\n# hlpkg pin hl_nogc_io   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const af_inet: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const sock_stream: I32 = 1",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const sock_dgram: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ipproto_tcp: I32 = 6",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const ipproto_udp: I32 = 17",
+          "attrs": [],
+          "doc": ""
+        },
+        {
+          "sig": "const msg_peek_flag: I32 = 2",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "NogcFile",
+          "header": "struct NogcFile",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "fp: Ptr[U8]?"
+          ],
+          "methods": [
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def read_into(dst: Slice[U8]) -> Isize",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def read_exact(dst: Slice[U8]) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def write_all(src: Slice[U8]) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def seek_set(off: I64) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def size_bytes() -> I64",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def flush() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def close() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "SliceLineReader",
+          "header": "struct SliceLineReader",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "file: NogcFile",
+            "buf: Slice[U8]",
+            "start: Usize",
+            "end_pos: Usize",
+            "eof_seen: Bool",
+            "failed: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "mut def refill_compact() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def next_line_in_buf() -> Slice[U8]?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def next_line(a: Arena) -> Slice[U8]?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "PosixTimeval",
+          "header": "struct PosixTimeval",
+          "attrs": [
+            "@[cfg(macos)]",
+            "@[repr(C)]"
+          ],
+          "doc": "",
+          "fields": [
+            "tv_sec: Isize",
+            "tv_usec: I32"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "NogcTcpStream",
+          "header": "struct NogcTcpStream",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "handle: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def local_port() -> U16",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def set_timeout_ms(ms: I64) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def send_all(src: Slice[U8]) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def recv_some(dst: Slice[U8]) -> Isize",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def recv_exact(dst: Slice[U8]) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def recv_until_arena(a: Arena, delim: Slice[U8], max_bytes: Usize) -> Slice[U8]?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def send_frame_u32be(payload: Slice[U8]) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def recv_frame_u32be_arena(a: Arena, max_bytes: Usize) -> Slice[U8]?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def close() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "NogcTcpListener",
+          "header": "struct NogcTcpListener",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "handle: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def local_port() -> U16",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def set_timeout_ms(ms: I64) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def accept() -> NogcTcpStream?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def close() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "NogcUdpSocket",
+          "header": "struct NogcUdpSocket",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "handle: I64"
+          ],
+          "methods": [
+            {
+              "sig": "def is_open() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def local_port() -> U16",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def set_timeout_ms(ms: I64) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def send_to_ipv4(host_cstr: Ptr[U8], port: U16, src: Slice[U8]) -> Isize",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def recv_into(dst: Slice[U8]) -> Isize",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def close() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def raw_fseek(fp: Ptr[U8], off: I64, whence: I32) -> I32",
+          "attrs": [
+            "@[cfg(windows)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_ftell(fp: Ptr[U8]) -> I64",
+          "attrs": [
+            "@[cfg(windows)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def open_read(path: Ptr[U8]) -> NogcFile?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def open_write_trunc(path: Ptr[U8]) -> NogcFile?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def open_append(path: Ptr[U8]) -> NogcFile?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def read_file_arena(a: Arena, path: Ptr[U8], max_bytes: Usize) -> Slice[U8]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def read_file_heap(path: Ptr[U8], max_bytes: Usize) -> Slice[U8]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def read_file_into(path: Ptr[U8], dst: Slice[U8]) -> Isize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def write_file_slice(path: Ptr[U8], data: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def line_reader(file: NogcFile, scratch: Slice[U8]) -> SliceLineReader",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def cstr_eq_lit(cstr: Ptr[U8], lit: String) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_ipv4_cstr(host_cstr: Ptr[U8], out4: Ptr[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def fill_sockaddr_in_family(sa: Ptr[U8]) -> Void",
+          "attrs": [
+            "@[cfg(any(macos, freebsd))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def build_sockaddr_in(host_cstr: Ptr[U8], port: U16, sa16: Ptr[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def posix_sol_socket() -> I32",
+          "attrs": [
+            "@[cfg(linux)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def posix_so_reuseaddr() -> I32",
+          "attrs": [
+            "@[cfg(linux)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def posix_so_rcvtimeo() -> I32",
+          "attrs": [
+            "@[cfg(linux)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def posix_so_sndtimeo() -> I32",
+          "attrs": [
+            "@[cfg(linux)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def posix_send_nosigpipe_flags() -> I32",
+          "attrs": [
+            "@[cfg(linux)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def posix_apply_nosigpipe(fd: I32) -> Void",
+          "attrs": [
+            "@[cfg(macos)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def posix_set_timeout_sockopt(fd: I32, ms: I64) -> Bool",
+          "attrs": [
+            "@[cfg(macos)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ensure_wsa() -> Bool",
+          "attrs": [
+            "@[cfg(windows)]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_open(stype: I32, proto: I32) -> I64",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_close(h: I64) -> Void",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_reuseaddr(h: I64) -> Bool",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_set_timeout(h: I64, ms: I64) -> Bool",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_bind_ipv4(h: I64, host_cstr: Ptr[U8], port: U16) -> Bool",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_listen(h: I64) -> Bool",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_accept(h: I64) -> I64",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_connect_ipv4(h: I64, host_cstr: Ptr[U8], port: U16) -> Bool",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_sock_local_port(h: I64) -> U16",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_tcp_send(h: I64, ptr: Ptr[U8], len: Usize) -> Isize",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_tcp_recv_flags(h: I64, ptr: Ptr[U8], len: Usize, flags: I32) -> Isize",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_udp_send_to_ipv4(h: I64, host_cstr: Ptr[U8], port: U16, src: Slice[U8]) -> Isize",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def raw_udp_recv_into(h: I64, dst: Slice[U8]) -> Isize",
+          "attrs": [
+            "@[cfg(not(windows))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def find_delim_from(hay: Slice[U8], start_at: Usize, delim: Slice[U8]) -> Usize?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def tcp_listen_ipv4(host_be_or_cstr: Ptr[U8], port: U16) -> NogcTcpListener?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def tcp_connect_ipv4(host_cstr: Ptr[U8], port: U16) -> NogcTcpStream?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def udp_bind_ipv4(host_cstr: Ptr[U8], port: U16) -> NogcUdpSocket?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        }
+      ]
+    },
+    {
+      "id": "hllibs/hl_nogc_io/parse_nogc",
+      "scope": "hllibs",
+      "title": "hl_nogc_io/parse_nogc",
+      "shortName": "hl_nogc_io/parse_nogc",
+      "pkg": "hl_nogc_io",
+      "pkgRepo": "hlangdev/hllibs",
+      "isRoot": false,
+      "group": "Networking & Web",
+      "license": "Apache-2.0",
+      "version": "v0.1.0",
+      "sourceUrl": "https://github.com/hlangdev/hllibs/blob/main/hl_nogc_io/src/parse_nogc.hln",
+      "nogcModule": true,
+      "summary": "ByteScanner, numeric parsers, zero-copy KV/HTTP/CSV readers, and arena-backed JSON parser.",
+      "note": "Part of hl_nogc_io (v0.1.0, Apache-2.0) in hlangdev/hllibs.",
+      "importCode": "import \"hl_nogc_io/parse_nogc\"\n# hlpkg pin hl_nogc_io   (or: hlpkg pin hllibs)",
+      "example": "",
+      "consts": [
+        {
+          "sig": "const json_max_depth: I32 = 64",
+          "attrs": [],
+          "doc": ""
+        }
+      ],
+      "types": [
+        {
+          "kind": "struct",
+          "name": "ByteScanner",
+          "header": "struct ByteScanner",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "buf: Slice[U8]",
+            "pos: Usize",
+            "split_done: Bool"
+          ],
+          "methods": [
+            {
+              "sig": "def eof() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def remaining() -> Slice[U8]",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def peek() -> U8?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def next_byte() -> U8?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def skip_ascii_ws() -> Void",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def eat_byte(b: U8) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def eat_bytes(prefix: Slice[U8]) -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def take_while(pred: @[nogc] Fn(U8) -> Bool) -> Slice[U8]",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_ident() -> Slice[U8]",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def read_until_byte(delim: U8) -> Slice[U8]",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def next_line() -> Slice[U8]?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "mut def split_next(delim: U8) -> Slice[U8]?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "KvPair",
+          "header": "struct KvPair",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "key: Slice[U8]",
+            "val: Slice[U8]"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "HttpReqHead",
+          "header": "struct HttpReqHead",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "method: Slice[U8]",
+            "path: Slice[U8]",
+            "version: Slice[U8]",
+            "headers_raw: Slice[U8]",
+            "body_offset: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "enum",
+          "name": "ArenaJsonKind",
+          "header": "enum ArenaJsonKind",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "jnull",
+            "jbool",
+            "jint",
+            "jfloat",
+            "jstr",
+            "jarr",
+            "jobj"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ArenaJsonMember",
+          "header": "struct ArenaJsonMember",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "key: Slice[U8]",
+            "val: ArenaJson"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "ArenaJson",
+          "header": "struct ArenaJson",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "kind: ArenaJsonKind",
+            "bool_val: Bool",
+            "int_val: I64",
+            "float_val: F64",
+            "str_val: Slice[U8]",
+            "arr_val: Slice[ArenaJson]",
+            "obj_val: Slice[ArenaJsonMember]"
+          ],
+          "methods": [
+            {
+              "sig": "def is_null() -> Bool",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def as_bool() -> Bool?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def as_i64() -> I64?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def as_f64() -> F64?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            },
+            {
+              "sig": "def as_str_slice() -> Slice[U8]?",
+              "attrs": [
+                "@[nogc]"
+              ],
+              "doc": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "JsonStrSpan",
+          "header": "struct JsonStrSpan",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ok: Bool",
+            "body_start: Usize",
+            "body_stop: Usize",
+            "next_pos: Usize",
+            "out_len: Usize"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "JsonNumScan",
+          "header": "struct JsonNumScan",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "ok: Bool",
+            "next_pos: Usize",
+            "is_int: Bool",
+            "int_val: I64",
+            "float_val: F64"
+          ],
+          "methods": []
+        },
+        {
+          "kind": "struct",
+          "name": "JsonFrame",
+          "header": "struct JsonFrame",
+          "attrs": [],
+          "doc": "",
+          "fields": [
+            "is_obj: Bool",
+            "pending_key: Slice[U8]",
+            "arr_items: Slice[ArenaJson]",
+            "arr_len: Usize",
+            "obj_members: Slice[ArenaJsonMember]",
+            "obj_len: Usize"
+          ],
+          "methods": []
+        }
+      ],
+      "funcs": [
+        {
+          "sig": "def empty_bytes() -> Slice[U8]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def str_slice(s: String) -> Slice[U8]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_ws(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_digit(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_hex(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_alpha(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_ident_start(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_ascii_ident_continue(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def ascii_lower(b: U8) -> U8",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def hex_nibble(b: U8) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def slice_eq(a: Slice[U8], b: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def slice_eq_ignore_ascii_case(a: Slice[U8], b: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def slice_starts_with(s: Slice[U8], prefix: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def slice_ends_with(s: Slice[U8], suffix: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def slice_find_byte(s: Slice[U8], needle: U8) -> Usize?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def slice_find_subslice(s: Slice[U8], needle: Slice[U8]) -> Usize?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def trim_ascii_ws(s: Slice[U8]) -> Slice[U8]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def trim_http_ows(s: Slice[U8]) -> Slice[U8]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_u64(s: Slice[U8]) -> U64?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_i64(s: Slice[U8]) -> I64?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_hex_u64(s: Slice[U8]) -> U64?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def pow10_step_f64(bit: I64) -> F64",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def scale_pow10_f64(mant: U64, exp10: I64) -> F64?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_f64(s: Slice[U8]) -> F64?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def from_slice(s: Slice[U8]) -> ByteScanner",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def strip_hash_comment(line: Slice[U8]) -> Slice[U8]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_kv_line(line: Slice[U8], sep: U8) -> KvPair?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_http_tchar(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def valid_http_token(s: Slice[U8]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_http_request_head(buf: Slice[U8]) -> HttpReqHead?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def headers_scanner(head: HttpReqHead) -> ByteScanner",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def next_http_header(cursor: Ptr[ByteScanner]) -> KvPair?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def strip_trailing_line_end(line: Slice[U8]) -> Slice[U8]",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_csv_row_into(line: Slice[U8], out_fields: Slice[Slice[U8]]) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_csv_row_arena(a: Arena, line: Slice[U8]) -> Slice[Slice[U8]]",
+          "attrs": [
+            "@[cfg(not(freestanding))]",
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_null(node: Ptr[ArenaJson]) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def as_bool(node: Ptr[ArenaJson]) -> Bool?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def as_i64(node: Ptr[ArenaJson]) -> I64?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def as_f64(node: Ptr[ArenaJson]) -> F64?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def as_str_slice(node: Ptr[ArenaJson]) -> Slice[U8]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def arr_get(node: Ptr[ArenaJson], idx: Usize) -> Ptr[ArenaJson]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def obj_get(node: Ptr[ArenaJson], key: Slice[U8]) -> Ptr[ArenaJson]?",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def is_json_ws(b: U8) -> Bool",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def json_skip_ws(src: Slice[U8], pos: Usize) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def json_hex4(src: Slice[U8], pos: Usize) -> I32",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def utf8_codepoint_len(cp: U32) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def utf8_encode_into(dst: Slice[U8], off: Usize, cp: U32) -> Usize",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def json_measure_string(src: Slice[U8], start_pos: Usize) -> JsonStrSpan",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def json_decode_string_into(dst: Slice[U8], src: Slice[U8], body_start: Usize, body_stop: Usize) -> Void",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def json_scan_number(src: Slice[U8], start_pos: Usize) -> JsonNumScan",
+          "attrs": [
+            "@[nogc]"
+          ],
+          "doc": ""
+        },
+        {
+          "sig": "def parse_json_arena(a: Arena, src: Slice[U8]) -> Ptr[ArenaJson]?",
+          "attrs": [
+            "@[cfg(not(freestanding))]",
+            "@[nogc]"
+          ],
           "doc": ""
         }
       ]
