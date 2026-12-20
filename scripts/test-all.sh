@@ -83,15 +83,19 @@ echo "=== 1. C snapshot reproducibility & --emit-c scope diagnostic ==="
 cmp bootstrap/hlc_seed.c "$TMP_DIR/hlc_seed_check.c"
 
 cat << 'EOF' > "$TMP_DIR/unsupported_emit_c.hln"
+def gen() -> Void
+  yield 1
+end
+
 def main() -> I32
-  for i in 0..3
-    _ = i
+  gen() do |x|
+    _ = x
   end
   0
 end
 EOF
 if "$HLC" --emit-c "$TMP_DIR/unsupported_emit_c.hln" -o "$TMP_DIR/unsupported.c" 2>"$TMP_DIR/unsupported.err"; then
-  echo "FAIL: expected --emit-c to reject unsupported 'for' loop" >&2
+  echo "FAIL: expected --emit-c to reject unsupported 'yield' function" >&2
   exit 1
 fi
 if ! grep -q -- "--emit-c does not support" "$TMP_DIR/unsupported.err"; then
@@ -1786,8 +1790,8 @@ fi
 
 echo "=== 9. Systems ABI, --no-gc libraries, inline/external asm, and negative typecheck gates ==="
 ver_out="$("$HLC" --version)"
-if [ "$ver_out" != "hlc 0.5.0" ]; then
-  echo "FAIL: expected 'hlc 0.5.0' from --version, got '$ver_out'" >&2
+if [ "$ver_out" != "hlc 0.5.1" ]; then
+  echo "FAIL: expected 'hlc 0.5.1' from --version, got '$ver_out'" >&2
   exit 1
 fi
 
@@ -2061,8 +2065,8 @@ echo "  --no-gc static-lib (.a), shared (.so), .rodata COM vtable, win64 ABI, na
 echo "=== 10. Verified TLS 1.3 client & SHA-256 package manager (hlpkg seed/pin/sync/drop + hl-lsp) ==="
 HLPKG="$BUILD_DIR/bin/hlpkg"
 pkg_ver="$("$HLPKG" --version)"
-if [ "$pkg_ver" != "hlpkg 0.5.0" ]; then
-  echo "FAIL: expected 'hlpkg 0.5.0' from --version, got '$pkg_ver'" >&2
+if [ "$pkg_ver" != "hlpkg 0.5.1" ]; then
+  echo "FAIL: expected 'hlpkg 0.5.1' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
 if command -v openssl >/dev/null 2>&1 && [ -n "$PYTHON" ]; then
@@ -4334,5 +4338,274 @@ done
 "$HLC" --backend c -O2 --runtime "$RT" "$TMP_DIR/c_backend_ops.hln" -o "$TMP_DIR/c_backend_ops_gc"
 "$TMP_DIR/c_backend_ops_gc"
 echo "  C backend value-type operator overload checks passed"
+
+# C backend for .. in loops (ranges, inclusive bounds, collections, break/next/defer, narrowing)
+cat << 'EOF' > "$TMP_DIR/c_backend_for.hln"
+@[nogc]
+def record_defer(p: Ptr[I64], v: I64) -> Void
+  p.* = p.* * 10 + v
+end
+
+@[nogc]
+def count_slice(sl: Slice[I64]) -> I64
+  sum: I64 = 0
+  for x in sl
+    sum += x
+  end
+  sum
+end
+
+@[nogc]
+def main() -> I32
+  sum: I64 = 0
+  for i in 0..5
+    sum += i
+  end
+  if sum != 10
+    return 1
+  end
+
+  empty_cnt: I64 = 0
+  for _ in 0..0
+    empty_cnt += 1
+  end
+  for _ in 5..2
+    empty_cnt += 1
+  end
+  for _ in 5..=2
+    empty_cnt += 1
+  end
+  if empty_cnt != 0
+    return 2
+  end
+
+  neg_sum: I64 = 0
+  for i in -3..2
+    neg_sum += i
+  end
+  if neg_sum != -5
+    return 3
+  end
+
+  inc_sum: I64 = 0
+  for i in 0..=5
+    if i == 2
+      next
+    end
+    inc_sum += i
+    if i == 4
+      break
+    end
+  end
+  if inc_sum != 8
+    return 4
+  end
+
+  # Inclusive upper bound at type max (no overflow) and next on final iteration
+  u8_start: U8 = 254
+  u8_end: U8 = 255
+  u8_sum: U64 = 0
+  for b in u8_start..=u8_end
+    u8_sum += b.to_u64
+    if b == u8_end
+      next
+    end
+  end
+  if u8_sum != 509
+    return 5
+  end
+
+  u8_one: U64 = 0
+  for b in u8_end..=u8_end
+    u8_one += b.to_u64
+  end
+  if u8_one != 255
+    return 6
+  end
+
+  i64_hi_start: I64 = 9223372036854775806
+  i64_hi_end: I64 = 9223372036854775807
+  i64_hi_cnt: I64 = 0
+  for v in i64_hi_start..=i64_hi_end
+    if v >= i64_hi_start and v <= i64_hi_end
+      i64_hi_cnt += 1
+    end
+  end
+  if i64_hi_cnt != 2
+    return 7
+  end
+
+  # defer inside for executes on normal end, next, and break
+  dlog: I64 = 0
+  for i in 1..=4
+    defer record_defer(&dlog, i)
+    if i == 2
+      next
+    end
+    if i == 3
+      break
+    end
+  end
+  if dlog != 123
+    return 8
+  end
+
+  # Loop variable shadows outer variable and preserves outer value
+  outer: I64 = 99
+  nest: I64 = 0
+  for outer in 0..3
+    for j in 0..2
+      nest += outer * 10 + j
+    end
+  end
+  if outer != 99 or nest != 63
+    return 9
+  end
+
+  # Underscore binding
+  ucnt: I64 = 0
+  for _ in 0..3
+    ucnt += 1
+  end
+  if ucnt != 3
+    return 10
+  end
+
+  # Optional narrowing read in range bound and invalidated if body reassigns
+  opt_n: I64? = 4
+  opt_sum: I64 = 0
+  if opt_n != nil
+    for i in 0..opt_n
+      opt_sum += i
+      if i == 1
+        opt_n = nil
+      end
+    end
+  end
+  if opt_sum != 6 or opt_n != nil
+    return 11
+  end
+
+  # String iteration (empty and non-empty)
+  str_sum: U64 = 0
+  for _ in ""
+    str_sum += 1
+  end
+  for ch in "abc"
+    str_sum += ch.to_u64
+  end
+  if str_sum != 294
+    return 12
+  end
+
+  # Slice iteration and plain numeric literal adapting to Usize
+  with_arena(128) do |a|
+    sl = a.alloc_slice[I64](4)
+    for i in 0..sl.len
+      sl[i] = (i + 1).to_i64 * 10
+    end
+    if count_slice(sl) != 100
+      return 13
+    end
+  end
+
+  # with_arena cleanup on break/next inside for
+  ar_sum: I64 = 0
+  for i in 0..4
+    with_arena(64) do |a|
+      p = a.alloc[I64]()
+      p.* = i + 1
+      ar_sum += p.*
+      if i == 1
+        next
+      end
+      if i == 2
+        break
+      end
+    end
+  end
+  if ar_sum != 6
+    return 14
+  end
+
+  0
+end
+EOF
+cat << 'EOF' > "$TMP_DIR/c_backend_for_gc.hln"
+def make_nums(calls: Ptr[I64]) -> Array[I64]
+  calls.* = calls.* + 1
+  [10, 20, 30]
+end
+
+def main() -> I32
+  calls: I64 = 0
+  sum: I64 = 0
+  for x in make_nums(&calls)
+    sum += x
+  end
+  if calls != 1 or sum != 60
+    return 1
+  end
+
+  # Snapshot semantics when pushing during iteration
+  arr: Array[I64] = [1, 2, 3]
+  asum: I64 = 0
+  for x in arr
+    asum += x
+    arr.push(99)
+  end
+  if asum != 6 or arr.len != 6
+    return 2
+  end
+
+  # Narrowed Array? read in iterable and reassigned inside body
+  opt_arr: Array[I64]? = [4, 5, 6]
+  osum: I64 = 0
+  if opt_arr != nil
+    for x in opt_arr
+      osum += x
+      opt_arr = nil
+    end
+  end
+  if osum != 15 or opt_arr != nil
+    return 3
+  end
+
+  # Array of optionals
+  opts: Array[I64?] = [2, nil, 8]
+  op_sum: I64 = 0
+  for o in opts
+    if o != nil
+      op_sum += o
+    end
+  end
+  if op_sum != 10
+    return 4
+  end
+
+  # Array of strings
+  words: Array[String] = ["hi", "ok"]
+  bytes: U64 = 0
+  for w in words
+    for ch in w
+      bytes += ch.to_u64
+    end
+  end
+  if bytes != 427
+    return 5
+  end
+
+  0
+end
+EOF
+for copt in -O0 -O2; do
+  "$HLC" --backend c --no-gc "$copt" "$TMP_DIR/c_backend_for.hln" -o "$TMP_DIR/c_backend_for_${copt}"
+  "$TMP_DIR/c_backend_for_${copt}"
+done
+"$HLC" --backend c -O2 --runtime "$RT" "$TMP_DIR/c_backend_for.hln" -o "$TMP_DIR/c_backend_for_gc0"
+"$TMP_DIR/c_backend_for_gc0"
+"$HLC" --backend c -O2 --runtime "$RT" "$TMP_DIR/c_backend_for_gc.hln" -o "$TMP_DIR/c_backend_for_gc"
+"$TMP_DIR/c_backend_for_gc"
+echo "  C backend for .. in loop checks passed"
 
 echo "All verification suites passed (zero libgc)."

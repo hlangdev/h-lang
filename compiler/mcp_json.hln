@@ -114,6 +114,11 @@ def mj_int(n: I64) -> McpJson
 end
 
 def mj_u64(n: U64) -> McpJson
+  if n > 9223372036854775807
+    v = McpJson.new(3)
+    v.str_val = "#{n}"
+    return v
+  end
   v = McpJson.new(2)
   v.int_val = n.to_i64
   v.str_val = "#{n}"
@@ -668,6 +673,10 @@ class McpJsonParser
         if val == nil
           return nil
         end
+        if obj.has_key(k)
+          self.fail("duplicate object key '#{k}'")
+          return nil
+        end
         obj.put(k, val)
         self.skip_ws()
         if @pos < @src.len and @src[@pos] == ','
@@ -873,11 +882,12 @@ class McpStdio
         break
       end
       if ch == 10
+        if bytes.len > 0 and bytes[bytes.len - 1] == 13
+          _ = bytes.pop
+        end
         break
       end
-      if ch != 13
-        bytes.push(ch.to_u8)
-      end
+      bytes.push(ch.to_u8)
     end
     bytes.as_slice.to_string
   end
@@ -925,14 +935,23 @@ class McpStdio
         next
       end
       hdr = line.slice(ls, line.len).to_string
-      if mj_starts_with_ci(hdr, "Content-Length:")
+      if mj_starts_with_ci(hdr, "Content-Length:") or mj_starts_with_ci(hdr, "Content-Type:")
         @use_content_length = true
-        clen = mj_parse_nonneg_i64(hdr.slice(15, hdr.len).to_string)
-        if clen < 0 or clen > 67108864
-          return nil
-        end
-        # Drain remaining header lines until empty line
+        clen: I64 = -1
+        saw_clen = false
+        cur_hdr = hdr
         while true
+          if mj_starts_with_ci(cur_hdr, "Content-Length:")
+            parsed_len = mj_parse_nonneg_i64(cur_hdr.slice(15, cur_hdr.len).to_string)
+            if parsed_len < 0 or parsed_len > 67108864
+              return nil
+            end
+            if saw_clen and parsed_len != clen
+              return nil
+            end
+            clen = parsed_len
+            saw_clen = true
+          end
           hline = self.read_line()
           if hline == nil
             return nil
@@ -940,6 +959,14 @@ class McpStdio
           if hline.len == 0
             break
           end
+          hls: Usize = 0
+          while hls < hline.len and (hline[hls] == ' ' or hline[hls] == '\t')
+            hls += 1
+          end
+          cur_hdr = hline.slice(hls, hline.len).to_string
+        end
+        if !saw_clen or clen < 0
+          return nil
         end
         return self.read_exact(clen.to_usize)
       end
@@ -953,11 +980,11 @@ class McpStdio
     if @out_fd < 0 or s.len == 0
       return
     end
+    p = s.cstr
     total: Usize = 0
     while total < s.len
       rem = s.len - total
-      sub = s.slice(total, s.len).to_string
-      n = os.fd_write(@out_fd, sub.cstr, rem)
+      n = os.fd_write(@out_fd, &p[total], rem)
       if n <= 0
         return
       end

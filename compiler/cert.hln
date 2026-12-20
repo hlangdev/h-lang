@@ -34,6 +34,11 @@ class CertVerifyResult
   end
 end
 
+@[nogc]
+def hlc_version() -> String
+  "0.5.1"
+end
+
 def cert_scope_statement() -> String
   "Certifies static type soundness, non-null T? flow-narrowing, transitive @[nogc] allocation freedom, lexical with_arena region non-escape, match exhaustiveness, acyclic value types, compile-time static_assert witnesses, and target C-ABI layouts discharged by the hlc frontend verifier, bound via FIPS 180-4 SHA-256 and optional RFC 8032 Ed25519 signatures to the transitive .hln source graph and emitted artifact; does not prove arbitrary functional postconditions or formal verification of backend machine-code generation."
 end
@@ -603,7 +608,7 @@ def cert_emit_json_obj(
 
   comp = mcp_json.mj_obj()
   comp.put("name", mcp_json.mj_str("hlc"))
-  comp.put("version", mcp_json.mj_str("0.5.0"))
+  comp.put("version", mcp_json.mj_str(hlc_version()))
   comp.put("backend", mcp_json.mj_str(backend))
   comp.put("entry_path", mcp_json.mj_str(loader.ml_canonicalize_mod_path(entry_path)))
   comp.put("target_triple", mcp_json.mj_str(target_triple))

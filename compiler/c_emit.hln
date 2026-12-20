@@ -2611,7 +2611,138 @@ class CEmitter
       end
 
     when .for_s
-      self.set_err(st.line, "--emit-c does not support 'for .. in' loops")
+      iter_ex = st.expr
+      if iter_ex != nil
+        if iter_ex.kind == ExprKind.range_e
+          s_ex = iter_ex.lhs
+          e_ex = iter_ex.rhs
+          if s_ex != nil and e_ex != nil
+            sv = self.dummy_val(ast.type_simple(TypeKind.i64_t))
+            ev = self.dummy_val(ast.type_simple(TypeKind.i64_t))
+            if ce_is_plain_num_expr(s_ex) and !ce_is_plain_num_expr(e_ex)
+              ev = self.emit_expr_expected(e_ex, nil)
+              if @terminated
+                return
+              end
+              sv = self.emit_expr_expected(s_ex, ev.ty)
+            else
+              sv = self.emit_expr_expected(s_ex, nil)
+              if @terminated
+                return
+              end
+              ev = self.emit_expr_expected(e_ex, sv.ty)
+            end
+            if @terminated
+              return
+            end
+            self.invalidate_narrowings_for_loop_ce(st.then_body)
+            ec = self.coerce_cval(ev, sv.ty, st.line)
+            ct = self.c_type(sv.ty)
+            idx_c = self.fresh("_fidx")
+            end_c = self.fresh("_fend")
+            var_c = self.fresh("_v") + "_#{st.name}"
+            brk_lbl = self.fresh("_brk_")
+            nxt_lbl = self.fresh("_nxt_")
+            cmp_op = "<"
+            if iter_ex.bool_val
+              cmp_op = "<="
+            end
+            self.emit_line("{")
+            self.emit_line("#{ct} #{idx_c} = #{sv.expr};")
+            self.emit_line("#{ct} #{end_c} = #{ec.expr};")
+            self.emit_line("while (#{idx_c} #{cmp_op} #{end_c}) {")
+            self.emit_line("#{ct} #{var_c} = #{idx_c};")
+            self.emit_line("(void)#{var_c};")
+            saved_len = @locals.len
+            @locals.push(CLocal.new(st.name, var_c, sv.ty, nil))
+            @loops.push(CLoop.new(brk_lbl, nxt_lbl, @scope_depth))
+            self.emit_stmt_block(st.then_body, false)
+            _ = @loops.pop
+            while @locals.len > saved_len
+              _ = @locals.pop
+            end
+            @terminated = false
+            self.emit_line("#{nxt_lbl}: ;")
+            if iter_ex.bool_val
+              self.emit_line("if (#{idx_c} == #{end_c}) goto #{brk_lbl};")
+            end
+            self.emit_line("#{idx_c} = (#{ct})(#{idx_c} + 1);")
+            self.emit_line("}")
+            self.emit_line("#{brk_lbl}: ;")
+            self.emit_line("}")
+          end
+        else
+          iv = self.emit_expr_expected(iter_ex, nil)
+          if @terminated
+            return
+          end
+          self.invalidate_narrowings_for_loop_ce(st.then_body)
+          elem_ty: TypeRef? = nil
+          dp_c = self.fresh("_fdp")
+          len_c = self.fresh("_flen")
+          elem_expr = ""
+          dp_ty_ok = true
+          if iv.ty.kind == TypeKind.array_t
+            elem_ty = iv.ty.inner
+            if elem_ty != nil
+              arr_c = self.fresh("_farr")
+              ect = self.c_type(elem_ty)
+              self.emit_line("{")
+              self.emit_line("HlArray *#{arr_c} = #{iv.expr};")
+              self.emit_line("void *#{dp_c} = #{arr_c}->data;")
+              self.emit_line("size_t #{len_c} = #{arr_c}->len;")
+              elem_expr = "((#{ect} *)#{dp_c})"
+            end
+          elsif iv.ty.kind == TypeKind.slice_t
+            elem_ty = iv.ty.inner
+            if elem_ty != nil
+              sl_c = self.fresh("_fsl")
+              ect = self.c_type(elem_ty)
+              self.emit_line("{")
+              self.emit_line("HlSlice #{sl_c} = #{iv.expr};")
+              self.emit_line("void *#{dp_c} = #{sl_c}.ptr;")
+              self.emit_line("size_t #{len_c} = #{sl_c}.len;")
+              elem_expr = "((#{ect} *)#{dp_c})"
+            end
+          elsif iv.ty.kind == TypeKind.string_t
+            elem_ty = ast.type_simple(TypeKind.u8_t)
+            st_c = self.fresh("_fstr")
+            self.emit_line("{")
+            self.emit_line("HlString #{st_c} = #{iv.expr};")
+            self.emit_line("uint8_t *#{dp_c} = #{st_c}.ptr;")
+            self.emit_line("size_t #{len_c} = #{st_c}.len;")
+            elem_expr = dp_c
+          else
+            dp_ty_ok = false
+            self.set_err(st.line, "--emit-c does not support 'for .. in' over '#{ast.type_mangle(iv.ty)}'")
+          end
+          if dp_ty_ok and elem_ty != nil
+            ect = self.c_type(elem_ty)
+            idx_c = self.fresh("_fidx")
+            var_c = self.fresh("_v") + "_#{st.name}"
+            brk_lbl = self.fresh("_brk_")
+            nxt_lbl = self.fresh("_nxt_")
+            self.emit_line("size_t #{idx_c} = 0;")
+            self.emit_line("while (#{idx_c} < #{len_c}) {")
+            self.emit_line("#{ect} #{var_c} = #{elem_expr}[#{idx_c}];")
+            self.emit_line("(void)#{var_c};")
+            saved_len = @locals.len
+            @locals.push(CLocal.new(st.name, var_c, elem_ty, nil))
+            @loops.push(CLoop.new(brk_lbl, nxt_lbl, @scope_depth))
+            self.emit_stmt_block(st.then_body, false)
+            _ = @loops.pop
+            while @locals.len > saved_len
+              _ = @locals.pop
+            end
+            @terminated = false
+            self.emit_line("#{nxt_lbl}: ;")
+            self.emit_line("#{idx_c}++;")
+            self.emit_line("}")
+            self.emit_line("#{brk_lbl}: ;")
+            self.emit_line("}")
+          end
+        end
+      end
 
     when .yield_s
       self.set_err(st.line, "--emit-c does not support 'yield'")

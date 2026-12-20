@@ -1,0 +1,2085 @@
+# Additive MCP server extensions for `hlc --mcp`: cross-target ABI diffing,
+# read-only h.toml/h.lock inspection, IR symbol filtering and pagination,
+# enriched symbol serialization, stdlib/target resources, and prompt templates.
+# Kept strictly within the --emit-c bootstrap subset and free of circular
+# imports back to mcp.hln.
+
+import os
+import ast
+import loader
+import manifest
+import pkg_archive
+import pkg
+import typecheck
+import c_emit
+import cert
+import mcp_json
+
+# ---------- Local String, Path & Schema Helpers ----------
+
+def mcpe_has_prefix(s: String, pre: String) -> Bool
+  if s.len < pre.len
+    return false
+  end
+  s.slice(0, pre.len).to_string == pre
+end
+
+def mcpe_has_suffix(s: String, suf: String) -> Bool
+  if s.len < suf.len
+    return false
+  end
+  s.slice(s.len - suf.len, s.len).to_string == suf
+end
+
+def mcpe_str_contains(s: String, sub: String) -> Bool
+  if sub.len == 0
+    return true
+  end
+  if sub.len > s.len
+    return false
+  end
+  limit = s.len - sub.len
+  i: Usize = 0
+  while i <= limit
+    if s.slice(i, i + sub.len).to_string == sub
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def mcpe_ascii_lower(s: String) -> String
+  out = Array[U8].new()
+  i: Usize = 0
+  while i < s.len
+    ch = s[i]
+    if ch >= 'A' and ch <= 'Z'
+      out.push(ch + 32)
+    else
+      out.push(ch)
+    end
+    i += 1
+  end
+  out.as_slice.to_string
+end
+
+def mcpe_str_less(a: String, b: String) -> Bool
+  n = a.len
+  if b.len < n
+    n = b.len
+  end
+  i: Usize = 0
+  while i < n
+    if a[i] != b[i]
+      return a[i] < b[i]
+    end
+    i += 1
+  end
+  a.len < b.len
+end
+
+def mcpe_sort_strings(xs: Array[String]) -> Array[String]
+  out = Array[String].new()
+  i: Usize = 0
+  while i < xs.len
+    out.push(xs[i])
+    i += 1
+  end
+  si: Usize = 1
+  while si < out.len
+    cur = out[si]
+    sj = si
+    while sj > 0 and mcpe_str_less(cur, out[sj - 1])
+      out[sj] = out[sj - 1]
+      sj -= 1
+    end
+    out[sj] = cur
+    si += 1
+  end
+  out
+end
+
+def mcpe_trim(s: String) -> String
+  start: Usize = 0
+  while start < s.len and (s[start] == ' ' or s[start] == '\t' or s[start] == '\r' or s[start] == '\n')
+    start += 1
+  end
+  stop = s.len
+  while stop > start and (s[stop - 1] == ' ' or s[stop - 1] == '\t' or s[stop - 1] == '\r' or s[stop - 1] == '\n')
+    stop -= 1
+  end
+  s.slice(start, stop).to_string
+end
+
+def mcpe_path_basename(p: String) -> String
+  i = p.len
+  while i > 0
+    i -= 1
+    if p[i] == '/' or p[i] == '\\'
+      return p.slice(i + 1, p.len).to_string
+    end
+  end
+  p
+end
+
+def mcpe_is_under_root(candidate: String, base_root: String) -> Bool
+  cand = candidate
+  root = base_root
+  if os.os_name() == "windows"
+    cand = mcpe_ascii_lower(cand)
+    root = mcpe_ascii_lower(root)
+  end
+  if cand == root
+    return true
+  end
+  if root == "/"
+    return mcpe_has_prefix(cand, "/")
+  end
+  if root.len == 3 and root[1] == ':' and root[2] == '/'
+    return mcpe_has_prefix(cand, root)
+  end
+  mcpe_has_prefix(cand, "#{root}/")
+end
+
+def mcpe_has_nul(s: String) -> Bool
+  i: Usize = 0
+  while i < s.len
+    if s[i] == 0
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def mcpe_is_ascii_alpha(ch: U8) -> Bool
+  (ch >= 'A' and ch <= 'Z') or (ch >= 'a' and ch <= 'z')
+end
+
+def mcpe_is_win_drive_abs(p: String) -> Bool
+  p.len >= 3 and mcpe_is_ascii_alpha(p[0]) and p[1] == ':' and (p[2] == '/' or p[2] == '\\')
+end
+
+def mcpe_is_win_drive_relative(p: String) -> Bool
+  p.len >= 2 and p[1] == ':' and !mcpe_is_win_drive_abs(p)
+end
+
+def mcpe_utf8_safe_cut(s: String, idx: Usize) -> Usize
+  if idx >= s.len
+    return s.len
+  end
+  cut = idx
+  while cut > 0 and (s[cut] & 0xC0) == 0x80
+    cut -= 1
+  end
+  cut
+end
+
+def mcpe_resolve_root_confined(raw_path: String, mcp_root: String) -> String?
+  if raw_path.len == 0 or mcpe_has_nul(raw_path) or mcpe_is_win_drive_relative(raw_path)
+    return nil
+  end
+  if mcp_root.len == 0
+    return raw_path
+  end
+  if mcpe_has_nul(mcp_root)
+    return nil
+  end
+  root_abs = os.realpath_os(mcp_root)
+  if root_abs.len == 0
+    return nil
+  end
+  base_root = loader.ml_canonicalize_mod_path(root_abs)
+
+  cand = raw_path
+  is_abs = (cand[0] == '/' or cand[0] == '\\') or mcpe_is_win_drive_abs(cand)
+  if !is_abs
+    cand = "#{base_root}/#{cand}"
+  end
+  norm = loader.ml_canonicalize_mod_path(cand)
+
+  cur = norm
+  tails = Array[String].new()
+  resolved_base = ""
+  while true
+    rp = os.realpath_os(cur)
+    if rp.len > 0
+      resolved_base = loader.ml_canonicalize_mod_path(rp)
+      break
+    end
+    if os.lpath_kind(cur) != 0
+      return nil
+    end
+    parent = os.parent_dir_os(cur)
+    if parent == cur or parent == "." or parent.len == 0
+      return nil
+    end
+    seg = mcpe_path_basename(cur)
+    if seg.len == 0 or seg == "." or seg == ".."
+      return nil
+    end
+    tails.push(seg)
+    cur = parent
+  end
+
+  full = resolved_base
+  ti = tails.len
+  while ti > 0
+    ti -= 1
+    if full == "/"
+      full = "/#{tails[ti]}"
+    elsif full.len == 3 and full[1] == ':' and full[2] == '/'
+      full = "#{full}#{tails[ti]}"
+    else
+      full = "#{full}/#{tails[ti]}"
+    end
+  end
+  canon_full = loader.ml_canonicalize_mod_path(full)
+  if !mcpe_is_under_root(canon_full, base_root)
+    return nil
+  end
+  canon_full
+end
+
+def mcpe_extract_str_array(args: McpJson, key: String) -> Array[String]
+  out = Array[String].new()
+  v = args.get(key)
+  if v != nil
+    if v.kind == 5
+      i: Usize = 0
+      while i < v.items.len
+        if v.items[i].kind == 4
+          out.push(v.items[i].str_val)
+        end
+        i += 1
+      end
+    end
+  end
+  out
+end
+
+def mcpe_prop_str(desc: String) -> McpJson
+  o = mcp_json.mj_obj()
+  o.put("type", mcp_json.mj_str("string"))
+  o.put("description", mcp_json.mj_str(desc))
+  o
+end
+
+def mcpe_prop_bool(desc: String) -> McpJson
+  o = mcp_json.mj_obj()
+  o.put("type", mcp_json.mj_str("boolean"))
+  o.put("description", mcp_json.mj_str(desc))
+  o
+end
+
+def mcpe_prop_int(desc: String) -> McpJson
+  o = mcp_json.mj_obj()
+  o.put("type", mcp_json.mj_str("integer"))
+  o.put("description", mcp_json.mj_str(desc))
+  o
+end
+
+def mcpe_prop_str_arr(desc: String) -> McpJson
+  o = mcp_json.mj_obj()
+  o.put("type", mcp_json.mj_str("array"))
+  it = mcp_json.mj_obj()
+  it.put("type", mcp_json.mj_str("string"))
+  o.put("items", it)
+  o.put("description", mcp_json.mj_str(desc))
+  o
+end
+
+def mcpe_make_tool_def(name: String, desc: String, props: McpJson, req_keys: Array[String]) -> McpJson
+  t = mcp_json.mj_obj()
+  t.put("name", mcp_json.mj_str(name))
+  t.put("description", mcp_json.mj_str(desc))
+  schema = mcp_json.mj_obj()
+  schema.put("type", mcp_json.mj_str("object"))
+  schema.put("properties", props)
+  if req_keys.len > 0
+    rarr = mcp_json.mj_arr()
+    i: Usize = 0
+    while i < req_keys.len
+      rarr.add(mcp_json.mj_str(req_keys[i]))
+      i += 1
+    end
+    schema.put("required", rarr)
+  end
+  t.put("inputSchema", schema)
+  t
+end
+
+def mcpe_wrap_tool_result(payload: McpJson, is_err: Bool) -> McpJson
+  res = mcp_json.mj_obj()
+  content = mcp_json.mj_arr()
+  item = mcp_json.mj_obj()
+  item.put("type", mcp_json.mj_str("text"))
+  item.put("text", mcp_json.mj_str(mcp_json.mcp_json_stringify_line(payload)))
+  content.add(item)
+  res.put("content", content)
+  res.put("structuredContent", payload)
+  res.put("isError", mcp_json.mj_bool(is_err))
+  res
+end
+
+def mcpe_tool_error(msg: String) -> McpJson
+  o = mcp_json.mj_obj()
+  o.put("ok", mcp_json.mj_bool(false))
+  o.put("error", mcp_json.mj_str(msg))
+  mcpe_wrap_tool_result(o, true)
+end
+
+def mcpe_str_list_to_json(xs: Array[String]) -> McpJson
+  arr = mcp_json.mj_arr()
+  i: Usize = 0
+  while i < xs.len
+    arr.add(mcp_json.mj_str(xs[i]))
+    i += 1
+  end
+  arr
+end
+
+# ---------- Extra Tool Schemas ----------
+
+def mcpe_extra_tools_list() -> McpJson
+  tools = mcp_json.mj_arr()
+
+  p_diff = mcp_json.mj_obj()
+  p_diff.put("path", mcpe_prop_str("Path to .hln file or directory containing h.toml"))
+  p_diff.put("source_text", mcpe_prop_str("Optional unsaved in-memory .hln source text overlay"))
+  p_diff.put("target_a", mcpe_prop_str("First target triple (e.g. x86_64-unknown-linux-gnu)"))
+  p_diff.put("target_b", mcpe_prop_str("Second target triple (e.g. x86_64-pc-windows-msvc)"))
+  p_diff.put("type_name", mcpe_prop_str("Optional struct/union/class name filter"))
+  p_diff.put("cfg", mcpe_prop_str_arr("Optional --cfg feature flags"))
+  p_diff.put("include_dirs", mcpe_prop_str_arr("Optional -I module search directories"))
+  p_diff.put("no_gc", mcpe_prop_bool("Check under --no-gc mode"))
+  p_diff.put("freestanding", mcpe_prop_bool("Check under --freestanding mode"))
+  tools.add(mcpe_make_tool_def(
+    "hl_diff_abi",
+    "Diff aggregate C-ABI sizes, alignments, and per-field byte/bit offsets between two target triples, returning only differing entries plus a summary.",
+    p_diff,
+    ["target_a", "target_b"]
+  ))
+
+  p_mf = mcp_json.mj_obj()
+  p_mf.put("path", mcpe_prop_str("Project directory containing h.toml (or path to h.toml)"))
+  p_mf.put("include_dev", mcpe_prop_bool("Include [dev-dependencies] in offline lockfile and memory checks"))
+  p_mf.put("strict_memory", mcpe_prop_bool("Require explicit memory model declarations on dependencies"))
+  tools.add(mcpe_make_tool_def(
+    "hl_check_manifest",
+    "Inspect h.toml metadata, memory policy, dependencies, patches, link sections, and offline h.lock verification status without network access.",
+    p_mf,
+    Array[String].new()
+  ))
+
+  tools
+end
+
+# ---------- Checked Unit Helper (Target-Parameterized) ----------
+
+class McpeCheckedUnit
+  ok: Bool
+  entry_path: String
+  proj_dir: String
+  target_triple: String
+  no_gc: Bool
+  freestanding: Bool
+  cfg_flags: Array[String]
+  inc_dirs: Array[String]
+  dep_names: Array[String]
+  dep_dirs: Array[String]
+  loader: ModuleLoader
+  tc: TypeChecker
+  load_err: String
+
+  def initialize()
+    @ok = false
+    @entry_path = ""
+    @proj_dir = ""
+    @target_triple = ""
+    @no_gc = false
+    @freestanding = false
+    @cfg_flags = Array[String].new()
+    @inc_dirs = Array[String].new()
+    @dep_names = Array[String].new()
+    @dep_dirs = Array[String].new()
+    @loader = ModuleLoader.new()
+    @tc = TypeChecker.new()
+    @load_err = ""
+  end
+end
+
+def mcpe_load_and_check_for_target(args: McpJson, mcp_root: String, target_triple: String) -> McpeCheckedUnit
+  u = McpeCheckedUnit.new()
+  raw_path = args.get_str("path", "")
+  src_node = args.get("source_text")
+  has_src = false
+  src_text = ""
+  if src_node != nil
+    if src_node.kind == 4
+      has_src = true
+      src_text = src_node.str_val
+    end
+  end
+
+  if raw_path.len == 0 and !has_src
+    u.load_err = "expected 'path' (.hln file or project directory) or 'source_text'"
+    return u
+  end
+
+  input_path = ""
+  if raw_path.len > 0
+    resolved_in = mcpe_resolve_root_confined(raw_path, mcp_root)
+    if resolved_in == nil
+      u.load_err = "path '#{raw_path}' is outside configured --mcp-root '#{mcp_root}'"
+      return u
+    end
+    input_path = resolved_in
+  end
+
+  u.target_triple = target_triple
+  u.freestanding = args.get_bool("freestanding", false)
+  u.no_gc = args.get_bool("no_gc", false) or u.freestanding
+  u.cfg_flags = mcpe_extract_str_array(args, "cfg")
+  raw_incs = mcpe_extract_str_array(args, "include_dirs")
+  u.inc_dirs = Array[String].new()
+  rii: Usize = 0
+  while rii < raw_incs.len
+    rinc = mcpe_resolve_root_confined(raw_incs[rii], mcp_root)
+    if rinc == nil
+      u.load_err = "include_dirs entry '#{raw_incs[rii]}' is outside configured --mcp-root '#{mcp_root}'"
+      return u
+    end
+    u.inc_dirs.push(rinc)
+    rii += 1
+  end
+
+  if input_path.len == 0
+    if mcp_root.len > 0
+      root_inline = os.realpath_os(mcp_root)
+      if root_inline.len == 0
+        u.load_err = "configured --mcp-root '#{mcp_root}' does not exist"
+        return u
+      end
+      input_path = "#{loader.ml_strip_trailing_slash(loader.ml_canonicalize_mod_path(root_inline))}/__mcp_inline__.hln"
+    else
+      input_path = "__mcp_inline__.hln"
+    end
+  end
+
+  if !has_src and !loader.ml_has_suffix(input_path, ".hln") and os.file_exists("#{loader.ml_strip_trailing_slash(input_path)}/h.toml")
+    mproj = loader.ml_strip_trailing_slash(input_path)
+    u.proj_dir = mproj
+    mcfg = manifest.load_manifest_data(mproj)
+    if mcfg.found
+      merr = mcfg.err_msg
+      if merr != nil
+        u.load_err = merr
+        return u
+      end
+      if mcfg.entry.len > 0
+        resolved_mentry = mcpe_resolve_root_confined(mcfg.entry, mcp_root)
+        if resolved_mentry == nil
+          u.load_err = "h.toml entry '#{mcfg.entry}' is outside configured --mcp-root '#{mcp_root}'"
+          return u
+        end
+        input_path = resolved_mentry
+      end
+      if mcfg.nogc
+        u.no_gc = true
+      end
+      if mcfg.freestanding
+        u.freestanding = true
+        u.no_gc = true
+      end
+      src_inc = "#{mproj}/src"
+      if mproj == "."
+        src_inc = "src"
+      end
+      if os.is_dir(src_inc)
+        u.inc_dirs.push(src_inc)
+      end
+      perr = PkgErrBox.new()
+      if !pkg.resolve_project_dependencies_ex(mproj, true, true, false, false, u.dep_names, u.dep_dirs, perr)
+        u.load_err = perr.msg ?? "dependency resolution failed (run 'hlpkg sync' first)"
+        return u
+      end
+    end
+  end
+
+  u.entry_path = loader.ml_resolve_entry_path(input_path)
+  if !loader.ml_has_suffix(u.entry_path, ".hln")
+    u.load_err = "unsupported source file '#{u.entry_path}' (expected '.hln' file or directory containing h.toml)"
+    return u
+  end
+
+  ti = ast.parse_target_triple(u.target_triple, os.os_name(), os.arch_name())
+  ti.is_nogc = u.no_gc
+  ti.is_freestanding = u.freestanding
+  ci: Usize = 0
+  while ci < u.cfg_flags.len
+    ti.add_flag(u.cfg_flags[ci])
+    ci += 1
+  end
+
+  u.loader.set_target_info(ti)
+  if has_src
+    u.loader.set_overlay(u.entry_path, src_text)
+  end
+  ii: Usize = 0
+  while ii < u.inc_dirs.len
+    u.loader.add_search_dir(u.inc_dirs[ii])
+    ii += 1
+  end
+  di: Usize = 0
+  while di < u.dep_names.len and di < u.dep_dirs.len
+    u.loader.add_dep(u.dep_names[di], u.dep_dirs[di])
+    di += 1
+  end
+
+  eid = u.loader.load_file(u.entry_path, true)
+  if eid < 0 or u.loader.err_msg != nil
+    u.load_err = u.loader.err_msg ?? "failed to load '#{u.entry_path}'"
+    return u
+  end
+
+  u.tc.set_target_triple(u.target_triple)
+  ci2: Usize = 0
+  while ci2 < u.cfg_flags.len
+    u.tc.add_cfg_flag(u.cfg_flags[ci2])
+    ci2 += 1
+  end
+  if u.freestanding
+    u.tc.enable_freestanding()
+  elsif u.no_gc
+    u.tc.enable_no_gc()
+  end
+  u.tc.check_modules(u.loader.mods)
+  if !u.tc.has_err()
+    u.ok = true
+  end
+  u
+end
+
+def mcpe_diags_json(u: McpeCheckedUnit) -> McpJson
+  arr = mcp_json.mj_arr()
+  if u.load_err.len > 0
+    d = mcp_json.mj_obj()
+    d.put("file", mcp_json.mj_str(u.entry_path))
+    d.put("line", mcp_json.mj_int(1))
+    d.put("message", mcp_json.mj_str(u.load_err))
+    d.put("formatted", mcp_json.mj_str(u.load_err))
+    arr.add(d)
+    return arr
+  end
+  i: Usize = 0
+  while i < u.tc.diags.len
+    td = u.tc.diags[i]
+    d = mcp_json.mj_obj()
+    d.put("file", mcp_json.mj_str(td.file_path))
+    d.put("line", mcp_json.mj_int(td.line))
+    d.put("message", mcp_json.mj_str(td.msg))
+    d.put("formatted", mcp_json.mj_str(td.formatted))
+    arr.add(d)
+    i += 1
+  end
+  arr
+end
+
+# ---------- Cross-Target ABI Diff (hl_diff_abi) ----------
+
+def mcpe_agg_kind_str(decl: AggDecl) -> String
+  if decl.is_class
+    return "class"
+  elsif decl.is_union
+    return "union"
+  end
+  "struct"
+end
+
+def mcpe_find_agg_index(tc: TypeChecker, sym_name: String) -> I64
+  i: Usize = 0
+  while i < tc.aggs.len
+    if tc.aggs[i].sym_name == sym_name
+      return i.to_i64
+    end
+    i += 1
+  end
+  -1
+end
+
+def mcpe_diff_abi_typecheckers(
+  tc_a: TypeChecker,
+  tc_b: TypeChecker,
+  target_a: String,
+  target_b: String,
+  filter_name: String
+) -> McpJson
+  diffs = mcp_json.mj_arr()
+  only_in_a = mcp_json.mj_arr()
+  only_in_b = mcp_json.mj_arr()
+  matching_count: I64 = 0
+  differing_count: I64 = 0
+
+  ai: Usize = 0
+  while ai < tc_a.aggs.len
+    ae_a = tc_a.aggs[ai]
+    if filter_name.len > 0 and ae_a.decl.name != filter_name and ae_a.sym_name != filter_name
+      ai += 1
+      next
+    end
+    bi_idx = mcpe_find_agg_index(tc_b, ae_a.sym_name)
+    lay_a = tc_a.tc_compute_agg_layout(ae_a)
+    if bi_idx < 0
+      oa = mcp_json.mj_obj()
+      oa.put("name", mcp_json.mj_str(ae_a.decl.name))
+      oa.put("symbol", mcp_json.mj_str(ae_a.sym_name))
+      oa.put("kind", mcp_json.mj_str(mcpe_agg_kind_str(ae_a.decl)))
+      oa.put("total_bytes", mcp_json.mj_u64(lay_a.total_bytes))
+      oa.put("abi_align_bytes", mcp_json.mj_u64(lay_a.abi_align_bytes))
+      only_in_a.add(oa)
+      ai += 1
+      next
+    end
+
+    ae_b = tc_b.aggs[bi_idx.to_usize]
+    lay_b = tc_b.tc_compute_agg_layout(ae_b)
+    size_diff = lay_a.total_bytes != lay_b.total_bytes
+    align_diff = lay_a.abi_align_bytes != lay_b.abi_align_bytes
+
+    fdiffs = mcp_json.mj_arr()
+    if !ae_a.decl.is_class or !ae_b.decl.is_class
+      max_f = ae_a.decl.fields.len
+      if ae_b.decl.fields.len > max_f
+        max_f = ae_b.decl.fields.len
+      end
+      fi: Usize = 0
+      while fi < max_f
+        has_a = fi < ae_a.decl.fields.len
+        has_b = fi < ae_b.decl.fields.len
+        if has_a and has_b
+          fa = ae_a.decl.fields[fi]
+          fb = ae_b.decl.fields[fi]
+          bo_a: U64 = 0
+          bit_a: U64 = 0
+          bo_b: U64 = 0
+          bit_b: U64 = 0
+          if fi < lay_a.field_byte_offs.len
+            bo_a = lay_a.field_byte_offs[fi]
+          end
+          if fi < lay_a.field_abs_bits.len
+            bit_a = lay_a.field_abs_bits[fi]
+          end
+          if fi < lay_b.field_byte_offs.len
+            bo_b = lay_b.field_byte_offs[fi]
+          end
+          if fi < lay_b.field_abs_bits.len
+            bit_b = lay_b.field_abs_bits[fi]
+          end
+          if bo_a != bo_b or bit_a != bit_b or fa.name != fb.name
+            fd = mcp_json.mj_obj()
+            fd.put("index", mcp_json.mj_int(fi.to_i64))
+            fd.put("name_a", mcp_json.mj_str(fa.name))
+            fd.put("name_b", mcp_json.mj_str(fb.name))
+            fd.put("type_a", mcp_json.mj_str(cert.cert_format_type(fa.ty)))
+            fd.put("type_b", mcp_json.mj_str(cert.cert_format_type(fb.ty)))
+            fd.put("offset_bytes_a", mcp_json.mj_u64(bo_a))
+            fd.put("offset_bytes_b", mcp_json.mj_u64(bo_b))
+            fd.put("offset_bits_a", mcp_json.mj_u64(bit_a))
+            fd.put("offset_bits_b", mcp_json.mj_u64(bit_b))
+            fdiffs.add(fd)
+          end
+        elsif has_a
+          fa = ae_a.decl.fields[fi]
+          bo_a: U64 = 0
+          bit_a: U64 = 0
+          if fi < lay_a.field_byte_offs.len
+            bo_a = lay_a.field_byte_offs[fi]
+          end
+          if fi < lay_a.field_abs_bits.len
+            bit_a = lay_a.field_abs_bits[fi]
+          end
+          fd = mcp_json.mj_obj()
+          fd.put("index", mcp_json.mj_int(fi.to_i64))
+          fd.put("name_a", mcp_json.mj_str(fa.name))
+          fd.put("only_in", mcp_json.mj_str("a"))
+          fd.put("type_a", mcp_json.mj_str(cert.cert_format_type(fa.ty)))
+          fd.put("offset_bytes_a", mcp_json.mj_u64(bo_a))
+          fd.put("offset_bits_a", mcp_json.mj_u64(bit_a))
+          fdiffs.add(fd)
+        else
+          fb = ae_b.decl.fields[fi]
+          bo_b: U64 = 0
+          bit_b: U64 = 0
+          if fi < lay_b.field_byte_offs.len
+            bo_b = lay_b.field_byte_offs[fi]
+          end
+          if fi < lay_b.field_abs_bits.len
+            bit_b = lay_b.field_abs_bits[fi]
+          end
+          fd = mcp_json.mj_obj()
+          fd.put("index", mcp_json.mj_int(fi.to_i64))
+          fd.put("name_b", mcp_json.mj_str(fb.name))
+          fd.put("only_in", mcp_json.mj_str("b"))
+          fd.put("type_b", mcp_json.mj_str(cert.cert_format_type(fb.ty)))
+          fd.put("offset_bytes_b", mcp_json.mj_u64(bo_b))
+          fd.put("offset_bits_b", mcp_json.mj_u64(bit_b))
+          fdiffs.add(fd)
+        end
+        fi += 1
+      end
+    end
+
+    if size_diff or align_diff or fdiffs.items.len > 0
+      differing_count += 1
+      dobj = mcp_json.mj_obj()
+      dobj.put("name", mcp_json.mj_str(ae_a.decl.name))
+      dobj.put("symbol", mcp_json.mj_str(ae_a.sym_name))
+      dobj.put("kind", mcp_json.mj_str(mcpe_agg_kind_str(ae_a.decl)))
+      dobj.put("total_bytes_a", mcp_json.mj_u64(lay_a.total_bytes))
+      dobj.put("total_bytes_b", mcp_json.mj_u64(lay_b.total_bytes))
+      dobj.put("abi_align_bytes_a", mcp_json.mj_u64(lay_a.abi_align_bytes))
+      dobj.put("abi_align_bytes_b", mcp_json.mj_u64(lay_b.abi_align_bytes))
+      dobj.put("changed_fields", fdiffs)
+      diffs.add(dobj)
+    else
+      matching_count += 1
+    end
+    ai += 1
+  end
+
+  bi: Usize = 0
+  while bi < tc_b.aggs.len
+    ae_b = tc_b.aggs[bi]
+    if filter_name.len > 0 and ae_b.decl.name != filter_name and ae_b.sym_name != filter_name
+      bi += 1
+      next
+    end
+    if mcpe_find_agg_index(tc_a, ae_b.sym_name) < 0
+      lay_b = tc_b.tc_compute_agg_layout(ae_b)
+      ob = mcp_json.mj_obj()
+      ob.put("name", mcp_json.mj_str(ae_b.decl.name))
+      ob.put("symbol", mcp_json.mj_str(ae_b.sym_name))
+      ob.put("kind", mcp_json.mj_str(mcpe_agg_kind_str(ae_b.decl)))
+      ob.put("total_bytes", mcp_json.mj_u64(lay_b.total_bytes))
+      ob.put("abi_align_bytes", mcp_json.mj_u64(lay_b.abi_align_bytes))
+      only_in_b.add(ob)
+    end
+    bi += 1
+  end
+
+  identical = (differing_count == 0 and only_in_a.items.len == 0 and only_in_b.items.len == 0)
+  out = mcp_json.mj_obj()
+  out.put("ok", mcp_json.mj_bool(true))
+  out.put("target_a", mcp_json.mj_str(target_a))
+  out.put("target_b", mcp_json.mj_str(target_b))
+  out.put("ptr_bits_a", mcp_json.mj_int(tc_a.target_info.ptr_bits.to_i64))
+  out.put("ptr_bits_b", mcp_json.mj_int(tc_b.target_info.ptr_bits.to_i64))
+  if filter_name.len > 0
+    out.put("type_name", mcp_json.mj_str(filter_name))
+  end
+  summary = mcp_json.mj_obj()
+  summary.put("identical", mcp_json.mj_bool(identical))
+  summary.put("matching_aggregates", mcp_json.mj_int(matching_count))
+  summary.put("differing_aggregates", mcp_json.mj_int(differing_count))
+  summary.put("only_in_a_count", mcp_json.mj_int(only_in_a.items.len.to_i64))
+  summary.put("only_in_b_count", mcp_json.mj_int(only_in_b.items.len.to_i64))
+  out.put("summary", summary)
+  out.put("diffs", diffs)
+  if only_in_a.items.len > 0
+    out.put("only_in_a", only_in_a)
+  end
+  if only_in_b.items.len > 0
+    out.put("only_in_b", only_in_b)
+  end
+  out
+end
+
+def mcpe_call_diff_abi(args: McpJson, mcp_root: String) -> McpJson
+  target_a = args.get_str("target_a", "")
+  target_b = args.get_str("target_b", "")
+  if target_a.len == 0
+    return mcpe_tool_error("missing required 'target_a'")
+  end
+  if target_b.len == 0
+    return mcpe_tool_error("missing required 'target_b'")
+  end
+
+  ua = mcpe_load_and_check_for_target(args, mcp_root, target_a)
+  if !ua.ok
+    ea = mcp_json.mj_obj()
+    ea.put("ok", mcp_json.mj_bool(false))
+    ea.put("failed_target", mcp_json.mj_str(target_a))
+    ea.put("diagnostics", mcpe_diags_json(ua))
+    return mcpe_wrap_tool_result(ea, true)
+  end
+
+  ub = mcpe_load_and_check_for_target(args, mcp_root, target_b)
+  if !ub.ok
+    eb = mcp_json.mj_obj()
+    eb.put("ok", mcp_json.mj_bool(false))
+    eb.put("failed_target", mcp_json.mj_str(target_b))
+    eb.put("diagnostics", mcpe_diags_json(ub))
+    return mcpe_wrap_tool_result(eb, true)
+  end
+
+  filter_name = args.get_str("type_name", "")
+  out = mcpe_diff_abi_typecheckers(ua.tc, ub.tc, target_a, target_b, filter_name)
+  mcpe_wrap_tool_result(out, false)
+end
+
+# ---------- Read-Only Manifest & Lockfile Inspector (hl_check_manifest) ----------
+
+def mcpe_dep_to_json(d: DepSpec) -> McpJson
+  o = mcp_json.mj_obj()
+  o.put("name", mcp_json.mj_str(d.name))
+  if d.kind == 0
+    o.put("kind", mcp_json.mj_str("path"))
+    o.put("path", mcp_json.mj_str(d.raw_local_path))
+  else
+    o.put("kind", mcp_json.mj_str("remote"))
+    if d.github.len > 0
+      o.put("github", mcp_json.mj_str(d.github))
+    end
+    if d.url.len > 0
+      o.put("url", mcp_json.mj_str(d.url))
+    end
+    if d.tag.len > 0
+      o.put("tag", mcp_json.mj_str(d.tag))
+    end
+    if d.rev.len > 0
+      o.put("rev", mcp_json.mj_str(d.rev))
+    end
+  end
+  if d.subdir.len > 0
+    o.put("subdir", mcp_json.mj_str(d.subdir))
+  end
+  o
+end
+
+def mcpe_deps_array_json(deps: Array[DepSpec]) -> McpJson
+  arr = mcp_json.mj_arr()
+  i: Usize = 0
+  while i < deps.len
+    arr.add(mcpe_dep_to_json(deps[i]))
+    i += 1
+  end
+  arr
+end
+
+def mcpe_link_sec_json(sec: LinkSection) -> McpJson
+  o = mcp_json.mj_obj()
+  o.put("libs", mcpe_str_list_to_json(sec.libs))
+  o.put("lib_dirs", mcpe_str_list_to_json(sec.lib_dirs))
+  o.put("flags", mcpe_str_list_to_json(sec.flags))
+  o.put("frameworks", mcpe_str_list_to_json(sec.frameworks))
+  o
+end
+
+def mcpe_memory_json(mcfg: ManifestData) -> McpJson
+  mem = mcfg.memory
+  o = mcp_json.mj_obj()
+  o.put("explicit", mcp_json.mj_bool(mcfg.memory_explicit))
+  o.put("effective_model", mcp_json.mj_str(mcfg.effective_memory_model()))
+  o.put("declared_model", mcp_json.mj_str(mcfg.declared_memory_model()))
+  o.put("summary", mcp_json.mj_str(manifest.format_memory_summary(mcfg)))
+  if mem.gc.len > 0
+    o.put("gc", mcp_json.mj_str(mem.gc))
+  end
+  if mem.arena_set
+    o.put("arena", mcp_json.mj_bool(mem.arena))
+  end
+  if mem.heap_set
+    o.put("heap", mcp_json.mj_bool(mem.heap))
+  end
+  if mem.max_stack_set
+    o.put("max_stack_bytes", mcp_json.mj_u64(mem.max_stack_bytes))
+  end
+  if mem.min_heap_set
+    o.put("min_heap_bytes", mcp_json.mj_u64(mem.min_heap_bytes))
+  end
+  o
+end
+
+def mcpe_find_dep_by_name(deps: Array[DepSpec], name: String) -> DepSpec?
+  i: Usize = 0
+  while i < deps.len
+    if deps[i].name == name
+      return deps[i]
+    end
+    i += 1
+  end
+  nil
+end
+
+def mcpe_inspect_manifest_json(
+  proj_dir: String,
+  mcp_root: String,
+  include_dev: Bool,
+  strict_memory: Bool
+) -> McpJson
+  mcfg = manifest.load_manifest_data(proj_dir)
+  if !mcfg.found
+    nf = mcp_json.mj_obj()
+    nf.put("ok", mcp_json.mj_bool(false))
+    nf.put("found", mcp_json.mj_bool(false))
+    nf.put("error", mcp_json.mj_str("no h.toml found in '#{mcpe_path_basename(proj_dir)}'"))
+    return nf
+  end
+  merr = mcfg.err_msg
+  if merr != nil
+    bad = mcp_json.mj_obj()
+    bad.put("ok", mcp_json.mj_bool(false))
+    bad.put("found", mcp_json.mj_bool(true))
+    bad.put("error", mcp_json.mj_str(merr))
+    return bad
+  end
+
+  out = mcp_json.mj_obj()
+  out.put("ok", mcp_json.mj_bool(true))
+  out.put("found", mcp_json.mj_bool(true))
+  out.put("name", mcp_json.mj_str(mcfg.name))
+  out.put("version", mcp_json.mj_str(mcfg.version))
+  out.put("entry", mcp_json.mj_str(mcfg.raw_entry))
+  out.put("opt", mcp_json.mj_int(mcfg.opt.to_i64))
+  out.put("debug", mcp_json.mj_bool(mcfg.debug))
+  out.put("nogc", mcp_json.mj_bool(mcfg.nogc))
+  out.put("freestanding", mcp_json.mj_bool(mcfg.freestanding))
+  if mcfg.libs.len > 0
+    out.put("libs", mcp_json.mj_str(mcfg.libs))
+  end
+  out.put("memory", mcpe_memory_json(mcfg))
+  out.put("dependencies", mcpe_deps_array_json(mcfg.deps))
+  out.put("dev_dependencies", mcpe_deps_array_json(mcfg.dev_deps))
+  out.put("patch", mcpe_deps_array_json(mcfg.patches))
+
+  link_o = mcp_json.mj_obj()
+  link_o.put("common", mcpe_link_sec_json(mcfg.link_common))
+  link_o.put("linux", mcpe_link_sec_json(mcfg.link_linux))
+  link_o.put("windows", mcpe_link_sec_json(mcfg.link_windows))
+  link_o.put("macos", mcpe_link_sec_json(mcfg.link_macos))
+  link_o.put("freebsd", mcpe_link_sec_json(mcfg.link_freebsd))
+  out.put("link", link_o)
+
+  # Offline dependency and lockfile audit without network access.
+  lf = manifest.load_lockfile(proj_dir)
+  cache_root = manifest.detect_pkg_cache_dir()
+  mem_target = manifest.mf_build_memory_target(mcfg, false, false, strict_memory)
+
+  lock_issues = Array[String].new()
+  mem_entries = mcp_json.mj_arr()
+  mem_ok = true
+  dep_list = Array[DepSpec].new()
+  dep_is_dev = Array[Bool].new()
+  di0: Usize = 0
+  while di0 < mcfg.deps.len
+    dep_list.push(mcfg.deps[di0])
+    dep_is_dev.push(false)
+    di0 += 1
+  end
+  if include_dev
+    di1: Usize = 0
+    while di1 < mcfg.dev_deps.len
+      dep_list.push(mcfg.dev_deps[di1])
+      dep_is_dev.push(true)
+      di1 += 1
+    end
+  end
+
+  di: Usize = 0
+  while di < dep_list.len
+    d = dep_list[di]
+    is_dev_d = dep_is_dev[di]
+    di += 1
+    patch = mcfg.find_patch(d.name)
+    if patch != nil or d.kind == 0
+      raw_local = d.local_path
+      sub_local = d.subdir
+      label = "dependency"
+      if patch != nil
+        raw_local = patch.local_path
+        sub_local = patch.subdir
+        label = "[patch] override"
+      end
+      if sub_local.len > 0 and !manifest.mf_is_safe_subdir(sub_local)
+        lock_issues.push("unsafe subdir '#{sub_local}' for #{label} '#{d.name}'")
+        mem_ok = false
+        next
+      end
+      eff_local = raw_local
+      if sub_local.len > 0
+        eff_local = manifest.mf_join_dir(eff_local, sub_local)
+      end
+      confined_local = mcpe_resolve_root_confined(eff_local, mcp_root)
+      if confined_local == nil
+        lock_issues.push("#{label} '#{d.name}' resolves outside configured --mcp-root")
+        mem_ok = false
+        next
+      end
+      if !os.is_dir(confined_local)
+        lock_issues.push("local #{label} '#{d.name}' directory not found")
+        mem_ok = false
+        next
+      end
+      dmf = manifest.load_manifest_data(confined_local)
+      derr = dmf.err_msg
+      me = mcp_json.mj_obj()
+      me.put("name", mcp_json.mj_str(d.name))
+      me.put("is_dev", mcp_json.mj_bool(is_dev_d))
+      if derr != nil
+        me.put("ok", mcp_json.mj_bool(false))
+        me.put("reason", mcp_json.mj_str(derr))
+        mem_ok = false
+      else
+        me.put("declared_summary", mcp_json.mj_str(manifest.format_memory_summary(dmf)))
+        mreason = manifest.mf_check_dep_memory(mem_target, dmf)
+        if mreason != nil
+          me.put("ok", mcp_json.mj_bool(false))
+          me.put("reason", mcp_json.mj_str(mreason))
+          mem_ok = false
+        else
+          me.put("ok", mcp_json.mj_bool(true))
+        end
+      end
+      mem_entries.add(me)
+    else
+      if d.subdir.len > 0 and !manifest.mf_is_safe_subdir(d.subdir)
+        lock_issues.push("unsafe subdir '#{d.subdir}' for remote dependency '#{d.name}'")
+        next
+      end
+      le = lf.find_by_name(d.name)
+      if le == nil
+        lock_issues.push("h.lock is missing entry for remote dependency '#{d.name}'")
+      else
+        if le.url != d.url
+          lock_issues.push("h.lock URL mismatch for '#{d.name}'")
+        end
+        if le.subdir != d.subdir
+          lock_issues.push("h.lock subdir mismatch for '#{d.name}'")
+        end
+      end
+    end
+  end
+
+  lock_entries_json = mcp_json.mj_arr()
+  li: Usize = 0
+  while li < lf.entries.len
+    le = lf.entries[li]
+    sha_ok = pkg.pk_is_hex64(le.sha256)
+    sub_ok = (le.subdir.len == 0 or manifest.mf_is_safe_subdir(le.subdir))
+    mem_val_ok = (le.memory.len == 0 or manifest.mf_is_valid_memory_model(le.memory))
+    ref_dep = mcpe_find_dep_by_name(mcfg.deps, le.name)
+    ref_dev = mcpe_find_dep_by_name(mcfg.dev_deps, le.name)
+    is_patched = (mcfg.find_patch(le.name) != nil)
+    referenced = (ref_dep != nil or ref_dev != nil or is_patched)
+
+    dir_exists = false
+    marker_ok = false
+    if sha_ok and sub_ok
+      cdir = pkg.pk_existing_cached_dir(cache_root, le.name, le.url, le.subdir, le.sha256)
+      dir_exists = os.is_dir(cdir)
+      if dir_exists
+        marker_ok = pkg.pk_is_cached_marker_valid(cdir, le.sha256)
+        if le.subdir.len > 0 and !os.is_dir(manifest.mf_join_dir(cdir, le.subdir))
+          dir_exists = false
+          marker_ok = false
+        end
+      end
+    end
+
+    if !sha_ok
+      lock_issues.push("invalid SHA-256 digest in h.lock for '#{le.name}'")
+    end
+    if !sub_ok
+      lock_issues.push("unsafe subdir in h.lock for '#{le.name}'")
+    end
+    if !mem_val_ok
+      lock_issues.push("invalid memory model in h.lock for '#{le.name}'")
+    end
+    if sha_ok and sub_ok and !is_patched and !marker_ok
+      lock_issues.push("remote dependency '#{le.name}' is not cached with a valid .hl_ok marker")
+    end
+
+    leo = mcp_json.mj_obj()
+    leo.put("name", mcp_json.mj_str(le.name))
+    leo.put("url", mcp_json.mj_str(le.url))
+    leo.put("sha256", mcp_json.mj_str(le.sha256))
+    if le.subdir.len > 0
+      leo.put("subdir", mcp_json.mj_str(le.subdir))
+    end
+    if le.memory.len > 0
+      leo.put("memory", mcp_json.mj_str(le.memory))
+    end
+    leo.put("sha256_valid", mcp_json.mj_bool(sha_ok))
+    leo.put("subdir_safe", mcp_json.mj_bool(sub_ok))
+    leo.put("memory_valid", mcp_json.mj_bool(mem_val_ok))
+    leo.put("referenced_directly", mcp_json.mj_bool(referenced))
+    leo.put("cache_dir_exists", mcp_json.mj_bool(dir_exists))
+    leo.put("marker_valid", mcp_json.mj_bool(marker_ok))
+    lock_entries_json.add(leo)
+    li += 1
+  end
+
+  lock_verified = (lock_issues.len == 0)
+  lock_status = "none"
+  if lf.found
+    if lock_verified
+      lock_status = "ok"
+    else
+      lock_status = "issues"
+    end
+  elsif !lock_verified
+    lock_status = "missing"
+  end
+
+  lock_o = mcp_json.mj_obj()
+  lock_o.put("found", mcp_json.mj_bool(lf.found))
+  lock_o.put("status", mcp_json.mj_str(lock_status))
+  lock_o.put("verified", mcp_json.mj_bool(lock_verified))
+  lock_o.put("entry_count", mcp_json.mj_int(lf.entries.len.to_i64))
+  lock_o.put("entries", lock_entries_json)
+  lock_o.put("issues", mcpe_str_list_to_json(lock_issues))
+  out.put("lockfile", lock_o)
+
+  mem_chk = mcp_json.mj_obj()
+  mem_chk.put("ok", mcp_json.mj_bool(mem_ok))
+  mem_chk.put("target_model", mcp_json.mj_str(mem_target.model))
+  mem_chk.put("strict", mcp_json.mj_bool(strict_memory))
+  mem_chk.put("local_dependencies", mem_entries)
+  out.put("memory_check", mem_chk)
+  out
+end
+
+def mcpe_call_check_manifest(args: McpJson, mcp_root: String) -> McpJson
+  raw_path = args.get_str("path", ".")
+  resolved = mcpe_resolve_root_confined(raw_path, mcp_root)
+  if resolved == nil
+    return mcpe_tool_error("path '#{raw_path}' is outside configured --mcp-root '#{mcp_root}'")
+  end
+  proj_dir = loader.ml_strip_trailing_slash(resolved)
+  if mcpe_has_suffix(proj_dir, "/h.toml") or mcpe_has_suffix(proj_dir, "\\h.toml") or proj_dir == "h.toml"
+    proj_dir = os.parent_dir_os(proj_dir)
+  end
+  include_dev = args.get_bool("include_dev", false)
+  strict_mem = args.get_bool("strict_memory", false)
+  out = mcpe_inspect_manifest_json(proj_dir, mcp_root, include_dev, strict_mem)
+  ok = out.get_bool("ok", false)
+  mcpe_wrap_tool_result(out, !ok)
+end
+
+# ---------- IR Filter, Pagination & C Header Wrapper ----------
+
+def mcpe_split_lines_keep(s: String) -> Array[String]
+  out = Array[String].new()
+  start: Usize = 0
+  i: Usize = 0
+  while i < s.len
+    if s[i] == '\n'
+      out.push(s.slice(start, i + 1).to_string)
+      start = i + 1
+    end
+    i += 1
+  end
+  if start < s.len
+    out.push(s.slice(start, s.len).to_string)
+  end
+  out
+end
+
+def mcpe_brace_delta_c(line: String) -> I64
+  delta: I64 = 0
+  in_dq = false
+  in_sq = false
+  i: Usize = 0
+  while i < line.len
+    b = line[i]
+    if in_dq
+      if b == '\\' and i + 1 < line.len
+        i += 2
+        next
+      elsif b == '"'
+        in_dq = false
+      end
+    elsif in_sq
+      if b == '\\' and i + 1 < line.len
+        i += 2
+        next
+      elsif b == '\''
+        in_sq = false
+      end
+    else
+      if b == '"'
+        in_dq = true
+      elsif b == '\''
+        in_sq = true
+      elsif b == '/' and i + 1 < line.len and line[i + 1] == '/'
+        return delta
+      elsif b == '{'
+        delta += 1
+      elsif b == '}'
+        delta -= 1
+      end
+    end
+    i += 1
+  end
+  delta
+end
+
+def mcpe_filter_ir_lines(ir_text: String, filter_sym: String, out_blocks: Array[I64]) -> String
+  if filter_sym.len == 0
+    out_blocks.push(0)
+    return ir_text
+  end
+  lines = mcpe_split_lines_keep(ir_text)
+  buf = Array[U8].new()
+  in_block = false
+  block_kind: I32 = 0
+  brace_depth: I64 = 0
+  blocks: I64 = 0
+  pending_sig = ""
+
+  i: Usize = 0
+  while i < lines.len
+    ln = lines[i]
+    trimmed = mcpe_trim(ln)
+    if in_block
+      j: Usize = 0
+      while j < ln.len
+        buf.push(ln[j])
+        j += 1
+      end
+      if block_kind == 1
+        if trimmed == "}"
+          in_block = false
+          block_kind = 0
+        end
+      else
+        brace_depth += mcpe_brace_delta_c(ln)
+        if brace_depth <= 0
+          in_block = false
+          block_kind = 0
+          brace_depth = 0
+        end
+      end
+      i += 1
+      next
+    end
+
+    if pending_sig.len > 0
+      if mcpe_has_prefix(trimmed, "{")
+        j: Usize = 0
+        while j < pending_sig.len
+          buf.push(pending_sig[j])
+          j += 1
+        end
+        j = 0
+        while j < ln.len
+          buf.push(ln[j])
+          j += 1
+        end
+        blocks += 1
+        brace_depth = mcpe_brace_delta_c(ln)
+        if brace_depth > 0
+          in_block = true
+          block_kind = 2
+        end
+        pending_sig = ""
+        i += 1
+        next
+      else
+        j: Usize = 0
+        while j < pending_sig.len
+          buf.push(pending_sig[j])
+          j += 1
+        end
+        blocks += 1
+        pending_sig = ""
+      end
+    end
+
+    if mcpe_str_contains(ln, filter_sym)
+      if mcpe_has_prefix(trimmed, "define ")
+        j: Usize = 0
+        while j < ln.len
+          buf.push(ln[j])
+          j += 1
+        end
+        blocks += 1
+        if !mcpe_has_suffix(trimmed, "}")
+          in_block = true
+          block_kind = 1
+        end
+      elsif ln.len > 0 and ln[0] != ' ' and ln[0] != '\t' and !mcpe_has_prefix(trimmed, "#") and !mcpe_has_prefix(trimmed, "//") and mcpe_str_contains(ln, "(")
+        d = mcpe_brace_delta_c(ln)
+        if d > 0
+          j: Usize = 0
+          while j < ln.len
+            buf.push(ln[j])
+            j += 1
+          end
+          blocks += 1
+          in_block = true
+          block_kind = 2
+          brace_depth = d
+        elsif mcpe_has_suffix(trimmed, ";") or mcpe_str_contains(trimmed, "}")
+          j: Usize = 0
+          while j < ln.len
+            buf.push(ln[j])
+            j += 1
+          end
+          blocks += 1
+        else
+          pending_sig = ln
+        end
+      else
+        j: Usize = 0
+        while j < ln.len
+          buf.push(ln[j])
+          j += 1
+        end
+        blocks += 1
+      end
+    end
+    i += 1
+  end
+
+  if pending_sig.len > 0
+    j: Usize = 0
+    while j < pending_sig.len
+      buf.push(pending_sig[j])
+      j += 1
+    end
+    blocks += 1
+  end
+  out_blocks.push(blocks)
+  buf.as_slice.to_string
+end
+
+def mcpe_filter_and_paginate_ir(
+  ir_text: String,
+  filter_sym: String,
+  offset_bytes: I64,
+  max_bytes: I64
+) -> McpJson
+  off_i = offset_bytes
+  if off_i < 0
+    off_i = 0
+  end
+  max_i = max_bytes
+  if max_i <= 0
+    max_i = 65536
+  elsif max_i > 16777216
+    max_i = 16777216
+  end
+
+  blocks_box = Array[I64].new()
+  filtered = mcpe_filter_ir_lines(ir_text, filter_sym, blocks_box)
+  blocks_matched: I64 = 0
+  if blocks_box.len > 0
+    blocks_matched = blocks_box[0]
+  end
+
+  total_len = filtered.len
+  off = off_i.to_usize
+  if off > total_len
+    off = total_len
+  end
+  off = mcpe_utf8_safe_cut(filtered, off)
+  max_u = max_i.to_usize
+  end_off = total_len
+  if max_u < total_len - off
+    end_off = mcpe_utf8_safe_cut(filtered, off + max_u)
+    if end_off == off and off < total_len
+      end_off = off + max_u
+    end
+  end
+  shown = filtered.slice(off, end_off).to_string
+  truncated = end_off < total_len
+
+  out = mcp_json.mj_obj()
+  out.put("total_bytes", mcp_json.mj_int(total_len.to_i64))
+  out.put("offset_bytes", mcp_json.mj_int(off.to_i64))
+  out.put("returned_bytes", mcp_json.mj_int(shown.len.to_i64))
+  out.put("truncated", mcp_json.mj_bool(truncated))
+  if truncated
+    out.put("next_offset_bytes", mcp_json.mj_int(end_off.to_i64))
+  else
+    out.put("next_offset_bytes", mcp_json.mj_null())
+  end
+  if filter_sym.len > 0
+    out.put("filter", mcp_json.mj_str(filter_sym))
+    out.put("filter_matched", mcp_json.mj_bool(filtered.len > 0))
+    out.put("matched_blocks", mcp_json.mj_int(blocks_matched))
+  end
+  out.put("ir", mcp_json.mj_str(shown))
+  out
+end
+
+def mcpe_emit_c_header(
+  tc: TypeChecker,
+  mods: Array[ModuleAst],
+  sym_prefix: String,
+  no_gc: Bool,
+  freestanding: Bool,
+  err_out: Array[String]
+) -> String?
+  ce = CEmitter.new()
+  ce.set_target_info(tc.target_info)
+  if freestanding
+    ce.enable_freestanding()
+  elsif no_gc
+    ce.enable_no_gc()
+  end
+  hdr = ce.emit_c_header(tc, mods, sym_prefix)
+  if hdr == nil
+    err_out.push(ce.err_msg ?? "C header emission failed")
+    return nil
+  end
+  hdr
+end
+
+# ---------- Enriched Symbol Serializers (Additive for hl_inspect_symbols) ----------
+
+def mcpe_enrich_fn_json(fo: McpJson, fe: TcFn) -> Void
+  fo.put("is_mut", mcp_json.mj_bool(fe.is_mut))
+  fo.put("is_priv", mcp_json.mj_bool(fe.is_priv))
+  fo.put("callconv", mcp_json.mj_str(fe.callconv))
+  fo.put("is_weak", mcp_json.mj_bool(fe.is_weak))
+  fo.put("export_aliases", mcpe_str_list_to_json(fe.export_aliases))
+end
+
+def mcpe_fn_symbol_json(fe: TcFn) -> McpJson
+  fo = mcp_json.mj_obj()
+  fo.put("name", mcp_json.mj_str(fe.short_name))
+  fo.put("symbol", mcp_json.mj_str(fe.sym_name))
+  fo.put("signature", mcp_json.mj_str(cert.cert_format_fn_sig(fe)))
+  fo.put("is_nogc", mcp_json.mj_bool(fe.is_nogc))
+  fo.put("is_extern", mcp_json.mj_bool(fe.is_extern))
+  fo.put("is_export", mcp_json.mj_bool(fe.is_export))
+  if fe.is_export
+    exp_n = fe.export_name
+    if exp_n.len == 0
+      exp_n = fe.sym_name
+    end
+    fo.put("export_name", mcp_json.mj_str(exp_n))
+  end
+  fo.put("region_ret_param_mask", mcp_json.mj_u64(fe.reg_ret_mask))
+  fo.put("region_gc_param_mask", mcp_json.mj_u64(fe.reg_gc_mask))
+  fo.put("region_stores_escape", mcp_json.mj_bool(fe.reg_store_any))
+  mcpe_enrich_fn_json(fo, fe)
+  fo
+end
+
+def mcpe_serialize_aggregates(tc: TypeChecker, flt: String) -> McpJson
+  arr = mcp_json.mj_arr()
+  i: Usize = 0
+  while i < tc.aggs.len
+    ae = tc.aggs[i]
+    if flt.len == 0 or mcpe_str_contains(ae.decl.name, flt) or mcpe_str_contains(ae.sym_name, flt)
+      ao = mcp_json.mj_obj()
+      ao.put("name", mcp_json.mj_str(ae.decl.name))
+      ao.put("symbol", mcp_json.mj_str(ae.sym_name))
+      ao.put("kind", mcp_json.mj_str(mcpe_agg_kind_str(ae.decl)))
+      ao.put("repr_c", mcp_json.mj_bool(ae.decl.repr_c))
+      ao.put("packed", mcp_json.mj_bool(ae.decl.is_packed))
+      ao.put("is_priv", mcp_json.mj_bool(ae.decl.is_priv))
+      ao.put("field_count", mcp_json.mj_int(ae.decl.fields.len.to_i64))
+      fields = mcp_json.mj_arr()
+      fi: Usize = 0
+      while fi < ae.decl.fields.len
+        f = ae.decl.fields[fi]
+        fo = mcp_json.mj_obj()
+        fo.put("name", mcp_json.mj_str(f.name))
+        fo.put("type", mcp_json.mj_str(cert.cert_format_type(f.ty)))
+        fo.put("is_priv", mcp_json.mj_bool(f.is_priv))
+        if f.is_bitfield
+          fo.put("is_bitfield", mcp_json.mj_bool(true))
+          fo.put("bit_width", mcp_json.mj_int(f.bit_width.to_i64))
+        end
+        fields.add(fo)
+        fi += 1
+      end
+      ao.put("fields", fields)
+      arr.add(ao)
+    end
+    i += 1
+  end
+  arr
+end
+
+def mcpe_serialize_enums(tc: TypeChecker, flt: String) -> McpJson
+  arr = mcp_json.mj_arr()
+  i: Usize = 0
+  while i < tc.enums.len
+    en = tc.enums[i]
+    if flt.len == 0 or mcpe_str_contains(en.decl.name, flt)
+      eo = mcp_json.mj_obj()
+      eo.put("name", mcp_json.mj_str(en.decl.name))
+      eo.put("has_payload", mcp_json.mj_bool(en.has_payload))
+      eo.put("repr", mcp_json.mj_str(en.repr_type))
+      eo.put("is_priv", mcp_json.mj_bool(en.decl.is_priv))
+      eo.put("variant_count", mcp_json.mj_int(en.decl.variants.len.to_i64))
+      vars = mcp_json.mj_arr()
+      vi: Usize = 0
+      while vi < en.decl.variants.len
+        v = en.decl.variants[vi]
+        vo = mcp_json.mj_obj()
+        vo.put("name", mcp_json.mj_str(v.name))
+        if v.payload.len > 0
+          ptys = mcp_json.mj_arr()
+          pi: Usize = 0
+          while pi < v.payload.len
+            ptys.add(mcp_json.mj_str(cert.cert_format_type(v.payload[pi])))
+            pi += 1
+          end
+          vo.put("payload", ptys)
+        end
+        if !en.has_payload and vi < en.disc_vals.len
+          vo.put("value", mcp_json.mj_int(en.disc_vals[vi]))
+        elsif v.has_val
+          vo.put("value", mcp_json.mj_int(v.disc_val))
+        end
+        vars.add(vo)
+        vi += 1
+      end
+      eo.put("variants", vars)
+      arr.add(eo)
+    end
+    i += 1
+  end
+  arr
+end
+
+def mcpe_format_iface_method_sig(ms: InterfaceMethodSig) -> String
+  s = "("
+  i: Usize = 0
+  while i < ms.params.len
+    if i > 0
+      s = s + ", "
+    end
+    pty = ms.params[i].ty
+    if pty != nil
+      s = s + cert.cert_format_type(pty)
+    else
+      s = s + "Void"
+    end
+    i += 1
+  end
+  "#{s}) -> #{cert.cert_format_type(ms.ret)}"
+end
+
+def mcpe_serialize_interfaces(tc: TypeChecker, flt: String) -> McpJson
+  arr = mcp_json.mj_arr()
+  i: Usize = 0
+  while i < tc.interfaces.len
+    iface = tc.interfaces[i]
+    if flt.len == 0 or mcpe_str_contains(iface.decl.name, flt)
+      io = mcp_json.mj_obj()
+      io.put("name", mcp_json.mj_str(iface.decl.name))
+      io.put("is_priv", mcp_json.mj_bool(iface.decl.is_priv))
+      io.put("method_count", mcp_json.mj_int(iface.decl.methods.len.to_i64))
+      meths = mcp_json.mj_arr()
+      mi: Usize = 0
+      while mi < iface.decl.methods.len
+        ms = iface.decl.methods[mi]
+        mo = mcp_json.mj_obj()
+        mo.put("name", mcp_json.mj_str(ms.name))
+        mo.put("signature", mcp_json.mj_str(mcpe_format_iface_method_sig(ms)))
+        mo.put("is_mut", mcp_json.mj_bool(ms.is_mut))
+        mo.put("is_nogc", mcp_json.mj_bool(ms.is_nogc))
+        meths.add(mo)
+        mi += 1
+      end
+      io.put("methods", meths)
+      arr.add(io)
+    end
+    i += 1
+  end
+  arr
+end
+
+def mcpe_serialize_globals(tc: TypeChecker, flt: String, only_exports: Bool) -> McpJson
+  arr = mcp_json.mj_arr()
+  i: Usize = 0
+  while i < tc.globals.len
+    gv = tc.globals[i]
+    keep = true
+    if only_exports and !gv.is_export
+      keep = false
+    end
+    if flt.len > 0 and !mcpe_str_contains(gv.name, flt)
+      keep = false
+    end
+    if keep
+      go = mcp_json.mj_obj()
+      go.put("name", mcp_json.mj_str(gv.name))
+      go.put("type", mcp_json.mj_str(cert.cert_format_type(gv.ty)))
+      go.put("is_const", mcp_json.mj_bool(gv.is_const))
+      go.put("is_thread_local", mcp_json.mj_bool(gv.is_thread_local))
+      go.put("is_weak", mcp_json.mj_bool(gv.is_weak))
+      go.put("is_priv", mcp_json.mj_bool(gv.is_priv))
+      go.put("is_extern", mcp_json.mj_bool(gv.is_extern))
+      go.put("is_export", mcp_json.mj_bool(gv.is_export))
+      if gv.is_export
+        gn = gv.export_name
+        if gn.len == 0
+          gn = gv.name
+        end
+        go.put("export_name", mcp_json.mj_str(gn))
+      end
+      go.put("export_aliases", mcpe_str_list_to_json(gv.export_aliases))
+      arr.add(go)
+    end
+    i += 1
+  end
+  arr
+end
+
+def mcpe_enrich_symbols_output(out: McpJson, tc: TypeChecker, flt: String, only_nogc: Bool, only_exports: Bool) -> Void
+  if !only_nogc and !only_exports
+    aggs = mcpe_serialize_aggregates(tc, flt)
+    enums = mcpe_serialize_enums(tc, flt)
+    ifaces = mcpe_serialize_interfaces(tc, flt)
+    out.put("aggregate_count", mcp_json.mj_int(aggs.items.len.to_i64))
+    out.put("aggregates", aggs)
+    out.put("enum_count", mcp_json.mj_int(enums.items.len.to_i64))
+    out.put("enums", enums)
+    out.put("interface_count", mcp_json.mj_int(ifaces.items.len.to_i64))
+    out.put("interfaces", ifaces)
+  end
+  if !only_nogc
+    globs = mcpe_serialize_globals(tc, flt, only_exports)
+    out.put("global_count", mcp_json.mj_int(globs.items.len.to_i64))
+    out.put("globals", globs)
+  end
+end
+
+# ---------- Extra Read-Only MCP Resources ----------
+
+class McpeDispatchResult
+  handled: Bool
+  ok: Bool
+  err_code: I64
+  err_msg: String
+  payload: McpJson
+
+  def initialize()
+    @handled = false
+    @ok = false
+    @err_code = 0
+    @err_msg = ""
+    @payload = mcp_json.mj_null()
+  end
+end
+
+def mcpe_resolve_std_dir() -> String
+  if os.is_dir("std") and os.file_exists("std/math.hln")
+    rp = os.realpath_os("std")
+    if rp.len > 0
+      return loader.ml_canonicalize_mod_path(rp)
+    end
+  end
+  h_home = loader.ml_detect_h_home()
+  if h_home.len > 0 and h_home != "."
+    cand = "#{loader.ml_strip_trailing_slash(h_home)}/std"
+    if os.is_dir(cand)
+      rp = os.realpath_os(cand)
+      if rp.len > 0
+        return loader.ml_canonicalize_mod_path(rp)
+      end
+    end
+  end
+  ""
+end
+
+def mcpe_collect_std_modules_rec(base_dir: String, rel_prefix: String, out: Array[String]) -> Void
+  cur_dir = base_dir
+  if rel_prefix.len > 0
+    cur_dir = "#{base_dir}/#{rel_prefix}"
+  end
+  names = os.list_dir_names(cur_dir)
+  if names == nil
+    return
+  end
+  i: Usize = 0
+  while i < names.len
+    nm = names[i]
+    if nm.len > 0 and nm != "." and nm != ".."
+      full = "#{cur_dir}/#{nm}"
+      rel = nm
+      if rel_prefix.len > 0
+        rel = "#{rel_prefix}/#{nm}"
+      end
+      lk = os.lpath_kind(full)
+      # Skip symlinks (lk == 3) so enumeration stays strictly inside std/.
+      if lk == 2
+        mcpe_collect_std_modules_rec(base_dir, rel, out)
+      elsif lk == 1 and mcpe_has_suffix(nm, ".hln")
+        out.push(rel)
+      end
+    end
+    i += 1
+  end
+end
+
+def mcpe_is_safe_std_relpath(rel: String) -> Bool
+  if rel.len == 0 or !mcpe_has_suffix(rel, ".hln")
+    return false
+  end
+  if rel[0] == '/' or rel[0] == '\\' or rel[rel.len - 1] == '/'
+    return false
+  end
+  i: Usize = 0
+  while i < rel.len
+    b = rel[i]
+    if b == 0 or b == '\\' or b == ':' or b == '?' or b == '#'
+      return false
+    end
+    i += 1
+  end
+  start: Usize = 0
+  j: Usize = 0
+  while j <= rel.len
+    if j == rel.len or rel[j] == '/'
+      if j == start
+        return false
+      end
+      seg = rel.slice(start, j).to_string
+      if seg == "." or seg == ".."
+        return false
+      end
+      start = j + 1
+    end
+    j += 1
+  end
+  true
+end
+
+def mcpe_read_std_module_confined(rel_path: String, err_out: Array[String]) -> String?
+  if !mcpe_is_safe_std_relpath(rel_path)
+    err_out.push("invalid stdlib module path '#{rel_path}'")
+    return nil
+  end
+  std_root = mcpe_resolve_std_dir()
+  if std_root.len == 0
+    err_out.push("unable to locate H standard library directory")
+    return nil
+  end
+
+  # Verify no path component is a symlink before opening.
+  cur = std_root
+  start: Usize = 0
+  j: Usize = 0
+  while j <= rel_path.len
+    if j == rel_path.len or rel_path[j] == '/'
+      seg = rel_path.slice(start, j).to_string
+      cur = "#{cur}/#{seg}"
+      lk = os.lpath_kind(cur)
+      if lk == 0
+        err_out.push("stdlib module '#{rel_path}' not found")
+        return nil
+      end
+      if lk == 3
+        err_out.push("refusing symlink in stdlib path '#{rel_path}'")
+        return nil
+      end
+      if j == rel_path.len
+        if lk != 1
+          err_out.push("stdlib module '#{rel_path}' is not a regular file")
+          return nil
+        end
+      elsif lk != 2
+        err_out.push("invalid stdlib directory component in '#{rel_path}'")
+        return nil
+      end
+      start = j + 1
+    end
+    j += 1
+  end
+
+  real_file = os.realpath_os(cur)
+  if real_file.len == 0
+    err_out.push("unable to resolve stdlib module '#{rel_path}'")
+    return nil
+  end
+  canon_file = loader.ml_canonicalize_mod_path(real_file)
+  if canon_file == std_root or !mcpe_is_under_root(canon_file, std_root)
+    err_out.push("stdlib module '#{rel_path}' escapes stdlib root")
+    return nil
+  end
+  content = os.read_file(canon_file)
+  if content == nil
+    err_out.push("failed reading stdlib module '#{rel_path}'")
+    return nil
+  end
+  content
+end
+
+def mcpe_add_target_info(arr: McpJson, triple: String, abi_note: String) -> Void
+  ti = ast.parse_target_triple(triple, os.os_name(), os.arch_name())
+  o = mcp_json.mj_obj()
+  o.put("triple", mcp_json.mj_str(triple))
+  o.put("arch", mcp_json.mj_str(ti.arch))
+  o.put("os", mcp_json.mj_str(ti.os))
+  o.put("abi", mcp_json.mj_str(ti.abi))
+  o.put("ptr_bits", mcp_json.mj_int(ti.ptr_bits.to_i64))
+  o.put("abi_note", mcp_json.mj_str(abi_note))
+  arr.add(o)
+end
+
+def mcpe_targets_json() -> McpJson
+  root = mcp_json.mj_obj()
+  root.put("architectures", mcpe_str_list_to_json(["x86_64", "aarch64", "x86", "arm"]))
+  root.put("operating_systems", mcpe_str_list_to_json(["linux", "windows", "macos", "freebsd", "none"]))
+  root.put("abis", mcpe_str_list_to_json(["gnu", "musl", "msvc", "gnueabi", "gnueabihf", "none"]))
+  arr = mcp_json.mj_arr()
+  mcpe_add_target_info(arr, "x86_64-unknown-linux-gnu", "LP64 System V AMD64 ABI; C bitfields pack across differing base integer types.")
+  mcpe_add_target_info(arr, "x86_64-unknown-linux-musl", "LP64 System V AMD64 ABI (musl static/dynamic libc).")
+  mcpe_add_target_info(arr, "aarch64-unknown-linux-gnu", "LP64 AAPCS64 ABI.")
+  mcpe_add_target_info(arr, "i686-unknown-linux-gnu", "ILP32 System V i386 ABI; 32-bit pointers, Usize, and Isize.")
+  mcpe_add_target_info(arr, "x86_64-pc-windows-msvc", "LLP64 Win64 MSVC ABI; bitfields start a new storage unit when base type size changes.")
+  mcpe_add_target_info(arr, "aarch64-pc-windows-msvc", "LLP64 Windows ARM64 MSVC ABI; MSVC bitfield unit rules apply.")
+  mcpe_add_target_info(arr, "x86_64-unknown-freebsd", "LP64 System V AMD64 ABI on FreeBSD.")
+  mcpe_add_target_info(arr, "aarch64-unknown-freebsd", "LP64 AAPCS64 ABI on FreeBSD.")
+  mcpe_add_target_info(arr, "x86_64-apple-darwin", "LP64 System V AMD64 ABI on macOS.")
+  mcpe_add_target_info(arr, "aarch64-apple-darwin", "LP64 AAPCS64 ABI on macOS.")
+  mcpe_add_target_info(arr, "x86_64-unknown-none-elf", "Freestanding LP64 ELF target without libc or GC runtime.")
+  mcpe_add_target_info(arr, "aarch64-unknown-none-elf", "Freestanding LP64 ELF ARM64 target without libc or GC runtime.")
+  root.put("targets", arr)
+  root
+end
+
+def mcpe_stdlib_modules_json() -> McpJson
+  std_root = mcpe_resolve_std_dir()
+  found = Array[String].new()
+  if std_root.len > 0
+    mcpe_collect_std_modules_rec(std_root, "", found)
+  end
+  sorted = mcpe_sort_strings(found)
+  out = mcp_json.mj_obj()
+  out.put("available", mcp_json.mj_bool(std_root.len > 0))
+  out.put("count", mcp_json.mj_int(sorted.len.to_i64))
+  out.put("modules", mcpe_str_list_to_json(sorted))
+  out
+end
+
+def mcpe_extra_resources_list() -> McpJson
+  arr = mcp_json.mj_arr()
+
+  r0 = mcp_json.mj_obj()
+  r0.put("uri", mcp_json.mj_str("hlc://targets"))
+  r0.put("name", mcp_json.mj_str("Supported H Target Triples & ABI Notes"))
+  r0.put("mimeType", mcp_json.mj_str("application/json"))
+  arr.add(r0)
+
+  r1 = mcp_json.mj_obj()
+  r1.put("uri", mcp_json.mj_str("hlc://stdlib/modules"))
+  r1.put("name", mcp_json.mj_str("H Standard Library Modules"))
+  r1.put("mimeType", mcp_json.mj_str("application/json"))
+  arr.add(r1)
+
+  arr
+end
+
+def mcpe_extra_resource_templates_list() -> McpJson
+  arr = mcp_json.mj_arr()
+  t0 = mcp_json.mj_obj()
+  t0.put("uriTemplate", mcp_json.mj_str("hlc://stdlib/module/{relpath}"))
+  t0.put("name", mcp_json.mj_str("H Standard Library Module Source"))
+  t0.put("mimeType", mcp_json.mj_str("text/plain"))
+  arr.add(t0)
+  arr
+end
+
+def mcpe_read_extra_resource(uri: String) -> McpeDispatchResult
+  res = McpeDispatchResult.new()
+  if uri == "hlc://targets"
+    res.handled = true
+    res.ok = true
+    carr = mcp_json.mj_arr()
+    c0 = mcp_json.mj_obj()
+    c0.put("uri", mcp_json.mj_str(uri))
+    c0.put("mimeType", mcp_json.mj_str("application/json"))
+    c0.put("text", mcp_json.mj_str(mcp_json.mcp_json_stringify_line(mcpe_targets_json())))
+    carr.add(c0)
+    out = mcp_json.mj_obj()
+    out.put("contents", carr)
+    res.payload = out
+    return res
+  end
+
+  if uri == "hlc://stdlib/modules"
+    res.handled = true
+    res.ok = true
+    carr = mcp_json.mj_arr()
+    c0 = mcp_json.mj_obj()
+    c0.put("uri", mcp_json.mj_str(uri))
+    c0.put("mimeType", mcp_json.mj_str("application/json"))
+    c0.put("text", mcp_json.mj_str(mcp_json.mcp_json_stringify_line(mcpe_stdlib_modules_json())))
+    carr.add(c0)
+    out = mcp_json.mj_obj()
+    out.put("contents", carr)
+    res.payload = out
+    return res
+  end
+
+  mod_prefix = "hlc://stdlib/module/"
+  if mcpe_has_prefix(uri, mod_prefix)
+    res.handled = true
+    rel = uri.slice(mod_prefix.len, uri.len).to_string
+    errs = Array[String].new()
+    content = mcpe_read_std_module_confined(rel, errs)
+    if content == nil
+      res.ok = false
+      res.err_code = -32602
+      emsg = "unable to read stdlib module '#{rel}'"
+      if errs.len > 0
+        emsg = errs[0]
+      end
+      res.err_msg = emsg
+      return res
+    end
+    res.ok = true
+    carr = mcp_json.mj_arr()
+    c0 = mcp_json.mj_obj()
+    c0.put("uri", mcp_json.mj_str(uri))
+    c0.put("mimeType", mcp_json.mj_str("text/plain"))
+    c0.put("text", mcp_json.mj_str(content))
+    carr.add(c0)
+    out = mcp_json.mj_obj()
+    out.put("contents", carr)
+    res.payload = out
+    return res
+  end
+
+  res
+end
+
+# ---------- MCP Prompts ----------
+
+def mcpe_make_prompt_arg(name: String, desc: String, required: Bool) -> McpJson
+  a = mcp_json.mj_obj()
+  a.put("name", mcp_json.mj_str(name))
+  a.put("description", mcp_json.mj_str(desc))
+  a.put("required", mcp_json.mj_bool(required))
+  a
+end
+
+def mcpe_prompts_list() -> McpJson
+  prompts = mcp_json.mj_arr()
+
+  p0 = mcp_json.mj_obj()
+  p0.put("name", mcp_json.mj_str("audit_nogc_safety"))
+  p0.put("description", mcp_json.mj_str("Audit an H file or project for transitive @[nogc] allocation freedom and lexical with_arena non-escape."))
+  a0 = mcp_json.mj_arr()
+  a0.add(mcpe_make_prompt_arg("path", "Path to .hln file or project directory", true))
+  p0.put("arguments", a0)
+  prompts.add(p0)
+
+  p1 = mcp_json.mj_obj()
+  p1.put("name", mcp_json.mj_str("verify_c_abi_layout"))
+  p1.put("description", mcp_json.mj_str("Verify C-ABI struct, union, and bitfield layout compatibility across two targets and inspect generated C header declarations."))
+  a1 = mcp_json.mj_arr()
+  a1.add(mcpe_make_prompt_arg("path", "Path to .hln file or project directory", true))
+  a1.add(mcpe_make_prompt_arg("target_a", "First target triple (default x86_64-unknown-linux-gnu)", false))
+  a1.add(mcpe_make_prompt_arg("target_b", "Second target triple (default x86_64-pc-windows-msvc)", false))
+  p1.put("arguments", a1)
+  prompts.add(p1)
+
+  p2 = mcp_json.mj_obj()
+  p2.put("name", mcp_json.mj_str("check_freestanding_compat"))
+  p2.put("description", mcp_json.mj_str("Check an H file or project for --freestanding compatibility, hosted runtime dependencies, and manifest policy compliance."))
+  a2 = mcp_json.mj_arr()
+  a2.add(mcpe_make_prompt_arg("path", "Path to .hln file or project directory", true))
+  a2.add(mcpe_make_prompt_arg("target", "Optional target triple (default x86_64-unknown-none-elf)", false))
+  p2.put("arguments", a2)
+  prompts.add(p2)
+
+  out = mcp_json.mj_obj()
+  out.put("prompts", prompts)
+  out
+end
+
+def mcpe_make_user_prompt_result(desc: String, text: String) -> McpJson
+  msgs = mcp_json.mj_arr()
+  m0 = mcp_json.mj_obj()
+  m0.put("role", mcp_json.mj_str("user"))
+  c0 = mcp_json.mj_obj()
+  c0.put("type", mcp_json.mj_str("text"))
+  c0.put("text", mcp_json.mj_str(text))
+  m0.put("content", c0)
+  msgs.add(m0)
+  out = mcp_json.mj_obj()
+  out.put("description", mcp_json.mj_str(desc))
+  out.put("messages", msgs)
+  out
+end
+
+def mcpe_prompts_get(name: String, args: McpJson) -> McpeDispatchResult
+  res = McpeDispatchResult.new()
+  if name == "audit_nogc_safety"
+    res.handled = true
+    path = args.get_str("path", "")
+    if path.len == 0
+      res.ok = false
+      res.err_code = -32602
+      res.err_msg = "missing required prompt argument 'path'"
+      return res
+    end
+    txt = "Audit '#{path}' for @[nogc] allocation safety in H.\n" + \
+      "1. Call hl_check with {\"path\": \"#{path}\", \"no_gc\": true}.\n" + \
+      "2. Call hl_inspect_symbols with {\"path\": \"#{path}\"} and review non-@[nogc] functions, region_ret_param_mask, region_gc_param_mask, and region_stores_escape.\n" + \
+      "3. Check hl_emit_cert output obligations if all diagnostics pass.\n" + \
+      "4. Report any GC allocations, escaping closures, dynamic String operations, or with_arena region escapes with exact line numbers."
+    res.ok = true
+    res.payload = mcpe_make_user_prompt_result("Audit @[nogc] allocation freedom and region escape safety", txt)
+    return res
+  end
+
+  if name == "verify_c_abi_layout"
+    res.handled = true
+    path = args.get_str("path", "")
+    if path.len == 0
+      res.ok = false
+      res.err_code = -32602
+      res.err_msg = "missing required prompt argument 'path'"
+      return res
+    end
+    ta = args.get_str("target_a", "x86_64-unknown-linux-gnu")
+    tb = args.get_str("target_b", "x86_64-pc-windows-msvc")
+    txt = "Verify C-ABI layout compatibility for '#{path}' between '#{ta}' and '#{tb}'.\n" + \
+      "1. Call hl_diff_abi with {\"path\": \"#{path}\", \"target_a\": \"#{ta}\", \"target_b\": \"#{tb}\"}.\n" + \
+      "2. Call hl_abi_layout with {\"path\": \"#{path}\", \"target\": \"#{ta}\", \"emit_c_header\": true} to inspect exported structs, enums, and prototypes.\n" + \
+      "3. Highlight any total_bytes, abi_align_bytes, offset_bytes, or offset_bits mismatches and flag missing @[repr(C)] or platform-sensitive Usize/Isize/bitfield units."
+    res.ok = true
+    res.payload = mcpe_make_user_prompt_result("Verify cross-target C-ABI layout compatibility", txt)
+    return res
+  end
+
+  if name == "check_freestanding_compat"
+    res.handled = true
+    path = args.get_str("path", "")
+    if path.len == 0
+      res.ok = false
+      res.err_code = -32602
+      res.err_msg = "missing required prompt argument 'path'"
+      return res
+    end
+    tgt = args.get_str("target", "x86_64-unknown-none-elf")
+    txt = "Check '#{path}' for --freestanding compatibility on target '#{tgt}'.\n" + \
+      "1. Call hl_check with {\"path\": \"#{path}\", \"target\": \"#{tgt}\", \"freestanding\": true}.\n" + \
+      "2. If '#{path}' is a project directory, call hl_check_manifest with {\"path\": \"#{path}\", \"strict_memory\": true}.\n" + \
+      "3. Call hl_inspect_symbols with {\"path\": \"#{path}\"} to verify exported runtime symbols (memset, memcpy, memmove, memcmp, strlen) and callconv attributes.\n" + \
+      "4. Call hl_emit_ir with {\"path\": \"#{path}\", \"target\": \"#{tgt}\", \"freestanding\": true, \"format\": \"c\"} if needed to inspect generated code."
+    res.ok = true
+    res.payload = mcpe_make_user_prompt_result("Check --freestanding compatibility and manifest policy", txt)
+    return res
+  end
+
+  res.handled = true
+  res.ok = false
+  res.err_code = -32602
+  res.err_msg = "Unknown MCP prompt '#{name}'"
+  res
+end

@@ -1,3 +1,13 @@
+h-lang (0.5.1-1~ppa1~noble1) noble; urgency=medium
+
+  * H 0.5.1: C backend for .. in loop lowering (ranges and Array/Slice/String),
+    built-in MCP server parity fixes, hardening, and new tools/resources/prompts
+    (hl_diff_abi, hl_check_manifest, c_header/filter/pagination on hl_emit_ir,
+    enriched hl_inspect_symbols, hlc://targets, hlc://stdlib/*), plus compiler,
+    runtime, stdlib, tooling fixes, and GC TLAB/slab cache tuning.
+
+ -- @MAINTAINER@  Sun, 20 Dec 2026 14:55:00 -0600
+
 h-lang (0.5.0-1~ppa1~noble1) noble; urgency=medium
 
   * H 0.5.0 (complete language, syntax, and grammar freeze): built-in

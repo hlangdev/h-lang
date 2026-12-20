@@ -2,10 +2,18 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-20
 
-- Recorded the post-GC-tuning 11-language interleaved `hbench` run (`hlc 0.5.0` local build `ce653bf`: `0.990x` geomean vs C, `55.0 ms` median compile time, `120.2 KiB` median binary size, `20/20` exact parity) in `BENCHMARKS.md`, `wiki/Benchmarks.md`, `site/`, and `assets/benchmarks/hbench_11lang_050.png`.
+### Added
+- **C Backend `for .. in` Loops (`compiler/c_emit.hln`, `scripts/test-all.sh`):**
+  - Lowered exclusive (`..`) and overflow-safe inclusive (`..=`) integer ranges as well as `Array`, `Slice`, and `String` collection loops (with snapshot iteration, `break`, `next`, `defer`, `with_arena`, loop-variable shadowing, `_`, and `invalidate_narrowings_for_loop_ce`). Unsupported iterables (such as `StaticArray` in C emitter mode) return an explicit `--emit-c` diagnostic.
+  - Replaced the obsolete `--emit-c` `for`-loop rejection fixture in `scripts/test-all.sh` with a `yield` generator and added `c_backend_for.hln` and `c_backend_for_gc.hln` regression tests.
+- **Built-In MCP Server Expansion (`compiler/{mcp,mcp_extra,cert}.hln`, `tests/mcp_test.hln`):**
+  - Added `hl_diff_abi` (cross-target `tc_compute_agg_layout` diff returning differing aggregates/fields and summary), `hl_check_manifest` (read-only `h.toml` and offline `h.lock` inspection confined to `--mcp-root`), `format: "c_header"` plus symbol filtering and UTF-8-safe byte pagination in `hl_emit_ir`, and additive `aggregates`/`enums`/`interfaces`/`globals` and function metadata (`is_mut`, `is_priv`, `callconv`, `is_weak`, `export_aliases`) in `hl_inspect_symbols`.
+  - Added read-only resources `hlc://targets`, `hlc://stdlib/modules`, and `hlc://stdlib/module/<path>` (plus `resources/templates/list`, strictly confined under the resolved `std/` directory with symlink rejection) and `prompts/list` / `prompts/get` (`audit_nogc_safety`, `verify_c_abi_layout`, `check_freestanding_compat`).
+
 ### Changed
+- Recorded the post-GC-tuning 11-language interleaved `hbench` run (`hlc 0.5.0` local build `ce653bf`: `0.990x` geomean vs C, `55.0 ms` median compile time, `120.2 KiB` median binary size, `20/20` exact parity) in `BENCHMARKS.md`, `wiki/Benchmarks.md`, `site/`, and `assets/benchmarks/hbench_11lang_050.png`.
 - **Repository Migration & Contributor Policy:**
   - Removed `CLA.md` and the CLA checkbox from `.github/PULL_REQUEST_TEMPLATE.md`; contributions are submitted under Apache License 2.0 Section 5 (`CONTRIBUTING.md`).
   - Updated repository URLs from `buntatoes/*` to `hlangdev/*` across `compiler/pkg.hln`, `tests/pkg_manifest_test.hln`, documentation, editor manifests, man pages, packaging files, and `site/`.
@@ -45,6 +53,9 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Fixed `mf_join_dir` on Windows drive roots and resolved relative legacy `mf.libs` entries in `collect_link_flags_for_os`.
   - Fixed `pk_parse_uint_slice` overflow checking (`(U64_MAX - d) / 10`), `pk_parse_git_upload_pack_refs` exact 42-byte line handling (`>= 42`), and `pa_normalize_url_target` dotfile preservation (`/.hidden`).
   - Replaced lone UTF-16 surrogates with `U+FFFD` and skipped leading whitespace before `Content-Length:` in `compiler/mcp_json.hln`.
+  - Shared `cert.hlc_version()` across `compiler/{cert,main,mcp}.hln`, fixed `mj_u64` wrapping above `I64_MAX`, rejected duplicate JSON object keys, preserved embedded raw `\r` for strict JSON validation, accepted `Content-Type:` before `Content-Length:` and rejected conflicting/missing `Content-Length`, and removed slice copies on partial `McpStdio.write_raw` writes.
+  - Hardened `--mcp-root` confinement across `compiler/{mcp,mcp_extra}.hln` (NUL bytes, Windows drive-relative paths, `mproj/src`, default `hl_build` outputs, and `hl_verify_cert` `source_merkle.modules`, `h_lock_path`, `include_dirs`, `dependencies`, and CWD-relative paths).
+  - Updated `mcp_load_and_check` to use `mcfg.effective_nogc()` / `effective_freestanding()` and enforce `strict_memory`, forwarded `cfg`/`include_dirs`/`backend`/`cpu`/`debug`/`pic`/`symbol_prefix` in `hl_build` (returning `artifact_bytes` and `artifact_sha256` on success) and `hl_run_tests`, matched `hl_emit_cert` `opt_level` and `backend` to `h.toml`, added UTF-8-safe truncation in `hl_emit_ir`, and completed `inputSchema` across MCP tools.
   - Added signed `I64` overflow checks in `cpp_parse_uint_dec` (`tools/hl_bindgen_cpp.hln`).
 - **Regression Tests & Bootstrap Snapshots (`tests/`, `bootstrap/`):**
   - Added 5 new test suites (`tests/{codegen_bugfix,frontend_bugfix,runtime_bugfix,stdlib_tools_bugfix,typecheck_bugfix}_test.hln`, bringing `tests/*.hln` to 38 files) and regenerated `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`.

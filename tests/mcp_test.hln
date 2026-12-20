@@ -247,3 +247,366 @@ def test_mcp_live_cert_signing_and_root_confinement() -> Void
 
   _ = fs.remove_all(ws)
 end
+
+def is_valid_utf8_bytes(s: String) -> Bool
+  i: Usize = 0
+  while i < s.len
+    b0 = s[i]
+    if b0 < 0x80
+      i += 1
+    elsif (b0 & 0xE0) == 0xC0
+      if i + 1 >= s.len
+        return false
+      end
+      b1 = s[i + 1]
+      if (b1 & 0xC0) != 0x80
+        return false
+      end
+      i += 2
+    elsif (b0 & 0xF0) == 0xE0
+      if i + 2 >= s.len
+        return false
+      end
+      if (s[i + 1] & 0xC0) != 0x80 or (s[i + 2] & 0xC0) != 0x80
+        return false
+      end
+      i += 3
+    elsif (b0 & 0xF8) == 0xF0
+      if i + 3 >= s.len
+        return false
+      end
+      if (s[i + 1] & 0xC0) != 0x80 or (s[i + 2] & 0xC0) != 0x80 or (s[i + 3] & 0xC0) != 0x80
+        return false
+      end
+      i += 4
+    else
+      return false
+    end
+  end
+  true
+end
+
+def push_bytes_to_stdio(mr: mj.McpStdio, payload: String) -> Void
+  i: Usize = 0
+  while i < payload.len
+    mr.buf.push(payload[i])
+    i += 1
+  end
+end
+
+def test_mcp_json_u64_dup_keys_cr_and_content_type_header() -> Void
+  v_max_i64 = mj.mj_u64(9223372036854775807)
+  t.assert_eq_i64(v_max_i64.kind.to_i64, 2, "I64_MAX stays kind 2")
+  t.assert_eq_i64(v_max_i64.int_val, 9223372036854775807, "I64_MAX value exact")
+
+  v_hi = mj.mj_u64(9223372036854775808)
+  t.assert_eq_i64(v_hi.kind.to_i64, 3, "I64_MAX + 1 uses kind 3 instead of negative wrap")
+  t.assert_eq_str(mj.mcp_json_stringify_line(v_hi), "9223372036854775808", "unsigned > I64_MAX serializes exactly")
+  obj_u64 = mj.mj_obj()
+  obj_u64.put("mask", v_hi)
+  t.assert_eq_i64(obj_u64.get_int("mask", -1), -1, "get_int does not return negative wrap for > I64_MAX")
+
+  dup_errs1 = Array[String].new()
+  t.assert(mj.mcp_json_parse_ex("{\"a\":1,\"a\":2}", dup_errs1) == nil, "duplicate object keys rejected")
+  t.assert(dup_errs1.len > 0 and str.contains(dup_errs1[0], "duplicate object key"), "clear duplicate key error")
+  dup_errs2 = Array[String].new()
+  t.assert(mj.mcp_json_parse_ex("{\"a\":null,\"a\":1}", dup_errs2) == nil, "duplicate object key after null rejected")
+
+  mr_ct = mj.McpStdio.new()
+  mr_ct.in_fd = -1
+  mr_ct.out_fd = -1
+  push_bytes_to_stdio(mr_ct, "Content-Type: application/vscode-jsonrpc; charset=utf-8\r\nContent-Length: 2\r\n\r\n{}")
+  msg_ct = mr_ct.read_message()
+  t.assert(msg_ct != nil, "Content-Type before Content-Length accepted")
+  if msg_ct != nil
+    t.assert_eq_str(msg_ct, "{}", "Content-Type framed payload exact")
+  end
+
+  mr_dup = mj.McpStdio.new()
+  mr_dup.in_fd = -1
+  mr_dup.out_fd = -1
+  push_bytes_to_stdio(mr_dup, "Content-Length: 2\r\nContent-Length: 5\r\n\r\n{}")
+  t.assert(mr_dup.read_message() == nil, "conflicting Content-Length rejected")
+
+  mr_miss = mj.McpStdio.new()
+  mr_miss.in_fd = -1
+  mr_miss.out_fd = -1
+  push_bytes_to_stdio(mr_miss, "Content-Type: application/json\r\n\r\n{}")
+  t.assert(mr_miss.read_message() == nil, "header block without Content-Length rejected")
+
+  mr_cr = mj.McpStdio.new()
+  mr_cr.in_fd = -1
+  mr_cr.out_fd = -1
+  push_bytes_to_stdio(mr_cr, "{\"a\":\"x\ry\"}\r\n")
+  line_cr = mr_cr.read_message()
+  t.assert(line_cr != nil, "read_message returns line with embedded CR")
+  if line_cr != nil
+    cr_errs = Array[String].new()
+    t.assert(mj.mcp_json_parse_ex(line_cr, cr_errs) == nil, "embedded raw CR inside JSON string rejected")
+  end
+end
+
+def test_mcp_schema_completeness_and_emit_ir_utf8_bounds() -> Void
+  utf8_src = "def main() -> I32\\n  s = \\\"caf\\u00e9\\\"\\n  s.len.to_i32\\nend\\n"
+  reqs = Array[String].new()
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/read\",\"params\":{\"uri\":\"hlc://compiler/info\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_emit_ir\",\"arguments\":{\"source_text\":\"#{utf8_src}\",\"format\":\"c\",\"max_bytes\":64}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_emit_ir\",\"arguments\":{\"source_text\":\"def main() -> I32\\n  0\\nend\\n\",\"format\":\"c\",\"max_bytes\":\"bad\"}}}")
+
+  resps = run_mcp_session(["--mcp-allow-exec"], reqs)
+  t.assert_eq_u64(resps.len.to_u64, 5, "5 responses from schema + IR session")
+  if resps.len == 5
+    p_init = mj.mcp_json_parse(resps[0])
+    p_info = mj.mcp_json_parse(resps[1])
+    init_ver = ""
+    info_ver = ""
+    if p_init != nil
+      r_i = p_init.get("result")
+      if r_i != nil
+        si = r_i.get("serverInfo")
+        if si != nil
+          init_ver = si.get_str("version", "")
+        end
+        caps = r_i.get("capabilities")
+        t.assert(caps != nil and caps.get("prompts") != nil, "initialize advertises prompts capability")
+      end
+    end
+    if p_info != nil
+      r_r = p_info.get("result")
+      if r_r != nil
+        cs = r_r.get("contents")
+        if cs != nil and cs.kind == 5 and cs.items.len > 0
+          info_txt = cs.items[0].get_str("text", "")
+          info_obj = mj.mcp_json_parse(info_txt)
+          if info_obj != nil
+            info_ver = info_obj.get_str("version", "")
+          end
+        end
+      end
+    end
+    t.assert(init_ver.len > 0, "initialize serverInfo.version non-empty")
+    t.assert_eq_str(init_ver, info_ver, "initialize and compiler/info share version constant")
+
+    t.assert(str.contains(resps[2], "\"strict_memory\""), "tools/list advertises strict_memory")
+    t.assert(str.contains(resps[2], "\"include_dirs\""), "tools/list advertises include_dirs")
+    t.assert(str.contains(resps[2], "\"backend\""), "tools/list advertises backend")
+    t.assert(str.contains(resps[2], "\"symbol_prefix\""), "tools/list advertises symbol_prefix")
+    t.assert(str.contains(resps[2], "\"pic\""), "tools/list advertises pic")
+    t.assert(str.contains(resps[2], "\"cpu\""), "tools/list advertises cpu")
+    t.assert(str.contains(resps[2], "\"debug\""), "tools/list advertises debug")
+    t.assert(str.contains(resps[2], "\"freestanding\""), "tools/list advertises freestanding")
+    t.assert(str.contains(resps[2], "\"opt_level\""), "tools/list advertises opt_level")
+    t.assert(str.contains(resps[2], "\"hl_diff_abi\""), "tools/list advertises hl_diff_abi")
+    t.assert(str.contains(resps[2], "\"hl_check_manifest\""), "tools/list advertises hl_check_manifest")
+
+    p_ir = mj.mcp_json_parse(resps[3])
+    t.assert(p_ir != nil, "hl_emit_ir response parsed")
+    if p_ir != nil
+      r_ir = p_ir.get("result")
+      if r_ir != nil
+        sc = r_ir.get("structuredContent")
+        if sc != nil
+          t.assert(sc.get_bool("truncated", false), "hl_emit_ir truncated flag set")
+          t.assert(is_valid_utf8_bytes(sc.get_str("ir", "")), "truncated IR stays valid UTF-8")
+        end
+      end
+    end
+    t.assert(str.contains(resps[4], "\"isError\":true"), "hl_emit_ir rejects non-integer max_bytes")
+  end
+
+  euro_src = "def f() -> I32\\n  s = \\\"\\u20ac\\u20ac\\u20ac\\u20ac\\u20ac\\\"\\n  s.len.to_i32\\nend\\n"
+  u_reqs = Array[String].new()
+  u_reqs.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}")
+  k: I32 = 1
+  while k <= 6
+    u_reqs.push("{\"jsonrpc\":\"2.0\",\"id\":#{k + 1},\"method\":\"tools/call\",\"params\":{\"name\":\"hl_emit_ir\",\"arguments\":{\"source_text\":\"#{euro_src}\",\"format\":\"c\",\"max_bytes\":#{k * 17}}}}")
+    k += 1
+  end
+  u_resps = run_mcp_session(Array[String].new(), u_reqs)
+  ui: Usize = 1
+  while ui < u_resps.len
+    pu = mj.mcp_json_parse(u_resps[ui])
+    if pu != nil
+      ru = pu.get("result")
+      if ru != nil
+        scu = ru.get("structuredContent")
+        if scu != nil
+          t.assert(is_valid_utf8_bytes(scu.get_str("ir", "")), "hl_emit_ir cut #{ui} stays valid UTF-8")
+        end
+      end
+    end
+    ui += 1
+  end
+end
+
+def test_mcp_build_flags_manifest_memory_and_artifact_hash() -> Void
+  ws = "#{fs.temp_dir()}/h_mcp_parity_build_ws"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all("#{ws}/inc"), "create inc dir")
+  t.assert(fs.mkdir_all("#{ws}/proj/src"), "create proj/src dir")
+  t.assert(fs.mkdir_all("#{ws}/dep_unspec/src"), "create dep_unspec/src dir")
+
+  t.assert(fs.write_file("#{ws}/inc/helper.hln", "@[cfg(feat_x)]\ndef feat_val() -> I32\n  42\nend\n"), "write helper.hln")
+  t.assert(fs.write_file("#{ws}/main_cfg.hln", "import \"helper\" as h\n\ndef entry_val() -> I32\n  h.feat_val()\nend\n"), "write main_cfg.hln")
+
+  t.assert(fs.write_file("#{ws}/dep_unspec/h.toml", "[package]\nname = \"dep_unspec\"\nentry = \"src/main.hln\"\n"), "write dep_unspec h.toml")
+  t.assert(fs.write_file("#{ws}/dep_unspec/src/main.hln", "def dep_one() -> I32\n  1\nend\n"), "write dep_unspec main.hln")
+  t.assert(fs.write_file("#{ws}/proj/h.toml", "[package]\nname = \"proj_app\"\nentry = \"src/main.hln\"\nopt = 0\nmemory = \"nogc\"\n\n[dependencies]\ndep_unspec = { path = \"../dep_unspec\" }\n"), "write proj h.toml")
+  t.assert(fs.write_file("#{ws}/proj/src/main.hln", "import \"dep_unspec\" as d\n\ndef main() -> I32\n  d.dep_one() - 1\nend\n"), "write proj main.hln")
+
+  reqs = Array[String].new()
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"main_cfg.hln\",\"emit_obj_only\":true,\"output\":\"out/main_cfg.o\",\"cfg\":[\"feat_x\"],\"include_dirs\":[\"inc\"],\"backend\":\"c\",\"debug\":true,\"pic\":true,\"symbol_prefix\":\"pfx_\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"main_cfg.hln\",\"source_text\":\"def x() -> I32\\n  0\\nend\\n\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"main_cfg.hln\",\"backend\":\"bogus\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"main_cfg.hln\",\"opt_level\":9}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"main_cfg.hln\",\"emit_obj_only\":true,\"shared\":true}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"main_cfg.hln\",\"cfg\":[\"-O0\"]}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"main_cfg.hln\",\"include_dirs\":[\"../outside\"]}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_check\",\"arguments\":{\"path\":\"proj\",\"strict_memory\":false}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_check\",\"arguments\":{\"path\":\"proj\",\"strict_memory\":true}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"proj\",\"strict_memory\":true,\"output\":\"out/proj_app\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_emit_cert\",\"arguments\":{\"path\":\"proj\",\"source_text\":null,\"backend\":\"c\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_check\",\"arguments\":{\"path\":\"main_cfg.hln\\u0000../etc/passwd\"}}}")
+
+  resps = run_mcp_session(["--mcp-root", ws], reqs)
+  t.assert_eq_u64(resps.len.to_u64, 13, "13 responses from build parity session")
+  if resps.len == 13
+    t.assert(str.contains(resps[1], "\"isError\":false"), "hl_build forwarded cfg/include_dirs/backend/debug/pic/symbol_prefix")
+    t.assert(str.contains(resps[1], "\"artifact_bytes\":"), "hl_build reports artifact_bytes")
+    t.assert(str.contains(resps[1], "\"artifact_sha256\":"), "hl_build reports artifact_sha256")
+    t.assert(str.contains(resps[2], "\"isError\":true"), "hl_build rejects source_text")
+    t.assert(str.contains(resps[3], "\"isError\":true"), "hl_build rejects invalid backend")
+    t.assert(str.contains(resps[4], "\"isError\":true"), "hl_build rejects opt_level > 3")
+    t.assert(str.contains(resps[5], "\"isError\":true"), "hl_build rejects mutually exclusive output modes")
+    t.assert(str.contains(resps[6], "\"isError\":true"), "hl_build rejects leading-dash cfg flag")
+    t.assert(str.contains(resps[7], "outside configured --mcp-root"), "hl_build rejects include_dirs escape")
+    t.assert(str.contains(resps[8], "\"isError\":false"), "hl_check passes without strict_memory")
+    t.assert(str.contains(resps[9], "\"isError\":true") and str.contains(resps[9], "strict-memory"), "hl_check enforces strict_memory on nogc manifest")
+    t.assert(str.contains(resps[10], "\"isError\":true") and str.contains(resps[10], "strict-memory"), "hl_build enforces strict_memory on nogc manifest")
+    t.assert(str.contains(resps[11], "\"isError\":false"), "hl_emit_cert accepts null source_text and backend=c")
+    t.assert(str.contains(resps[11], "\"opt_level\":0"), "hl_emit_cert inherits h.toml opt=0")
+    t.assert(str.contains(resps[11], "\"backend\":\"c\""), "hl_emit_cert records requested backend=c")
+    t.assert(str.contains(resps[12], "outside configured --mcp-root"), "NUL byte path rejected by --mcp-root")
+  end
+
+  _ = fs.remove_all(ws)
+end
+
+def test_mcp_verify_cert_confinement_and_run_tests_flags() -> Void
+  ws = "#{fs.temp_dir()}/h_mcp_parity_verify_ws"
+  outside = "#{fs.temp_dir()}/h_mcp_parity_outside"
+  _ = fs.remove_all(ws)
+  _ = fs.remove_all(outside)
+  t.assert(fs.mkdir_all("#{ws}/inc"), "create ws/inc")
+  t.assert(fs.mkdir_all(outside), "create outside")
+
+  t.assert(fs.write_file("#{ws}/mod.hln", "def ok_fn() -> I32\n  1\nend\n"), "write mod.hln")
+  t.assert(fs.write_file("#{outside}/secret.hln", "def s() -> I32\n  9\nend\n"), "write outside secret.hln")
+  t.assert(fs.write_file("#{outside}/h.lock", "version = 1\n"), "write outside h.lock")
+  t.assert(fs.write_file("#{ws}/inc/t_dep.hln", "@[cfg(run_flag)]\ndef flag_num() -> I32\n  7\nend\n"), "write inc/t_dep.hln")
+  t.assert(fs.write_file("#{ws}/flag_test.hln", "import \"std/test\" as t\nimport \"t_dep\" as td\n\ndef test_cfg_flag_forwarded() -> Void\n  t.assert_eq_i64(td.flag_num().to_i64, 7, \"cfg+inc forwarded\")\nend\n"), "write flag_test.hln")
+
+  bad_merkle_only = "{\"schema\":\"hlc.proof_certificate.v1\",\"compiler\":{\"entry_path\":\"#{ws}/mod.hln\",\"include_dirs\":[],\"dependencies\":[]},\"source_merkle\":{\"modules\":[{\"path\":\"#{outside}/secret.hln\",\"bytes\":1,\"sha256\":\"00\"}]}}"
+  bad_lock_only = "{\"schema\":\"hlc.proof_certificate.v1\",\"compiler\":{\"entry_path\":\"#{ws}/mod.hln\",\"include_dirs\":[],\"dependencies\":[]},\"source_merkle\":{\"modules\":[],\"h_lock_path\":\"#{outside}/h.lock\",\"h_lock_sha256\":\"00\"}}"
+  bad_inc_only = "{\"schema\":\"hlc.proof_certificate.v1\",\"compiler\":{\"entry_path\":\"#{ws}/mod.hln\",\"include_dirs\":[\"#{outside}\"],\"dependencies\":[]},\"source_merkle\":{\"modules\":[]}}"
+  bad_dep_only = "{\"schema\":\"hlc.proof_certificate.v1\",\"compiler\":{\"entry_path\":\"#{ws}/mod.hln\",\"include_dirs\":[],\"dependencies\":[{\"name\":\"d\",\"dir\":\"#{outside}\"}]},\"source_merkle\":{\"modules\":[]}}"
+  bad_rel_only = "{\"schema\":\"hlc.proof_certificate.v1\",\"compiler\":{\"entry_path\":\"mod.hln\",\"include_dirs\":[],\"dependencies\":[]},\"source_merkle\":{\"modules\":[]}}"
+  t.assert(fs.write_file("#{ws}/bad_merkle.hlcert.json", bad_merkle_only), "write bad_merkle cert")
+  t.assert(fs.write_file("#{ws}/bad_lock.hlcert.json", bad_lock_only), "write bad_lock cert")
+  t.assert(fs.write_file("#{ws}/bad_inc.hlcert.json", bad_inc_only), "write bad_inc cert")
+  t.assert(fs.write_file("#{ws}/bad_dep.hlcert.json", bad_dep_only), "write bad_dep cert")
+  t.assert(fs.write_file("#{ws}/bad_rel.hlcert.json", bad_rel_only), "write bad_rel cert")
+
+  reqs = Array[String].new()
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_verify_cert\",\"arguments\":{\"cert_path\":\"bad_merkle.hlcert.json\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_verify_cert\",\"arguments\":{\"cert_path\":\"bad_lock.hlcert.json\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_verify_cert\",\"arguments\":{\"cert_path\":\"bad_inc.hlcert.json\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_verify_cert\",\"arguments\":{\"cert_path\":\"bad_dep.hlcert.json\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_verify_cert\",\"arguments\":{\"cert_path\":\"bad_rel.hlcert.json\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"flag_test.hln\",\"cfg\":[\"run_flag\"],\"include_dirs\":[\"inc\"],\"backend\":\"llvm\",\"strict_memory\":true}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"flag_test.hln\",\"include_dirs\":[\"#{outside}\"]}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"flag_test.hln\",\"freestanding\":true}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"flag_test.hln\",\"cfg\":[\"run_flag\"],\"include_dirs\":[\"inc\"],\"backend\":\"c\"}}}")
+
+  resps = run_mcp_session(["--mcp-root", ws, "--mcp-allow-exec"], reqs)
+  t.assert_eq_u64(resps.len.to_u64, 10, "10 responses from verify confinement + run_tests session")
+  if resps.len == 10
+    t.assert(str.contains(resps[1], "outside configured --mcp-root"), "source_merkle.modules path confined")
+    t.assert(str.contains(resps[2], "outside configured --mcp-root"), "source_merkle.h_lock_path confined")
+    t.assert(str.contains(resps[3], "outside configured --mcp-root"), "compiler.include_dirs path confined")
+    t.assert(str.contains(resps[4], "outside configured --mcp-root"), "compiler.dependencies dir confined")
+    t.assert(str.contains(resps[5], "outside configured --mcp-root"), "relative entry_path rejected when CWD is outside --mcp-root")
+    t.assert(str.contains(resps[6], "\"isError\":false"), "hl_run_tests forwarded cfg/include_dirs/backend=llvm/strict_memory")
+    t.assert(str.contains(resps[7], "outside configured --mcp-root"), "hl_run_tests confined include_dirs")
+    t.assert(str.contains(resps[8], "\"isError\":true"), "hl_run_tests freestanding forwarded and rejected by hlc test")
+    t.assert(str.contains(resps[9], "\"isError\":true") and str.contains(resps[9], "--emit-c"), "hl_run_tests backend=c forwarded to hlc test")
+  end
+
+  dangling_default = "#{ws}/mod"
+  outside_clobber = "#{outside}/clobber_default"
+  if fs.symlink(outside_clobber, dangling_default)
+    s_reqs = Array[String].new()
+    s_reqs.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}")
+    s_reqs.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_build\",\"arguments\":{\"path\":\"mod.hln\"}}}")
+    s_resps = run_mcp_session(["--mcp-root", ws], s_reqs)
+    t.assert_eq_u64(s_resps.len.to_u64, 2, "2 responses from default output symlink guard")
+    if s_resps.len == 2
+      t.assert(str.contains(s_resps[1], "outside configured --mcp-root"), "hl_build confined implicit default output path")
+      t.assert(!fs.exists(outside_clobber), "dangling default output target outside --mcp-root not created")
+    end
+  end
+
+  _ = fs.remove_all(outside)
+  _ = fs.remove_all(ws)
+end
+
+def test_mcp_extra_tools_resources_and_prompts() -> Void
+  ws = "#{fs.temp_dir()}/h_mcp_extra_stdio_ws"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all("#{ws}/proj/src"), "create extra ws")
+  t.assert(fs.write_file("#{ws}/proj/h.toml", "[package]\nname = \"extra_pkg\"\nversion = \"0.1.0\"\nentry = \"src/main.hln\"\nmemory = \"nogc\"\n"), "write extra h.toml")
+  t.assert(fs.write_file("#{ws}/proj/src/main.hln", "@[repr(C)]\nstruct Pair\n  a: U8\n  p: Ptr[Void]?\nend\n\nenum Color\n  red\n  green\nend\n\n@[nogc]\ndef pair_helper(x: Pair) -> U8\n  x.a\nend\n\n@[nogc]\n@[export(\"pair_tag\")]\ndef pair_tag(x: Pair) -> U8\n  pair_helper(x)\nend\n"), "write extra main.hln")
+
+  abi_src = "@[repr(C)]\\nstruct PtrPacket\\n  tag: U8\\n  ptr: Ptr[Void]?\\nend\\n"
+  reqs = Array[String].new()
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_diff_abi\",\"arguments\":{\"source_text\":\"#{abi_src}\",\"target_a\":\"x86_64-unknown-linux-gnu\",\"target_b\":\"i686-unknown-linux-gnu\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_check_manifest\",\"arguments\":{\"path\":\"proj\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_inspect_symbols\",\"arguments\":{\"path\":\"proj\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_emit_ir\",\"arguments\":{\"path\":\"proj\",\"format\":\"c_header\",\"symbol_prefix\":\"ep_\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_emit_ir\",\"arguments\":{\"path\":\"proj\",\"format\":\"c\",\"filter\":\"pair_tag\",\"offset_bytes\":0,\"max_bytes\":4096}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"resources/list\"}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"resources/templates/list\"}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"resources/read\",\"params\":{\"uri\":\"hlc://targets\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"resources/read\",\"params\":{\"uri\":\"hlc://stdlib/modules\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"resources/read\",\"params\":{\"uri\":\"hlc://stdlib/module/math.hln\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"resources/read\",\"params\":{\"uri\":\"hlc://stdlib/module/../compiler/main.hln\"}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"prompts/list\"}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"prompts/get\",\"params\":{\"name\":\"verify_c_abi_layout\",\"arguments\":{\"path\":\"proj\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"prompts/get\",\"params\":{\"name\":\"missing_prompt\",\"arguments\":{}}}")
+
+  resps = run_mcp_session(["--mcp-root", ws], reqs)
+  t.assert_eq_u64(resps.len.to_u64, 15, "15 responses from extra MCP stdio session")
+  if resps.len == 15
+    t.assert(str.contains(resps[1], "\"isError\":false") and str.contains(resps[1], "\"identical\":false") and str.contains(resps[1], "PtrPacket"), "hl_diff_abi detects x86_64 vs i686 difference")
+    t.assert(str.contains(resps[2], "\"isError\":false") and str.contains(resps[2], "\"extra_pkg\""), "hl_check_manifest reads h.toml")
+    t.assert(str.contains(resps[3], "\"aggregates\":") and str.contains(resps[3], "\"enums\":") and str.contains(resps[3], "\"interfaces\":") and str.contains(resps[3], "\"globals\":") and str.contains(resps[3], "\"export_aliases\":"), "hl_inspect_symbols enriched with aggregates/enums/interfaces/globals/export_aliases")
+    t.assert(str.contains(resps[4], "\"isError\":false") and str.contains(resps[4], "pair_tag") and str.contains(resps[4], "ep_pair_helper"), "hl_emit_ir supports format=c_header with symbol_prefix")
+    t.assert(str.contains(resps[5], "\"isError\":false") and str.contains(resps[5], "\"filter_matched\":true") and str.contains(resps[5], "\"next_offset_bytes\":"), "hl_emit_ir supports symbol filter and pagination")
+    t.assert(str.contains(resps[6], "hlc://targets") and str.contains(resps[6], "hlc://stdlib/modules"), "resources/list includes targets and stdlib modules")
+    t.assert(str.contains(resps[7], "hlc://stdlib/module/"), "resources/templates/list includes stdlib module template")
+    t.assert(str.contains(resps[8], "x86_64-pc-windows-msvc"), "hlc://targets readable")
+    t.assert(str.contains(resps[9], "math.hln"), "hlc://stdlib/modules lists math.hln")
+    t.assert(str.contains(resps[10], "def "), "hlc://stdlib/module/math.hln readable")
+    t.assert(str.contains(resps[11], "-32602"), "hlc://stdlib/module traversal rejected")
+    t.assert(str.contains(resps[12], "audit_nogc_safety") and str.contains(resps[12], "verify_c_abi_layout"), "prompts/list returns built-in prompts")
+    t.assert(str.contains(resps[13], "\"messages\":"), "prompts/get returns prompt messages")
+    t.assert(str.contains(resps[14], "-32602"), "prompts/get rejects unknown prompt")
+  end
+
+  _ = fs.remove_all(ws)
+end
