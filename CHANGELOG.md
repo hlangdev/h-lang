@@ -4,6 +4,7 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 
 ## [Unreleased]
 
+- Recorded the post-GC-tuning 11-language interleaved `hbench` run (`hlc 0.5.0` local build `ce653bf`: `0.990x` geomean vs C, `55.0 ms` median compile time, `120.2 KiB` median binary size, `20/20` exact parity) in `BENCHMARKS.md`, `wiki/Benchmarks.md`, `site/`, and `assets/benchmarks/hbench_11lang_050.png`.
 ### Changed
 - **Repository Migration & Contributor Policy:**
   - Removed `CLA.md` and the CLA checkbox from `.github/PULL_REQUEST_TEMPLATE.md`; contributions are submitted under Apache License 2.0 Section 5 (`CONTRIBUTING.md`).

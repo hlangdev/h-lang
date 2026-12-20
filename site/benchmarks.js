@@ -4,136 +4,158 @@
   const RT_LANGS = [
     { id: "h", name: "H", label: "H (hlc)", color: "#c91843", isH: true },
     { id: "c", name: "C", label: "C (gcc)", color: "#3b82f6" },
-    { id: "c3", name: "C3", label: "C3 (c3c)", color: "#0ea5e9" },
+    { id: "zig", name: "Zig", label: "Zig (zig)", color: "#f59e0b" },
     { id: "rs", name: "Rust", label: "Rust (rustc)", color: "#ea580c" },
     { id: "d", name: "D", label: "D (ldc2)", color: "#dc2626" },
     { id: "v", name: "V", label: "V (v -prod)", color: "#6366f1" },
     { id: "go", name: "Go", label: "Go (go)", color: "#0d9488" },
     { id: "aln", name: "Alien", label: "Alien (alien)", color: "#65a30d" },
-    { id: "cs", name: "C#", label: "C# (.NET)", color: "#9333ea" }
+    { id: "cs", name: "C#", label: "C# (.NET)", color: "#9333ea" },
+    { id: "metl", name: "Metal", label: "Metal (metal)", color: "#d946ef" },
+    { id: "swt", name: "Sweat", label: "Sweat (sweat)", color: "#84cc16" }
   ];
 
-  // Exact 10-sample medians (ms) from BENCHMARKS.md (2 passes x 5 timed runs, hlc 0.5.0 -O3)
+  // Exact 5-sample interleaved medians (ms) from BENCHMARKS.md (hlc 0.5.0 ce653bf, post-GC-tuning)
   const RT_BENCHMARKS = [
     {
       id: "01_sieve", suite: "st",
       desc: "Odd-only bit-packed Sieve of Eratosthenes up to 100,000,000.",
-      ms: { c: 83.95, c3: 76.09, rs: 67.49, d: 68.77, v: 83.78, go: 108.56, cs: 120.72, aln: 110.99, h: 68.77 },
-      hPass: [68.54, 69.31], hRange: [66.98, 72.29], checksum: "RESULT=5761455:17422162"
+      ms: { c: 86.69, zig: 72.35, rs: 66.98, d: 68.48, v: 84.71, go: 108.55, cs: 124.13, aln: 111.45, metl: 210.23, swt: 160.08, h: 68.28 },
+      hSd: 3.45, hP95: 74.23, hCc: 38.7, hKb: 120.1,
+      hRange: [66.93, 74.70], checksum: "RESULT=5761455:17422162"
     },
     {
       id: "02_nbody", suite: "st",
       desc: "5-body gravitational N-body integration over 20,000,000 steps.",
-      ms: { c: 765.87, c3: 752.47, rs: 877.28, d: 755.66, v: 3231.93, go: 1881.25, cs: 1025.82, aln: 502.36, h: 742.79 },
-      hPass: [738.87, 746.05], hRange: [733.38, 748.57], checksum: "RESULT=-169031665"
+      ms: { c: 761.78, zig: 846.36, rs: 877.46, d: 754.78, v: 3224.95, go: 1912.39, cs: 1036.07, aln: 504.88, metl: 5773.61, swt: 2145.39, h: 754.03 },
+      hSd: 0.93, hP95: 754.36, hCc: 52.5, hKb: 120.1,
+      hRange: [752.39, 754.37], checksum: "RESULT=-169031665"
     },
     {
       id: "03_matmul", suite: "st",
       desc: "Dense 512 x 512 f64 matrix multiplication (i-k-j).",
-      ms: { c: 17.82, c3: 19.90, rs: 18.61, d: 19.81, v: 18.06, go: 53.16, cs: 55.16, aln: 14.45, h: 18.56 },
-      hPass: [18.57, 18.54], hRange: [17.49, 19.23], checksum: "RESULT=26242188:15750000"
+      ms: { c: 18.16, zig: 27.44, rs: 19.09, d: 19.69, v: 18.04, go: 54.48, cs: 56.55, aln: 14.58, metl: 254.62, swt: 182.37, h: 18.83 },
+      hSd: 0.42, hP95: 18.96, hCc: 43.3, hKb: 120.1,
+      hRange: [17.96, 18.98], checksum: "RESULT=26242188:15750000"
     },
     {
       id: "04_mandelbrot", suite: "st",
       desc: "2048 x 2048 Mandelbrot fractal (max_iter = 256) with FNV-1a checksum.",
-      ms: { c: 769.13, c3: 815.58, rs: 816.83, d: 821.15, v: 771.98, go: 773.93, cs: 836.91, aln: 742.84, h: 820.44 },
-      hPass: [822.81, 817.34], hRange: [814.62, 823.02], checksum: "RESULT=1594960:14681621457362101993"
+      ms: { c: 772.12, zig: 773.55, rs: 819.91, d: 821.59, v: 772.72, go: 775.52, cs: 841.19, aln: 744.85, metl: 3538.57, swt: 1132.56, h: 821.74 },
+      hSd: 0.69, hP95: 822.92, hCc: 41.0, hKb: 120.1,
+      hRange: [821.34, 823.03], checksum: "RESULT=1594960:14681621457362101993"
     },
     {
       id: "05_quicksort", suite: "st",
       desc: "Iterative median-of-3 Hoare quicksort + insertion cutoff over 2,000,000 u64 values.",
-      ms: { c: 88.84, c3: 86.48, rs: 89.42, d: 85.98, v: 90.07, go: 91.74, cs: 145.22, aln: 210.87, h: 87.45 },
-      hPass: [87.54, 86.30], hRange: [85.91, 88.01], checksum: "RESULT=1:19606741146561:9231308693830019223:18446737634249660920"
+      ms: { c: 89.03, zig: 88.63, rs: 90.07, d: 88.32, v: 90.93, go: 91.70, cs: 148.33, aln: 216.87, metl: 117.50, swt: 164.79, h: 89.08 },
+      hSd: 0.60, hP95: 89.74, hCc: 48.5, hKb: 120.1,
+      hRange: [88.43, 89.77], checksum: "RESULT=1:19606741146561:9231308693830019223:18446737634249660920"
     },
     {
       id: "06_sha256", suite: "st",
       desc: "Pure-language streaming SHA-256 over 128 MiB.",
-      ms: { c: 282.80, c3: 630.42, rs: 316.29, d: 331.07, v: 298.28, go: 331.77, cs: 400.00, aln: 1078.22, h: 329.51 },
-      hPass: [329.44, 329.58], hRange: [323.71, 332.25], checksum: "RESULT=52bc53846995fd9be5576e1806b9aa336ed6c8a7ca6dba6ee19ca791617d1a53"
+      ms: { c: 280.23, zig: 398.02, rs: 316.05, d: 333.68, v: 297.66, go: 332.45, cs: 401.18, aln: 1085.37, metl: 4247.10, swt: 877.05, h: 331.45 },
+      hSd: 1.90, hP95: 333.60, hCc: 74.3, hKb: 120.1,
+      hRange: [329.30, 333.83], checksum: "RESULT=52bc53846995fd9be5576e1806b9aa336ed6c8a7ca6dba6ee19ca791617d1a53"
     },
     {
       id: "07_hashmap", suite: "st",
       desc: "Open-addressing linear-probing hash table (1.5M inserts, 500k deletes, 2M lookups).",
-      ms: { c: 125.35, c3: 118.49, rs: 128.99, d: 112.60, v: 109.92, go: 126.84, cs: 144.76, aln: 428.74, h: 110.95 },
-      hPass: [111.08, 110.82], hRange: [108.22, 117.50], checksum: "RESULT=1500000:1500000:5625008250000"
+      ms: { c: 119.68, zig: 112.63, rs: 125.46, d: 113.47, v: 112.50, go: 131.36, cs: 151.03, aln: 432.93, metl: 219.79, swt: 233.70, h: 116.91 },
+      hSd: 1.16, hP95: 117.85, hCc: 54.5, hKb: 120.1,
+      hRange: [115.05, 118.03], checksum: "RESULT=1500000:1500000:5625008250000"
     },
     {
       id: "08_binary_trees", suite: "st",
       desc: "Heap-allocated binary tree churn up to depth 16 (GC in H/Alien/D/V/Go/C# vs manual/RAII in C/C3/Rust).",
-      ms: { c: 137.37, c3: 202.38, rs: 161.23, d: 284.48, v: 142.18, go: 204.94, cs: 167.97, aln: 44.06, h: 130.41 },
-      hPass: [123.84, 137.81], hRange: [121.36, 138.38], checksum: "RESULT=262143:14592688:131071"
+      ms: { c: 136.13, zig: 104.90, rs: 159.06, d: 288.36, v: 134.64, go: 229.52, cs: 167.90, aln: 44.86, metl: 94.76, swt: 401.39, h: 84.28 },
+      hSd: 1.30, hP95: 84.84, hCc: 37.6, hKb: 120.1,
+      hRange: [81.61, 84.93], checksum: "RESULT=262143:14592688:131071"
     },
     {
       id: "09_json_parse", suite: "st",
       desc: "Recursive-descent byte-level JSON parser over 100,000 generated records (~15 MiB).",
-      ms: { c: 9.71, c3: 9.05, rs: 9.58, d: 9.17, v: 9.35, go: 12.33, cs: 101.14, aln: 28.51, h: 8.75 },
-      hPass: [8.48, 8.89], hRange: [8.30, 9.24], checksum: "RESULT=200000:3250000:4999950000:4999950000:66666"
+      ms: { c: 9.63, zig: 8.95, rs: 10.00, d: 9.37, v: 9.14, go: 12.57, cs: 103.45, aln: 28.76, metl: 28.99, swt: 41.21, h: 9.30 },
+      hSd: 0.49, hP95: 9.78, hCc: 83.0, hKb: 124.1,
+      hRange: [8.71, 9.88], checksum: "RESULT=200000:3250000:4999950000:4999950000:66666"
     },
     {
       id: "10_dijkstra", suite: "st",
       desc: "Sparse directed graph shortest paths (200,000 nodes, 1,200,000 edges, binary min-heap).",
-      ms: { c: 89.10, c3: 73.01, rs: 85.16, d: 85.69, v: 257.02, go: 94.68, cs: 142.19, aln: 97.72, h: 87.21 },
-      hPass: [86.12, 91.59], hRange: [82.27, 99.80], checksum: "RESULT=1301433947 4191"
+      ms: { c: 87.94, zig: 85.94, rs: 90.99, d: 88.74, v: 259.55, go: 113.44, cs: 143.33, aln: 98.02, metl: 147.46, swt: 205.41, h: 94.42 },
+      hSd: 4.36, hP95: 98.42, hCc: 53.9, hKb: 120.1,
+      hRange: [88.70, 99.40], checksum: "RESULT=1301433947 4191"
     },
     {
       id: "11_fft", suite: "st",
       desc: "In-place radix-2 Cooley-Tukey 1D FFT (N = 262,144, 12 passes).",
-      ms: { c: 80.07, c3: 71.15, rs: 72.45, d: 71.78, v: 81.86, go: 97.04, cs: 103.77, aln: 62.34, h: 71.59 },
-      hPass: [71.52, 72.10], hRange: [69.84, 74.62], checksum: "RESULT=3998720:789757"
+      ms: { c: 79.47, zig: 77.19, rs: 71.69, d: 71.25, v: 76.42, go: 90.17, cs: 103.76, aln: 61.23, metl: 365.11, swt: 135.79, h: 71.92 },
+      hSd: 1.01, hP95: 72.78, hCc: 41.5, hKb: 120.2,
+      hRange: [70.43, 72.92], checksum: "RESULT=3998720:789757"
     },
     {
       id: "12_raytrace", suite: "st",
       desc: "512 x 512 3D sphere + checkerboard plane ray tracer (shadow rays, 4 reflection bounces).",
-      ms: { c: 16.67, c3: 21.91, rs: 15.70, d: 20.68, v: 23.49, go: 19.93, cs: 198.34, aln: 27.17, h: 16.27 },
-      hPass: [16.24, 16.29], hRange: [15.67, 16.89], checksum: "RESULT=9817260:12124669:15460613"
+      ms: { c: 16.76, zig: 13.50, rs: 15.33, d: 21.07, v: 22.68, go: 20.00, cs: 196.16, aln: 26.45, metl: 94.11, swt: 70.34, h: 16.05 },
+      hSd: 0.22, hP95: 16.42, hCc: 72.3, hKb: 128.2,
+      hRange: [15.93, 16.46], checksum: "RESULT=9817260:12124669:15460613"
     },
     {
       id: "13_lz77", suite: "st",
       desc: "Hash-table LZ77 compression + round-trip decompression and FNV-1a check over 16 MiB.",
-      ms: { c: 33.62, c3: 48.25, rs: 34.87, d: 34.79, v: 47.21, go: 46.03, cs: 77.86, aln: 59.26, h: 33.71 },
-      hPass: [33.61, 33.80], hRange: [33.05, 35.62], checksum: "RESULT=1843973:6235489784869813101"
+      ms: { c: 32.96, zig: 43.78, rs: 34.78, d: 34.67, v: 46.70, go: 46.07, cs: 77.79, aln: 58.30, metl: 88.73, swt: 145.79, h: 33.72 },
+      hSd: 0.21, hP95: 33.86, hCc: 65.2, hKb: 120.1,
+      hRange: [33.32, 33.89], checksum: "RESULT=1843973:6235489784869813101"
     },
     {
       id: "14_blake3", suite: "st",
       desc: "Pure-language streaming BLAKE3 Merkle-tree hashing over 128 MiB.",
-      ms: { c: 125.78, c3: 242.54, rs: 153.70, d: 144.67, v: 130.21, go: 379.87, cs: 1275.29, aln: 563.59, h: 140.64 },
-      hPass: [136.88, 142.04], hRange: [135.67, 144.98], checksum: "RESULT=4ec337e3aad2c0aaa15e0b62f2e7d10c41aba0c3a4fa48f439e41c686e797ca7"
+      ms: { c: 125.90, zig: 128.50, rs: 153.23, d: 144.23, v: 129.66, go: 378.71, cs: 1274.80, aln: 562.18, metl: 1820.57, swt: 376.12, h: 141.01 },
+      hSd: 3.24, hP95: 143.43, hCc: 78.2, hKb: 124.2,
+      hRange: [136.54, 143.66], checksum: "RESULT=4ec337e3aad2c0aaa15e0b62f2e7d10c41aba0c3a4fa48f439e41c686e797ca7"
     },
     {
       id: "15_regex_nfa", suite: "st",
       desc: "29-state Thompson NFA bytecode VM across 400,000 64-byte lines.",
-      ms: { c: 380.15, c3: 285.77, rs: 366.33, d: 246.92, v: 382.73, go: 429.15, cs: 430.78, aln: 781.30, h: 309.01 },
-      hPass: [306.76, 312.12], hRange: [306.08, 313.28], checksum: "RESULT=99806:12534607399846086761"
+      ms: { c: 383.31, zig: 397.49, rs: 371.76, d: 248.18, v: 386.12, go: 430.39, cs: 430.77, aln: 789.89, metl: 414.38, swt: 888.99, h: 308.59 },
+      hSd: 2.14, hP95: 312.33, hCc: 69.4, hKb: 124.1,
+      hRange: [307.37, 312.92], checksum: "RESULT=99806:12534607399846086761"
     },
     {
       id: "16_mt_mandelbrot", suite: "mt",
       desc: "16-thread row-striped 4096 x 4096 Mandelbrot fractal (max_iter = 256).",
-      ms: { c: 205.86, c3: 217.68, rs: 219.57, d: 220.18, v: 209.78, go: 209.79, cs: 242.46, aln: 206.38, h: 220.99 },
-      hPass: [221.56, 220.00], hRange: [219.11, 222.20], checksum: "RESULT=6380124:1738002543:16431120539883852268"
+      ms: { c: 206.67, zig: 207.44, rs: 223.34, d: 222.55, v: 207.80, go: 211.71, cs: 244.20, aln: 205.70, metl: 943.94, swt: 566.49, h: 220.07 },
+      hSd: 0.73, hP95: 221.23, hCc: 55.5, hKb: 120.2,
+      hRange: [219.75, 221.26], checksum: "RESULT=6380124:1738002543:16431120539883852268"
     },
     {
       id: "17_mt_matmul", suite: "mt",
       desc: "16-thread dense 1024 x 1024 f64 matrix multiplication (64-row blocks).",
-      ms: { c: 16.89, c3: 15.01, rs: 16.10, d: 20.22, v: 16.49, go: 25.89, cs: 74.81, aln: 20.51, h: 16.03 },
-      hPass: [15.71, 16.84], hRange: [14.48, 21.36], checksum: "RESULT=2000000:148533203"
+      ms: { c: 17.54, zig: 18.15, rs: 17.65, d: 18.85, v: 18.19, go: 26.59, cs: 75.18, aln: 23.23, metl: 147.16, swt: 133.57, h: 14.92 },
+      hSd: 2.22, hP95: 18.99, hCc: 61.0, hKb: 124.2,
+      hRange: [14.41, 19.80], checksum: "RESULT=2000000:148533203"
     },
     {
       id: "18_mt_raytrace", suite: "mt",
       desc: "16-thread 1024 x 1024 3D ray tracer with 4x4 subpixel sampling (4 bounces).",
-      ms: { c: 72.11, c3: 88.59, rs: 67.42, d: 83.08, v: 102.19, go: 87.47, cs: 275.49, aln: 268.17, h: 67.64 },
-      hPass: [67.28, 67.99], hRange: [64.09, 72.58], checksum: "RESULT=39265129:48494499:61838188"
+      ms: { c: 69.60, zig: 57.64, rs: 64.60, d: 83.53, v: 102.15, go: 92.54, cs: 278.01, aln: 265.69, metl: 435.55, swt: 319.89, h: 74.86 },
+      hSd: 6.15, hP95: 79.55, hCc: 97.6, hKb: 128.3,
+      hRange: [64.71, 80.64], checksum: "RESULT=39265129:48494499:61838188"
     },
     {
       id: "19_mt_blake3", suite: "mt",
       desc: "16-thread parallel BLAKE3 hashing across 64 chunks (256 MiB total).",
-      ms: { c: 20.87, c3: 39.54, rs: 27.78, d: 28.21, v: 22.06, go: 68.55, cs: 216.23, aln: 91.88, h: 25.02 },
-      hPass: [24.94, 25.09], hRange: [22.84, 29.04], checksum: "RESULT=7e55f4b606e0aa92765d4bddc23eedee246c3007f5f09ea69c06433f806f1d2c:4276244280556121230"
+      ms: { c: 21.31, zig: 20.83, rs: 28.32, d: 24.33, v: 20.11, go: 68.77, cs: 213.94, aln: 94.51, metl: 273.73, swt: 57.93, h: 23.66 },
+      hSd: 1.34, hP95: 25.96, hCc: 96.4, hKb: 128.3,
+      hRange: [23.40, 26.53], checksum: "RESULT=7e55f4b606e0aa92765d4bddc23eedee246c3007f5f09ea69c06433f806f1d2c:4276244280556121230"
     },
     {
       id: "20_mt_binary_trees", suite: "mt",
       desc: "16-thread parallel binary tree allocation churn up to depth 16 (2 rounds; GC vs manual/RAII).",
-      ms: { c: 52.63, c3: 59.20, rs: 55.60, d: 3344.28, v: 289.35, go: 107.87, cs: 378.98, aln: 29.17, h: 133.15 },
-      hPass: [132.72, 133.57], hRange: [122.83, 138.90], checksum: "RESULT=262143:29185376:131071"
+      ms: { c: 50.85, zig: 32.37, rs: 56.95, d: 3322.59, v: 308.88, go: 106.40, cs: 384.41, aln: 28.94, metl: 28.44, swt: 3600.06, h: 75.72 },
+      hSd: 9.75, hP95: 88.48, hCc: 53.2, hKb: 120.2,
+      hRange: [64.27, 90.02], checksum: "RESULT=262143:29185376:131071"
     }
   ];
 
@@ -379,7 +401,7 @@
         '<div class="ib-kpi"><span class="ib-kpi-lbl">Geomean vs ' + baseLang.name + '</span><strong class="ib-kpi-val">' + gmText + '</strong><span class="ib-kpi-sub">' + items.length + ' workloads in view</span></div>' +
         '<div class="ib-kpi"><span class="ib-kpi-lbl">H faster than ' + baseLang.name + '</span><strong class="ib-kpi-val">' + fasterCount + ' / ' + items.length + '</strong><span class="ib-kpi-sub">' + within10 + ' / ' + items.length + ' within 10%</span></div>' +
         '<div class="ib-kpi"><span class="ib-kpi-lbl">Selected: ' + active.id + '</span><strong class="ib-kpi-val">' + fmtMs(active.ms.h) + '</strong><span class="ib-kpi-sub">' + fmtRatio(active.ms.h, active.ms[baseLang.id]) + ' vs ' + baseLang.name + '</span></div>' +
-        '<div class="ib-kpi"><span class="ib-kpi-lbl">Output Parity</span><strong class="ib-kpi-val">9 / 9 exact</strong><span class="ib-kpi-sub">10 timed samples (2 passes)</span></div>';
+        '<div class="ib-kpi"><span class="ib-kpi-lbl">Output Parity</span><strong class="ib-kpi-val">11 / 11 exact</strong><span class="ib-kpi-sub">5 interleaved runs (1 warmup)</span></div>';
 
       // Workload list
       rtList.innerHTML = "";
@@ -431,7 +453,7 @@
       });
 
       rtStability.innerHTML =
-        '<span><strong>H stability:</strong> Pass 1 ' + fmtMs(active.hPass[0]) + ' &middot; Pass 2 ' + fmtMs(active.hPass[1]) + ' &middot; Range ' + active.hRange[0].toFixed(2) + '&ndash;' + active.hRange[1].toFixed(2) + ' ms</span>' +
+        '<span><strong>H stats:</strong> SD ' + active.hSd.toFixed(2) + ' ms &middot; p95 ' + active.hP95.toFixed(2) + ' ms &middot; Range ' + active.hRange[0].toFixed(2) + '&ndash;' + active.hRange[1].toFixed(2) + ' ms &middot; ' + active.hCc.toFixed(1) + ' ms compile &middot; ' + active.hKb.toFixed(1) + ' KiB</span>' +
         '<code class="ib-checksum" title="' + active.checksum + '">' + active.checksum + '</code>';
 
       // Full table view
