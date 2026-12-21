@@ -5,15 +5,8 @@ Source code (compiler, runtime, standard library, developer tools, examples,
 tests, and build scripts) is licensed under the Apache License, Version 2.0
 (see LICENSE).
 
-Website Reservation:
-The website under site/ (including HTML, CSS, JavaScript, blog pages, and web
-assets, excluding site/install.sh) is Copyright 2026 buntatoes. All rights
-reserved. No license is granted under the Apache License, Version 2.0 to
-redistribute or reuse the website design, copy, or layout.
-
 Trademark & Logo Notice:
-The H logo (logo.png, site/logo.png, site/favicon*, site/apple-touch-icon.png,
-site/og-preview.png) and H name and wordmarks are trademarks of buntatoes. All
+The H logo (logo.png) and H name and wordmarks are trademarks of buntatoes. All
 rights reserved. In accordance with Section 6 of the Apache License, Version
 2.0, this license does not grant permission to use the trade names, trademarks,
 service marks, or product names of the Licensor, except as required for
