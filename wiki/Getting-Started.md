@@ -31,7 +31,7 @@ Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, 
 #### Core Toolchain
 
 - **GCC or Clang** (C11): compiles `bootstrap/hlc_seed.c` (or `bootstrap/hlc_seed_nollvm.c`) and links object files emitted by `hlc`. (`scripts/bootstrap.sh` defaults to `gcc` on Linux and `clang` on macOS and FreeBSD.)
-- **LLVM 19 or newer (optional)** (`llvm-config` and shared `libLLVM`, or `LLVM-C.dll` on Windows): used by the default LLVM backend for optimization passes (`LLVMRunPasses`), object emission, and `-g` DWARF debug info. `scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-19`, then `llvm-config` (plus Homebrew/FreeBSD prefix paths). This tree is developed with LLVM 23. When `llvm-config` is absent or `NO_LLVM=1` / `--no-llvm` is passed, `scripts/bootstrap.sh` falls back to the zero-LLVM C backend (`--backend c`).
+- **LLVM 14 or newer (optional)** (`llvm-config` and shared `libLLVM`, or `LLVM-C.dll` on Windows): used by the default LLVM backend for optimization passes (`LLVMRunPasses`), object emission, and `-g` DWARF debug info. `scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-14`, then `llvm-config` (plus Homebrew/FreeBSD prefix paths), enabling opaque pointers via `LLVMContextSetOpaquePointers` on LLVM 14 and falling back to `LLVMDIBuilderInsertDeclareAtEnd` for LLVM 14–18. This tree is developed with LLVM 22–23. When `llvm-config` is absent or `NO_LLVM=1` / `--no-llvm` is passed, `scripts/bootstrap.sh` falls back to the zero-LLVM C backend (`--backend c`).
 - **pthread**, **libm**, and **libdl** (provided by standard system toolchains). On FreeBSD, invoke the `Makefile` with `gmake`.
 
 Boehm `libgc` is not used. The collector is written in H (`runtime/hl_gc.hln`).

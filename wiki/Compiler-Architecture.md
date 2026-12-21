@@ -1,6 +1,6 @@
 # Compiler Architecture
 
-**H** is an ahead-of-time compiler built in H with release builds targeting **Linux (`x86_64`, `aarch64`)**, **Windows (`x86_64`)**, **macOS (`arm64`)**, and **FreeBSD (`x86_64`)**, plus LLVM cross-compilation support for ARM targets (`armv7a-linux-gnueabihf`, `arm-none-eabi`) and 32-bit `i686`/Win32. It emits LLVM IR through LLVM-C (`--backend llvm`, optional via `NO_LLVM=1` / `--no-llvm`) or C11 via `compiler/c_emit.hln` (`--backend c` for the compiler subset), and links via `gcc`, `clang`, MinGW, `lld-link`, or MSVC `link.exe`. `scripts/bootstrap.sh` probes `llvm-config` from 23 down through 19 (falling back to `NO_LLVM=1` when `llvm-config` is absent). This tree is developed with LLVM 23.
+**H** is an ahead-of-time compiler built in H with release builds targeting **Linux (`x86_64`, `aarch64`)**, **Windows (`x86_64`)**, **macOS (`arm64`)**, and **FreeBSD (`x86_64`)**, plus LLVM cross-compilation support for ARM targets (`armv7a-linux-gnueabihf`, `arm-none-eabi`) and 32-bit `i686`/Win32. It emits LLVM IR through LLVM-C (`--backend llvm`, optional via `NO_LLVM=1` / `--no-llvm`) or C11 via `compiler/c_emit.hln` (`--backend c` for the compiler subset), and links via `gcc`, `clang`, MinGW, `lld-link`, or MSVC `link.exe`. `scripts/bootstrap.sh` probes `llvm-config` from 23 down through 14 (falling back to `NO_LLVM=1` when `llvm-config` is absent). This tree is developed with LLVM 22–23.
 
 `hlc` runs `compiler/loader.hln` (`ModuleLoader`), `compiler/typecheck.hln` (with `compiler/region.hln`, no LLVM), and then either `compiler/codegen.hln` (`--backend llvm`) or `compiler/c_emit.hln` (`--backend c`). `hl-lsp` uses the same `TypeChecker` alongside `tools/hlproj_core.hln`. `compiler/mcp.hln` + `compiler/mcp_json.hln` expose the built-in MCP server (`hlc --mcp`), and `compiler/cert.hln` + `compiler/ed25519.hln` emit and independently replay proof certificates (`--emit-cert`, `verify-cert`). The collector is `runtime/hl_gc.hln`. The runtime beside it is `runtime/hl_runtime.hln` (with `runtime/hl_nogc_rt.c` for `--no-gc`). A machine with no `hlc` builds the first one from `bootstrap/hlc_seed.c` (or `bootstrap/hlc_seed_nollvm.c` under `NO_LLVM=1`).
 
@@ -16,7 +16,7 @@
 | Semantic analysis | The emitted copy of `compiler/typecheck.hln` | `compiler/typecheck.hln`, followed by `compiler/codegen.hln` (`--backend llvm`) or `compiler/c_emit.hln` (`--backend c`) |
 | LLVM integration | The same LLVM-C calls written out as C prototypes (omitted in `hlc_seed_nollvm.c`) | `compiler/llvm_c.hln` |
 
-`scripts/bootstrap.sh` probes `llvm-config-23` through `llvm-config-19`, then `llvm-config` (plus Homebrew/ports prefixes on macOS and FreeBSD). `-g` uses LLVM debug info (`LLVMDIBuilderInsertDeclareRecordAtEnd`), and this tree treats LLVM 19 as the oldest supported LLVM version when LLVM is enabled.
+`scripts/bootstrap.sh` probes `llvm-config-23` through `llvm-config-14`, then `llvm-config` (plus Homebrew/ports prefixes on macOS and FreeBSD). Codegen enables opaque pointers via `LLVMContextSetOpaquePointers` on LLVM 14 and `-g` resolves `LLVMDIBuilderInsertDeclareRecordAtEnd` on LLVM 19+ with a runtime fallback to `LLVMDIBuilderInsertDeclareAtEnd` on LLVM 14–18; LLVM 14 is the oldest supported LLVM version when LLVM is enabled.
 
 ---
 

@@ -954,6 +954,20 @@ def link_with_gcc(
     i += 1
   end
   if !freestanding_mode
+    if !is_shared and (ti.os == "linux" or ti.os == "freebsd")
+      is_static_link = false
+      si: Usize = 0
+      while si < extra_link.len
+        if extra_link[si] == "-static" or extra_link[si] == "-Wl,-static"
+          is_static_link = true
+          break
+        end
+        si += 1
+      end
+      if !is_static_link
+        gcc_args.push("-rdynamic")
+      end
+    end
     gcc_args.push("-lm")
     gcc_args.push("-lpthread")
     if ti.os != "freebsd"
@@ -1108,7 +1122,7 @@ def link_windows_gnu(
 end
 
 def run_lld_link_any(args: Array[String]) -> I32
-  cands = ["lld-link", "lld-link-23", "lld-link-22", "lld-link-21", "lld-link-20", "lld-link-19"]
+  cands = ["lld-link", "lld-link-23", "lld-link-22", "lld-link-21", "lld-link-20", "lld-link-19", "lld-link-18", "lld-link-17", "lld-link-16", "lld-link-15", "lld-link-14"]
   i: Usize = 0
   while i < cands.len
     rc = os.run_argv(cands[i], args)

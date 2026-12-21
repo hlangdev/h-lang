@@ -1,4 +1,4 @@
-.PHONY: all bootstrap self test snapshot windows install clean
+.PHONY: all bootstrap self test snapshot windows sbom install clean
 
 BUILD_DIR ?= build
 
@@ -19,6 +19,9 @@ snapshot:
 
 windows:
 	HLC="$(BUILD_DIR)/bin/hlc" ./scripts/build-win.sh
+
+sbom:
+	BUILD_DIR="$(BUILD_DIR)" ./scripts/generate-sbom.sh --out-dir "$(BUILD_DIR)/sbom"
 
 install:
 	./scripts/install.sh

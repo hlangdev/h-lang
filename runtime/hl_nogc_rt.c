@@ -4,11 +4,14 @@
 #define _DARWIN_C_SOURCE
 #endif
 #else
-#define _POSIX_C_SOURCE 200809L
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #endif
 #endif
 
 #include "hl_runtime.h"
+#include "hl_stacktrace.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -204,6 +207,7 @@ void hl_nogc_set_args(int32_t argc, char **argv) {
     g_nogc_argc = argc;
     g_nogc_argv = argv;
     hl_ng_check_mem_env_once();
+    hl_st_install_crash_handler();
 }
 
 int32_t hl_argc(void) {
@@ -756,5 +760,33 @@ void hl_arena_destroy(HlArena *arena) {
     }
     if (!inl) {
         free(arena);
+    }
+}
+
+void hl_panic(const char *msg) {
+    (void)fprintf(stderr, "H runtime panic: %s\n", msg ? msg : "unknown error");
+    (void)fflush(stderr);
+    hl_st_print_stack_trace(0);
+    hl_st_prepare_abort();
+    abort();
+}
+
+void hl_bounds_check(size_t index, size_t len) {
+    if (index >= len) {
+        (void)fprintf(stderr, "H runtime panic: index %zu out of bounds for length %zu\n", index, len);
+        (void)fflush(stderr);
+        hl_st_print_stack_trace(0);
+        hl_st_prepare_abort();
+        abort();
+    }
+}
+
+void hl_slice_check(size_t start, size_t stop, size_t len) {
+    if (start > stop || stop > len) {
+        (void)fprintf(stderr, "H runtime panic: slice range %zu..%zu out of bounds for length %zu\n", start, stop, len);
+        (void)fflush(stderr);
+        hl_st_print_stack_trace(0);
+        hl_st_prepare_abort();
+        abort();
     }
 }

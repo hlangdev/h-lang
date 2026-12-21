@@ -5,9 +5,23 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 ## [Unreleased]
 
 ### Added
+- **Runtime Stack Traces (`runtime/{hl_stacktrace.h,hl_runtime.h,hl_runtime.c,hl_runtime.hln,hl_nogc_rt.c,hl_os.c,hl_os_win32.c}`, `compiler/main.hln`):**
+  - Added automatic runtime stack trace unwinding and symbol/location reporting on `hl_panic`, bounds/slice panics, `Result.expect`, and fatal crash signals (`SIGSEGV`, `SIGABRT`, `SIGFPE`, `SIGILL`, `SIGBUS` on POSIX via `_Unwind_Backtrace`, `dladdr`, and batched `addr2line`/`atos`; Win32 `RtlCaptureStackBackTrace`, `dbghelp.dll`, and `SetUnhandledExceptionFilter`), supporting both GC and `--no-gc` binaries.
+  - Added `-rdynamic` when linking non-freestanding dynamic Linux and FreeBSD executables so exported symbols remain visible to runtime symbolication, plus `HL_BACKTRACE=0` (disable traces) and `HL_BACKTRACE_ADDR2LINE=0` (skip external symbolizer) environment overrides.
+- **CycloneDX 1.5 & SPDX 2.3 SBOM Generation (`scripts/generate-sbom.sh`, `Makefile`, `scripts/package-*.sh`, `.github/workflows/release.yml`):**
+  - Added portable `scripts/generate-sbom.sh` (and `make sbom`) emitting `<prefix>.cdx.json` (CycloneDX 1.5) and `<prefix>.spdx.json` (SPDX 2.3) with SHA-256 digests for toolchain binaries, runtime archives, `std/`, and conditional LLVM/zstd/libxml2 dependencies.
+  - Bundled SBOMs inside Linux, FreeBSD, macOS, and Windows release archives and checksums.
 - **`hlpkg install` Desktop Launcher Registration (`compiler/pkg.hln`, `tools/hlpkg.hln`, `tests/pkg_manifest_test.hln`):**
   - On Linux and FreeBSD, installs matching `.desktop` entries (with absolute `TryExec=`/`Exec=` paths) and `.svg`/`.png` icons under `$XDG_DATA_HOME`, running `update-desktop-database` and `gtk-update-icon-cache` when present.
   - Added `--desktop` (force registration when `--bin-dir` is specified) and `--no-desktop` (opt out).
+
+### Changed
+- **LLVM 14–18 Compatibility (`compiler/{llvm_c,codegen,main}.hln`, `runtime/{hl_runtime.h,hl_ffi.c}`, `scripts/{bootstrap,build-self,package-*,test-all}.sh`, `packaging/debian/control`, `.github/workflows/`):**
+  - Extended LLVM-C support to LLVM 14–23 (replacing LLVM 19+ exclusive pointer/array helpers with `LLVMPointerType`, `LLVMArrayType`, `LLVMConstArray`, and `LLVMConstStringInContext`, enabling opaque pointers on LLVM 14 via `LLVMContextSetOpaquePointers`, and resolving `LLVMDIBuilderInsertDeclareRecordAtEnd` vs `LLVMDIBuilderInsertDeclareAtEnd` dynamically via `dlsym` so Debian 12 and older distros build and run `-g` debug info with LLVM).
+  - Updated LLVM and `lld-link` probes across build, test, Debian packaging, CI, and release scripts to check versions 23 down through 14.
+
+### Removed
+- Removed the redundant `site/` directory from the compiler repository; the project website and install scripts are maintained exclusively in `hlangdev/h-lang-site`.
 
 ## [0.5.1] - 2026-12-20
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Cold-start build of the H compiler, standalone H runtime, and pure-H tools
-# from bootstrap/hlc_seed.c (with LLVM 19+) or bootstrap/hlc_seed_nollvm.c
+# from bootstrap/hlc_seed.c (with LLVM 14+) or bootstrap/hlc_seed_nollvm.c
 # (NO_LLVM=1 or when llvm-config is absent, using only a C11 compiler).
 # Zero Boehm libgc required.
 set -eu
@@ -46,13 +46,20 @@ if [ "$NO_LLVM" != "1" ]; then
     LLVM_CFG="$LLVM_CONFIG"
   else
     for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 \
-      llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config \
+      llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 \
+      llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 \
+      llvm-config18 llvm-config17 llvm-config16 llvm-config15 llvm-config14 llvm-config \
       /opt/homebrew/opt/llvm/bin/llvm-config /opt/homebrew/opt/llvm@22/bin/llvm-config \
       /opt/homebrew/opt/llvm@21/bin/llvm-config /opt/homebrew/opt/llvm@20/bin/llvm-config \
-      /opt/homebrew/opt/llvm@19/bin/llvm-config \
+      /opt/homebrew/opt/llvm@19/bin/llvm-config /opt/homebrew/opt/llvm@18/bin/llvm-config \
+      /opt/homebrew/opt/llvm@17/bin/llvm-config /opt/homebrew/opt/llvm@16/bin/llvm-config \
+      /opt/homebrew/opt/llvm@15/bin/llvm-config /opt/homebrew/opt/llvm@14/bin/llvm-config \
       /usr/local/opt/llvm/bin/llvm-config /usr/local/opt/llvm@20/bin/llvm-config \
+      /usr/local/opt/llvm@19/bin/llvm-config /usr/local/opt/llvm@16/bin/llvm-config \
       /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 \
-      /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19; do
+      /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19 /usr/local/bin/llvm-config18 \
+      /usr/local/bin/llvm-config17 /usr/local/bin/llvm-config16 /usr/local/bin/llvm-config15 \
+      /usr/local/bin/llvm-config14; do
       if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
         LLVM_CFG="$cand"
         break
@@ -62,6 +69,12 @@ if [ "$NO_LLVM" != "1" ]; then
   if [ -z "$LLVM_CFG" ]; then
     echo "note: llvm-config not found; falling back to NO_LLVM=1 (C backend)" >&2
     NO_LLVM=1
+  else
+    LLVM_VER_CHK="$("$LLVM_CFG" --version | cut -d. -f1)"
+    if [ "$LLVM_VER_CHK" -lt 14 ] 2>/dev/null; then
+      echo "note: LLVM $LLVM_VER_CHK is older than LLVM 14; falling back to NO_LLVM=1 (C backend)" >&2
+      NO_LLVM=1
+    fi
   fi
 fi
 

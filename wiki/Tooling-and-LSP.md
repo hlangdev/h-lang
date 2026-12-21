@@ -98,8 +98,8 @@ Passing `-g` activates `Codegen.enable_debug()`:
 - Creates a `DICompileUnit` (producer `"hlc"`) and a `DIFile` per loaded module.
 - Attaches a `DISubprogram` to every emitted H function and method.
 - Updates the builder's current `DILocation` (`LLVMSetCurrentDebugLocation2`) as statements are emitted.
-- Registers function parameters (`LLVMDIBuilderCreateParameterVariable`) and local variables (`LLVMDIBuilderCreateAutoVariable`) via `LLVMDIBuilderInsertDeclareRecordAtEnd` (requires LLVM 19+). Currently emits basic scalar and pointer DWARF types (`I64`, `I32`, `U8`, `F64`, `Bool`, `Ptr`); composite struct/class DWARF types are not emitted yet.
-- Defaults to `-O0` (skipping `LLVMRunPasses`) and passes `-g` to `gcc` when linking so `gdb` and `lldb` resolve source file names, line numbers, stack frames, and basic local variables:
+- Registers function parameters (`LLVMDIBuilderCreateParameterVariable`) and local variables (`LLVMDIBuilderCreateAutoVariable`) via `LLVMDIBuilderInsertDeclareRecordAtEnd` on LLVM 19+ (falling back cleanly via `dlsym` to `LLVMDIBuilderInsertDeclareAtEnd` on LLVM 14–18). Currently emits basic scalar and pointer DWARF types (`I64`, `I32`, `U8`, `F64`, `Bool`, `Ptr`); composite struct/class DWARF types are not emitted yet.
+- Defaults to `-O0` (skipping `LLVMRunPasses`) and passes `-g` to `gcc` when linking so `gdb`, `lldb`, and H's built-in panic/crash stack traces resolve source file names and line numbers. Non-freestanding dynamic Linux/FreeBSD executables also pass `-rdynamic` so exported symbols resolve at runtime; runtime stack traces run automatically on `hl_panic`, bounds/slice panics, and fatal crash signals (`HL_BACKTRACE=0` disables backtraces, `HL_BACKTRACE_ADDR2LINE=0` skips external line resolution):
 
 ```bash
 hlc -g examples/chaining_fn.hln -o chaining_fn
@@ -348,7 +348,7 @@ See [Foreign Interop](Foreign-Interop.md) for details on both generators.
 
 ## 12. Makefile Targets & LLVM Detection
 
-`scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-19`, then `llvm-config` (or builds with `NO_LLVM=1` / `--no-llvm` using `bootstrap/hlc_seed_nollvm.c` and C backend mode when LLVM is absent or disabled). This tree is developed with LLVM 23.
+`scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-14`, then `llvm-config` (or builds with `NO_LLVM=1` / `--no-llvm` using `bootstrap/hlc_seed_nollvm.c` and C backend mode when LLVM is absent or disabled). This tree is developed with LLVM 22–23.
 
 | Command | What it does |
 | :--- | :--- |
@@ -357,6 +357,7 @@ See [Foreign Interop](Foreign-Interop.md) for details on both generators.
 | `make self` | Rebuilds from an existing `build/bin/hlc` |
 | `make snapshot` | Regenerates `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c` with `hlc --emit-c` |
 | `make windows` | Cross-builds Windows executables with MinGW |
+| `make sbom` | Runs `scripts/generate-sbom.sh` to emit CycloneDX 1.5 and SPDX 2.3 JSON SBOMs under `build/sbom/` |
 | `make install` | Runs `scripts/install.sh` |
 
 ---

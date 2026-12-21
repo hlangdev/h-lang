@@ -35,10 +35,14 @@ PKG_DIR="$STAGE_ROOT/$PKG_NAME"
 
 "$REPO_ROOT/scripts/install.sh" --prefix="$PKG_DIR" --no-build
 
+LLVM_VER_STR=""
+ZSTD_STATIC_FLAG=0
 if [ "$LLVM_STATIC" = "1" ]; then
   LLVM_CFG=""
-  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config \
+  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 llvm-config \
     /opt/homebrew/opt/llvm/bin/llvm-config /opt/homebrew/opt/llvm@20/bin/llvm-config /opt/homebrew/opt/llvm@19/bin/llvm-config \
+    /opt/homebrew/opt/llvm@18/bin/llvm-config /opt/homebrew/opt/llvm@17/bin/llvm-config /opt/homebrew/opt/llvm@16/bin/llvm-config \
+    /opt/homebrew/opt/llvm@15/bin/llvm-config /opt/homebrew/opt/llvm@14/bin/llvm-config \
     /usr/local/opt/llvm/bin/llvm-config; do
     if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
       LLVM_CFG="$cand"
@@ -50,7 +54,9 @@ if [ "$LLVM_STATIC" = "1" ]; then
     exit 1
   fi
 
-  echo "=== Linking macOS hlc statically against LLVM ($("$LLVM_CFG" --version)) ==="
+  LLVM_VER_STR="$("$LLVM_CFG" --version)"
+  LLVM_MAJOR="$(printf '%s' "$LLVM_VER_STR" | sed 's/^\([0-9][0-9]*\).*/\1/')"
+  echo "=== Linking macOS hlc statically against LLVM ($LLVM_VER_STR) ==="
   HLC_OBJ="$STAGE_ROOT/hlc_release.o"
   "$BUILD_DIR/bin/hlc" -c -O2 "$REPO_ROOT/compiler/" -o "$HLC_OBJ"
   LLVM_LDFLAGS="$("$LLVM_CFG" --link-static --ldflags)"
@@ -72,6 +78,7 @@ if [ "$LLVM_STATIC" = "1" ]; then
       -lzstd|*/libzstd*.dylib)
         if [ -n "$ZSTD_STATIC" ]; then
           LLVM_SYSLIBS="$LLVM_SYSLIBS $ZSTD_STATIC"
+          ZSTD_STATIC_FLAG=1
         else
           LLVM_SYSLIBS="$LLVM_SYSLIBS $tok"
         fi
@@ -82,9 +89,19 @@ if [ "$LLVM_STATIC" = "1" ]; then
     esac
   done
 
+  LLVM_EXPORTS="-Wl,-export_dynamic"
+  if [ -n "$LLVM_MAJOR" ] && [ "$LLVM_MAJOR" -ge 19 ] 2>/dev/null; then
+    LLVM_EXPORTS="$LLVM_EXPORTS -Wl,-u,_LLVMDIBuilderInsertDeclareRecordAtEnd"
+  else
+    LLVM_EXPORTS="$LLVM_EXPORTS -Wl,-u,_LLVMDIBuilderInsertDeclareAtEnd"
+    if [ -n "$LLVM_MAJOR" ] && [ "$LLVM_MAJOR" -le 16 ] 2>/dev/null; then
+      LLVM_EXPORTS="$LLVM_EXPORTS -Wl,-u,_LLVMContextSetOpaquePointers"
+    fi
+  fi
+
   # shellcheck disable=SC2086
   clang++ "$HLC_OBJ" "$BUILD_DIR/lib/libhl_runtime_h.o" \
-    $LLVM_LDFLAGS $LLVM_LIBS $LLVM_SYSLIBS \
+    $LLVM_LDFLAGS $LLVM_LIBS $LLVM_SYSLIBS $LLVM_EXPORTS \
     -lm -lpthread -ldl -Wl,-no_uuid \
     -o "$PKG_DIR/bin/hlc"
 
@@ -124,7 +141,26 @@ cp "$REPO_ROOT/LICENSE" "$PKG_DIR/LICENSE"
 cp "$REPO_ROOT/THIRD_PARTY_NOTICES.txt" "$PKG_DIR/THIRD_PARTY_NOTICES.txt"
 cp "$REPO_ROOT/README.md" "$PKG_DIR/README.md"
 
+SBOM_LLVM_MODE="dynamic"
+[ "$LLVM_STATIC" = "1" ] && SBOM_LLVM_MODE="static"
+"$REPO_ROOT/scripts/generate-sbom.sh" \
+  --root "$REPO_ROOT" \
+  --bin-dir "$PKG_DIR/bin" \
+  --lib-dir "$PKG_DIR/share/h" \
+  --std-dir "$PKG_DIR/share/h/std" \
+  --lib-subpath "share/h" \
+  --std-subpath "share/h/std" \
+  --out-dir "$PKG_DIR/share/doc/h/sbom" \
+  --version "$VERSION" \
+  --target "macos-${ARCH}" \
+  --prefix "$PKG_NAME" \
+  --llvm-mode "$SBOM_LLVM_MODE" \
+  --zstd-static "$ZSTD_STATIC_FLAG" \
+  ${LLVM_VER_STR:+--llvm-version "$LLVM_VER_STR"}
+
 mkdir -p "$OUT_DIR"
+cp "$PKG_DIR/share/doc/h/sbom/${PKG_NAME}.cdx.json" "$OUT_DIR/${PKG_NAME}.cdx.json"
+cp "$PKG_DIR/share/doc/h/sbom/${PKG_NAME}.spdx.json" "$OUT_DIR/${PKG_NAME}.spdx.json"
 TARBALL="$OUT_DIR/${PKG_NAME}.tar.gz"
 tar -C "$STAGE_ROOT" -czf "$TARBALL" "$PKG_NAME"
 
@@ -151,7 +187,7 @@ fi
 "$TEST_ROOT/$PKG_NAME/bin/hlpkg" --version >/dev/null
 "$TEST_ROOT/$PKG_NAME/bin/hlproj" check "$TEST_ROOT/smoke.hln" >/dev/null
 
-(cd "$OUT_DIR" && shasum -a 256 "${PKG_NAME}.tar.gz" > "SHA256SUMS-macos-${ARCH}.txt")
+(cd "$OUT_DIR" && shasum -a 256 "${PKG_NAME}.tar.gz" "${PKG_NAME}.cdx.json" "${PKG_NAME}.spdx.json" > "SHA256SUMS-macos-${ARCH}.txt")
 echo "Packaged and verified: $TARBALL"
 ls -lh "$TARBALL"
 otool -L "$TEST_ROOT/$PKG_NAME/bin/hlc"

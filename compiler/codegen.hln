@@ -1482,6 +1482,7 @@ class Codegen
 
   def initialize(mod_name: String)
     @ctx = llvm_c.context_create()
+    llvm_c.enable_opaque_pointers(@ctx)
     @mod = llvm_c.module_create(mod_name.cstr, @ctx)
     @builder = llvm_c.create_builder(@ctx)
     @alloca_builder = llvm_c.create_builder(@ctx)
@@ -1495,7 +1496,7 @@ class Codegen
     @usize_ll_ty = @i64_ty
     @f32_ty = llvm_c.float_type(@ctx)
     @f64_ty = llvm_c.double_type(@ctx)
-    @ptr_ty = llvm_c.pointer_type(@ctx, 0)
+    @ptr_ty = llvm_c.pointer_type(@i8_ty, 0)
 
     str_fields = [@ptr_ty, @i64_ty]
     @str_ty = llvm_c.struct_type(@ctx, str_fields.as_slice.ptr, 2, 0)
@@ -8339,8 +8340,7 @@ class Codegen
 
       self.emit_register_gc_globals_roots()
     else
-      # If os.argc / os.argv are declared in the module, record argc/argv in the nogc OS shim
-      if llvm_c.get_named_function(@mod, "hl_argc") != nil or llvm_c.get_named_function(@mod, "hl_argv") != nil
+      if !@freestanding_mode
         sa_fn = self.declare_c_helper("hl_nogc_set_args", [@i32_ty, @ptr_ty], @void_ty, 0)
         sa_ty = mk_fn_ty(@void_ty, [@i32_ty, @ptr_ty], 0)
         _ = mk_call(@builder, sa_ty, sa_fn, [llvm_c.get_param(c_main, 0), llvm_c.get_param(c_main, 1)], "")

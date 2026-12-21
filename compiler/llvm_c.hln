@@ -1,4 +1,60 @@
-# Direct LLVM-C (LLVM 19+) bindings for the self-hosted H compiler (hlc).
+# Direct LLVM-C (LLVM 14+) bindings for the self-hosted H compiler (hlc).
+
+import os
+
+g_llvm_dl_checked: Bool = false
+g_llvm_dl_handle: Ptr[Void]? = nil
+g_llvm_dl_alt_checked: Bool = false
+g_llvm_dl_alt_handle: Ptr[Void]? = nil
+g_llvm_opaque_checked: Bool = false
+g_llvm_opaque_fn: Ptr[Void]? = nil
+g_llvm_di_checked: Bool = false
+g_llvm_di_fn: Ptr[Void]? = nil
+
+priv extern "C" def hl_dlopen(path: Ptr[U8]?, flags: I32) -> Ptr[Void]? = "hl_dlopen"
+priv extern "C" def hl_dlsym(handle: Ptr[Void], symbol: Ptr[U8]) -> Ptr[Void]? = "hl_dlsym"
+priv extern "C" def hl_ffi_call_ptr_i32(fn_ptr: Ptr[Void], arg0: Ptr[Void], arg1: I32) -> Void = "hl_ffi_call_ptr_i32"
+priv extern "C" def hl_ffi_call_p6(fn_ptr: Ptr[Void], a0: Ptr[Void], a1: Ptr[Void], a2: Ptr[Void], a3: Ptr[Void], a4: Ptr[Void], a5: Ptr[Void]) -> Ptr[Void]? = "hl_ffi_call_p6"
+
+priv def llvm_sym(name: Ptr[U8]) -> Ptr[Void]?
+  if !g_llvm_dl_checked
+    g_llvm_dl_checked = true
+    if os.os_name() == "windows"
+      g_llvm_dl_handle = hl_dlopen("LLVM-C.dll".cstr, 1)
+    else
+      g_llvm_dl_handle = hl_dlopen(nil, 1)
+    end
+  end
+  h = g_llvm_dl_handle
+  if h != nil
+    s = hl_dlsym(h, name)
+    if s != nil
+      return s
+    end
+  end
+  if os.os_name() == "macos"
+    if !g_llvm_dl_alt_checked
+      g_llvm_dl_alt_checked = true
+      g_llvm_dl_alt_handle = hl_dlopen("libLLVM.dylib".cstr, 1)
+    end
+    ha = g_llvm_dl_alt_handle
+    if ha != nil
+      return hl_dlsym(ha, name)
+    end
+  end
+  nil
+end
+
+def enable_opaque_pointers(ctx: Ptr[Void]) -> Void
+  if !g_llvm_opaque_checked
+    g_llvm_opaque_checked = true
+    g_llvm_opaque_fn = llvm_sym("LLVMContextSetOpaquePointers".cstr)
+  end
+  f = g_llvm_opaque_fn
+  if f != nil
+    hl_ffi_call_ptr_i32(f, ctx, 1)
+  end
+end
 
 extern "C" def init_x86_target_info() -> Void = "LLVMInitializeX86TargetInfo"
 extern "C" def init_x86_target() -> Void = "LLVMInitializeX86Target"
@@ -40,14 +96,18 @@ extern "C" def int128_type(c: Ptr[Void]) -> Ptr[Void] = "LLVMInt128TypeInContext
 extern "C" def int_type(c: Ptr[Void], num_bits: U32) -> Ptr[Void] = "LLVMIntTypeInContext"
 extern "C" def float_type(c: Ptr[Void]) -> Ptr[Void] = "LLVMFloatTypeInContext"
 extern "C" def double_type(c: Ptr[Void]) -> Ptr[Void] = "LLVMDoubleTypeInContext"
-extern "C" def pointer_type(c: Ptr[Void], addr_space: U32) -> Ptr[Void] = "LLVMPointerTypeInContext"
+extern "C" def pointer_type(elem_ty: Ptr[Void], addr_space: U32) -> Ptr[Void] = "LLVMPointerType"
 extern "C" def function_type(ret: Ptr[Void], params: Ptr[Ptr[Void]]?, count: U32, is_vararg: I32) -> Ptr[Void] = "LLVMFunctionType"
 extern "C" def struct_type(c: Ptr[Void], elems: Ptr[Ptr[Void]]?, count: U32, is_packed: I32) -> Ptr[Void] = "LLVMStructTypeInContext"
 extern "C" def struct_create_named(c: Ptr[Void], name: Ptr[U8]) -> Ptr[Void] = "LLVMStructCreateNamed"
 extern "C" def struct_set_body(st: Ptr[Void], elems: Ptr[Ptr[Void]]?, count: U32, is_packed: I32) -> Void = "LLVMStructSetBody"
 extern "C" def struct_get_type_at_index(st: Ptr[Void], idx: U32) -> Ptr[Void] = "LLVMStructGetTypeAtIndex"
-extern "C" def array_type2(elem: Ptr[Void], count: U64) -> Ptr[Void] = "LLVMArrayType2"
+priv extern "C" def llvm_array_type(elem: Ptr[Void], count: U32) -> Ptr[Void] = "LLVMArrayType"
 extern "C" def vector_type(elem: Ptr[Void], count: U32) -> Ptr[Void] = "LLVMVectorType"
+
+def array_type2(elem: Ptr[Void], count: U64) -> Ptr[Void]
+  llvm_array_type(elem, count.to_u32)
+end
 
 extern "C" def const_null(ty: Ptr[Void]) -> Ptr[Void] = "LLVMConstNull"
 extern "C" def get_undef(ty: Ptr[Void]) -> Ptr[Void] = "LLVMGetUndef"
@@ -90,9 +150,17 @@ extern "C" def append_module_inline_asm(m: Ptr[Void], asm_str: Ptr[U8], len: Usi
 extern "C" def get_inline_asm(ty: Ptr[Void], asm_str: Ptr[U8], asm_len: Usize, constraints: Ptr[U8], con_len: Usize, side_effects: I32, align_stack: I32, dialect: I32, can_throw: I32) -> Ptr[Void] = "LLVMGetInlineAsm"
 extern "C" def const_named_struct(st: Ptr[Void], vals: Ptr[Ptr[Void]]?, count: U32) -> Ptr[Void] = "LLVMConstNamedStruct"
 extern "C" def const_struct_in_context(c: Ptr[Void], vals: Ptr[Ptr[Void]]?, count: U32, packed: I32) -> Ptr[Void] = "LLVMConstStructInContext"
-extern "C" def const_array2(elem_ty: Ptr[Void], vals: Ptr[Ptr[Void]]?, length: U64) -> Ptr[Void] = "LLVMConstArray2"
+priv extern "C" def llvm_const_array(elem_ty: Ptr[Void], vals: Ptr[Ptr[Void]]?, length: U32) -> Ptr[Void] = "LLVMConstArray"
 extern "C" def const_vector(vals: Ptr[Ptr[Void]]?, count: U32) -> Ptr[Void] = "LLVMConstVector"
-extern "C" def const_string_in_context2(c: Ptr[Void], s: Ptr[U8], length: Usize, dont_null_terminate: I32) -> Ptr[Void] = "LLVMConstStringInContext2"
+priv extern "C" def llvm_const_string_in_context(c: Ptr[Void], s: Ptr[U8], length: U32, dont_null_terminate: I32) -> Ptr[Void] = "LLVMConstStringInContext"
+
+def const_array2(elem_ty: Ptr[Void], vals: Ptr[Ptr[Void]]?, length: U64) -> Ptr[Void]
+  llvm_const_array(elem_ty, vals, length.to_u32)
+end
+
+def const_string_in_context2(c: Ptr[Void], s: Ptr[U8], length: Usize, dont_null_terminate: I32) -> Ptr[Void]
+  llvm_const_string_in_context(c, s, length.to_u32, dont_null_terminate)
+end
 extern "C" def get_param(fn_val: Ptr[Void], idx: U32) -> Ptr[Void] = "LLVMGetParam"
 extern "C" def append_bb(c: Ptr[Void], fn_val: Ptr[Void], name: Ptr[U8]) -> Ptr[Void] = "LLVMAppendBasicBlockInContext"
 
@@ -239,7 +307,21 @@ extern "C" def di_builder_create_pointer_type(dib: Ptr[Void], pointee: Ptr[Void]
 extern "C" def di_builder_create_auto_variable(dib: Ptr[Void], scope: Ptr[Void], name: Ptr[U8], name_len: Usize, file_ref: Ptr[Void], line_no: U32, ty: Ptr[Void], always_preserve: I32, flags: U32, align_bits: U32) -> Ptr[Void] = "LLVMDIBuilderCreateAutoVariable"
 extern "C" def di_builder_create_parameter_variable(dib: Ptr[Void], scope: Ptr[Void], name: Ptr[U8], name_len: Usize, arg_no: U32, file_ref: Ptr[Void], line_no: U32, ty: Ptr[Void], always_preserve: I32, flags: U32) -> Ptr[Void] = "LLVMDIBuilderCreateParameterVariable"
 extern "C" def di_builder_create_expression(dib: Ptr[Void], addr: Ptr[U64]?, length: Usize) -> Ptr[Void] = "LLVMDIBuilderCreateExpression"
-extern "C" def di_builder_insert_declare_record_at_end(dib: Ptr[Void], storage: Ptr[Void], var_info: Ptr[Void], expr: Ptr[Void], dloc: Ptr[Void], bb: Ptr[Void]) -> Ptr[Void] = "LLVMDIBuilderInsertDeclareRecordAtEnd"
+def di_builder_insert_declare_record_at_end(dib: Ptr[Void], storage: Ptr[Void], var_info: Ptr[Void], expr: Ptr[Void], dloc: Ptr[Void], bb: Ptr[Void]) -> Ptr[Void]?
+  if !g_llvm_di_checked
+    g_llvm_di_checked = true
+    f = llvm_sym("LLVMDIBuilderInsertDeclareRecordAtEnd".cstr)
+    if f == nil
+      f = llvm_sym("LLVMDIBuilderInsertDeclareAtEnd".cstr)
+    end
+    g_llvm_di_fn = f
+  end
+  fn_ptr = g_llvm_di_fn
+  if fn_ptr != nil
+    return hl_ffi_call_p6(fn_ptr, dib, storage, var_info, expr, dloc, bb)
+  end
+  nil
+end
 
 @[nogc]
 def initialize_targets() -> Void

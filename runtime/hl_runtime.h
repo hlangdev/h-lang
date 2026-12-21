@@ -67,6 +67,9 @@ int32_t hl_capture_argv(
     int32_t *out_status
 );
 void hl_os_write_stderr(const char *data, size_t len);
+void hl_os_print_stack_trace(int32_t skip_frames);
+void hl_os_prepare_abort(void);
+void hl_os_install_crash_handler(void);
 void hl_os_write_stdout(const char *data, size_t len);
 void hl_os_flush_stdout(void);
 void hl_os_write_stdout_line(const char *data, size_t len);
@@ -283,6 +286,8 @@ void *hl_dlopen(const char *path, int32_t flags);
 void *hl_dlsym(void *handle, const char *symbol);
 int32_t hl_dlclose(void *handle);
 const char *hl_dlerror(void);
+void hl_ffi_call_ptr_i32(void *fn_ptr, void *arg0, int32_t arg1);
+void *hl_ffi_call_p6(void *fn_ptr, void *a0, void *a1, void *a2, void *a3, void *a4, void *a5);
 void hl_nogc_set_args(int32_t argc, char **argv);
 
 #endif
