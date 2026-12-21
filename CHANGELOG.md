@@ -2,6 +2,13 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
 
+## [Unreleased]
+
+### Added
+- **`hlpkg install` Desktop Launcher Registration (`compiler/pkg.hln`, `tools/hlpkg.hln`, `tests/pkg_manifest_test.hln`):**
+  - On Linux and FreeBSD, installs matching `.desktop` entries (with absolute `TryExec=`/`Exec=` paths) and `.svg`/`.png` icons under `$XDG_DATA_HOME`, running `update-desktop-database` and `gtk-update-icon-cache` when present.
+  - Added `--desktop` (force registration when `--bin-dir` is specified) and `--no-desktop` (opt out).
+
 ## [0.5.1] - 2026-12-20
 
 ### Added

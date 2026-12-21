@@ -2730,6 +2730,194 @@ def pk_detect_install_bin_dir(explicit_dir: String) -> String
   "bin"
 end
 
+def pk_detect_xdg_data_home() -> String
+  xdg = os.getenv("XDG_DATA_HOME")
+  if xdg != nil and xdg.len > 0
+    return manifest.mf_strip_slash(xdg)
+  end
+  hm = os.getenv("HOME")
+  if hm != nil and hm.len > 0
+    return "#{manifest.mf_strip_slash(hm)}/.local/share"
+  end
+  ""
+end
+
+def pk_copy_binary_file(src: String, dst: String) -> Bool
+  data = os.read_file_bytes(src)
+  if data == nil
+    return false
+  end
+  os.write_bytes(dst, data.as_slice)
+end
+
+def pk_find_first_existing(candidates: Array[String]) -> String
+  i: Usize = 0
+  while i < candidates.len
+    if os.file_exists(candidates[i])
+      return candidates[i]
+    end
+    i += 1
+  end
+  ""
+end
+
+def pk_rewrite_exec_args(line_val: String) -> String
+  # Preserve trailing desktop arguments (such as %u/%F or flags) after the executable token.
+  sp: Usize = 0
+  while sp < line_val.len and (line_val[sp] == ' ' or line_val[sp] == '\t')
+    sp += 1
+  end
+  if sp < line_val.len and line_val[sp] == '"'
+    j = sp + 1
+    while j < line_val.len
+      if line_val[j] == '"'
+        j += 1
+        return line_val.slice(j, line_val.len).to_string
+      end
+      j += 1
+    end
+    return ""
+  end
+  j = sp
+  while j < line_val.len and line_val[j] != ' ' and line_val[j] != '\t'
+    j += 1
+  end
+  line_val.slice(j, line_val.len).to_string
+end
+
+def pk_rewrite_desktop_exec(content: String, exec_path: String) -> String
+  has_try_exec = false
+  lines = Array[String].new()
+  pos: Usize = 0
+  while pos < content.len
+    nl = pos
+    while nl < content.len and content[nl] != '\n'
+      nl += 1
+    end
+    end_pos = nl
+    if end_pos > pos and content[end_pos - 1] == '\r'
+      end_pos -= 1
+    end
+    line = content.slice(pos, end_pos).to_string
+    if pkg_archive.pa_starts_with(line, "TryExec=")
+      has_try_exec = true
+    end
+    lines.push(line)
+    if nl < content.len
+      pos = nl + 1
+    else
+      break
+    end
+  end
+
+  out = Array[String].new()
+  i: Usize = 0
+  while i < lines.len
+    line = lines[i]
+    if pkg_archive.pa_starts_with(line, "TryExec=")
+      out.push("TryExec=#{exec_path}")
+    elsif pkg_archive.pa_starts_with(line, "Exec=")
+      if !has_try_exec
+        out.push("TryExec=#{exec_path}")
+        has_try_exec = true
+      end
+      rest = pk_rewrite_exec_args(line.slice(5, line.len).to_string)
+      out.push("Exec=#{exec_path}#{rest}")
+    else
+      out.push(line)
+    end
+    i += 1
+  end
+
+  res = Array[U8].new()
+  j: Usize = 0
+  while j < out.len
+    s = out[j]
+    k: Usize = 0
+    while k < s.len
+      res.push(s[k])
+      k += 1
+    end
+    res.push('\n')
+    j += 1
+  end
+  res.as_slice.to_string
+end
+
+def pk_register_desktop_launcher(src_dir: String, bin_name: String, dest_path: String, data_home_override: String) -> String?
+  os_n = os.os_name()
+  if os_n != "linux" and os_n != "freebsd"
+    return nil
+  end
+  desk_cands = [
+    "#{src_dir}/assets/#{bin_name}.desktop",
+    "#{src_dir}/packaging/linux/#{bin_name}.desktop",
+    "#{src_dir}/#{bin_name}.desktop"
+  ]
+  desk_src = pk_find_first_existing(desk_cands)
+  if desk_src.len == 0
+    return nil
+  end
+  raw = os.read_file(desk_src)
+  if raw == nil
+    return nil
+  end
+  data_home = data_home_override
+  if data_home.len == 0
+    data_home = pk_detect_xdg_data_home()
+  end
+  if data_home.len == 0
+    os.eputs("hlpkg install: warning: could not determine XDG_DATA_HOME/HOME for desktop launcher")
+    return nil
+  end
+
+  apps_dir = "#{data_home}/applications"
+  if !os.mkdir_all(apps_dir)
+    os.eputs("hlpkg install: warning: could not create '#{apps_dir}' for desktop launcher")
+    return nil
+  end
+
+  desktop_txt = pk_rewrite_desktop_exec(raw, dest_path)
+  desk_dst = "#{apps_dir}/#{bin_name}.desktop"
+  if os.write_file(desk_dst, desktop_txt) != 0
+    os.eputs("hlpkg install: warning: could not write desktop launcher '#{desk_dst}'")
+    return nil
+  end
+
+  icon_theme_dir = "#{data_home}/icons/hicolor"
+  svg_cands = [
+    "#{src_dir}/assets/#{bin_name}.svg",
+    "#{src_dir}/assets/icon.svg",
+    "#{src_dir}/packaging/linux/#{bin_name}.svg"
+  ]
+  svg_src = pk_find_first_existing(svg_cands)
+  if svg_src.len > 0
+    svg_dir = "#{icon_theme_dir}/scalable/apps"
+    if os.mkdir_all(svg_dir)
+      _ = pk_copy_binary_file(svg_src, "#{svg_dir}/#{bin_name}.svg")
+    end
+  end
+
+  png_cands = [
+    "#{src_dir}/assets/#{bin_name}.png",
+    "#{src_dir}/assets/icon.png",
+    "#{src_dir}/packaging/linux/#{bin_name}.png"
+  ]
+  png_src = pk_find_first_existing(png_cands)
+  if png_src.len > 0
+    png_dir = "#{icon_theme_dir}/256x256/apps"
+    if os.mkdir_all(png_dir)
+      _ = pk_copy_binary_file(png_src, "#{png_dir}/#{bin_name}.png")
+    end
+  end
+
+  if data_home_override.len == 0
+    _ = os.run_argv("update-desktop-database", [apps_dir])
+    _ = os.run_argv("gtk-update-icon-cache", ["-f", "-t", icon_theme_dir])
+  end
+  desk_dst
+end
+
 def pk_find_hlc_bin() -> String
   env_hlc = os.getenv("HLC")
   if env_hlc != nil and env_hlc.len > 0
@@ -2760,6 +2948,8 @@ def cmd_install(args: Array[String]) -> I32
   runtime_override = ""
   locked = false
   offline = false
+  force_desktop = false
+  no_desktop = false
   i: Usize = 0
   while i < args.len
     a = args[i]
@@ -2819,6 +3009,16 @@ def cmd_install(args: Array[String]) -> I32
       next
     elsif a == "--offline"
       offline = true
+      i += 1
+      next
+    elsif a == "--desktop"
+      force_desktop = true
+      no_desktop = false
+      i += 1
+      next
+    elsif a == "--no-desktop"
+      no_desktop = true
+      force_desktop = false
       i += 1
       next
     elsif pkg_archive.pa_starts_with(a, "--opt=")
@@ -2990,6 +3190,12 @@ def cmd_install(args: Array[String]) -> I32
       return 1
     end
     puts("Installed '#{bin_name}' to #{dest_path} (-O#{opt_lvl})")
+    if !no_desktop and (bin_dir_override.len == 0 or force_desktop)
+      desk_out = pk_register_desktop_launcher(src_dir, bin_name, dest_path, "")
+      if desk_out != nil
+        puts("Registered desktop launcher at #{desk_out}")
+      end
+    end
     return 0
   end
   1
