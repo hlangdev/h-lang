@@ -102,7 +102,7 @@ def test_arena_buf_nogc_and_gc_promotion() -> Void
     b = nogc_exercise_arena_buf(a)
     promoted = b.to_gc_string()
 
-    # Clear and reuse same ArenaBuf without reallocating from scratch
+    # Clear and reuse same ArenaBuf without reallocating
     cap_after = b.cap()
     b.clear()
     t.assert_eq_u64(b.len.to_u64, 0, "ArenaBuf.clear resets len")

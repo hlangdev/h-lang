@@ -957,7 +957,7 @@ def verify_proof_certificate(
     end
   end
 
-  # 5. Replay frontend compiler proof obligations & C-ABI layout verification from scratch
+  # 5. Replay frontend compiler proof obligations & C-ABI layout verification in full
   comp = root.get("compiler")
   obs_recorded = root.get("obligations")
   if comp == nil
