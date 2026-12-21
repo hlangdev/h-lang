@@ -57,7 +57,7 @@ end
 Run it with `hlc run sample.hln` (output: `player: pos=(4, 3) len2=25 sum=15`).
 
 > [!NOTE]
-> The **H** language features, syntax, and grammar are frozen. Ongoing work focuses on bug fixes. AI was used throughout development of this project.
+> The **H** language features, syntax, and grammar are frozen. No major features will be added,  Ongoing work focuses on bug fixes and improving existing features without trying to break existing codebases. AI was used throughout development of this project.
 
 ## Overview
 
