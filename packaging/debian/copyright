@@ -7,17 +7,6 @@ Files: *
 Copyright: 2026 buntatoes
 License: Apache-2.0
 
-Files: site/*
-Copyright: 2026 buntatoes
-License: All-Rights-Reserved
- Copyright 2026 buntatoes. All rights reserved.
- Website files under site/ (excluding site/install.sh) are proprietary and
- not licensed under the Apache License, Version 2.0.
-
-Files: site/install.sh
-Copyright: 2026 buntatoes
-License: Apache-2.0
-
 Files: logo.png
 Copyright: 2026 buntatoes
 License: All-Rights-Reserved-Trademark
