@@ -508,6 +508,7 @@ def test_mcp_verify_cert_confinement_and_run_tests_flags() -> Void
   t.assert(fs.write_file("#{outside}/h.lock", "version = 1\n"), "write outside h.lock")
   t.assert(fs.write_file("#{ws}/inc/t_dep.hln", "@[cfg(run_flag)]\ndef flag_num() -> I32\n  7\nend\n"), "write inc/t_dep.hln")
   t.assert(fs.write_file("#{ws}/flag_test.hln", "import \"std/test\" as t\nimport \"t_dep\" as td\n\ndef test_cfg_flag_forwarded() -> Void\n  t.assert_eq_i64(td.flag_num().to_i64, 7, \"cfg+inc forwarded\")\nend\n"), "write flag_test.hln")
+  t.assert(fs.write_file("#{ws}/simd_c_test.hln", "import \"std/test\" as t\n\ndef test_simd_c_reject() -> Void\n  v = Simd[I32, 4].splat(1)\n  t.assert_eq_i64(v[0].to_i64, 1, \"simd\")\nend\n"), "write simd_c_test.hln")
 
   bad_merkle_only = "{\"schema\":\"hlc.proof_certificate.v1\",\"compiler\":{\"entry_path\":\"#{ws}/mod.hln\",\"include_dirs\":[],\"dependencies\":[]},\"source_merkle\":{\"modules\":[{\"path\":\"#{outside}/secret.hln\",\"bytes\":1,\"sha256\":\"00\"}]}}"
   bad_lock_only = "{\"schema\":\"hlc.proof_certificate.v1\",\"compiler\":{\"entry_path\":\"#{ws}/mod.hln\",\"include_dirs\":[],\"dependencies\":[]},\"source_merkle\":{\"modules\":[],\"h_lock_path\":\"#{outside}/h.lock\",\"h_lock_sha256\":\"00\"}}"
@@ -531,10 +532,11 @@ def test_mcp_verify_cert_confinement_and_run_tests_flags() -> Void
   reqs.push("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"flag_test.hln\",\"include_dirs\":[\"#{outside}\"]}}}")
   reqs.push("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"flag_test.hln\",\"freestanding\":true}}}")
   reqs.push("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"flag_test.hln\",\"cfg\":[\"run_flag\"],\"include_dirs\":[\"inc\"],\"backend\":\"c\"}}}")
+  reqs.push("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"hl_run_tests\",\"arguments\":{\"path\":\"simd_c_test.hln\",\"backend\":\"c\"}}}")
 
   resps = run_mcp_session(["--mcp-root", ws, "--mcp-allow-exec"], reqs)
-  t.assert_eq_u64(resps.len.to_u64, 10, "10 responses from verify confinement + run_tests session")
-  if resps.len == 10
+  t.assert_eq_u64(resps.len.to_u64, 11, "11 responses from verify confinement + run_tests session")
+  if resps.len == 11
     t.assert(str.contains(resps[1], "outside configured --mcp-root"), "source_merkle.modules path confined")
     t.assert(str.contains(resps[2], "outside configured --mcp-root"), "source_merkle.h_lock_path confined")
     t.assert(str.contains(resps[3], "outside configured --mcp-root"), "compiler.include_dirs path confined")
@@ -543,7 +545,8 @@ def test_mcp_verify_cert_confinement_and_run_tests_flags() -> Void
     t.assert(str.contains(resps[6], "\"isError\":false"), "hl_run_tests forwarded cfg/include_dirs/backend=llvm/strict_memory")
     t.assert(str.contains(resps[7], "outside configured --mcp-root"), "hl_run_tests confined include_dirs")
     t.assert(str.contains(resps[8], "\"isError\":true"), "hl_run_tests freestanding forwarded and rejected by hlc test")
-    t.assert(str.contains(resps[9], "\"isError\":true") and str.contains(resps[9], "--emit-c"), "hl_run_tests backend=c forwarded to hlc test")
+    t.assert(str.contains(resps[9], "\"isError\":false"), "hl_run_tests backend=c passes on standard H test")
+    t.assert(str.contains(resps[10], "\"isError\":true") and str.contains(resps[10], "--emit-c"), "hl_run_tests backend=c forwarded to hlc test")
   end
 
   dangling_default = "#{ws}/mod"

@@ -541,10 +541,18 @@ def cmd_seed(args: Array[String]) -> I32
     return 1
   end
 
+  hv_mode = false
   pkg_name = "app"
-  if args.len > 0 and args[0].len > 0 and args[0][0] != '-'
-    pkg_name = pk_sanitize_ident(args[0])
-  else
+  ai_s: Usize = 0
+  while ai_s < args.len
+    if args[ai_s] == "--hv"
+      hv_mode = true
+    elsif args[ai_s].len > 0 and args[ai_s][0] != '-' and pkg_name == "app"
+      pkg_name = pk_sanitize_ident(args[ai_s])
+    end
+    ai_s += 1
+  end
+  if pkg_name == "app"
     pwd_env = os.getenv("PWD")
     if pwd_env != nil
       if pwd_env.len > 0
@@ -556,7 +564,11 @@ def cmd_seed(args: Array[String]) -> I32
     end
   end
 
-  toml_text = "[package]\nname = \"#{pkg_name}\"\nversion = \"0.1.0\"\nentry = \"src/main.hln\"\nopt = 2\n"
+  entry_rel = "src/main.hln"
+  if hv_mode
+    entry_rel = "src/main.hlv"
+  end
+  toml_text = "[package]\nname = \"#{pkg_name}\"\nversion = \"0.1.0\"\nentry = \"#{entry_rel}\"\nopt = 2\n"
   if os.write_file("h.toml", toml_text) != 0
     os.eputs("hlpkg seed: failed writing h.toml")
     return 1
@@ -567,7 +579,12 @@ def cmd_seed(args: Array[String]) -> I32
     return 1
   end
 
-  if !os.file_exists("src/main.hln")
+  if hv_mode
+    if !os.file_exists("src/main.hlv")
+      hv_src = "import \"std/hv\" as hv\n\ndef main() -> I32\n  puts(\"Hello from HV package #{pkg_name}!\")\n  0\nend\n"
+      _ = os.write_file("src/main.hlv", hv_src)
+    end
+  elsif !os.file_exists("src/main.hln")
     main_src = "def main() -> I32\n  puts(\"Hello from #{pkg_name}!\")\n  0\nend\n"
     _ = os.write_file("src/main.hln", main_src)
   end
@@ -581,7 +598,11 @@ def cmd_seed(args: Array[String]) -> I32
     _ = os.write_file(".gitignore", "/#{pkg_name}\n*.o\n*.obj\n*.exe\n")
   end
 
-  puts("Seeded H package '#{pkg_name}' in h.toml")
+  if hv_mode
+    puts("Seeded HV package '#{pkg_name}' in h.toml (#{entry_rel})")
+  else
+    puts("Seeded H package '#{pkg_name}' in h.toml")
+  end
   0
 end
 
@@ -2918,6 +2939,28 @@ def pk_register_desktop_launcher(src_dir: String, bin_name: String, dest_path: S
   desk_dst
 end
 
+def pk_find_hvc_bin() -> String
+  env_hvc = os.getenv("HVC")
+  if env_hvc != nil and env_hvc.len > 0
+    return env_hvc
+  end
+  ep = os.exe_path()
+  if ep.len > 0
+    parent = os.parent_dir_os(ep)
+    cand = "#{parent}/hvc"
+    if os.os_name() == "windows"
+      cand = "#{parent}\\hvc.exe"
+    end
+    if os.file_exists(cand)
+      return cand
+    end
+  end
+  if os.os_name() == "windows"
+    return "hvc.exe"
+  end
+  "hvc"
+end
+
 def pk_find_hlc_bin() -> String
   env_hlc = os.getenv("HLC")
   if env_hlc != nil and env_hlc.len > 0
@@ -3138,15 +3181,27 @@ def cmd_install(args: Array[String]) -> I32
       end
     end
 
+    is_hv_pkg = false
     compile_target = src_dir
     if mf.found
-      compile_target = src_dir
+      if mf.entry.len > 4 and pk_ends_with(mf.entry, ".hlv")
+        is_hv_pkg = true
+        compile_target = manifest.mf_join_dir(src_dir, mf.entry)
+      else
+        compile_target = src_dir
+      end
     elsif os.file_exists("#{src_dir}/src/main.hln")
       compile_target = "#{src_dir}/src/main.hln"
     elsif os.file_exists("#{src_dir}/main.hln")
       compile_target = "#{src_dir}/main.hln"
+    elsif os.file_exists("#{src_dir}/src/main.hlv")
+      is_hv_pkg = true
+      compile_target = "#{src_dir}/src/main.hlv"
+    elsif os.file_exists("#{src_dir}/main.hlv")
+      is_hv_pkg = true
+      compile_target = "#{src_dir}/main.hlv"
     else
-      os.eputs("hlpkg install: no h.toml, src/main.hln, or main.hln found in '#{src_dir}'")
+      os.eputs("hlpkg install: no h.toml, src/main.hln, main.hln, src/main.hlv, or main.hlv found in '#{src_dir}'")
       return 1
     end
 
@@ -3164,23 +3219,35 @@ def cmd_install(args: Array[String]) -> I32
     end
     _ = os.remove_file(tmp_out)
 
-    hlc_bin = pk_find_hlc_bin()
-    bargs = ["build", compile_target, "-O#{opt_lvl}", "-o", tmp_out]
-    if locked
-      bargs.push("--locked")
-    end
-    if offline
-      bargs.push("--offline")
-    end
-    if runtime_override.len > 0
-      bargs.push("--runtime")
-      bargs.push(runtime_override)
-    end
-    rc = os.run_argv(hlc_bin, bargs)
-    if rc != 0
-      _ = os.remove_file(tmp_out)
-      os.eputs("hlpkg install: hlc build failed for '#{src_dir}' (exit #{rc})")
-      return 1
+    rc: I32 = 1
+    if is_hv_pkg
+      hvc_bin = pk_find_hvc_bin()
+      hargs = ["build", compile_target, "-O#{opt_lvl}", "-I", src_dir, "-o", tmp_out]
+      rc = os.run_argv(hvc_bin, hargs)
+      if rc != 0
+        _ = os.remove_file(tmp_out)
+        os.eputs("hlpkg install: hvc build failed for '#{src_dir}' (exit #{rc})")
+        return 1
+      end
+    else
+      hlc_bin = pk_find_hlc_bin()
+      bargs = ["build", compile_target, "-O#{opt_lvl}", "-o", tmp_out]
+      if locked
+        bargs.push("--locked")
+      end
+      if offline
+        bargs.push("--offline")
+      end
+      if runtime_override.len > 0
+        bargs.push("--runtime")
+        bargs.push(runtime_override)
+      end
+      rc = os.run_argv(hlc_bin, bargs)
+      if rc != 0
+        _ = os.remove_file(tmp_out)
+        os.eputs("hlpkg install: hlc build failed for '#{src_dir}' (exit #{rc})")
+        return 1
+      end
     end
 
     os.chmod_exec(tmp_out)

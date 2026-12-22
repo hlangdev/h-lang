@@ -9,7 +9,7 @@ def print_usage() -> Void
   os.eputs("Usage: hlpkg <command> [options]")
   os.eputs("")
   os.eputs("Commands:")
-  os.eputs("  seed [name]                                      Create h.toml, src/main.hln, and tests/")
+  os.eputs("  seed [--hv] [name]                               Create h.toml, src/main.hln (or .hlv), and tests/")
   os.eputs("  pin [--dev] [--offline] <hllib | owner/repo[@tag] | https://... | ../path>")
   os.eputs("      [--name <alias>]                             Add dependency and pin SHA-256 in h.lock")
   os.eputs("  update [name] [--tag <tag> | --rev <sha> | --latest]")

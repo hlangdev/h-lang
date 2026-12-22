@@ -1,4 +1,4 @@
-# hl-lsp — Language Server Protocol server for H (.hln) over JSON-RPC 2.0 stdio.
+# hl-lsp — Language Server Protocol server for H (.hln) and HV (.hlv) over JSON-RPC 2.0 stdio.
 
 import json
 import map
@@ -6,6 +6,7 @@ import result
 import str
 import fs
 import env
+import process
 import "../compiler/os" as os
 import "../compiler/token" as token
 import "../compiler/lexer" as lexer
@@ -663,7 +664,7 @@ def path_stem_lsp(path: String) -> String
     end
   end
   base = path.slice(start, path.len).to_string
-  if str.ends_with(base, ".hln") and base.len > 4
+  if (str.ends_with(base, ".hln") or str.ends_with(base, ".hlv")) and base.len > 4
     return base.slice(0, base.len - 4).to_string
   end
   base
@@ -954,9 +955,163 @@ def find_import_line_for_file(ldr: LspLoader, entry_idx: I32, target_file: Strin
   1
 end
 
-def publish_diagnostics(uri: String, text: String, overlay: StrMap) -> Void
+def detect_hvc_bin_lsp() -> String
+  eh = env.get("HVC")
+  if eh != nil and eh.len > 0 and fs.exists(eh)
+    return eh
+  end
+  exe = os.exe_path()
+  if exe.len > 0
+    ed = path_dir_lsp(exe)
+    cand = "#{ed}/hvc"
+    if os.os_name() == "windows"
+      cand = "#{ed}\\hvc.exe"
+    end
+    if fs.exists(cand)
+      return cand
+    end
+  end
+  home_opt = env.get("HOME")
+  if home_opt != nil and home_opt.len > 0
+    uc = "#{home_opt}/.local/bin/hvc"
+    if fs.exists(uc)
+      return uc
+    end
+  end
+  if os.os_name() == "windows"
+    return "hvc.exe"
+  end
+  "hvc"
+end
+
+def parse_hv_line_num_lsp(line: String, marker: String) -> I64
+  idx = str.index_of(line, marker)
+  if idx == nil
+    return -1
+  end
+  pos = idx + marker.len
+  val: I64 = 0
+  seen = false
+  while pos < line.len and line[pos] >= '0' and line[pos] <= '9'
+    val = val * 10 + (line[pos] - '0').to_i64
+    seen = true
+    pos += 1
+  end
+  if !seen
+    return -1
+  end
+  val
+end
+
+def publish_hv_diagnostics(uri: String, fpath: String, text: String) -> Void
   diags = Array[JsonValue].new()
+  tmp_dir = os.temp_dir()
+  tmp_hlv = "#{tmp_dir}/hl_lsp_hv_#{os.getpid()}.hlv"
+  if os.os_name() == "windows"
+    tmp_hlv = "#{tmp_dir}\\hl_lsp_hv_#{os.getpid()}.hlv"
+  end
+  if fs.write_file(tmp_hlv, text)
+    hvc = detect_hvc_bin_lsp()
+    args = Array[String].new()
+    args.push("check")
+    args.push("--explain-flow")
+    fdir = path_dir_lsp(fpath)
+    if fdir.len > 0 and fdir != "."
+      args.push("-I")
+      args.push(fdir)
+    end
+    proot = find_project_root_lsp(fpath)
+    if proot.len > 0 and proot != fdir
+      args.push("-I")
+      args.push(proot)
+    end
+    args.push(tmp_hlv)
+    cap_res = process.capture(hvc, args)
+    _ = os.remove_file(tmp_hlv)
+    match cap_res
+    when .ok(out)
+      # Parse stderr for parse/flow errors
+      err_lines = str.split(out.stderr, '\n')
+      ei: Usize = 0
+      while ei < err_lines.len
+        el = str.trim(err_lines[ei])
+        if el.len > 0
+          ln1 = parse_hv_line_num_lsp(el, "line ")
+          ln0: I64 = 0
+          if ln1 > 0
+            ln0 = ln1 - 1
+          end
+          msg = el
+          m_idx = str.index_of(el, " error: ")
+          if m_idx != nil
+            msg = el.slice(m_idx + 8, el.len).to_string
+          end
+          d = json.j_obj([
+              JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
+              JsonField.new("severity", json.j_int(1)),
+              JsonField.new("source", json.j_str("hvc")),
+              JsonField.new("message", json.j_str(msg))
+            ])
+          diags.push(d)
+        end
+        ei += 1
+      end
+      # Parse stdout --explain-flow lines for inline provenance hints/warnings
+      out_lines = str.split(out.stdout, '\n')
+      oi: Usize = 0
+      while oi < out_lines.len
+        ol = str.trim(out_lines[oi])
+        if str.contains(ol, " @ line ") and str.contains(ol, "origin=~")
+          ln1 = parse_hv_line_num_lsp(ol, " @ line ")
+          ln0: I64 = 0
+          if ln1 > 0
+            ln0 = ln1 - 1
+          end
+          sev: I64 = 4
+          if str.contains(ol, "-> ERR(")
+            sev = 1
+          elsif str.contains(ol, "-> STEP_UP_RUNTIME(")
+            sev = 2
+          end
+          d2 = json.j_obj([
+              JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
+              JsonField.new("severity", json.j_int(sev)),
+              JsonField.new("source", json.j_str("hvc-flow")),
+              JsonField.new("message", json.j_str(ol))
+            ])
+          diags.push(d2)
+        end
+        oi += 1
+      end
+    when .err(emsg)
+      d_nf = json.j_obj([
+          JsonField.new("range", make_range(0, 0, line_len_lsp(text, 0))),
+          JsonField.new("severity", json.j_int(2)),
+          JsonField.new("source", json.j_str("hvc")),
+          JsonField.new("message", json.j_str("HV diagnostics unavailable (#{emsg})"))
+        ])
+      diags.push(d_nf)
+    end
+  end
+
+  notif = json.j_obj([
+      JsonField.new("jsonrpc", json.j_str("2.0")),
+      JsonField.new("method", json.j_str("textDocument/publishDiagnostics")),
+      JsonField.new("params", json.j_obj([
+            JsonField.new("uri", json.j_str(uri)),
+            JsonField.new("diagnostics", json.j_arr(diags))
+          ]))
+    ])
+  send_lsp(notif)
+end
+
+def publish_diagnostics(uri: String, text: String, overlay: StrMap) -> Void
   fpath = canon_path_lsp(uri_to_path(uri))
+  if str.ends_with(fpath, ".hlv")
+    publish_hv_diagnostics(uri, fpath, text)
+    return
+  end
+  diags = Array[JsonValue].new()
   ldr = LspLoader.new(overlay)
   ldr.discover_project(fpath)
   eid = ldr.load_text(fpath, text, true)

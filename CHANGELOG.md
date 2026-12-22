@@ -5,6 +5,12 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 ## [Unreleased]
 
 ### Added
+- **C Backend `StaticArray`, Payload Enums, and `?` Propagation (`compiler/c_emit.hln`, `tests/c_backend_hv_tools_test.hln`, `tests/mcp_test.hln`):**
+  - Added full `--backend c` lowering for `StaticArray[T, N]` (wrapper typedefs, constant literals, `.zero()`, `.len`, `.as_slice`, bounds-checked element reads/writes/lvalues), tagged-union payload enums (`Result[T, E]`, constructors, `match` payload bindings, accurate size/align/zero-init), postfix `?` propagation with `defer`/`with_arena` cleanup emission, and topological typedef ordering.
+- **HV (`.hlv`) Companion Tooling Support (`tools/hlfmt.hln`, `tools/hl_lsp.hln`, `compiler/pkg.hln`, `tools/hlpkg.hln`, `tests/c_backend_hv_tools_test.hln`):**
+  - `hlfmt` recognizes and indents HV `meta` and `on ...` policy blocks in `.hlv` files.
+  - `hl-lsp` supports `.hlv` documents by running `hvc check --explain-flow` and publishing both compiler errors and inline `hvc-flow` provenance diagnostics.
+  - `hlpkg seed --hv [name]` scaffolds `.hlv` packages (`entry = "src/main.hlv"`), and `hlpkg install` automatically invokes `hvc build` for packages whose entry point ends in `.hlv`.
 - **Runtime Stack Traces (`runtime/{hl_stacktrace.h,hl_runtime.h,hl_runtime.c,hl_runtime.hln,hl_nogc_rt.c,hl_os.c,hl_os_win32.c}`, `compiler/main.hln`):**
   - Added automatic runtime stack trace unwinding and symbol/location reporting on `hl_panic`, bounds/slice panics, `Result.expect`, and fatal crash signals (`SIGSEGV`, `SIGABRT`, `SIGFPE`, `SIGILL`, `SIGBUS` on POSIX via `_Unwind_Backtrace`, `dladdr`, and batched `addr2line`/`atos`; Win32 `RtlCaptureStackBackTrace`, `dbghelp.dll`, and `SetUnhandledExceptionFilter`), supporting both GC and `--no-gc` binaries.
   - Added `-rdynamic` when linking non-freestanding dynamic Linux and FreeBSD executables so exported symbols remain visible to runtime symbolication, plus `HL_BACKTRACE=0` (disable traces) and `HL_BACKTRACE_ADDR2LINE=0` (skip external symbolizer) environment overrides.
