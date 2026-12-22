@@ -181,7 +181,7 @@ Environment variable fallbacks: `$HLC_CERT_KEY` supplies the private signing see
 
 ## 6. Canonical Source Formatter (`hlfmt`)
 
-`tools/hlfmt.hln` (`hlfmt`) formats `.hln` source files according to canonical H style:
+`tools/hlfmt.hln` (`hlfmt`) formats `.hln` and HV `.hlv` source files (including `meta` and `on` policy blocks) according to canonical H style:
 
 ```bash
 # Format to stdout
@@ -210,14 +210,14 @@ hlfmt --check compiler/*.hln std/*.hln
 
 | Command | Behavior |
 | :--- | :--- |
-| `hlpkg seed [name]` | Creates `h.toml`, `src/main.hln`, and `tests/` |
+| `hlpkg seed [--hv] [name]` | Creates `h.toml`, `src/main.hln` (or `src/main.hlv` with `--hv`), and `tests/` |
 | `hlpkg pin [--dev] [--offline] <hllib \| owner/repo[@tag] \| https://... \| ../path> [--name <alias>]` | Adds an official `hllibs` shorthand, GitHub repo (resolving latest release/tag or `HEAD` when omitted unless `--offline`), URL, or path dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
 | `hlpkg sync [--dev] [--locked] [--offline] [dir]` | Downloads missing archives, verifies SHA-256 hashes, and extracts `.tar.gz`/`.tgz`/`.tar`/`.zip` packages into `$H_PKG_CACHE` |
 | `hlpkg update [name] [--tag <tag> \| --rev <sha> \| --latest]` | Refreshes or bumps pinned remote dependencies (`--latest` updates unpatched GitHub deps) and rewrites `h.lock` with rollback on failure |
 | `hlpkg tree [--dev] [--offline] [dir]` | Displays direct and transitive dependencies, `[patch]` overrides, memory tags, and SHA-256 prefixes |
 | `hlpkg verify [--dev] [--strict-memory] [dir]` | Verifies `h.lock` entries, `.hl_ok` cache markers, local path dependencies, and dependency memory requirements offline |
 | `hlpkg memory [--dev] [--strict-memory] [--offline] [dir]` | Audits declared `memory` / `[memory]` contracts across the package and its dependency graph |
-| `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
+| `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H (or HV when `entry` ends in `.hlv`, dispatching to `hvc build`) CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
 | `-V`, `--version` | Prints `hlpkg 0.5.1` |
 
@@ -244,7 +244,7 @@ Diagnostics run the full multi-module typechecker (`TypeChecker.check_modules`) 
 | Method | Behavior |
 | :--- | :--- |
 | `initialize` | Advertises `textDocumentSync: 1` (full sync), `documentSymbolProvider`, `definitionProvider`, `hoverProvider`, `completionProvider` (trigger character `.`), `selectionRangeProvider`, `codeActionProvider`, `executeCommandProvider` (`h.projectionalEdit`), and server info `hl-lsp 0.1.0` |
-| `textDocument/didOpen`, `didChange`, `didClose` | Maintains a canonical-path unsaved overlay map, loads imported modules via `LspLoader` (supporting relative paths, `src/`, `[patch]` paths, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors, lexer/parser errors, import-line cross-file failures, and projectional hole warnings via `textDocument/publishDiagnostics` |
+| `textDocument/didOpen`, `didChange`, `didClose` | Maintains a canonical-path unsaved overlay map, loads imported modules via `LspLoader` (supporting relative paths, `src/`, `[patch]` paths, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors, lexer/parser errors, import-line cross-file failures, and projectional hole warnings via `textDocument/publishDiagnostics`. For HV `.hlv` documents, runs `hvc check --explain-flow` and publishes compiler errors plus inline `hvc-flow` provenance diagnostics |
 | `textDocument/documentSymbol` | Returns outline symbols for `interface`, `type` aliases, `enum`, `struct`, `union`, `class`, `Type.method`, `const`, module globals, `extern` declarations, and top-level `def` declarations in the open file |
 | `textDocument/definition` | Jumps to declarations (including `type` aliases) across the open document and loaded imported modules (including dot-qualified `alias.sym` and `Type.member` targets) |
 | `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, `type` aliases, generic type parameters & bounds, parameter/field/global/extern types, return types, variants) plus `Memory:` / `Strategy:` / `Allocation:` diagnostics across functions, types, and bindings |
