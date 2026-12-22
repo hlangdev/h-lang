@@ -77,7 +77,7 @@ Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1)
 | `--emit-c-header <path>` | Emit a C11 `.h` header matching emitted native object symbols (emits C `: width` / `: 0` bitfields; omits `priv` top-level items, payload enums, and `class`es) |
 | `--runtime <path>` | Explicit path to the runtime object/archive (`libhl_runtime_h.o` / `libhl_runtime_nogc.a` on POSIX, `libhl_runtime_win.{a,lib}` / `libhl_runtime_nogc_win.{a,lib}` on Windows) |
 | `-l<lib>`, `-L<dir>`, `-Wl,...`, `-T`, `-e`, `--entry`, `-static`, `-nostdlib`, `-pie`, `-no-pie`, `-m32`, `*.o`, `*.obj`, `*.a`, `*.lib`, `*.s`, `*.S` | Forwarded to the linker or archiver |
-| `-V`, `--version` | Print `hlc 0.5.0` and exit `0` |
+| `-V`, `--version` | Print `hlc 0.5.1` and exit `0` |
 | `-h`, `--help` | Print usage text and exit `0` |
 
 ### Portable Path Resolution (`H_HOME` & `os.exe_path()`)
@@ -206,7 +206,7 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ## 7. Package Manager (`hlpkg`)
 
-`tools/hlpkg.hln` (`hlpkg 0.5.0`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
+`tools/hlpkg.hln` (`hlpkg 0.5.1`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
 
 | Command | Behavior |
 | :--- | :--- |
@@ -219,7 +219,7 @@ hlfmt --check compiler/*.hln std/*.hln
 | `hlpkg memory [--dev] [--strict-memory] [--offline] [dir]` | Audits declared `memory` / `[memory]` contracts across the package and its dependency graph |
 | `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
-| `-V`, `--version` | Prints `hlpkg 0.5.0` |
+| `-V`, `--version` | Prints `hlpkg 0.5.1` |
 
 ### Official `hllibs` Monorepo (31 Packages)
 

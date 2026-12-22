@@ -1,6 +1,6 @@
 # H Programming Language Wiki
 
-> **Frozen at `0.5.0`:** As of H `0.5.0`, the H language (features, syntax, and grammar) is frozen. Further updates will be bug fixes for the foreseeable future.
+> **Frozen at `0.5.0` (current release: `0.5.1`):** As of H `0.5.0`, the H language (features, syntax, and grammar) is frozen. Later releases such as `0.5.1` focus on bug fixes, runtime tuning, and tooling improvements.
 
 Technical documentation for **H** (`.hln`), an ahead-of-time compiled language targeting **Linux** (`x86_64`, `aarch64`), **Windows** (`x86_64`), **macOS** (`arm64`), and **FreeBSD** (`x86_64`), with cross-compilation object emission for `armv7a`, `arm-none-eabi`, `i686`, and Windows `aarch64`. It uses Ruby-inspired syntax, static types, compile-time nil checks, module/aggregate `priv` visibility, monomorphized generics with bounded `[T: Bound]` and runtime `Interface` dispatch, built-in `Simd[T, N]` vectors, a stop-the-world BIBOP/TLAB mark-and-sweep collector written in H (`runtime/hl_gc.hln`), unboxed structs/unions with C/C++ bitfields and arenas, `@[nogc]` stack closures and allocation checks, collector-free `--no-gc` builds, and zero-libc `--freestanding` builds (`--shared`, `--static-lib`, `-c` with `--symbol-prefix` and `--emit-c-header`). It calls C directly, supports `@[export]`, cross-ABI `@[callconv]`, constant vtables, inline/module LLVM assembly, atomics, `std/ffi`, C++ and V interop (`hl-bindgen-cpp`, `hl-bindgen-v`, `std/interop/v`), projectional AST editing (`hlproj`), a built-in MCP server (`hlc --mcp`), SHA-256 + Ed25519 proof certificates (`--emit-cert`, `verify-cert`), and SHA-256 package management (`hlpkg`). The compiler is written in H and supports LLVM (optional LLVM 14+; developed on LLVM 22–23) and C (`--backend c`, compiler bootstrap subset) backends. A new machine builds it from `bootstrap/hlc_seed.c` with GCC or Clang (or `bootstrap/hlc_seed_nollvm.c` with `NO_LLVM=1`).
 
@@ -29,6 +29,8 @@ Technical documentation for **H** (`.hln`), an ahead-of-time compiled language t
 ## Additional Repository References
 
 - Language specification: `SPEC.md`
+- Browser playground: [h-lang.dev/playground/](https://h-lang.dev/playground/) (try H in the browser without installing the toolchain)
+- HV ("H Vigil"): [`hlangdev/hv-lang`](https://github.com/hlangdev/hv-lang) and [h-lang.dev/hv/](https://h-lang.dev/hv/) (a separate hosted-userspace dialect, not freestanding, sharing H's syntax, `hlc` compiler, and `@[nogc]` drop-downs)
 - Example programs: `examples/`
 - Benchmarks: `BENCHMARKS.md`, `benchmarks/`, and [`hlangdev/hbench`](https://github.com/hlangdev/hbench) (`hlbench` CLI and `hlbench-gui`)
 - Official libraries (31 packages): [`hlangdev/hllibs`](https://github.com/hlangdev/hllibs)
