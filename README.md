@@ -25,7 +25,7 @@
 `h-lang` is the repository for the **H** programming language (`.hln`).
 
 > [!WARNING]
-> **H** is pre-1.0. It is in a relatively stable spot and used in my own projects, and its syntax, grammar, and features are frozen against breaking changes that would force rewrites of existing code. AI has been used for codegen/docs throughout the project, but it is routinely audited by humans.
+> **H** is pre-1.0. It is in a relatively stable spot and used in my own projects, and its syntax, grammar, and features are frozen against breaking changes that would force rewrites of existing code. AI has been used for codegen/docs throughout the project, but it is routinely audited by humans, the lexer, parser, typechecker and SPEC were all written by hand..
 
 ## Key Features of H
 - **H is relatively stable now**
