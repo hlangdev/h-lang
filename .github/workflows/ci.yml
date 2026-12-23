@@ -3,8 +3,23 @@ name: CI
 on:
   push:
     branches: [main, testing, unstable]
+    paths-ignore:
+      - "README.md"
+      - "CHANGELOG.md"
+      - "wiki/**"
+      - "site/**"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "CHANGELOG.md"
+      - "wiki/**"
+      - "site/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux-x86_64:
@@ -333,7 +348,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $hrOut -notlike '*"status":0*' -or $hrOut -notlike '*0 issue(s)*') { throw "FAIL hlrun.exe: $hrOut" }
 
   macos-arm64:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
