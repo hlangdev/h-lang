@@ -24,6 +24,9 @@
 
 `h-lang` is the repository for the **H** programming language (`.hln`).
 
+> [!WARNING]
+> **H** is pre-1.0. It is in a relatively stable spot and used in my own projects, and its syntax, grammar, and features are frozen against breaking changes that would force rewrites of existing code. AI has been used for codegen/docs throughout the project, but it is routinely audited by humans.
+
 ## Key Features of H
 - **H is relatively stable now**
 - **Readable syntax:** `def ... end` blocks, `for ... in` loops, string interpolation, and method chaining
@@ -74,9 +77,6 @@ end
 
 Run it with `hlc run sample.hln` (output: `player: pos=(4, 3) len2=25 sum=15`).
 
-> [!NOTE]
-> The **H** language features, syntax, and grammar are frozen. No major features will be added, ongoing work focuses on bug fixes and improving existing features without trying to break existing codebases. AI was used throughout development of this project, mainly for Docs/Code, however everything generated is audited.
-
 ## Installing H
 
 **Linux (`x86_64`, `aarch64`), macOS (`arm64`), FreeBSD (`x86_64`):**
@@ -99,7 +99,7 @@ Release archives and checksums are published on [GitHub Releases](https://github
 
 ### Building from source
 
-Requires a C11 compiler (GCC or Clang) and optionally LLVM 19 or newer (`NO_LLVM=1 ./scripts/bootstrap.sh` builds without LLVM using the C backend). See [Getting Started](wiki/Getting-Started.md) for platform prerequisites.
+Requires a C11 compiler (GCC or Clang) and optionally LLVM 14 or newer (`NO_LLVM=1 ./scripts/bootstrap.sh` builds without LLVM using the C backend). See [Getting Started](wiki/Getting-Started.md) for platform prerequisites.
 
 ```bash
 git clone https://github.com/hlangdev/h-lang.git

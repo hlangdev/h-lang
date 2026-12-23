@@ -15,26 +15,21 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
+          LLVM_PKG="llvm-dev"
           LLD_PKG=""
-          if apt-cache show llvm-20-dev >/dev/null 2>&1; then
-            LLVM_PKG="llvm-20-dev"
-            if apt-cache show lld-20 >/dev/null 2>&1; then
-              LLD_PKG="lld-20"
-            elif apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
+          for ver in 20 19 18 17 16 15 14; do
+            if apt-cache show "llvm-${ver}-dev" >/dev/null 2>&1; then
+              LLVM_PKG="llvm-${ver}-dev"
+              if apt-cache show "lld-${ver}" >/dev/null 2>&1; then
+                LLD_PKG="lld-${ver}"
+              elif apt-cache show lld >/dev/null 2>&1; then
+                LLD_PKG="lld"
+              fi
+              break
             fi
-          elif apt-cache show llvm-19-dev >/dev/null 2>&1; then
-            LLVM_PKG="llvm-19-dev"
-            if apt-cache show lld-19 >/dev/null 2>&1; then
-              LLD_PKG="lld-19"
-            elif apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
-            fi
-          else
-            LLVM_PKG="llvm-dev"
-            if apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
-            fi
+          done
+          if [ -z "$LLD_PKG" ] && apt-cache show lld >/dev/null 2>&1; then
+            LLD_PKG="lld"
           fi
           echo "Installing $LLVM_PKG $LLD_PKG"
           sudo apt-get install -y gcc g++ "$LLVM_PKG" $LLD_PKG

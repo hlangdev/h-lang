@@ -9,7 +9,7 @@ def print_usage() -> Void
   os.eputs("Usage: hlpkg <command> [options]")
   os.eputs("")
   os.eputs("Commands:")
-  os.eputs("  seed [name]                                      Create h.toml, src/main.hln, and tests/")
+  os.eputs("  seed [--hv] [name]                               Create h.toml, src/main.hln (or .hlv), and tests/")
   os.eputs("  pin [--dev] [--offline] <hllib | owner/repo[@tag] | https://... | ../path>")
   os.eputs("      [--name <alias>]                             Add dependency and pin SHA-256 in h.lock")
   os.eputs("  update [name] [--tag <tag> | --rev <sha> | --latest]")
@@ -21,7 +21,8 @@ def print_usage() -> Void
   os.eputs("                                                   Inspect and verify package and dependency memory requirements")
   os.eputs("  drop <name>                                      Remove dependency from h.toml and prune h.lock")
   os.eputs("  install <hllib | owner/repo[@tag] | https://... | ./path>")
-  os.eputs("      [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] Build and install standalone H CLI binary")
+  os.eputs("      [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--desktop | --no-desktop]")
+  os.eputs("                                                   Build and install standalone H binary and desktop entry")
   os.eputs("")
   os.eputs("Flags:")
   os.eputs("  -V, --version                                    Print hlpkg version")
@@ -37,7 +38,7 @@ def main() -> I32
 
   cmd = os.argv(1)
   if cmd == "-V" or cmd == "--version"
-    puts("hlpkg 0.5.1")
+    puts("hlpkg 0.5.2")
     return 0
   end
   if cmd == "-h" or cmd == "--help" or cmd == "help"

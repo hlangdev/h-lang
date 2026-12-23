@@ -42,7 +42,11 @@ if [ -z "$PYTHON" ]; then
 fi
 
 LLVM_CFG=""
-for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config; do
+for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 \
+  llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 \
+  llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 \
+  llvm-config18 llvm-config17 llvm-config16 llvm-config15 llvm-config14 \
+  llvm-config; do
   if command -v "$cand" >/dev/null 2>&1; then
     LLVM_CFG="$cand"
     break
@@ -1790,8 +1794,8 @@ fi
 
 echo "=== 9. Systems ABI, --no-gc libraries, inline/external asm, and negative typecheck gates ==="
 ver_out="$("$HLC" --version)"
-if [ "$ver_out" != "hlc 0.5.1" ]; then
-  echo "FAIL: expected 'hlc 0.5.1' from --version, got '$ver_out'" >&2
+if [ "$ver_out" != "hlc 0.5.2" ]; then
+  echo "FAIL: expected 'hlc 0.5.2' from --version, got '$ver_out'" >&2
   exit 1
 fi
 
@@ -2065,8 +2069,8 @@ echo "  --no-gc static-lib (.a), shared (.so), .rodata COM vtable, win64 ABI, na
 echo "=== 10. Verified TLS 1.3 client & SHA-256 package manager (hlpkg seed/pin/sync/drop + hl-lsp) ==="
 HLPKG="$BUILD_DIR/bin/hlpkg"
 pkg_ver="$("$HLPKG" --version)"
-if [ "$pkg_ver" != "hlpkg 0.5.1" ]; then
-  echo "FAIL: expected 'hlpkg 0.5.1' from --version, got '$pkg_ver'" >&2
+if [ "$pkg_ver" != "hlpkg 0.5.2" ]; then
+  echo "FAIL: expected 'hlpkg 0.5.2' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
 if command -v openssl >/dev/null 2>&1 && [ -n "$PYTHON" ]; then
@@ -4607,5 +4611,140 @@ done
 "$HLC" --backend c -O2 --runtime "$RT" "$TMP_DIR/c_backend_for_gc.hln" -o "$TMP_DIR/c_backend_for_gc"
 "$TMP_DIR/c_backend_for_gc"
 echo "  C backend for .. in loop checks passed"
+
+# 15. Runtime stack traces (GC panic/Result.expect, -g line resolution, -rdynamic, HL_BACKTRACE=0, --no-gc, SIGSEGV)
+cat << 'EOF' > "$TMP_DIR/stack_trace_test.hln"
+import result
+
+def inner_boom(v: I64) -> I64
+  r = Result[I64, String].err("intentional failure")
+  if v > 10
+    return result.unwrap_or(r, v)
+  end
+  result.expect(r, "intentional failure")
+end
+
+@[export]
+def outer_stage(n: I64) -> I64
+  a = inner_boom(n)
+  a + 1
+end
+
+def main() -> I32
+  x = outer_stage(3)
+  puts("#{x}")
+  0
+end
+EOF
+
+"$HLC" -g -O0 "$TMP_DIR/stack_trace_test.hln" --runtime "$RT" -o "$TMP_DIR/stack_trace_bin"
+if (ulimit -c 0; "$TMP_DIR/stack_trace_bin") 2>"$TMP_DIR/stack_trace.err"; then
+  echo "FAIL: expected stack_trace_bin to panic" >&2
+  exit 1
+fi
+grep -Fq "H runtime panic: intentional failure" "$TMP_DIR/stack_trace.err"
+grep -Fq "stack backtrace:" "$TMP_DIR/stack_trace.err"
+grep -Fq "inner_boom" "$TMP_DIR/stack_trace.err"
+grep -Fq "outer_stage" "$TMP_DIR/stack_trace.err"
+if command -v addr2line >/dev/null 2>&1; then
+  grep -Fq "stack_trace_test.hln:" "$TMP_DIR/stack_trace.err"
+fi
+
+if (ulimit -c 0; HL_BACKTRACE_ADDR2LINE=0 "$TMP_DIR/stack_trace_bin") 2>"$TMP_DIR/stack_trace_dl.err"; then
+  echo "FAIL: expected stack_trace_bin (no addr2line) to panic" >&2
+  exit 1
+fi
+grep -Fq "stack backtrace:" "$TMP_DIR/stack_trace_dl.err"
+grep -Fq "outer_stage" "$TMP_DIR/stack_trace_dl.err"
+
+if (ulimit -c 0; HL_BACKTRACE=0 "$TMP_DIR/stack_trace_bin") 2>"$TMP_DIR/stack_trace_off.err"; then
+  echo "FAIL: expected stack_trace_bin (HL_BACKTRACE=0) to panic" >&2
+  exit 1
+fi
+grep -Fq "H runtime panic: intentional failure" "$TMP_DIR/stack_trace_off.err"
+if grep -Fq "stack backtrace:" "$TMP_DIR/stack_trace_off.err"; then
+  echo "FAIL: HL_BACKTRACE=0 should suppress stack backtrace output" >&2
+  exit 1
+fi
+
+cat << 'EOF' > "$TMP_DIR/nogc_trace_test.hln"
+@[nogc]
+def bad_lookup(idx: I64) -> I64
+  xs = StaticArray[I64, 2].zero()
+  xs[idx]
+end
+
+def main() -> I32
+  _ = bad_lookup(5)
+  0
+end
+EOF
+"$HLC" --no-gc -g -O0 "$TMP_DIR/nogc_trace_test.hln" -o "$TMP_DIR/nogc_trace_bin"
+if (ulimit -c 0; "$TMP_DIR/nogc_trace_bin") 2>"$TMP_DIR/nogc_trace.err"; then
+  echo "FAIL: expected nogc_trace_bin to panic" >&2
+  exit 1
+fi
+grep -Fq "H runtime crash: signal 6 (SIGABRT)" "$TMP_DIR/nogc_trace.err"
+grep -Fq "stack backtrace:" "$TMP_DIR/nogc_trace.err"
+grep -Fq "bad_lookup" "$TMP_DIR/nogc_trace.err"
+
+cat << 'EOF' > "$TMP_DIR/sig_trace_test.hln"
+extern "C" def raise(sig: I32) -> I32 = "raise"
+
+def crash_here(flag: I32) -> I32
+  if flag > 0
+    _ = raise(11)
+  end
+  0
+end
+
+def main() -> I32
+  crash_here(1)
+end
+EOF
+"$HLC" -g -O0 "$TMP_DIR/sig_trace_test.hln" --runtime "$RT" -o "$TMP_DIR/sig_trace_bin"
+if (ulimit -c 0; "$TMP_DIR/sig_trace_bin") 2>"$TMP_DIR/sig_trace.err"; then
+  echo "FAIL: expected sig_trace_bin to terminate on SIGSEGV" >&2
+  exit 1
+fi
+grep -Fq "H runtime crash: signal 11 (SIGSEGV)" "$TMP_DIR/sig_trace.err"
+grep -Fq "stack backtrace:" "$TMP_DIR/sig_trace.err"
+grep -Fq "crash_here" "$TMP_DIR/sig_trace.err"
+echo "  Runtime stack trace checks passed"
+
+# 16. SBOM generation (CycloneDX 1.5 & SPDX 2.3 JSON)
+SBOM_TMP="$TMP_DIR/sbom"
+"$REPO_ROOT/scripts/generate-sbom.sh" --out-dir "$SBOM_TMP" --prefix "h-test-sbom" --quiet
+test -f "$SBOM_TMP/h-test-sbom.cdx.json"
+test -f "$SBOM_TMP/h-test-sbom.spdx.json"
+if command -v python3 >/dev/null 2>&1; then
+  HLC_SHA="$(sha256sum "$HLC" | awk '{print $1}')"
+  python3 - "$SBOM_TMP/h-test-sbom.cdx.json" "$SBOM_TMP/h-test-sbom.spdx.json" "$HLC_SHA" << 'PY'
+import json, sys
+
+cdx = json.load(open(sys.argv[1], encoding="utf-8"))
+spdx = json.load(open(sys.argv[2], encoding="utf-8"))
+hlc_sha = sys.argv[3]
+
+assert cdx["bomFormat"] == "CycloneDX"
+assert cdx["specVersion"] == "1.5"
+assert cdx["metadata"]["component"]["name"] == "h"
+cdx_comps = {c["name"]: c for c in cdx["components"]}
+assert "hlc" in cdx_comps, "missing hlc in CycloneDX components"
+assert cdx_comps["hlc"]["hashes"][0]["content"] == hlc_sha
+assert "h-stdlib" in cdx_comps, "missing h-stdlib in CycloneDX components"
+
+assert spdx["spdxVersion"] == "SPDX-2.3"
+assert spdx["dataLicense"] == "CC0-1.0"
+spdx_pkgs = {p["name"]: p for p in spdx["packages"]}
+assert "hlc" in spdx_pkgs, "missing hlc in SPDX packages"
+assert spdx_pkgs["hlc"]["checksums"][0]["checksumValue"] == hlc_sha
+assert "h-stdlib" in spdx_pkgs, "missing h-stdlib in SPDX packages"
+
+raw_all = open(sys.argv[1], encoding="utf-8").read() + open(sys.argv[2], encoding="utf-8").read()
+assert "/home/" not in raw_all and "/Users/" not in raw_all, "host path leaked in SBOM"
+PY
+fi
+echo "  SBOM generation checks passed"
 
 echo "All verification suites passed (zero libgc)."

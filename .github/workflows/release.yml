@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version without leading v (e.g. 0.5.0)"
         required: true
-        default: "0.5.1"
+        default: "0.5.2"
 
 jobs:
   package-linux-x86_64:
@@ -17,26 +17,21 @@ jobs:
       - name: Install build and static LLVM dependencies
         run: |
           sudo apt-get update
+          LLVM_PKG="llvm-dev"
           LLD_PKG=""
-          if apt-cache show llvm-20-dev >/dev/null 2>&1; then
-            LLVM_PKG="llvm-20-dev"
-            if apt-cache show lld-20 >/dev/null 2>&1; then
-              LLD_PKG="lld-20"
-            elif apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
+          for ver in 20 19 18 17 16 15 14; do
+            if apt-cache show "llvm-${ver}-dev" >/dev/null 2>&1; then
+              LLVM_PKG="llvm-${ver}-dev"
+              if apt-cache show "lld-${ver}" >/dev/null 2>&1; then
+                LLD_PKG="lld-${ver}"
+              elif apt-cache show lld >/dev/null 2>&1; then
+                LLD_PKG="lld"
+              fi
+              break
             fi
-          elif apt-cache show llvm-19-dev >/dev/null 2>&1; then
-            LLVM_PKG="llvm-19-dev"
-            if apt-cache show lld-19 >/dev/null 2>&1; then
-              LLD_PKG="lld-19"
-            elif apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
-            fi
-          else
-            LLVM_PKG="llvm-dev"
-            if apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
-            fi
+          done
+          if [ -z "$LLD_PKG" ] && apt-cache show lld >/dev/null 2>&1; then
+            LLD_PKG="lld"
           fi
           echo "Installing $LLVM_PKG $LLD_PKG"
           sudo apt-get install -y gcc g++ "$LLVM_PKG" $LLD_PKG zlib1g-dev libzstd-dev libxml2-dev libffi-dev libtinfo-dev
@@ -106,6 +101,8 @@ jobs:
           name: h-${{ inputs.version }}-linux-x86_64
           path: |
             dist/h-*-linux-x86_64.tar.gz
+            dist/h-*-linux-x86_64.cdx.json
+            dist/h-*-linux-x86_64.spdx.json
             dist/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
@@ -213,6 +210,31 @@ jobs:
           Copy-Item THIRD_PARTY_NOTICES.txt (Join-Path $pkgDir 'THIRD_PARTY_NOTICES.txt')
           Copy-Item README.md (Join-Path $pkgDir 'README.md')
 
+          $clangVerLine = (& 'C:\Program Files\LLVM\bin\clang.exe' --version | Select-Object -First 1)
+          $llvmVer = [regex]::Match($clangVerLine, '\d+\.\d+\.\d+').Value
+          if (-not $llvmVer) { $llvmVer = 'unknown' }
+          $sbomDir = Join-Path $pkgDir 'share\doc\h\sbom'
+          New-Item -ItemType Directory -Force -Path $sbomDir | Out-Null
+          $bashExe = 'C:\Program Files\Git\bin\bash.exe'
+          $pkgDirPosix = $pkgDir -replace '\\', '/'
+          $sbomDirPosix = $sbomDir -replace '\\', '/'
+          & $bashExe ./scripts/generate-sbom.sh `
+            --root . `
+            --bin-dir "$pkgDirPosix/bin" `
+            --lib-dir "$pkgDirPosix/share/h" `
+            --std-dir "$pkgDirPosix/share/h/std" `
+            --lib-subpath share/h `
+            --std-subpath share/h/std `
+            --out-dir "$sbomDirPosix" `
+            --version $ver `
+            --target windows-x86_64 `
+            --prefix $pkgName `
+            --llvm-mode dynamic `
+            --llvm-version $llvmVer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item (Join-Path $sbomDir "$pkgName.cdx.json") (Join-Path $PWD "dist\$pkgName.cdx.json")
+          Copy-Item (Join-Path $sbomDir "$pkgName.spdx.json") (Join-Path $PWD "dist\$pkgName.spdx.json")
+
           $zipPath = Join-Path $PWD "dist\$pkgName.zip"
           Compress-Archive -Path $pkgDir -DestinationPath $zipPath -Force
 
@@ -269,7 +291,13 @@ jobs:
           Write-Host "  PASS native Windows hlc.exe test suites"
 
           $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
-          "$hash  $pkgName.zip" | Set-Content -Encoding ascii (Join-Path $PWD 'dist\SHA256SUMS-win.txt')
+          $cdxHash = (Get-FileHash -Algorithm SHA256 (Join-Path $PWD "dist\$pkgName.cdx.json")).Hash.ToLower()
+          $spdxHash = (Get-FileHash -Algorithm SHA256 (Join-Path $PWD "dist\$pkgName.spdx.json")).Hash.ToLower()
+          @(
+            "$hash  $pkgName.zip"
+            "$cdxHash  $pkgName.cdx.json"
+            "$spdxHash  $pkgName.spdx.json"
+          ) | Set-Content -Encoding ascii (Join-Path $PWD 'dist\SHA256SUMS-win.txt')
           Get-Item $zipPath | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
@@ -277,6 +305,8 @@ jobs:
           name: h-${{ inputs.version }}-windows-x86_64
           path: |
             dist/h-*-windows-x86_64.zip
+            dist/h-*-windows-x86_64.cdx.json
+            dist/h-*-windows-x86_64.spdx.json
             dist/SHA256SUMS-win.txt
 
   package-linux-aarch64:
@@ -287,26 +317,21 @@ jobs:
       - name: Install build and static LLVM dependencies
         run: |
           sudo apt-get update
+          LLVM_PKG="llvm-dev"
           LLD_PKG=""
-          if apt-cache show llvm-20-dev >/dev/null 2>&1; then
-            LLVM_PKG="llvm-20-dev"
-            if apt-cache show lld-20 >/dev/null 2>&1; then
-              LLD_PKG="lld-20"
-            elif apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
+          for ver in 20 19 18 17 16 15 14; do
+            if apt-cache show "llvm-${ver}-dev" >/dev/null 2>&1; then
+              LLVM_PKG="llvm-${ver}-dev"
+              if apt-cache show "lld-${ver}" >/dev/null 2>&1; then
+                LLD_PKG="lld-${ver}"
+              elif apt-cache show lld >/dev/null 2>&1; then
+                LLD_PKG="lld"
+              fi
+              break
             fi
-          elif apt-cache show llvm-19-dev >/dev/null 2>&1; then
-            LLVM_PKG="llvm-19-dev"
-            if apt-cache show lld-19 >/dev/null 2>&1; then
-              LLD_PKG="lld-19"
-            elif apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
-            fi
-          else
-            LLVM_PKG="llvm-dev"
-            if apt-cache show lld >/dev/null 2>&1; then
-              LLD_PKG="lld"
-            fi
+          done
+          if [ -z "$LLD_PKG" ] && apt-cache show lld >/dev/null 2>&1; then
+            LLD_PKG="lld"
           fi
           echo "Installing $LLVM_PKG $LLD_PKG"
           sudo apt-get install -y gcc g++ "$LLVM_PKG" $LLD_PKG zlib1g-dev libzstd-dev libxml2-dev libffi-dev libtinfo-dev
@@ -361,6 +386,8 @@ jobs:
           name: h-${{ inputs.version }}-linux-aarch64
           path: |
             dist/h-*-linux-aarch64.tar.gz
+            dist/h-*-linux-aarch64.cdx.json
+            dist/h-*-linux-aarch64.spdx.json
             dist/SHA256SUMS-linux-aarch64.txt
 
   package-macos-arm64:
@@ -423,6 +450,8 @@ jobs:
           name: h-${{ inputs.version }}-macos-arm64
           path: |
             dist/h-*-macos-arm64.tar.gz
+            dist/h-*-macos-arm64.cdx.json
+            dist/h-*-macos-arm64.spdx.json
             dist/SHA256SUMS-macos-arm64.txt
 
   package-freebsd-x86_64:
@@ -483,4 +512,6 @@ jobs:
           name: h-${{ inputs.version }}-freebsd-x86_64
           path: |
             dist/h-*-freebsd-x86_64.tar.gz
+            dist/h-*-freebsd-x86_64.cdx.json
+            dist/h-*-freebsd-x86_64.spdx.json
             dist/SHA256SUMS-freebsd-x86_64.txt

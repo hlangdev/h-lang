@@ -8,6 +8,9 @@ extern "C" def hl_gc_alloc_typed(sz: Usize, mask: U64) -> Ptr[Void] = "hl_gc_all
 extern "C" def hl_gc_stats_snapshot(out: Ptr[U64]) -> Void = "hl_gc_stats_snapshot"
 extern "C" def hl_gc_stats_reset() -> Void = "hl_gc_stats_reset"
 extern "C" def hl_os_write_stderr(buf: Ptr[U8], n: Usize) -> Void = "hl_os_write_stderr"
+extern "C" def hl_os_print_stack_trace(skip_frames: I32) -> Void = "hl_os_print_stack_trace"
+extern "C" def hl_os_prepare_abort() -> Void = "hl_os_prepare_abort"
+extern "C" def hl_os_install_crash_handler() -> Void = "hl_os_install_crash_handler"
 extern "C" def hl_os_write_stdout_line(buf: Ptr[U8]?, n: Usize) -> Void = "hl_os_write_stdout_line"
 extern "C" def hl_os_file_seek_end_tell(f: Ptr[Void]) -> I64 = "hl_os_file_seek_end_tell"
 extern "C" def hl_os_file_has_error(f: Ptr[Void]) -> I32 = "hl_os_file_has_error"
@@ -104,6 +107,8 @@ def hl_panic(msg: Ptr[U8]?) -> Void
     hl_write_stderr("unknown error")
   end
   hl_os_write_stderr("\n", 1)
+  hl_os_print_stack_trace(0)
+  hl_os_prepare_abort()
   c_abort()
 end
 
@@ -156,6 +161,7 @@ def hl_init_args(argc: I32, argv: Ptr[Ptr[U8]?]?) -> Void
   g_hl_argc = argc
   g_hl_argv = argv
   hl_rt__check_mem_env_once()
+  hl_os_install_crash_handler()
 end
 
 @[nogc]
@@ -490,6 +496,8 @@ def hl_bounds_check(index: Usize, len: Usize) -> Void
     hl_write_stderr(" out of bounds for length ")
     hl_write_stderr_u64(len.to_u64)
     hl_os_write_stderr("\n", 1)
+    hl_os_print_stack_trace(0)
+    hl_os_prepare_abort()
     c_abort()
   end
 end
@@ -504,6 +512,8 @@ def hl_slice_check(start: Usize, stop: Usize, len: Usize) -> Void
     hl_write_stderr(" out of bounds for length ")
     hl_write_stderr_u64(len.to_u64)
     hl_os_write_stderr("\n", 1)
+    hl_os_print_stack_trace(0)
+    hl_os_prepare_abort()
     c_abort()
   end
 end

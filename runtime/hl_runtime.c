@@ -248,6 +248,7 @@ void hl_init_args(int32_t argc, char **argv) {
     g_hl_argv = argv;
     hl_gc_init();
     hl_c_check_mem_env_once();
+    hl_os_install_crash_handler();
 }
 
 int32_t hl_argc(void) {
@@ -471,6 +472,9 @@ void *hl_array_pop_slot(HlArray *arr, size_t elem_size) {
 void hl_bounds_check(size_t index, size_t len) {
     if (index >= len) {
         fprintf(stderr, "H runtime panic: index %zu out of bounds for length %zu\n", index, len);
+        fflush(stderr);
+        hl_os_print_stack_trace(0);
+        hl_os_prepare_abort();
         abort();
     }
 }
@@ -478,6 +482,9 @@ void hl_bounds_check(size_t index, size_t len) {
 void hl_slice_check(size_t start, size_t stop, size_t len) {
     if (start > stop || stop > len) {
         fprintf(stderr, "H runtime panic: slice range %zu..%zu out of bounds for length %zu\n", start, stop, len);
+        fflush(stderr);
+        hl_os_print_stack_trace(0);
+        hl_os_prepare_abort();
         abort();
     }
 }
@@ -881,5 +888,8 @@ int32_t hl_puts_len(const char *ptr, size_t len) {
 
 void hl_panic(const char *msg) {
     fprintf(stderr, "H runtime panic: %s\n", msg ? msg : "unknown error");
+    fflush(stderr);
+    hl_os_print_stack_trace(0);
+    hl_os_prepare_abort();
     abort();
 }

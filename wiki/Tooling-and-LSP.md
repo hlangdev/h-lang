@@ -77,7 +77,7 @@ Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1)
 | `--emit-c-header <path>` | Emit a C11 `.h` header matching emitted native object symbols (emits C `: width` / `: 0` bitfields; omits `priv` top-level items, payload enums, and `class`es) |
 | `--runtime <path>` | Explicit path to the runtime object/archive (`libhl_runtime_h.o` / `libhl_runtime_nogc.a` on POSIX, `libhl_runtime_win.{a,lib}` / `libhl_runtime_nogc_win.{a,lib}` on Windows) |
 | `-l<lib>`, `-L<dir>`, `-Wl,...`, `-T`, `-e`, `--entry`, `-static`, `-nostdlib`, `-pie`, `-no-pie`, `-m32`, `*.o`, `*.obj`, `*.a`, `*.lib`, `*.s`, `*.S` | Forwarded to the linker or archiver |
-| `-V`, `--version` | Print `hlc 0.5.0` and exit `0` |
+| `-V`, `--version` | Print `hlc 0.5.1` and exit `0` |
 | `-h`, `--help` | Print usage text and exit `0` |
 
 ### Portable Path Resolution (`H_HOME` & `os.exe_path()`)
@@ -98,8 +98,8 @@ Passing `-g` activates `Codegen.enable_debug()`:
 - Creates a `DICompileUnit` (producer `"hlc"`) and a `DIFile` per loaded module.
 - Attaches a `DISubprogram` to every emitted H function and method.
 - Updates the builder's current `DILocation` (`LLVMSetCurrentDebugLocation2`) as statements are emitted.
-- Registers function parameters (`LLVMDIBuilderCreateParameterVariable`) and local variables (`LLVMDIBuilderCreateAutoVariable`) via `LLVMDIBuilderInsertDeclareRecordAtEnd` (requires LLVM 19+). Currently emits basic scalar and pointer DWARF types (`I64`, `I32`, `U8`, `F64`, `Bool`, `Ptr`); composite struct/class DWARF types are not emitted yet.
-- Defaults to `-O0` (skipping `LLVMRunPasses`) and passes `-g` to `gcc` when linking so `gdb` and `lldb` resolve source file names, line numbers, stack frames, and basic local variables:
+- Registers function parameters (`LLVMDIBuilderCreateParameterVariable`) and local variables (`LLVMDIBuilderCreateAutoVariable`) via `LLVMDIBuilderInsertDeclareRecordAtEnd` on LLVM 19+ (falling back cleanly via `dlsym` to `LLVMDIBuilderInsertDeclareAtEnd` on LLVM 14–18). Currently emits basic scalar and pointer DWARF types (`I64`, `I32`, `U8`, `F64`, `Bool`, `Ptr`); composite struct/class DWARF types are not emitted yet.
+- Defaults to `-O0` (skipping `LLVMRunPasses`) and passes `-g` to `gcc` when linking so `gdb`, `lldb`, and H's built-in panic/crash stack traces resolve source file names and line numbers. Non-freestanding dynamic Linux/FreeBSD executables also pass `-rdynamic` so exported symbols resolve at runtime; runtime stack traces run automatically on `hl_panic`, bounds/slice panics, and fatal crash signals (`HL_BACKTRACE=0` disables backtraces, `HL_BACKTRACE_ADDR2LINE=0` skips external line resolution):
 
 ```bash
 hlc -g examples/chaining_fn.hln -o chaining_fn
@@ -181,7 +181,7 @@ Environment variable fallbacks: `$HLC_CERT_KEY` supplies the private signing see
 
 ## 6. Canonical Source Formatter (`hlfmt`)
 
-`tools/hlfmt.hln` (`hlfmt`) formats `.hln` source files according to canonical H style:
+`tools/hlfmt.hln` (`hlfmt`) formats `.hln` and HV `.hlv` source files (including `meta` and `on` policy blocks) according to canonical H style:
 
 ```bash
 # Format to stdout
@@ -206,20 +206,20 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ## 7. Package Manager (`hlpkg`)
 
-`tools/hlpkg.hln` (`hlpkg 0.5.0`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
+`tools/hlpkg.hln` (`hlpkg 0.5.1`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
 
 | Command | Behavior |
 | :--- | :--- |
-| `hlpkg seed [name]` | Creates `h.toml`, `src/main.hln`, and `tests/` |
+| `hlpkg seed [--hv] [name]` | Creates `h.toml`, `src/main.hln` (or `src/main.hlv` with `--hv`), and `tests/` |
 | `hlpkg pin [--dev] [--offline] <hllib \| owner/repo[@tag] \| https://... \| ../path> [--name <alias>]` | Adds an official `hllibs` shorthand, GitHub repo (resolving latest release/tag or `HEAD` when omitted unless `--offline`), URL, or path dependency to `h.toml` and pins its SHA-256 checksum in `h.lock` |
 | `hlpkg sync [--dev] [--locked] [--offline] [dir]` | Downloads missing archives, verifies SHA-256 hashes, and extracts `.tar.gz`/`.tgz`/`.tar`/`.zip` packages into `$H_PKG_CACHE` |
 | `hlpkg update [name] [--tag <tag> \| --rev <sha> \| --latest]` | Refreshes or bumps pinned remote dependencies (`--latest` updates unpatched GitHub deps) and rewrites `h.lock` with rollback on failure |
 | `hlpkg tree [--dev] [--offline] [dir]` | Displays direct and transitive dependencies, `[patch]` overrides, memory tags, and SHA-256 prefixes |
 | `hlpkg verify [--dev] [--strict-memory] [dir]` | Verifies `h.lock` entries, `.hl_ok` cache markers, local path dependencies, and dependency memory requirements offline |
 | `hlpkg memory [--dev] [--strict-memory] [--offline] [dir]` | Audits declared `memory` / `[memory]` contracts across the package and its dependency graph |
-| `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
+| `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H (or HV when `entry` ends in `.hlv`, dispatching to `hvc build`) CLI binary into `~/.local/bin` (or `$H_BIN_DIR`) |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
-| `-V`, `--version` | Prints `hlpkg 0.5.0` |
+| `-V`, `--version` | Prints `hlpkg 0.5.1` |
 
 ### Official `hllibs` Monorepo (31 Packages)
 
@@ -244,7 +244,7 @@ Diagnostics run the full multi-module typechecker (`TypeChecker.check_modules`) 
 | Method | Behavior |
 | :--- | :--- |
 | `initialize` | Advertises `textDocumentSync: 1` (full sync), `documentSymbolProvider`, `definitionProvider`, `hoverProvider`, `completionProvider` (trigger character `.`), `selectionRangeProvider`, `codeActionProvider`, `executeCommandProvider` (`h.projectionalEdit`), and server info `hl-lsp 0.1.0` |
-| `textDocument/didOpen`, `didChange`, `didClose` | Maintains a canonical-path unsaved overlay map, loads imported modules via `LspLoader` (supporting relative paths, `src/`, `[patch]` paths, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors, lexer/parser errors, import-line cross-file failures, and projectional hole warnings via `textDocument/publishDiagnostics` |
+| `textDocument/didOpen`, `didChange`, `didClose` | Maintains a canonical-path unsaved overlay map, loads imported modules via `LspLoader` (supporting relative paths, `src/`, `[patch]` paths, cached `h.lock` deps, `std/`, and `$H_HOME/std/`), runs `TypeChecker.check_modules`, and publishes multi-diagnostic semantic/type errors, lexer/parser errors, import-line cross-file failures, and projectional hole warnings via `textDocument/publishDiagnostics`. For HV `.hlv` documents, runs `hvc check --explain-flow` and publishes compiler errors plus inline `hvc-flow` provenance diagnostics |
 | `textDocument/documentSymbol` | Returns outline symbols for `interface`, `type` aliases, `enum`, `struct`, `union`, `class`, `Type.method`, `const`, module globals, `extern` declarations, and top-level `def` declarations in the open file |
 | `textDocument/definition` | Jumps to declarations (including `type` aliases) across the open document and loaded imported modules (including dot-qualified `alias.sym` and `Type.member` targets) |
 | `textDocument/hover` | Displays formatted Markdown signatures (`@[nogc]`, `mut def`, `type` aliases, generic type parameters & bounds, parameter/field/global/extern types, return types, variants) plus `Memory:` / `Strategy:` / `Allocation:` diagnostics across functions, types, and bindings |
@@ -348,7 +348,7 @@ See [Foreign Interop](Foreign-Interop.md) for details on both generators.
 
 ## 12. Makefile Targets & LLVM Detection
 
-`scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-19`, then `llvm-config` (or builds with `NO_LLVM=1` / `--no-llvm` using `bootstrap/hlc_seed_nollvm.c` and C backend mode when LLVM is absent or disabled). This tree is developed with LLVM 23.
+`scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-14`, then `llvm-config` (or builds with `NO_LLVM=1` / `--no-llvm` using `bootstrap/hlc_seed_nollvm.c` and C backend mode when LLVM is absent or disabled). This tree is developed with LLVM 22–23.
 
 | Command | What it does |
 | :--- | :--- |
@@ -357,6 +357,7 @@ See [Foreign Interop](Foreign-Interop.md) for details on both generators.
 | `make self` | Rebuilds from an existing `build/bin/hlc` |
 | `make snapshot` | Regenerates `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c` with `hlc --emit-c` |
 | `make windows` | Cross-builds Windows executables with MinGW |
+| `make sbom` | Runs `scripts/generate-sbom.sh` to emit CycloneDX 1.5 and SPDX 2.3 JSON SBOMs under `build/sbom/` |
 | `make install` | Runs `scripts/install.sh` |
 
 ---

@@ -171,3 +171,17 @@ const char *hl_dlerror(void) {
 }
 
 #endif
+
+void hl_ffi_call_ptr_i32(void *fn_ptr, void *arg0, int32_t arg1) {
+    if (!fn_ptr) return;
+    void (*fn)(void *, int32_t) = NULL;
+    memcpy(&fn, &fn_ptr, sizeof(fn));
+    fn(arg0, arg1);
+}
+
+void *hl_ffi_call_p6(void *fn_ptr, void *a0, void *a1, void *a2, void *a3, void *a4, void *a5) {
+    if (!fn_ptr) return NULL;
+    void *(*fn)(void *, void *, void *, void *, void *, void *) = NULL;
+    memcpy(&fn, &fn_ptr, sizeof(fn));
+    return fn(a0, a1, a2, a3, a4, a5);
+}

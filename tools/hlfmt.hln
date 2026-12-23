@@ -1,4 +1,4 @@
-# hlfmt — Canonical source formatter for H (.hln).
+# hlfmt — Canonical source formatter for H (.hln) and HV (.hlv).
 
 import fs
 import env
@@ -487,9 +487,11 @@ def format_source(src: String) -> String
     in_iface = (iface_stack.len > 0 and iface_stack[iface_stack.len - 1])
     opens_block = false
     opens_match = false
-    if (eff_fw == "def" and !in_iface) or eff_fw == "struct" or eff_fw == "union" or eff_fw == "class" or eff_fw == "enum" or eff_fw == "interface" or eff_fw == "unsafe"
+    if (eff_fw == "def" and !in_iface) or eff_fw == "struct" or eff_fw == "union" or eff_fw == "class" or eff_fw == "enum" or eff_fw == "interface" or eff_fw == "unsafe" or eff_fw == "meta"
       opens_block = true
     elsif eff_fw == "if" or eff_fw == "elsif" or eff_fw == "else" or eff_fw == "unless" or eff_fw == "while" or eff_fw == "for" or eff_fw == "when"
+      opens_block = true
+    elsif eff_fw == "on" and do_count == 0
       opens_block = true
     elsif eff_fw == "match"
       opens_match = true
@@ -565,7 +567,7 @@ end
 def main() -> I32
   argv = env.args()
   if argv.len < 2
-    c_eputs("Usage: hlfmt [--write|-w] [--check|-c] <file.hln> [...]")
+    c_eputs("Usage: hlfmt [--write|-w] [--check|-c] <file.hln|file.hlv> [...]")
     return 1
   end
 
@@ -589,7 +591,7 @@ def main() -> I32
     elsif a == "--check" or a == "-c"
       check_mode = true
     elsif a == "-h" or a == "--help"
-      puts("Usage: hlfmt [--write|-w] [--check|-c] <file.hln> [...]")
+      puts("Usage: hlfmt [--write|-w] [--check|-c] <file.hln|file.hlv> [...]")
       return 0
     elsif a.len > 0 and a[0] == '-'
       msg = "hlfmt: unknown option '#{a}'"

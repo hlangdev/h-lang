@@ -1,0 +1,67 @@
+import "std/test" as t
+import "std/fs" as fs
+import "std/process" as proc
+import "std/str" as str
+
+def test_c_backend_static_array_and_payload_enum() -> Void
+  ws = "#{fs.temp_dir()}/h_c_sarr_enum_test"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create ws")
+  src = "import \"std/result\" as r\n\nconst table: StaticArray[U32, 4] = [10, 20, 30, 40]\n\nstruct Box\n  bytes: StaticArray[U8, 4]\nend\n\nenum MyErr\n  bad(I32)\n  none\nend\n\ndef parse_ok(v: I32) -> r.Result[I32, MyErr]\n  if v < 0\n    return r.Result[I32, MyErr].err(MyErr.bad(v))\n  end\n  r.Result[I32, MyErr].ok(v + table[2].to_i32)\nend\n\ndef run_try(v: I32) -> r.Result[I32, MyErr]\n  x = parse_ok(v)?\n  r.Result[I32, MyErr].ok(x * 2)\nend\n\ndef main() -> I32\n  b = Box.zero()\n  b.bytes[0] = 7\n  sl = b.bytes.as_slice\n  sl[1] = 9\n  if b.bytes[0] != 7 or b.bytes[1] != 9 or b.bytes.len != 4\n    return 1\n  end\n  r1 = run_try(5)\n  match r1\n  when .ok(v)\n    if v != 70\n      return 2\n    end\n  when .err(_)\n    return 3\n  end\n  r2 = run_try(-3)\n  match r2\n  when .ok(_)\n    return 4\n  when .err(e)\n    match e\n    when .bad(c)\n      if c != -3\n        return 5\n      end\n    when .none\n      return 6\n    end\n  end\n  0\nend\n"
+  src_p = "#{ws}/main.hln"
+  bin_p = "#{ws}/main_bin"
+  t.assert(fs.write_file(src_p, src), "write main.hln")
+  cr = proc.capture("build/bin/hlc", ["--backend", "c", src_p, "-o", bin_p])
+  match cr
+  when .ok(out)
+    t.assert_eq_i64(out.status.to_i64, 0, "hlc --backend c compiles StaticArray + payload Result + ?: #{out.stderr}")
+  when .err(m)
+    t.assert(false, "spawn hlc failed: #{m}")
+  end
+  rr = proc.capture(bin_p, Array[String].new())
+  match rr
+  when .ok(out2)
+    t.assert_eq_i64(out2.status.to_i64, 0, "C-backend binary passes all checks")
+  when .err(m2)
+    t.assert(false, "run binary failed: #{m2}")
+  end
+  _ = fs.remove_all(ws)
+end
+
+def test_hlfmt_formats_hv_blocks() -> Void
+  ws = "#{fs.temp_dir()}/h_hlfmt_hv_test"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create ws")
+  in_src = "meta Warden\non Event.entropy_spike(cid, delta) do |ev|\nreturn Action.revoke(ev.cid, reason: \"hi\")\nend\non Event.pre_commit(cid, intent_id)\nAction.allow\nend\nend\ndef run(x: String~ai_output) -> Void\nwith_intent(label: \"a\", caps: [Cap.fs_read]) do |ctx|\n_ = Fs.read(ctx, \"/tmp/a\")\nend\nend\n"
+  p = "#{ws}/sample.hlv"
+  t.assert(fs.write_file(p, in_src), "write sample.hlv")
+  cr = proc.capture("build/bin/hlfmt", [p])
+  match cr
+  when .ok(out)
+    t.assert_eq_i64(out.status.to_i64, 0, "hlfmt formats .hlv")
+    t.assert(str.contains(out.stdout, "meta Warden\n  on Event.entropy_spike(cid, delta) do |ev|\n    return Action.revoke"), "hlfmt indents meta and on-do blocks")
+    t.assert(str.contains(out.stdout, "  on Event.pre_commit(cid, intent_id)\n    Action.allow\n  end\nend"), "hlfmt indents on block without do")
+    t.assert(str.contains(out.stdout, "  with_intent(label: \"a\", caps: [Cap.fs_read]) do |ctx|\n    _ = Fs.read"), "hlfmt indents with_intent do block")
+  when .err(m)
+    t.assert(false, "spawn hlfmt failed: #{m}")
+  end
+  _ = fs.remove_all(ws)
+end
+
+def test_hlpkg_seed_hv_project() -> Void
+  ws = "#{fs.temp_dir()}/h_hlpkg_seed_hv_test"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all("#{ws}/demo_hv"), "create ws")
+  cr = proc.capture("sh", ["-c", "HLPKG=\"$(pwd)/build/bin/hlpkg\" && cd '#{ws}/demo_hv' && \"$HLPKG\" seed --hv demo_hv"])
+  match cr
+  when .ok(out)
+    t.assert_eq_i64(out.status.to_i64, 0, "hlpkg seed --hv exits 0: #{out.stderr}")
+  when .err(m)
+    t.assert(false, "spawn hlpkg failed: #{m}")
+  end
+  t.assert(fs.exists("#{ws}/demo_hv/h.toml"), "h.toml created")
+  t.assert(fs.exists("#{ws}/demo_hv/src/main.hlv"), "src/main.hlv created")
+  toml = fs.read_file("#{ws}/demo_hv/h.toml") ?? ""
+  t.assert(str.contains(toml, "entry = \"src/main.hlv\""), "h.toml points to src/main.hlv")
+  _ = fs.remove_all(ws)
+end

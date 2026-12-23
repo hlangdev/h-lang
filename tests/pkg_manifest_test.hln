@@ -828,3 +828,46 @@ def test_manifest_entry_validation() -> Void
 
   clean_test_dir(ws)
 end
+
+def os_name_check() -> Bool
+  n = env.os_name()
+  n == "linux" or n == "freebsd"
+end
+
+def test_desktop_launcher_registration() -> Void
+  rewritten = pk.pk_rewrite_desktop_exec("[Desktop Entry]\nName=Demo\nExec=demo %u\n", "/opt/bin/demo")
+  t.assert(str.contains(rewritten, "TryExec=/opt/bin/demo\n"), "inserts TryExec with absolute path")
+  t.assert(str.contains(rewritten, "Exec=/opt/bin/demo %u\n"), "rewrites Exec and keeps trailing args")
+
+  replaced = pk.pk_rewrite_desktop_exec("[Desktop Entry]\nTryExec=demo\nExec=demo --flag\n", "/usr/local/bin/demo")
+  t.assert(str.contains(replaced, "TryExec=/usr/local/bin/demo\n"), "replaces existing TryExec")
+  t.assert(str.contains(replaced, "Exec=/usr/local/bin/demo --flag\n"), "replaces existing Exec with flags")
+
+  spaced = pk.pk_rewrite_desktop_exec("[Desktop Entry]\nExec=demo %u\n", "/opt/my apps/demo")
+  t.assert(str.contains(spaced, "TryExec=/opt/my apps/demo\n"), "keeps TryExec unquoted per desktop spec")
+  t.assert(str.contains(spaced, "Exec=\"/opt/my apps/demo\" %u\n"), "quotes Exec path containing spaces")
+
+  if os_name_check()
+    tmp_root = fs.temp_dir()
+    ws = "#{tmp_root}/h_desk_reg_test"
+    clean_test_dir(ws)
+    src = "#{ws}/pkg"
+    data_home = "#{ws}/data"
+    t.assert(fs.mkdir_all("#{src}/assets"), "mkdir pkg assets")
+    t.assert(fs.write_file("#{src}/assets/demo.desktop", "[Desktop Entry]\nName=Demo\nTryExec=demo\nExec=demo\nIcon=demo\n"), "write demo.desktop")
+    t.assert(fs.write_file("#{src}/assets/demo.svg", "<svg></svg>\n"), "write demo.svg")
+    t.assert(fs.write_file("#{src}/assets/demo.png", "PNG\0DATA"), "write demo.png")
+
+    out = pk.pk_register_desktop_launcher(src, "demo", "/opt/bin/demo", data_home)
+    t.assert(out != nil, "desktop launcher registered")
+    if out != nil
+      desk_txt = fs.read_file(out) ?? ""
+      t.assert(str.contains(desk_txt, "TryExec=/opt/bin/demo\n"), "written TryExec")
+      t.assert(str.contains(desk_txt, "Exec=/opt/bin/demo\n"), "written Exec")
+    end
+    t.assert(fs.exists("#{data_home}/icons/hicolor/scalable/apps/demo.svg"), "copied svg icon")
+    t.assert(fs.exists("#{data_home}/icons/hicolor/256x256/apps/demo.png"), "copied png icon")
+    t.assert(pk.pk_register_desktop_launcher(src, "missing", "/opt/bin/missing", data_home) == nil, "no-op when desktop missing")
+    clean_test_dir(ws)
+  end
+end

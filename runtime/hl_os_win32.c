@@ -2860,3 +2860,17 @@ int32_t hl_spawn_piped(
     *out_stderr_h = (int64_t)(uintptr_t)err_r;
     return ret_pid;
 }
+
+#include "hl_stacktrace.h"
+
+void hl_os_print_stack_trace(int32_t skip_frames) {
+    hl_st_print_stack_trace((int)skip_frames);
+}
+
+void hl_os_prepare_abort(void) {
+    hl_st_prepare_abort();
+}
+
+void hl_os_install_crash_handler(void) {
+    hl_st_install_crash_handler();
+}

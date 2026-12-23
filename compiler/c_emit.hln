@@ -68,10 +68,12 @@ class CEnum
   decl: EnumDecl
   repr_type: String
   disc_vals: Array[I64]
+  has_payload: Bool
 
   def initialize(@owner_mod: I32, @c_sym: String, @decl: EnumDecl)
     @repr_type = decl.repr_type
     @disc_vals = Array[I64].new()
+    @has_payload = false
   end
 end
 
@@ -334,7 +336,9 @@ class CEmitter
   fns: Array[CFn]
   globals: Array[CGlobal]
   opt_types: Array[COptType]
+  static_arrays: Array[CStaticArrType]
   hdr_static_arrays: Array[CStaticArrType]
+  in_header_mode: Bool
   helper_chunks: Array[String]
   body_chunks: Array[String]
   locals: Array[CLocal]
@@ -364,7 +368,9 @@ class CEmitter
     @fns = Array[CFn].new()
     @globals = Array[CGlobal].new()
     @opt_types = Array[COptType].new()
+    @static_arrays = Array[CStaticArrType].new()
     @hdr_static_arrays = Array[CStaticArrType].new()
+    @in_header_mode = false
     @helper_chunks = Array[String].new()
     @body_chunks = Array[String].new()
     @locals = Array[CLocal].new()
@@ -825,6 +831,32 @@ class CEmitter
         end
       end
       return nil
+    when .array_lit
+      if ty.kind == TypeKind.static_array_t
+        inn_sa = ty.inner
+        if inn_sa != nil
+          parts_sa = Array[String].new()
+          parts_sa.push("{ { ")
+          ai_sa: Usize = 0
+          while ai_sa < e.args.len
+            if ai_sa > 0
+              parts_sa.push(", ")
+            end
+            ev_sa = self.try_emit_const_init(e.args[ai_sa], inn_sa)
+            if ev_sa == nil
+              return nil
+            end
+            parts_sa.push(ev_sa)
+            ai_sa += 1
+          end
+          if e.args.len == 0
+            parts_sa.push("0")
+          end
+          parts_sa.push(" } }")
+          return ce_join_chunks(parts_sa)
+        end
+      end
+      return nil
     else
       return nil
     end
@@ -873,6 +905,37 @@ class CEmitter
     "HlOpt_#{m}"
   end
 
+  def ensure_static_array_type(ty: TypeRef) -> String
+    m = ast.type_mangle_unique(ty)
+    i: Usize = 0
+    while i < @static_arrays.len
+      if @static_arrays[i].mangled == m
+        return "HlStaticArray_#{m}"
+      end
+      i += 1
+    end
+    @static_arrays.push(CStaticArrType.new(m, ty))
+    "HlStaticArray_#{m}"
+  end
+
+  def find_enum_tag_ce(en: CEnum, vname: String) -> I32
+    vi: Usize = 0
+    while vi < en.decl.variants.len
+      if en.decl.variants[vi].name == vname
+        return vi.to_i32
+      end
+      vi += 1
+    end
+    -1
+  end
+
+  def enum_variant_disc_ce(en: CEnum, vi: Usize) -> I64
+    if vi < en.disc_vals.len
+      return en.disc_vals[vi]
+    end
+    vi.to_i64
+  end
+
   def c_type(ty: TypeRef) -> String
     match ty.kind
     when .void_t
@@ -919,7 +982,7 @@ class CEmitter
         if inn.kind == TypeKind.void_t
           return "void *"
         end
-        if inn.kind == TypeKind.static_array_t
+        if @in_header_mode and inn.kind == TypeKind.static_array_t
           el = inn.inner
           if el != nil
             return "#{self.c_type(el)} *"
@@ -929,6 +992,8 @@ class CEmitter
         return "#{self.c_type(inn)} *"
       end
       "void *"
+    when .static_array_t
+      return self.ensure_static_array_type(ty)
     when .fn_t
       if !ty.fn_nogc
         return "HlFn"
@@ -998,16 +1063,37 @@ class CEmitter
       en = self.find_enum_by_type(ty)
       if en != nil
         rt = en.repr_type
+        tag_al: U64 = 4
         if rt == "U8" or rt == "I8"
-          return 1
+          tag_al = 1
         elsif rt == "U16" or rt == "I16"
-          return 2
+          tag_al = 2
         elsif rt == "U64" or rt == "I64"
-          return 8
+          tag_al = 8
         elsif rt == "Usize" or rt == "Isize"
-          return pb
+          tag_al = pb
         end
-        return 4
+        if !en.has_payload
+          return tag_al
+        end
+        max_al_e = tag_al
+        saved_me = @cur_mod_id
+        @cur_mod_id = en.owner_mod
+        vi_e: Usize = 0
+        while vi_e < en.decl.variants.len
+          vd = en.decl.variants[vi_e]
+          pi_e: Usize = 0
+          while pi_e < vd.payload.len
+            pa_e = self.c_type_align_bytes(vd.payload[pi_e])
+            if pa_e > max_al_e
+              max_al_e = pa_e
+            end
+            pi_e += 1
+          end
+          vi_e += 1
+        end
+        @cur_mod_id = saved_me
+        return max_al_e
       end
       ae = self.find_agg_by_type(ty)
       if ae != nil
@@ -1094,7 +1180,82 @@ class CEmitter
     when .named_t
       en = self.find_enum_by_type(ty)
       if en != nil
-        return self.c_type_align_bytes(ty)
+        if !en.has_payload
+          return self.c_type_align_bytes(ty)
+        end
+        rt_s = en.repr_type
+        tag_sz: U64 = 4
+        if rt_s == "U8" or rt_s == "I8"
+          tag_sz = 1
+        elsif rt_s == "U16" or rt_s == "I16"
+          tag_sz = 2
+        elsif rt_s == "U64" or rt_s == "I64"
+          tag_sz = 8
+        elsif rt_s == "Usize" or rt_s == "Isize"
+          tag_sz = pb
+        end
+        saved_ms = @cur_mod_id
+        @cur_mod_id = en.owner_mod
+        max_u_sz: U64 = 1
+        max_u_al: U64 = 1
+        vi_s: Usize = 0
+        while vi_s < en.decl.variants.len
+          vd_s = en.decl.variants[vi_s]
+          if vd_s.payload.len > 0
+            v_tot: U64 = 0
+            v_al: U64 = 1
+            pi_s: Usize = 0
+            while pi_s < vd_s.payload.len
+              pty_s = vd_s.payload[pi_s]
+              pb_s = self.c_type_size_bytes(pty_s)
+              pa_s = self.c_type_align_bytes(pty_s)
+              if pa_s > v_al
+                v_al = pa_s
+              end
+              if pa_s > 1
+                rm_v = v_tot % pa_s
+                if rm_v != 0
+                  v_tot += pa_s - rm_v
+                end
+              end
+              v_tot += pb_s
+              pi_s += 1
+            end
+            if v_al > 1 and v_tot > 0
+              rm_ve = v_tot % v_al
+              if rm_ve != 0
+                v_tot += v_al - rm_ve
+              end
+            end
+            if v_tot > max_u_sz
+              max_u_sz = v_tot
+            end
+            if v_al > max_u_al
+              max_u_al = v_al
+            end
+          end
+          vi_s += 1
+        end
+        @cur_mod_id = saved_ms
+        tot_e = tag_sz
+        if max_u_al > 1
+          rm_u = tot_e % max_u_al
+          if rm_u != 0
+            tot_e += max_u_al - rm_u
+          end
+        end
+        tot_e += max_u_sz
+        e_al = tag_sz
+        if max_u_al > e_al
+          e_al = max_u_al
+        end
+        if e_al > 1
+          rm_ee = tot_e % e_al
+          if rm_ee != 0
+            tot_e += e_al - rm_ee
+          end
+        end
+        return tot_e
       end
       ae = self.find_agg_by_type(ty)
       if ae != nil
@@ -1170,7 +1331,11 @@ class CEmitter
       end
       "{0}"
     when .named_t
-      if self.find_enum_by_type(ty) != nil
+      en_z = self.find_enum_by_type(ty)
+      if en_z != nil
+        if en_z.has_payload
+          return "{0}"
+        end
         return "0"
       end
       if self.is_class_type(ty)
@@ -1923,7 +2088,19 @@ class CEmitter
       ix_rhs = ex.rhs
       if ix_lhs != nil and ix_rhs != nil
         ix_lty = ix_lhs.inferred_ty
-        if ix_lty != nil and (ix_lty.kind == TypeKind.array_t or ix_lty.kind == TypeKind.slice_t or ix_lty.kind == TypeKind.ptr_t)
+        if ix_lty != nil and ix_lty.kind == TypeKind.static_array_t
+          pl_sa = self.emit_place_lvalue(ix_lhs)
+          if pl_sa != nil
+            inn_sa = pl_sa.ty.inner
+            if inn_sa != nil
+              iv_sa = self.emit_expr_expected(ix_rhs, ast.type_simple(TypeKind.usize_t))
+              itmp_sa = self.fresh("_pl_idx")
+              self.emit_line("size_t #{itmp_sa} = #{self.ce_checked_usize_expr(iv_sa, ex.line)};")
+              self.emit_line("hl_bounds_check(#{itmp_sa}, #{pl_sa.ty.arr_len}ULL);")
+              return CVal.new("((#{pl_sa.expr}).data[#{itmp_sa}])", inn_sa, false)
+            end
+          end
+        elsif ix_lty != nil and (ix_lty.kind == TypeKind.array_t or ix_lty.kind == TypeKind.slice_t or ix_lty.kind == TypeKind.ptr_t)
           bv_p = self.emit_expr_expected(ix_lhs, nil)
           inn_p = bv_p.ty.inner
           if inn_p != nil
@@ -2390,6 +2567,23 @@ class CEmitter
         if idx_ex != nil
           if val_ex != nil
             tgt_it = tgt.inferred_ty
+            if tgt_it != nil and tgt_it.kind == TypeKind.static_array_t
+              pl_sa_ia = self.emit_place_lvalue(tgt)
+              if pl_sa_ia != nil
+                inn_sa_ia = pl_sa_ia.ty.inner
+                if inn_sa_ia != nil
+                  iv_sa_ia = self.emit_expr_expected(idx_ex, ast.type_simple(TypeKind.usize_t))
+                  vv_sa_ia = self.emit_expr_expected(val_ex, inn_sa_ia)
+                  vc_sa_ia = self.coerce_cval(vv_sa_ia, inn_sa_ia, st.line)
+                  itmp_sa_ia = self.fresh("_idx")
+                  self.emit_line("size_t #{itmp_sa_ia} = #{self.ce_checked_usize_expr(iv_sa_ia, st.line)};")
+                  self.emit_line("hl_bounds_check(#{itmp_sa_ia}, #{pl_sa_ia.ty.arr_len}ULL);")
+                  self.emit_line("(#{pl_sa_ia.expr}).data[#{itmp_sa_ia}] = #{vc_sa_ia.expr};")
+                  self.invalidate_addr_taken_locals_ce()
+                  return
+                end
+              end
+            end
             if tgt_it != nil and tgt_it.kind == TypeKind.named_t
               ae_m = self.find_agg_by_type(tgt_it)
               if ae_m != nil and !ae_m.decl.is_class
@@ -2864,6 +3058,31 @@ class CEmitter
       return acc
 
     when .array_lit
+      sa_target: TypeRef? = nil
+      if exp != nil and exp.kind == TypeKind.static_array_t
+        sa_target = exp
+      elsif e.inferred_ty != nil
+        it_sa_chk = e.inferred_ty
+        if it_sa_chk != nil and it_sa_chk.kind == TypeKind.static_array_t
+          sa_target = it_sa_chk
+        end
+      end
+      if sa_target != nil
+        inn_sal = sa_target.inner
+        if inn_sal != nil
+          sat_ct = self.c_type(sa_target)
+          satmp = self.fresh("_sa")
+          self.emit_line("#{sat_ct} #{satmp} = {0};")
+          si_al: Usize = 0
+          while si_al < e.args.len
+            ev_sal = self.emit_expr_expected(e.args[si_al], inn_sal)
+            ec_sal = self.coerce_cval(ev_sal, inn_sal, e.line)
+            self.emit_line("#{satmp}.data[#{si_al}ULL] = #{ec_sal.expr};")
+            si_al += 1
+          end
+          return CVal.new(satmp, sa_target, false)
+        end
+      end
       elem_ty = ast.type_simple(TypeKind.i64_t)
       if exp != nil
         if exp.kind == TypeKind.array_t
@@ -2979,7 +3198,7 @@ class CEmitter
             end
           end
           btmp = ""
-          if bv.ty.kind == TypeKind.string_t or bv.ty.kind == TypeKind.array_t or bv.ty.kind == TypeKind.slice_t
+          if bv.ty.kind == TypeKind.string_t or bv.ty.kind == TypeKind.array_t or bv.ty.kind == TypeKind.slice_t or bv.ty.kind == TypeKind.static_array_t
             btmp = self.fresh("_ix_base")
             self.emit_line("#{self.c_type(bv.ty)} #{btmp} = #{bv.expr};")
           end
@@ -2996,7 +3215,14 @@ class CEmitter
           inn = bv.ty.inner
           if inn != nil
             ct = self.c_type(inn)
-            if bv.ty.kind == TypeKind.array_t
+            if bv.ty.kind == TypeKind.static_array_t
+              itmp = self.fresh("_idx")
+              rtmp = self.fresh("_el")
+              self.emit_line("size_t #{itmp} = #{self.ce_checked_usize_expr(iv, e.line)};")
+              self.emit_line("hl_bounds_check(#{itmp}, #{bv.ty.arr_len}ULL);")
+              self.emit_line("#{ct} #{rtmp} = #{btmp}.data[#{itmp}];")
+              return CVal.new(rtmp, inn, false)
+            elsif bv.ty.kind == TypeKind.array_t
               itmp = self.fresh("_idx")
               rtmp = self.fresh("_el")
               self.emit_line("size_t #{itmp} = #{self.ce_checked_usize_expr(iv, e.line)};")
@@ -3191,10 +3417,118 @@ class CEmitter
     when .match_e
       return self.emit_match(e, expected)
 
+    when .try_op
+      return self.emit_try_op(e)
+
     else
       self.set_err(e.line, "--emit-c does not support this expression")
       return self.dummy_val(ast.type_simple(TypeKind.i64_t))
     end
+  end
+
+  def emit_try_op(e: Expr) -> CVal
+    opd_ex = e.lhs
+    if opd_ex == nil
+      return self.dummy_val(ast.type_simple(TypeKind.i64_t))
+    end
+    v = self.emit_expr_expected(opd_ex, nil)
+    if @terminated
+      return self.dummy_val(e.inferred_ty ?? v.ty)
+    end
+    if v.ty.kind == TypeKind.opt_t
+      inn = v.ty.inner
+      if inn != nil
+        otmp = self.fresh("_tryo")
+        self.emit_line("#{self.c_type(v.ty)} #{otmp} = #{v.expr};")
+        cond_none = "!#{otmp}.has"
+        unw_expr = "#{otmp}.val"
+        if self.opt_uses_npo(inn)
+          cond_none = "(#{otmp} == NULL)"
+          unw_expr = otmp
+        end
+        self.emit_line("if (#{cond_none}) {")
+        if e.try_conv_kind == "opt_to_res_str"
+          ret_en_o = self.find_enum_by_type(@cur_fn_ret)
+          if ret_en_o != nil
+            re_tag_o = self.find_enum_tag_ce(ret_en_o, "err")
+            if re_tag_o >= 0
+              rtmp_o = self.fresh("_tryret")
+              self.emit_line("#{ret_en_o.c_sym} #{rtmp_o} = {0};")
+              self.emit_line("#{rtmp_o}.tag = #{self.enum_variant_disc_ce(ret_en_o, re_tag_o.to_usize)}LL;")
+              self.emit_line("#{rtmp_o}.u.v_#{re_tag_o}.f0 = (HlString){ (uint8_t *)\"unexpected nil\", 14ULL };")
+              self.emit_cleanups_down_to(0)
+              self.emit_line("return #{rtmp_o};")
+            end
+          end
+        else
+          self.emit_cleanups_down_to(0)
+          self.emit_line("return #{self.c_zero_init(@cur_fn_ret)};")
+        end
+        self.emit_line("}")
+        return CVal.new(unw_expr, inn, false)
+      end
+    end
+
+    if v.ty.kind == TypeKind.named_t
+      src_en = self.find_enum_by_type(v.ty)
+      if src_en != nil and src_en.has_payload
+        ok_tag = self.find_enum_tag_ce(src_en, "ok")
+        err_tag = self.find_enum_tag_ce(src_en, "err")
+        if ok_tag >= 0 and err_tag >= 0
+          ok_v = src_en.decl.variants[ok_tag.to_usize]
+          err_v = src_en.decl.variants[err_tag.to_usize]
+          if ok_v.payload.len == 1 and err_v.payload.len == 1
+            ok_ty = ok_v.payload[0]
+            err_ty = err_v.payload[0]
+            stmp = self.fresh("_tryr")
+            self.emit_line("#{src_en.c_sym} #{stmp} = #{v.expr};")
+            self.emit_line("if (#{stmp}.tag != #{self.enum_variant_disc_ce(src_en, ok_tag.to_usize)}LL) {")
+            if e.try_conv_kind == "res_to_opt"
+              self.emit_cleanups_down_to(0)
+              self.emit_line("return #{self.c_zero_init(@cur_fn_ret)};")
+            else
+              ret_en = self.find_enum_by_type(@cur_fn_ret)
+              if ret_en != nil and ret_en.has_payload
+                ret_err_tag = self.find_enum_tag_ce(ret_en, "err")
+                if ret_err_tag >= 0
+                  ret_err_ty = ret_en.decl.variants[ret_err_tag.to_usize].payload[0]
+                  ev_src = CVal.new("(#{stmp}.u.v_#{err_tag}.f0)", err_ty, false)
+                  conv_expr = ev_src.expr
+                  if e.try_conv_kind == "fn" and e.try_conv_fn.len > 0
+                    cfe = self.find_fn_by_sym(e.try_conv_fn)
+                    if cfe != nil
+                      cres = self.emit_fn_call_cargs(cfe, [ev_src.expr])
+                      conv_expr = cres.expr
+                    end
+                  elsif e.try_conv_kind == "enum_wrap" and e.int_val >= 0
+                    w_en = self.find_enum_by_type(ret_err_ty)
+                    if w_en != nil and w_en.has_payload
+                      wtmp = self.fresh("_tryw")
+                      self.emit_line("#{w_en.c_sym} #{wtmp} = {0};")
+                      self.emit_line("#{wtmp}.tag = #{self.enum_variant_disc_ce(w_en, e.int_val.to_usize)}LL;")
+                      self.emit_line("#{wtmp}.u.v_#{e.int_val}.f0 = #{ev_src.expr};")
+                      conv_expr = wtmp
+                    end
+                  elsif e.try_conv_kind == "coerce"
+                    cc = self.coerce_cval(ev_src, ret_err_ty, e.line)
+                    conv_expr = cc.expr
+                  end
+                  rtmp = self.fresh("_tryret")
+                  self.emit_line("#{ret_en.c_sym} #{rtmp} = {0};")
+                  self.emit_line("#{rtmp}.tag = #{self.enum_variant_disc_ce(ret_en, ret_err_tag.to_usize)}LL;")
+                  self.emit_line("#{rtmp}.u.v_#{ret_err_tag}.f0 = #{conv_expr};")
+                  self.emit_cleanups_down_to(0)
+                  self.emit_line("return #{rtmp};")
+                end
+              end
+            end
+            self.emit_line("}")
+            return CVal.new("(#{stmp}.u.v_#{ok_tag}.f0)", ok_ty, false)
+          end
+        end
+      end
+    end
+    self.dummy_val(e.inferred_ty ?? v.ty)
   end
 
   def emit_binary(e: Expr, exp: TypeRef?) -> CVal
@@ -3907,6 +4241,12 @@ class CEmitter
     target_tname = e.text
     rty = e.recv_type
     if rty != nil
+      if rty.kind == TypeKind.static_array_t and e.aux == "zero" and e.args.len == 0
+        saz_ct = self.c_type(rty)
+        saz = self.fresh("_saz")
+        self.emit_line("#{saz_ct} #{saz} = {0};")
+        return CVal.new(saz, rty, false)
+      end
       if rty.kind == TypeKind.array_t and e.aux == "new"
         inn = rty.inner
         if inn != nil
@@ -4038,11 +4378,24 @@ class CEmitter
       vi: Usize = 0
       while vi < en.decl.variants.len
         if en.decl.variants[vi].name == e.aux
-          dv: I64 = vi.to_i64
-          if vi < en.disc_vals.len
-            dv = en.disc_vals[vi]
+          dv = self.enum_variant_disc_ce(en, vi)
+          ety_e = ast.type_named_mod(en.decl.name, en.owner_mod)
+          if en.has_payload
+            ev_tmp = self.fresh("_ev")
+            self.emit_line("#{en.c_sym} #{ev_tmp} = {0};")
+            self.emit_line("#{ev_tmp}.tag = #{dv}LL;")
+            vd_e = en.decl.variants[vi]
+            pi_ev: Usize = 0
+            while pi_ev < vd_e.payload.len and pi_ev < e.args.len
+              pty_ev = vd_e.payload[pi_ev]
+              av_ev = self.emit_expr_expected(e.args[pi_ev], pty_ev)
+              ac_ev = self.coerce_cval(av_ev, pty_ev, e.line)
+              self.emit_line("#{ev_tmp}.u.v_#{vi}.f#{pi_ev} = #{ac_ev.expr};")
+              pi_ev += 1
+            end
+            return CVal.new(ev_tmp, ety_e, false)
           end
-          return CVal.new("((#{en.c_sym})#{dv}LL)", ast.type_named_mod(en.decl.name, en.owner_mod), false)
+          return CVal.new("((#{en.c_sym})#{dv}LL)", ety_e, false)
         end
         vi += 1
       end
@@ -4195,7 +4548,38 @@ class CEmitter
       end
     end
 
+    # StaticArray[T, N] `.as_slice` on an addressable place must take the address of the original storage
+    if e.text == "as_slice" and e.args.len == 0
+      lhs_ty_sa = lhs.inferred_ty
+      if lhs_ty_sa != nil and lhs_ty_sa.kind == TypeKind.static_array_t
+        pl_as = self.emit_place_lvalue(lhs)
+        if pl_as != nil
+          inn_as = pl_as.ty.inner
+          if inn_as != nil
+            sl_as = self.fresh("_sasl")
+            self.emit_line("HlSlice #{sl_as} = { (void *)(&((#{pl_as.expr}).data[0])), #{pl_as.ty.arr_len}ULL };")
+            return CVal.new(sl_as, ast.type_slice(inn_as), false)
+          end
+        end
+      end
+    end
+
     recv = self.emit_expr_expected(lhs, nil)
+
+    # StaticArray[T, N] builtins (`len`, `as_slice`) for rvalues or non-lvalues
+    if recv.ty.kind == TypeKind.static_array_t
+      if e.text == "len" and e.args.len == 0
+        return CVal.new("((size_t)#{recv.ty.arr_len}ULL)", ast.type_simple(TypeKind.usize_t), false)
+      end
+      inn_sa_r = recv.ty.inner
+      if e.text == "as_slice" and e.args.len == 0 and inn_sa_r != nil
+        sa_sp = self.fresh("_sasp")
+        sl_sp = self.fresh("_sasl")
+        self.emit_line("#{self.c_type(recv.ty)} #{sa_sp} = #{recv.expr};")
+        self.emit_line("HlSlice #{sl_sp} = { (void *)(&#{sa_sp}.data[0]), #{recv.ty.arr_len}ULL };")
+        return CVal.new(sl_sp, ast.type_slice(inn_sa_r), false)
+      end
+    end
 
     # Arena methods (`a.alloc[T]()`, `a.alloc_slice[T](n)`)
     if recv.ty.kind == TypeKind.arena_t
@@ -4907,7 +5291,135 @@ class CEmitter
       bsi += 1
     end
 
-    scrut_is_enum = (sv.ty.kind == TypeKind.named_t and self.find_enum_by_type(sv.ty) != nil)
+    scrut_en: CEnum? = nil
+    if sv.ty.kind == TypeKind.named_t
+      scrut_en = self.find_enum_by_type(sv.ty)
+    end
+    scrut_is_enum = (scrut_en != nil)
+
+    if scrut_en != nil and scrut_en.has_payload
+      stmp_pe = self.fresh("_mspe")
+      self.emit_line("#{scrut_en.c_sym} #{stmp_pe} = #{sv.expr};")
+      self.emit_line("switch ((int64_t)(#{stmp_pe}.tag)) {")
+      saved_term_pe = @terminated
+      all_term_pe = true
+      ai_pe: Usize = 0
+      while ai_pe < e.arms.len
+        arm_pe = e.arms[ai_pe]
+        bind_pat: MatchPat? = nil
+        bind_vi: I32 = -1
+        pi_pe: Usize = 0
+        while pi_pe < arm_pe.patterns.len
+          pat_pe = arm_pe.patterns[pi_pe]
+          vidx_pe = self.find_enum_tag_ce(scrut_en, pat_pe.variant_name)
+          if vidx_pe >= 0
+            dv_pe = self.enum_variant_disc_ce(scrut_en, vidx_pe.to_usize)
+            self.emit_line("case #{ce_i64_lit(dv_pe)}:")
+            if pat_pe.bindings.len > 0
+              bind_pat = pat_pe
+              bind_vi = vidx_pe
+            end
+          end
+          pi_pe += 1
+        end
+        self.emit_line("{")
+        self.reset_narrowings_exact(base_snaps)
+        arm_start_gen_pe = Array[I64].new()
+        bsi = 0
+        while bsi < base_snaps.len
+          arm_start_gen_pe.push(base_snaps[bsi].lv.assign_gen)
+          bsi += 1
+        end
+        saved_loc_pe = @locals.len
+        if bind_pat != nil and bind_vi >= 0
+          vd_pe = scrut_en.decl.variants[bind_vi.to_usize]
+          bi_pe: Usize = 0
+          while bi_pe < bind_pat.bindings.len and bi_pe < vd_pe.payload.len
+            bname = bind_pat.bindings[bi_pe]
+            if bname.len > 0 and bname != "_"
+              bty = vd_pe.payload[bi_pe]
+              bc = self.fresh("_mb") + "_#{bname}"
+              self.emit_line("#{self.c_type(bty)} #{bc} = #{stmp_pe}.u.v_#{bind_vi}.f#{bi_pe};")
+              @locals.push(CLocal.new(bname, bc, bty, nil))
+            end
+            bi_pe += 1
+          end
+        end
+        @terminated = false
+        self.emit_match_arm_body(arm_pe.body, want_val, mres, res_ty)
+        while @locals.len > saved_loc_pe
+          _ = @locals.pop
+        end
+        if !@terminated
+          all_term_pe = false
+          bsi = 0
+          while bsi < base_snaps.len
+            if base_snaps[bsi].lv.assign_gen != arm_start_gen_pe[bsi]
+              surv_assigned[bsi] = true
+            end
+            bsi += 1
+          end
+          self.emit_line("break;")
+        end
+        self.emit_line("}")
+        ai_pe += 1
+      end
+      if e.has_else
+        self.emit_line("default: {")
+        self.reset_narrowings_exact(base_snaps)
+        else_start_gen_pe = Array[I64].new()
+        bsi = 0
+        while bsi < base_snaps.len
+          else_start_gen_pe.push(base_snaps[bsi].lv.assign_gen)
+          bsi += 1
+        end
+        @terminated = false
+        self.emit_match_arm_body(e.else_body, want_val, mres, res_ty)
+        if !@terminated
+          all_term_pe = false
+          bsi = 0
+          while bsi < base_snaps.len
+            if base_snaps[bsi].lv.assign_gen != else_start_gen_pe[bsi]
+              surv_assigned[bsi] = true
+            end
+            bsi += 1
+          end
+          self.emit_line("break;")
+        end
+        self.emit_line("}")
+      elsif e.arms.len > 0
+        if all_term_pe
+          if @cur_fn_ret.kind != TypeKind.void_t
+            self.emit_line("default: { return #{self.c_zero_init(@cur_fn_ret)}; }")
+          else
+            self.emit_line("default: { return; }")
+          end
+        end
+      else
+        all_term_pe = false
+      end
+      self.emit_line("}")
+      bsi = 0
+      while bsi < base_snaps.len
+        lv_fpe = base_snaps[bsi].lv
+        if surv_assigned[bsi]
+          lv_fpe.narrowed = nil
+          lv_fpe.assign_gen += 1
+        else
+          lv_fpe.narrowed = base_snaps[bsi].prev
+        end
+        bsi += 1
+      end
+      if all_term_pe and (e.has_else or e.arms.len > 0)
+        @terminated = true
+      else
+        @terminated = saved_term_pe
+      end
+      if want_val
+        return CVal.new(mres, res_ty, false)
+      end
+      return self.dummy_val(res_ty)
+    end
 
     if sv.ty.kind == TypeKind.string_t
       stmp_s = self.fresh("_mss")
@@ -5516,6 +6028,7 @@ class CEmitter
 
   def emit_checked(tc: TypeChecker, mods: Array[ModuleAst]) -> String?
     @mods = mods
+    @in_header_mode = false
 
     if tc.interfaces.len > 0
       self.set_err(0, "--emit-c does not support interfaces")
@@ -5531,19 +6044,16 @@ class CEmitter
       ai += 1
     end
 
-    # Pass 1b: Register simple enums (reject payload enums)
+    # Pass 1b: Register enums (both simple and payload tagged unions)
     ei: Usize = 0
     while ei < tc.enums.len
       te = tc.enums[ei]
-      if te.has_payload
-        self.set_err(te.decl.line, "--emit-c does not support payload enum '#{te.decl.name}'")
-        return nil
-      end
       m = @mods[te.owner_mod.to_usize]
       csym = "Hlt_#{m.name}__#{te.decl.name}"
       cen = CEnum.new(te.owner_mod, csym, te.decl)
       cen.repr_type = te.repr_type
       cen.disc_vals = te.disc_vals
+      cen.has_payload = te.has_payload
       @enums.push(cen)
       ei += 1
     end
@@ -5844,10 +6354,72 @@ class CEmitter
       hdr.push("extern int32_t hl_puts_len(uint8_t *ptr, size_t len);\n\n")
     end
 
-    # Enums
+    # Pre-register any StaticArray / HlOpt wrappers referenced by struct fields, payload enum variants, globals, and functions
+    ai = 0
+    while ai < @aggs.len
+      @cur_mod_id = @aggs[ai].owner_mod
+      fi_p: Usize = 0
+      while fi_p < @aggs[ai].decl.fields.len
+        self.register_type_wrappers(@aggs[ai].decl.fields[fi_p].ty)
+        fi_p += 1
+      end
+      ai += 1
+    end
     ei = 0
     while ei < @enums.len
-      hdr.push("typedef #{self.enum_c_repr_type(@enums[ei].repr_type)} #{@enums[ei].c_sym};\n")
+      if @enums[ei].has_payload
+        @cur_mod_id = @enums[ei].owner_mod
+        vi_p: Usize = 0
+        while vi_p < @enums[ei].decl.variants.len
+          pi_p: Usize = 0
+          while pi_p < @enums[ei].decl.variants[vi_p].payload.len
+            self.register_type_wrappers(@enums[ei].decl.variants[vi_p].payload[pi_p])
+            pi_p += 1
+          end
+          vi_p += 1
+        end
+      end
+      ei += 1
+    end
+    gi = 0
+    while gi < @globals.len
+      @cur_mod_id = @globals[gi].owner_mod
+      self.register_type_wrappers(@globals[gi].ty)
+      gi += 1
+    end
+    fi = 0
+    while fi < @fns.len
+      @cur_mod_id = @fns[fi].owner_mod
+      self.register_type_wrappers(@fns[fi].ret_ty)
+      pi_fp: Usize = 0
+      while pi_fp < @fns[fi].param_tys.len
+        self.register_type_wrappers(@fns[fi].param_tys[pi_fp])
+        pi_fp += 1
+      end
+      fi += 1
+    end
+    sai_pre_c: Usize = 0
+    while sai_pre_c < @static_arrays.len
+      inn_spc = @static_arrays[sai_pre_c].ty.inner
+      if inn_spc != nil
+        self.register_type_wrappers(inn_spc)
+      end
+      sai_pre_c += 1
+    end
+    oi_pre_c: Usize = 0
+    while oi_pre_c < @opt_types.len
+      self.register_type_wrappers(@opt_types[oi_pre_c].inner)
+      oi_pre_c += 1
+    end
+
+    # Enums (simple typedefs + forward typedefs for payload enums)
+    ei = 0
+    while ei < @enums.len
+      if @enums[ei].has_payload
+        hdr.push("typedef struct #{@enums[ei].c_sym} #{@enums[ei].c_sym};\n")
+      else
+        hdr.push("typedef #{self.enum_c_repr_type(@enums[ei].repr_type)} #{@enums[ei].c_sym};\n")
+      end
       ei += 1
     end
     hdr.push("\n")
@@ -5865,7 +6437,7 @@ class CEmitter
     end
     hdr.push("\n")
 
-    # Emit value structs/unions and non-NPO HlOpt_* definitions in topological order
+    # Emit StaticArray, value structs/unions, payload enums, and non-NPO HlOpt_* in topological order
     emitted_aggs = Array[Bool].new()
     ai = 0
     while ai < @aggs.len
@@ -5878,19 +6450,47 @@ class CEmitter
       emitted_opts.push(false)
       oi += 1
     end
+    emitted_sarrs = Array[Bool].new()
+    sai: Usize = 0
+    while sai < @static_arrays.len
+      emitted_sarrs.push(false)
+      sai += 1
+    end
+    emitted_enums = Array[Bool].new()
+    ei = 0
+    while ei < @enums.len
+      emitted_enums.push(false)
+      ei += 1
+    end
+
+    sai = 0
+    while sai < @static_arrays.len
+      if !emitted_sarrs[sai]
+        self.emit_sarr_topo(sai, emitted_aggs, emitted_opts, emitted_sarrs, emitted_enums, hdr)
+      end
+      sai += 1
+    end
 
     ai = 0
     while ai < @aggs.len
       if !@aggs[ai].decl.is_class
-        self.emit_value_agg_topo(ai, emitted_aggs, emitted_opts, hdr, false)
+        self.emit_value_agg_topo_full(ai, emitted_aggs, emitted_opts, emitted_sarrs, emitted_enums, hdr, false)
       end
       ai += 1
+    end
+
+    ei = 0
+    while ei < @enums.len
+      if @enums[ei].has_payload and !emitted_enums[ei]
+        self.emit_payload_enum_topo(ei, emitted_aggs, emitted_opts, emitted_sarrs, emitted_enums, hdr)
+      end
+      ei += 1
     end
 
     oi = 0
     while oi < @opt_types.len
       if !emitted_opts[oi]
-        self.emit_opt_topo(oi, emitted_aggs, emitted_opts, hdr, false)
+        self.emit_opt_topo_full(oi, emitted_aggs, emitted_opts, emitted_sarrs, emitted_enums, hdr, false)
       end
       oi += 1
     end
@@ -6351,6 +6951,7 @@ class CEmitter
   # matching native LLVM-compiled H object symbols.
   def emit_c_header(tc: TypeChecker, mods: Array[ModuleAst], sym_prefix: String) -> String?
     @mods = mods
+    @in_header_mode = true
 
     ei: Usize = 0
     while ei < tc.enums.len
@@ -6622,7 +7223,50 @@ class CEmitter
     ce_join_chunks(hdr)
   end
 
-  def emit_type_deps_topo(ty: TypeRef, em_aggs: Array[Bool], em_opts: Array[Bool], out: Array[String], for_header: Bool) -> Void
+  def register_type_wrappers(ty: TypeRef) -> Void
+    if ty.kind == TypeKind.static_array_t
+      _ = self.ensure_static_array_type(ty)
+      inn = ty.inner
+      if inn != nil
+        self.register_type_wrappers(inn)
+      end
+    elsif ty.kind == TypeKind.opt_t
+      inn = ty.inner
+      if inn != nil
+        if !self.opt_uses_npo(inn)
+          _ = self.ensure_opt_type(inn)
+        end
+        self.register_type_wrappers(inn)
+      end
+    elsif ty.kind == TypeKind.ptr_t or ty.kind == TypeKind.array_t or ty.kind == TypeKind.slice_t
+      inn = ty.inner
+      if inn != nil
+        self.register_type_wrappers(inn)
+      end
+    end
+  end
+
+  def emit_type_deps_topo_full(
+    ty: TypeRef,
+    em_aggs: Array[Bool],
+    em_opts: Array[Bool],
+    em_sarrs: Array[Bool],
+    em_enums: Array[Bool],
+    out: Array[String],
+    for_header: Bool
+  ) -> Void
+    if !for_header and ty.kind == TypeKind.static_array_t
+      m_s = ast.type_mangle_unique(ty)
+      si: Usize = 0
+      while si < @static_arrays.len
+        if @static_arrays[si].mangled == m_s
+          self.emit_sarr_topo(si, em_aggs, em_opts, em_sarrs, em_enums, out)
+          return
+        end
+        si += 1
+      end
+      return
+    end
     cur = ty
     while cur.kind == TypeKind.static_array_t
       inn_sa = cur.inner
@@ -6638,7 +7282,7 @@ class CEmitter
         oi: Usize = 0
         while oi < @opt_types.len
           if @opt_types[oi].mangled == m_o
-            self.emit_opt_topo(oi, em_aggs, em_opts, out, for_header)
+            self.emit_opt_topo_full(oi, em_aggs, em_opts, em_sarrs, em_enums, out, for_header)
             return
           end
           oi += 1
@@ -6647,12 +7291,25 @@ class CEmitter
       return
     end
     if cur.kind == TypeKind.named_t
+      if !for_header
+        en_d = self.find_enum_by_type(cur)
+        if en_d != nil and en_d.has_payload
+          ei: Usize = 0
+          while ei < @enums.len
+            if @enums[ei].c_sym == en_d.c_sym
+              self.emit_payload_enum_topo(ei, em_aggs, em_opts, em_sarrs, em_enums, out)
+              return
+            end
+            ei += 1
+          end
+        end
+      end
       ae_d = self.find_agg_by_type(cur)
       if ae_d != nil and !ae_d.decl.is_class
         ai: Usize = 0
         while ai < @aggs.len
           if @aggs[ai].c_sym == ae_d.c_sym
-            self.emit_value_agg_topo(ai, em_aggs, em_opts, out, for_header)
+            self.emit_value_agg_topo_full(ai, em_aggs, em_opts, em_sarrs, em_enums, out, for_header)
             return
           end
           ai += 1
@@ -6661,13 +7318,98 @@ class CEmitter
     end
   end
 
-  def emit_opt_topo(oi: Usize, em_aggs: Array[Bool], em_opts: Array[Bool], out: Array[String], for_header: Bool) -> Void
-    if oi >= @opt_types.len or em_opts[oi]
+  def emit_sarr_topo(
+    si: Usize,
+    em_aggs: Array[Bool],
+    em_opts: Array[Bool],
+    em_sarrs: Array[Bool],
+    em_enums: Array[Bool],
+    out: Array[String]
+  ) -> Void
+    if si >= @static_arrays.len or si >= em_sarrs.len or em_sarrs[si]
+      return
+    end
+    em_sarrs[si] = true
+    sat = @static_arrays[si]
+    inn = sat.ty.inner
+    if inn != nil
+      self.emit_type_deps_topo_full(inn, em_aggs, em_opts, em_sarrs, em_enums, out, false)
+      @cur_mod_id = 0
+      n_el = sat.ty.arr_len
+      if n_el == 0
+        n_el = 1
+      end
+      out.push("typedef struct HlStaticArray_#{sat.mangled} { #{self.c_type(inn)} data[#{n_el}]; } HlStaticArray_#{sat.mangled};\n")
+    end
+  end
+
+  def emit_payload_enum_topo(
+    ei: Usize,
+    em_aggs: Array[Bool],
+    em_opts: Array[Bool],
+    em_sarrs: Array[Bool],
+    em_enums: Array[Bool],
+    out: Array[String]
+  ) -> Void
+    if ei >= @enums.len or ei >= em_enums.len or em_enums[ei]
+      return
+    end
+    em_enums[ei] = true
+    en = @enums[ei]
+    if !en.has_payload
+      return
+    end
+    saved_m = @cur_mod_id
+    @cur_mod_id = en.owner_mod
+    vi: Usize = 0
+    while vi < en.decl.variants.len
+      vd = en.decl.variants[vi]
+      pi: Usize = 0
+      while pi < vd.payload.len
+        self.emit_type_deps_topo_full(vd.payload[pi], em_aggs, em_opts, em_sarrs, em_enums, out, false)
+        pi += 1
+      end
+      vi += 1
+    end
+    @cur_mod_id = en.owner_mod
+    out.push("struct #{en.c_sym} {\n")
+    out.push("  #{self.enum_c_repr_type(en.repr_type)} tag;\n")
+    out.push("  union {\n")
+    out.push("    uint8_t _empty;\n")
+    vi = 0
+    while vi < en.decl.variants.len
+      vd = en.decl.variants[vi]
+      if vd.payload.len > 0
+        out.push("    struct { ")
+        pi: Usize = 0
+        while pi < vd.payload.len
+          out.push("#{self.c_type(vd.payload[pi])} f#{pi}; ")
+          pi += 1
+        end
+        out.push("} v_#{vi};\n")
+      end
+      vi += 1
+    end
+    out.push("  } u;\n")
+    out.push("};\n")
+    @cur_mod_id = saved_m
+  end
+
+  def emit_opt_topo_full(
+    oi: Usize,
+    em_aggs: Array[Bool],
+    em_opts: Array[Bool],
+    em_sarrs: Array[Bool],
+    em_enums: Array[Bool],
+    out: Array[String],
+    for_header: Bool
+  ) -> Void
+    if oi >= @opt_types.len or oi >= em_opts.len or em_opts[oi]
       return
     end
     em_opts[oi] = true
     ot = @opt_types[oi]
-    self.emit_type_deps_topo(ot.inner, em_aggs, em_opts, out, for_header)
+    self.emit_type_deps_topo_full(ot.inner, em_aggs, em_opts, em_sarrs, em_enums, out, for_header)
     @cur_mod_id = 0
     if for_header
       out.push("typedef struct HlOpt_#{ot.mangled} { bool has; #{self.c_hdr_decl(ot.inner, "val")}; } HlOpt_#{ot.mangled};\n")
@@ -6676,8 +7418,16 @@ class CEmitter
     end
   end
 
-  def emit_value_agg_topo(ai: Usize, em_aggs: Array[Bool], em_opts: Array[Bool], out: Array[String], for_header: Bool) -> Void
-    if ai >= @aggs.len or em_aggs[ai]
+  def emit_value_agg_topo_full(
+    ai: Usize,
+    em_aggs: Array[Bool],
+    em_opts: Array[Bool],
+    em_sarrs: Array[Bool],
+    em_enums: Array[Bool],
+    out: Array[String],
+    for_header: Bool
+  ) -> Void
+    if ai >= @aggs.len or ai >= em_aggs.len or em_aggs[ai]
       return
     end
     em_aggs[ai] = true
@@ -6689,7 +7439,7 @@ class CEmitter
     @cur_mod_id = a.owner_mod
     fi_d: Usize = 0
     while fi_d < a.decl.fields.len
-      self.emit_type_deps_topo(a.decl.fields[fi_d].ty, em_aggs, em_opts, out, for_header)
+      self.emit_type_deps_topo_full(a.decl.fields[fi_d].ty, em_aggs, em_opts, em_sarrs, em_enums, out, for_header)
       fi_d += 1
     end
     @cur_mod_id = a.owner_mod
@@ -6739,5 +7489,17 @@ class CEmitter
       out.push("\n")
     end
     @cur_mod_id = saved_m
+  end
+
+  def emit_opt_topo(oi: Usize, em_aggs: Array[Bool], em_opts: Array[Bool], out: Array[String], for_header: Bool) -> Void
+    empty_s = Array[Bool].new()
+    empty_e = Array[Bool].new()
+    self.emit_opt_topo_full(oi, em_aggs, em_opts, empty_s, empty_e, out, for_header)
+  end
+
+  def emit_value_agg_topo(ai: Usize, em_aggs: Array[Bool], em_opts: Array[Bool], out: Array[String], for_header: Bool) -> Void
+    empty_s = Array[Bool].new()
+    empty_e = Array[Bool].new()
+    self.emit_value_agg_topo_full(ai, em_aggs, em_opts, empty_s, empty_e, out, for_header)
   end
 end

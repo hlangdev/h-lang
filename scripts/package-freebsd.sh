@@ -3,7 +3,7 @@
 # Set LLVM_STATIC=1 (recommended on CI) to statically link LLVM into hlc.
 set -eu
 
-VERSION="${1:-0.5.1}"
+VERSION="${1:-0.5.2}"
 OUT_DIR="${2:-dist}"
 LLVM_STATIC="${LLVM_STATIC:-1}"
 HOST_ARCH="$(uname -m)"
@@ -35,9 +35,15 @@ PKG_DIR="$STAGE_ROOT/$PKG_NAME"
 
 "$REPO_ROOT/scripts/install.sh" --prefix="$PKG_DIR" --no-build
 
+LLVM_VER_STR=""
+ZSTD_STATIC_FLAG=0
+XML2_STATIC_FLAG=0
 if [ "$LLVM_STATIC" = "1" ]; then
   LLVM_CFG=""
-  for cand in llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19; do
+  for cand in llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config18 llvm-config17 llvm-config16 llvm-config15 llvm-config14 \
+    llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 \
+    llvm-config \
+    /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19 /usr/local/bin/llvm-config18 /usr/local/bin/llvm-config17 /usr/local/bin/llvm-config16 /usr/local/bin/llvm-config15 /usr/local/bin/llvm-config14; do
     if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
       LLVM_CFG="$cand"
       break
@@ -48,7 +54,9 @@ if [ "$LLVM_STATIC" = "1" ]; then
     exit 1
   fi
 
-  echo "=== Linking FreeBSD hlc statically against LLVM ($("$LLVM_CFG" --version)) ==="
+  LLVM_VER_STR="$("$LLVM_CFG" --version)"
+  LLVM_MAJOR="$(printf '%s' "$LLVM_VER_STR" | sed 's/^\([0-9][0-9]*\).*/\1/')"
+  echo "=== Linking FreeBSD hlc statically against LLVM ($LLVM_VER_STR) ==="
   HLC_OBJ="$STAGE_ROOT/hlc_release.o"
   "$BUILD_DIR/bin/hlc" -c -O2 "$REPO_ROOT/compiler/" -o "$HLC_OBJ"
   LLVM_LDFLAGS="$("$LLVM_CFG" --link-static --ldflags)"
@@ -61,6 +69,7 @@ if [ "$LLVM_STATIC" = "1" ]; then
       -lzstd)
         if [ -f /usr/local/lib/libzstd.a ]; then
           LLVM_SYSLIBS="$LLVM_SYSLIBS /usr/local/lib/libzstd.a"
+          ZSTD_STATIC_FLAG=1
         else
           LLVM_SYSLIBS="$LLVM_SYSLIBS $tok"
         fi
@@ -68,6 +77,7 @@ if [ "$LLVM_STATIC" = "1" ]; then
       -lxml2)
         if [ -f /usr/local/lib/libxml2.a ]; then
           LLVM_SYSLIBS="$LLVM_SYSLIBS /usr/local/lib/libxml2.a"
+          XML2_STATIC_FLAG=1
         else
           LLVM_SYSLIBS="$LLVM_SYSLIBS $tok"
         fi
@@ -78,11 +88,21 @@ if [ "$LLVM_STATIC" = "1" ]; then
     esac
   done
 
+  LLVM_EXPORTS="-rdynamic"
+  if [ -n "$LLVM_MAJOR" ] && [ "$LLVM_MAJOR" -ge 19 ] 2>/dev/null; then
+    LLVM_EXPORTS="$LLVM_EXPORTS -Wl,-u,LLVMDIBuilderInsertDeclareRecordAtEnd"
+  else
+    LLVM_EXPORTS="$LLVM_EXPORTS -Wl,-u,LLVMDIBuilderInsertDeclareAtEnd"
+    if [ -n "$LLVM_MAJOR" ] && [ "$LLVM_MAJOR" -le 16 ] 2>/dev/null; then
+      LLVM_EXPORTS="$LLVM_EXPORTS -Wl,-u,LLVMContextSetOpaquePointers"
+    fi
+  fi
+
   # shellcheck disable=SC2086
   clang++ "$HLC_OBJ" "$BUILD_DIR/lib/libhl_runtime_h.o" \
     $LLVM_LDFLAGS \
     -Wl,--start-group $LLVM_LIBS -Wl,--end-group \
-    $LLVM_SYSLIBS -lm -lpthread -ldl \
+    $LLVM_SYSLIBS $LLVM_EXPORTS -lm -lpthread -ldl \
     -o "$PKG_DIR/bin/hlc"
 
   if ldd "$PKG_DIR/bin/hlc" | grep -qi 'libLLVM'; then
@@ -116,7 +136,27 @@ cp "$REPO_ROOT/LICENSE" "$PKG_DIR/LICENSE"
 cp "$REPO_ROOT/THIRD_PARTY_NOTICES.txt" "$PKG_DIR/THIRD_PARTY_NOTICES.txt"
 cp "$REPO_ROOT/README.md" "$PKG_DIR/README.md"
 
+SBOM_LLVM_MODE="dynamic"
+[ "$LLVM_STATIC" = "1" ] && SBOM_LLVM_MODE="static"
+"$REPO_ROOT/scripts/generate-sbom.sh" \
+  --root "$REPO_ROOT" \
+  --bin-dir "$PKG_DIR/bin" \
+  --lib-dir "$PKG_DIR/share/h" \
+  --std-dir "$PKG_DIR/share/h/std" \
+  --lib-subpath "share/h" \
+  --std-subpath "share/h/std" \
+  --out-dir "$PKG_DIR/share/doc/h/sbom" \
+  --version "$VERSION" \
+  --target "freebsd-${ARCH}" \
+  --prefix "$PKG_NAME" \
+  --llvm-mode "$SBOM_LLVM_MODE" \
+  --zstd-static "$ZSTD_STATIC_FLAG" \
+  --xml2-static "$XML2_STATIC_FLAG" \
+  ${LLVM_VER_STR:+--llvm-version "$LLVM_VER_STR"}
+
 mkdir -p "$OUT_DIR"
+cp "$PKG_DIR/share/doc/h/sbom/${PKG_NAME}.cdx.json" "$OUT_DIR/${PKG_NAME}.cdx.json"
+cp "$PKG_DIR/share/doc/h/sbom/${PKG_NAME}.spdx.json" "$OUT_DIR/${PKG_NAME}.spdx.json"
 TARBALL="$OUT_DIR/${PKG_NAME}.tar.gz"
 tar -C "$STAGE_ROOT" -czf "$TARBALL" "$PKG_NAME"
 
@@ -143,7 +183,7 @@ fi
 "$TEST_ROOT/$PKG_NAME/bin/hlpkg" --version >/dev/null
 "$TEST_ROOT/$PKG_NAME/bin/hlproj" check "$TEST_ROOT/smoke.hln" >/dev/null
 
-(cd "$OUT_DIR" && sha256 -r "${PKG_NAME}.tar.gz" > "SHA256SUMS-freebsd-${ARCH}.txt")
+(cd "$OUT_DIR" && sha256 -r "${PKG_NAME}.tar.gz" "${PKG_NAME}.cdx.json" "${PKG_NAME}.spdx.json" > "SHA256SUMS-freebsd-${ARCH}.txt")
 echo "Packaged and verified: $TARBALL"
 ls -lh "$TARBALL"
 ldd "$TEST_ROOT/$PKG_NAME/bin/hlc"

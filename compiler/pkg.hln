@@ -541,10 +541,18 @@ def cmd_seed(args: Array[String]) -> I32
     return 1
   end
 
+  hv_mode = false
   pkg_name = "app"
-  if args.len > 0 and args[0].len > 0 and args[0][0] != '-'
-    pkg_name = pk_sanitize_ident(args[0])
-  else
+  ai_s: Usize = 0
+  while ai_s < args.len
+    if args[ai_s] == "--hv"
+      hv_mode = true
+    elsif args[ai_s].len > 0 and args[ai_s][0] != '-' and pkg_name == "app"
+      pkg_name = pk_sanitize_ident(args[ai_s])
+    end
+    ai_s += 1
+  end
+  if pkg_name == "app"
     pwd_env = os.getenv("PWD")
     if pwd_env != nil
       if pwd_env.len > 0
@@ -556,7 +564,11 @@ def cmd_seed(args: Array[String]) -> I32
     end
   end
 
-  toml_text = "[package]\nname = \"#{pkg_name}\"\nversion = \"0.1.0\"\nentry = \"src/main.hln\"\nopt = 2\n"
+  entry_rel = "src/main.hln"
+  if hv_mode
+    entry_rel = "src/main.hlv"
+  end
+  toml_text = "[package]\nname = \"#{pkg_name}\"\nversion = \"0.1.0\"\nentry = \"#{entry_rel}\"\nopt = 2\n"
   if os.write_file("h.toml", toml_text) != 0
     os.eputs("hlpkg seed: failed writing h.toml")
     return 1
@@ -567,7 +579,12 @@ def cmd_seed(args: Array[String]) -> I32
     return 1
   end
 
-  if !os.file_exists("src/main.hln")
+  if hv_mode
+    if !os.file_exists("src/main.hlv")
+      hv_src = "import \"std/hv\" as hv\n\ndef main() -> I32\n  puts(\"Hello from HV package #{pkg_name}!\")\n  0\nend\n"
+      _ = os.write_file("src/main.hlv", hv_src)
+    end
+  elsif !os.file_exists("src/main.hln")
     main_src = "def main() -> I32\n  puts(\"Hello from #{pkg_name}!\")\n  0\nend\n"
     _ = os.write_file("src/main.hln", main_src)
   end
@@ -581,7 +598,11 @@ def cmd_seed(args: Array[String]) -> I32
     _ = os.write_file(".gitignore", "/#{pkg_name}\n*.o\n*.obj\n*.exe\n")
   end
 
-  puts("Seeded H package '#{pkg_name}' in h.toml")
+  if hv_mode
+    puts("Seeded HV package '#{pkg_name}' in h.toml (#{entry_rel})")
+  else
+    puts("Seeded H package '#{pkg_name}' in h.toml")
+  end
   0
 end
 
@@ -2730,6 +2751,251 @@ def pk_detect_install_bin_dir(explicit_dir: String) -> String
   "bin"
 end
 
+def pk_detect_xdg_data_home() -> String
+  xdg = os.getenv("XDG_DATA_HOME")
+  if xdg != nil and xdg.len > 0
+    return manifest.mf_strip_slash(xdg)
+  end
+  hm = os.getenv("HOME")
+  if hm != nil and hm.len > 0
+    return "#{manifest.mf_strip_slash(hm)}/.local/share"
+  end
+  ""
+end
+
+def pk_copy_binary_file(src: String, dst: String) -> Bool
+  data = os.read_file_bytes(src)
+  if data == nil
+    return false
+  end
+  os.write_bytes(dst, data.as_slice)
+end
+
+def pk_find_first_existing(candidates: Array[String]) -> String
+  i: Usize = 0
+  while i < candidates.len
+    if os.file_exists(candidates[i])
+      return candidates[i]
+    end
+    i += 1
+  end
+  ""
+end
+
+def pk_rewrite_exec_args(line_val: String) -> String
+  # Preserve trailing desktop arguments (such as %u/%F or flags) after the executable token.
+  sp: Usize = 0
+  while sp < line_val.len and (line_val[sp] == ' ' or line_val[sp] == '\t')
+    sp += 1
+  end
+  if sp < line_val.len and line_val[sp] == '"'
+    j = sp + 1
+    while j < line_val.len
+      if line_val[j] == '"'
+        j += 1
+        return line_val.slice(j, line_val.len).to_string
+      end
+      j += 1
+    end
+    return ""
+  end
+  j = sp
+  while j < line_val.len and line_val[j] != ' ' and line_val[j] != '\t'
+    j += 1
+  end
+  line_val.slice(j, line_val.len).to_string
+end
+
+def pk_quote_desktop_exec_path(exec_path: String) -> String
+  needs_quote = false
+  i: Usize = 0
+  while i < exec_path.len
+    c = exec_path[i]
+    if c == ' ' or c == '\t' or c == '"' or c == '\\' or c == '$' or c == '`' or c == '%'
+      needs_quote = true
+      break
+    end
+    i += 1
+  end
+  if !needs_quote
+    return exec_path
+  end
+  buf = Array[U8].new()
+  buf.push('"')
+  i = 0
+  while i < exec_path.len
+    c = exec_path[i]
+    if c == '"' or c == '\\' or c == '$' or c == '`'
+      buf.push('\\')
+      buf.push(c)
+    elsif c == '%'
+      buf.push('%')
+      buf.push('%')
+    else
+      buf.push(c)
+    end
+    i += 1
+  end
+  buf.push('"')
+  buf.as_slice.to_string
+end
+
+def pk_rewrite_desktop_exec(content: String, exec_path: String) -> String
+  quoted_exec = pk_quote_desktop_exec_path(exec_path)
+  has_try_exec = false
+  lines = Array[String].new()
+  pos: Usize = 0
+  while pos < content.len
+    nl = pos
+    while nl < content.len and content[nl] != '\n'
+      nl += 1
+    end
+    end_pos = nl
+    if end_pos > pos and content[end_pos - 1] == '\r'
+      end_pos -= 1
+    end
+    line = content.slice(pos, end_pos).to_string
+    if pkg_archive.pa_starts_with(line, "TryExec=")
+      has_try_exec = true
+    end
+    lines.push(line)
+    if nl < content.len
+      pos = nl + 1
+    else
+      break
+    end
+  end
+
+  out = Array[String].new()
+  i: Usize = 0
+  while i < lines.len
+    line = lines[i]
+    if pkg_archive.pa_starts_with(line, "TryExec=")
+      out.push("TryExec=#{exec_path}")
+    elsif pkg_archive.pa_starts_with(line, "Exec=")
+      if !has_try_exec
+        out.push("TryExec=#{exec_path}")
+        has_try_exec = true
+      end
+      rest = pk_rewrite_exec_args(line.slice(5, line.len).to_string)
+      out.push("Exec=#{quoted_exec}#{rest}")
+    else
+      out.push(line)
+    end
+    i += 1
+  end
+
+  res = Array[U8].new()
+  j: Usize = 0
+  while j < out.len
+    s = out[j]
+    k: Usize = 0
+    while k < s.len
+      res.push(s[k])
+      k += 1
+    end
+    res.push('\n')
+    j += 1
+  end
+  res.as_slice.to_string
+end
+
+def pk_register_desktop_launcher(src_dir: String, bin_name: String, dest_path: String, data_home_override: String) -> String?
+  os_n = os.os_name()
+  if os_n != "linux" and os_n != "freebsd"
+    return nil
+  end
+  desk_cands = [
+    "#{src_dir}/assets/#{bin_name}.desktop",
+    "#{src_dir}/packaging/linux/#{bin_name}.desktop",
+    "#{src_dir}/#{bin_name}.desktop"
+  ]
+  desk_src = pk_find_first_existing(desk_cands)
+  if desk_src.len == 0
+    return nil
+  end
+  raw = os.read_file(desk_src)
+  if raw == nil
+    return nil
+  end
+  data_home = data_home_override
+  if data_home.len == 0
+    data_home = pk_detect_xdg_data_home()
+  end
+  if data_home.len == 0
+    os.eputs("hlpkg install: warning: could not determine XDG_DATA_HOME/HOME for desktop launcher")
+    return nil
+  end
+
+  apps_dir = "#{data_home}/applications"
+  if !os.mkdir_all(apps_dir)
+    os.eputs("hlpkg install: warning: could not create '#{apps_dir}' for desktop launcher")
+    return nil
+  end
+
+  desktop_txt = pk_rewrite_desktop_exec(raw, dest_path)
+  desk_dst = "#{apps_dir}/#{bin_name}.desktop"
+  if os.write_file(desk_dst, desktop_txt) != 0
+    os.eputs("hlpkg install: warning: could not write desktop launcher '#{desk_dst}'")
+    return nil
+  end
+
+  icon_theme_dir = "#{data_home}/icons/hicolor"
+  svg_cands = [
+    "#{src_dir}/assets/#{bin_name}.svg",
+    "#{src_dir}/assets/icon.svg",
+    "#{src_dir}/packaging/linux/#{bin_name}.svg"
+  ]
+  svg_src = pk_find_first_existing(svg_cands)
+  if svg_src.len > 0
+    svg_dir = "#{icon_theme_dir}/scalable/apps"
+    if os.mkdir_all(svg_dir)
+      _ = pk_copy_binary_file(svg_src, "#{svg_dir}/#{bin_name}.svg")
+    end
+  end
+
+  png_cands = [
+    "#{src_dir}/assets/#{bin_name}.png",
+    "#{src_dir}/assets/icon.png",
+    "#{src_dir}/packaging/linux/#{bin_name}.png"
+  ]
+  png_src = pk_find_first_existing(png_cands)
+  if png_src.len > 0
+    png_dir = "#{icon_theme_dir}/256x256/apps"
+    if os.mkdir_all(png_dir)
+      _ = pk_copy_binary_file(png_src, "#{png_dir}/#{bin_name}.png")
+    end
+  end
+
+  if data_home_override.len == 0
+    _ = os.run_argv("update-desktop-database", [apps_dir])
+    _ = os.run_argv("gtk-update-icon-cache", ["-f", "-t", icon_theme_dir])
+  end
+  desk_dst
+end
+
+def pk_find_hvc_bin() -> String
+  env_hvc = os.getenv("HVC")
+  if env_hvc != nil and env_hvc.len > 0
+    return env_hvc
+  end
+  ep = os.exe_path()
+  if ep.len > 0
+    parent = os.parent_dir_os(ep)
+    cand = "#{parent}/hvc"
+    if os.os_name() == "windows"
+      cand = "#{parent}\\hvc.exe"
+    end
+    if os.file_exists(cand)
+      return cand
+    end
+  end
+  if os.os_name() == "windows"
+    return "hvc.exe"
+  end
+  "hvc"
+end
+
 def pk_find_hlc_bin() -> String
   env_hlc = os.getenv("HLC")
   if env_hlc != nil and env_hlc.len > 0
@@ -2760,6 +3026,8 @@ def cmd_install(args: Array[String]) -> I32
   runtime_override = ""
   locked = false
   offline = false
+  force_desktop = false
+  no_desktop = false
   i: Usize = 0
   while i < args.len
     a = args[i]
@@ -2819,6 +3087,16 @@ def cmd_install(args: Array[String]) -> I32
       next
     elsif a == "--offline"
       offline = true
+      i += 1
+      next
+    elsif a == "--desktop"
+      force_desktop = true
+      no_desktop = false
+      i += 1
+      next
+    elsif a == "--no-desktop"
+      no_desktop = true
+      force_desktop = false
       i += 1
       next
     elsif pkg_archive.pa_starts_with(a, "--opt=")
@@ -2938,15 +3216,27 @@ def cmd_install(args: Array[String]) -> I32
       end
     end
 
+    is_hv_pkg = false
     compile_target = src_dir
     if mf.found
-      compile_target = src_dir
+      if mf.entry.len > 4 and pk_ends_with(mf.entry, ".hlv")
+        is_hv_pkg = true
+        compile_target = manifest.mf_join_dir(src_dir, mf.entry)
+      else
+        compile_target = src_dir
+      end
     elsif os.file_exists("#{src_dir}/src/main.hln")
       compile_target = "#{src_dir}/src/main.hln"
     elsif os.file_exists("#{src_dir}/main.hln")
       compile_target = "#{src_dir}/main.hln"
+    elsif os.file_exists("#{src_dir}/src/main.hlv")
+      is_hv_pkg = true
+      compile_target = "#{src_dir}/src/main.hlv"
+    elsif os.file_exists("#{src_dir}/main.hlv")
+      is_hv_pkg = true
+      compile_target = "#{src_dir}/main.hlv"
     else
-      os.eputs("hlpkg install: no h.toml, src/main.hln, or main.hln found in '#{src_dir}'")
+      os.eputs("hlpkg install: no h.toml, src/main.hln, main.hln, src/main.hlv, or main.hlv found in '#{src_dir}'")
       return 1
     end
 
@@ -2964,23 +3254,35 @@ def cmd_install(args: Array[String]) -> I32
     end
     _ = os.remove_file(tmp_out)
 
-    hlc_bin = pk_find_hlc_bin()
-    bargs = ["build", compile_target, "-O#{opt_lvl}", "-o", tmp_out]
-    if locked
-      bargs.push("--locked")
-    end
-    if offline
-      bargs.push("--offline")
-    end
-    if runtime_override.len > 0
-      bargs.push("--runtime")
-      bargs.push(runtime_override)
-    end
-    rc = os.run_argv(hlc_bin, bargs)
-    if rc != 0
-      _ = os.remove_file(tmp_out)
-      os.eputs("hlpkg install: hlc build failed for '#{src_dir}' (exit #{rc})")
-      return 1
+    rc: I32 = 1
+    if is_hv_pkg
+      hvc_bin = pk_find_hvc_bin()
+      hargs = ["build", compile_target, "-O#{opt_lvl}", "-I", src_dir, "-o", tmp_out]
+      rc = os.run_argv(hvc_bin, hargs)
+      if rc != 0
+        _ = os.remove_file(tmp_out)
+        os.eputs("hlpkg install: hvc build failed for '#{src_dir}' (exit #{rc})")
+        return 1
+      end
+    else
+      hlc_bin = pk_find_hlc_bin()
+      bargs = ["build", compile_target, "-O#{opt_lvl}", "-o", tmp_out]
+      if locked
+        bargs.push("--locked")
+      end
+      if offline
+        bargs.push("--offline")
+      end
+      if runtime_override.len > 0
+        bargs.push("--runtime")
+        bargs.push(runtime_override)
+      end
+      rc = os.run_argv(hlc_bin, bargs)
+      if rc != 0
+        _ = os.remove_file(tmp_out)
+        os.eputs("hlpkg install: hlc build failed for '#{src_dir}' (exit #{rc})")
+        return 1
+      end
     end
 
     os.chmod_exec(tmp_out)
@@ -2990,6 +3292,12 @@ def cmd_install(args: Array[String]) -> I32
       return 1
     end
     puts("Installed '#{bin_name}' to #{dest_path} (-O#{opt_lvl})")
+    if !no_desktop and (bin_dir_override.len == 0 or force_desktop)
+      desk_out = pk_register_desktop_launcher(src_dir, bin_name, dest_path, "")
+      if desk_out != nil
+        puts("Registered desktop launcher at #{desk_out}")
+      end
+    end
     return 0
   end
   1
