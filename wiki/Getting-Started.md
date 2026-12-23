@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide covers installing prebuilt **H** toolchains (current release: `0.5.1`), building from source, running verification suites, and configuring projects with `h.toml`, `h.lock`, and `hlpkg`. To try H without installing anything locally, use the browser playground at [h-lang.dev/playground/](https://h-lang.dev/playground/).
+This guide covers installing prebuilt **H** toolchains (current release: `0.5.2`), building from source, running verification suites, and configuring projects with `h.toml`, `h.lock`, and `hlpkg`. To try H without installing anything locally, use the browser playground at [h-lang.dev/playground/](https://h-lang.dev/playground/).
 
 Release archives are built and smoke-tested in GitHub Actions for **Linux (`x86_64`, `aarch64`)**, **macOS (`arm64` Apple Silicon)**, **FreeBSD (`x86_64`)**, and **Windows (`x86_64`)**. CI verifies **Linux `x86_64`** and **Windows `x86_64`** (`cl.exe` / `link.exe`), while `make test` also runs **Linux `aarch64`** execution under `qemu-aarch64` when available and emits native objects for `armv7a-linux-gnueabihf`, `arm-none-eabi`, `i686-linux-gnu`, `i686-pc-windows-msvc`, and `aarch64-pc-windows-msvc` (native ARM32 and Windows ARM64 execution are not run in CI).
 
@@ -22,7 +22,7 @@ irm https://h-lang.dev/install.ps1 | iex
 
 Or extract `h-<version>-windows-x86_64.zip` manually anywhere and add its `bin\` directory to `PATH` (`hlc.exe` bundles `LLVM-C.dll` and resolves `share\h\` relative to itself). Linking compiled Windows executables requires Visual Studio Build Tools (**Desktop development with C++**, providing `link.exe` and Windows SDK libraries) or MinGW-w64 (`--linker gnu`). Windows release binaries are not Authenticode code-signed yet, so Windows Defender SmartScreen or antivirus scanners may display an unrecognized-app warning on first run; verify checksums with `SHA256SUMS.txt` before running.
 
-Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, `libhl_runtime_win.lib`, and `libhl_runtime_nogc_win.lib`) are published on [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
+Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, `libhl_runtime_win.lib`, and `libhl_runtime_nogc_win.lib`) are published on [GitHub Releases](https://github.com/hlangdev/h-lang/releases). Release archives and checksums include CycloneDX 1.5 (`.cdx.json`) and SPDX 2.3 (`.spdx.json`) SBOMs.
 
 ## Building from Source
 
@@ -216,7 +216,7 @@ mylib = "../mylib"
 Manage projects and dependencies with `hlpkg`:
 
 ```bash
-# Scaffold h.toml, src/main.hln, and tests/ in my_app/
+# Scaffold h.toml, src/main.hln (or src/main.hlv with --hv), and tests/ in my_app/
 hlpkg seed my_app
 
 # Pin an official hllib shorthand, GitHub repo (latest release/tag/HEAD unless --offline), archive URL, or local directory (--dev for test-only)
@@ -241,7 +241,8 @@ hlpkg verify --strict-memory
 hlpkg memory
 hlpkg memory --strict-memory
 
-# Build and install a standalone binary CLI into ~/.local/bin (or H_BIN_DIR)
+# Build and install a standalone H (or .hlv via hvc build) CLI binary into ~/.local/bin (or H_BIN_DIR)
+# On Linux/FreeBSD, pass --desktop or --no-desktop to control desktop launcher registration
 hlpkg install owner/repo@v0.1.0
 
 # Remove a dependency from h.toml and h.lock

@@ -1,6 +1,6 @@
 # Language Guide
 
-**H** combines Ruby-style block syntax (`def ... end`, `do |x| ... end`) and dot-chaining with static typing, compile-time nil safety, range/collection `for .. in` loops, operator overloading, default parameter values, and ahead-of-time compilation to native code via LLVM (or C via `--backend c` for the bootstrap subset).
+**H** combines Ruby-style block syntax (`def ... end`, `do |x| ... end`) and dot-chaining with static typing, compile-time nil safety, range/collection `for .. in` loops, operator overloading, default parameter values, and ahead-of-time compilation to native code via LLVM (or C via `--backend c` for the bootstrap subset plus `for ... in` loops, `StaticArray[T, N]`, tagged-union payload enums such as `Result[T, E]`, and postfix `?` propagation).
 
 > **Frozen at `0.5.0`:** As of H `0.5.0`, language features, syntax, and grammar are frozen. Further updates will focus on bug fixes.
 
