@@ -102,7 +102,7 @@ if [ "$LLVM_STATIC" = "1" ]; then
   # shellcheck disable=SC2086
   clang++ "$HLC_OBJ" "$BUILD_DIR/lib/libhl_runtime_h.o" \
     $LLVM_LDFLAGS $LLVM_LIBS $LLVM_SYSLIBS $LLVM_EXPORTS \
-    -lm -lpthread -ldl -Wl,-no_uuid \
+    -lm -lpthread -ldl \
     -o "$PKG_DIR/bin/hlc"
 
   if otool -L "$PKG_DIR/bin/hlc" | grep -qi 'libLLVM'; then

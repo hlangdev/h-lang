@@ -14,6 +14,10 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 - **Compressed Cold-Start Bootstrap Seeds (`bootstrap/hlc_seed*.c.gz`, `Makefile`, `scripts/{bootstrap,test-all}.sh`, `.gitattributes`):**
   - Stored the deterministic C11 bootstrap snapshots as gzipped archives (`gzip -n -9`) and decompressed them on the fly during `make bootstrap` and `make test`, cutting tracked seed size by ~90% and keeping git commit diff stats focused on `.hln` source changes.
 
+### Fixed
+- **macOS 26 `LC_UUID` Mach-O Compatibility (`compiler/main.hln`, `scripts/package-macos.sh`, `bootstrap/hlc_seed*.c.gz`):**
+  - Removed `-Wl,-no_uuid` from macOS link invocations so compiled executables include the `LC_UUID` load command required by macOS 26 `dyld`.
+
 ## [0.5.2] - 2026-12-22
 
 ### Added

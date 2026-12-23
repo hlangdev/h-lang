@@ -986,9 +986,6 @@ def link_with_gcc(
     if ti.os != "freebsd"
       gcc_args.push("-ldl")
     end
-    if os.os_name() == "macos" and ti.os == "macos"
-      gcc_args.push("-Wl,-no_uuid")
-    end
   end
   gcc_args.push("-o")
   gcc_args.push(out_path)
