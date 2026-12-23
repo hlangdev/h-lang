@@ -13,7 +13,7 @@ make bootstrap
 make test
 ```
 
-`make bootstrap` builds `hlc` from `bootstrap/hlc_seed.c` and checks that the compiler reproduces itself. `make test` runs the H tests, the examples, and the interop programs that this machine can build.
+`make bootstrap` builds `hlc` from `bootstrap/hlc_seed.c.gz` and checks that the compiler reproduces itself. `make test` runs the H tests, the examples, and the interop programs that this machine can build.
 
 ## License
 

@@ -3,16 +3,17 @@ Bootstrapping H from source
 
 The H compiler (compiler/*.hln) is self-hosted in H. To allow completely
 offline builds without prebuilt binaries, the upstream repository ships
-a reproducible C11 transpilation snapshot in bootstrap/hlc_seed.c.
+a reproducible C11 transpilation snapshot in bootstrap/hlc_seed.c.gz.
 
 During package build (`make bootstrap` / `scripts/bootstrap.sh`):
-  1. `gcc` compiles bootstrap/hlc_seed.c into a temporary stage-0 seed.
+  1. `scripts/bootstrap.sh` decompresses bootstrap/hlc_seed.c.gz and `gcc`
+     compiles it into a temporary stage-0 seed.
   2. The stage-0 seed compiles the standalone H runtime (runtime/*.hln)
      and the stage-1 self-hosted compiler from compiler/*.hln.
   3. Stage-1 compiles stage-2, and stage-2 compiles stage-3; both stage
      outputs are verified bit-for-bit identical (`cmp`).
   4. The newly built compiler re-emits C from compiler/*.hln and verifies
-     bit-for-bit identity against bootstrap/hlc_seed.c (`cmp`).
+     bit-for-bit identity against decompressed bootstrap/hlc_seed.c.gz (`cmp`).
   5. All companion developer tools are compiled from H source.
 
 No network access, no external compiler toolchain beyond gcc and LLVM, and

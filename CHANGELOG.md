@@ -8,6 +8,10 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 - **WebAssembly (`wasm32-unknown-unknown`) Target (`compiler/{llvm_c,ast,codegen,main}.hln`, `scripts/package-*.sh`, `tests/codegen_opt_driver_test.hln`):**
   - Registered LLVM WebAssembly target initialization, added `wasm32`/`wasm64`/`wasi` triple and `cfg(arch)` parsing, set `wasm-export-name` attributes on `@[export]` functions, and wired freestanding `wasm-ld` linking (`--no-entry --export-dynamic --gc-sections --allow-undefined --strip-debug`) with implicit `--no-gc --freestanding` and default `.wasm` output suffix.
 
+### Changed
+- **Compressed Cold-Start Bootstrap Seeds (`bootstrap/hlc_seed*.c.gz`, `Makefile`, `scripts/{bootstrap,test-all}.sh`, `.gitattributes`):**
+  - Stored the deterministic C11 bootstrap snapshots as gzipped archives (`gzip -n -9`) and decompressed them on the fly during `make bootstrap` and `make test`, cutting tracked seed size by ~90% and keeping git commit diff stats focused on `.hln` source changes.
+
 ## [0.5.2] - 2026-12-22
 
 ### Added

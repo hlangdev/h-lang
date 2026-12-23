@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Cold-start build of the H compiler, standalone H runtime, and pure-H tools
-# from bootstrap/hlc_seed.c (with LLVM 14+) or bootstrap/hlc_seed_nollvm.c
+# from bootstrap/hlc_seed.c.gz (with LLVM 14+) or bootstrap/hlc_seed_nollvm.c.gz
 # (NO_LLVM=1 or when llvm-config is absent, using only a C11 compiler).
 # Zero Boehm libgc required.
 set -eu
@@ -107,8 +107,9 @@ cd "$REPO_ROOT"
 
 if [ "$NO_LLVM" = "1" ]; then
   echo "=== 1. Compiling zero-LLVM C cold-start seed ($CC) ==="
+  gzip -dc bootstrap/hlc_seed_nollvm.c.gz > "$OUT_DIR/seed/hlc_seed_nollvm.c"
   "$CC" -std=c11 -O1 -Iruntime \
-    bootstrap/hlc_seed_nollvm.c runtime/hl_runtime.c runtime/hl_os.c runtime/hl_ffi.c runtime/hl_tls.c \
+    "$OUT_DIR/seed/hlc_seed_nollvm.c" runtime/hl_runtime.c runtime/hl_os.c runtime/hl_ffi.c runtime/hl_tls.c \
     -lm -lpthread -ldl \
     -o "$OUT_DIR/seed/hlc-seed"
 
@@ -132,8 +133,8 @@ if [ "$NO_LLVM" = "1" ]; then
   cmp "$OUT_DIR/bin/hlc" "$OUT_DIR/seed/hlc2"
   rm -f "$OUT_DIR/seed/hlc2"
   "$OUT_DIR/bin/hlc" --cfg no_llvm --emit-c compiler/ -o "$OUT_DIR/seed/hlc_seed_nollvm_check.c"
-  cmp bootstrap/hlc_seed_nollvm.c "$OUT_DIR/seed/hlc_seed_nollvm_check.c"
-  rm -f "$OUT_DIR/seed/hlc_seed_nollvm_check.c"
+  cmp "$OUT_DIR/seed/hlc_seed_nollvm.c" "$OUT_DIR/seed/hlc_seed_nollvm_check.c"
+  rm -f "$OUT_DIR/seed/hlc_seed_nollvm.c" "$OUT_DIR/seed/hlc_seed_nollvm_check.c"
 
   if list_dyn_deps "$OUT_DIR/bin/hlc" | grep -qi 'libLLVM'; then
     echo "error: zero-LLVM hlc unexpectedly links libLLVM" >&2
@@ -149,9 +150,10 @@ if [ "$NO_LLVM" = "1" ]; then
 fi
 
 echo "=== 1. Compiling C cold-start seed ($CC) ==="
+gzip -dc bootstrap/hlc_seed.c.gz > "$OUT_DIR/seed/hlc_seed.c"
 # shellcheck disable=SC2086
 "$CC" -std=c11 -O1 -Iruntime \
-  bootstrap/hlc_seed.c runtime/hl_runtime.c runtime/hl_os.c runtime/hl_ffi.c runtime/hl_tls.c \
+  "$OUT_DIR/seed/hlc_seed.c" runtime/hl_runtime.c runtime/hl_os.c runtime/hl_ffi.c runtime/hl_tls.c \
   $LLVM_FLAGS -lm -lpthread -ldl \
   -o "$OUT_DIR/seed/hlc-seed"
 
@@ -193,8 +195,8 @@ else
 fi
 
 "$OUT_DIR/bin/hlc" --emit-c compiler/ -o "$OUT_DIR/seed/hlc_seed_check.c"
-cmp bootstrap/hlc_seed.c "$OUT_DIR/seed/hlc_seed_check.c"
-rm -f "$OUT_DIR/seed/hlc_seed_check.c"
+cmp "$OUT_DIR/seed/hlc_seed.c" "$OUT_DIR/seed/hlc_seed_check.c"
+rm -f "$OUT_DIR/seed/hlc_seed.c" "$OUT_DIR/seed/hlc_seed_check.c"
 
 echo "=== 5. Building pure-H developer tools and apps ==="
 "$OUT_DIR/bin/hlc" tools/hlfmt.hln --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/bin/hlfmt"

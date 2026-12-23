@@ -84,7 +84,8 @@ cd "$REPO_ROOT"
 
 echo "=== 1. C snapshot reproducibility & --emit-c scope diagnostic ==="
 "$HLC" --emit-c compiler/ -o "$TMP_DIR/hlc_seed_check.c"
-cmp bootstrap/hlc_seed.c "$TMP_DIR/hlc_seed_check.c"
+gzip -dc bootstrap/hlc_seed.c.gz > "$TMP_DIR/hlc_seed_ref.c"
+cmp "$TMP_DIR/hlc_seed_ref.c" "$TMP_DIR/hlc_seed_check.c"
 
 cat << 'EOF' > "$TMP_DIR/unsupported_emit_c.hln"
 def gen() -> Void
