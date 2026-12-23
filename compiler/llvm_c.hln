@@ -71,6 +71,11 @@ extern "C" def init_arm_target() -> Void = "LLVMInitializeARMTarget"
 extern "C" def init_arm_target_mc() -> Void = "LLVMInitializeARMTargetMC"
 extern "C" def init_arm_asm_printer() -> Void = "LLVMInitializeARMAsmPrinter"
 extern "C" def init_arm_asm_parser() -> Void = "LLVMInitializeARMAsmParser"
+extern "C" def init_webassembly_target_info() -> Void = "LLVMInitializeWebAssemblyTargetInfo"
+extern "C" def init_webassembly_target() -> Void = "LLVMInitializeWebAssemblyTarget"
+extern "C" def init_webassembly_target_mc() -> Void = "LLVMInitializeWebAssemblyTargetMC"
+extern "C" def init_webassembly_asm_printer() -> Void = "LLVMInitializeWebAssemblyAsmPrinter"
+extern "C" def init_webassembly_asm_parser() -> Void = "LLVMInitializeWebAssemblyAsmParser"
 
 extern "C" def context_create() -> Ptr[Void] = "LLVMContextCreate"
 extern "C" def context_dispose(c: Ptr[Void]) -> Void = "LLVMContextDispose"
@@ -340,4 +345,9 @@ def initialize_targets() -> Void
   init_arm_target_mc()
   init_arm_asm_printer()
   init_arm_asm_parser()
+  init_webassembly_target_info()
+  init_webassembly_target()
+  init_webassembly_target_mc()
+  init_webassembly_asm_printer()
+  init_webassembly_asm_parser()
 end

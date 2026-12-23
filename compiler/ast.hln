@@ -741,6 +741,10 @@ def parse_target_triple(triple: String, host_os: String, host_arch: String) -> T
       arch = "x86"
     elsif str_starts_with_ast(triple, "arm") or str_starts_with_ast(triple, "thumb")
       arch = "arm"
+    elsif str_starts_with_ast(triple, "wasm32")
+      arch = "wasm32"
+    elsif str_starts_with_ast(triple, "wasm64")
+      arch = "wasm64"
     end
 
     if str_contains_ast(triple, "windows") or str_contains_ast(triple, "mingw")
@@ -751,7 +755,9 @@ def parse_target_triple(triple: String, host_os: String, host_arch: String) -> T
       os_s = "macos"
     elsif str_contains_ast(triple, "freebsd")
       os_s = "freebsd"
-    elsif str_contains_ast(triple, "none") or str_contains_ast(triple, "elf") or str_contains_ast(triple, "freestanding")
+    elsif str_contains_ast(triple, "wasi")
+      os_s = "wasi"
+    elsif str_contains_ast(triple, "none") or str_contains_ast(triple, "elf") or str_contains_ast(triple, "freestanding") or arch == "wasm32" or arch == "wasm64"
       os_s = "none"
     end
 
@@ -781,7 +787,7 @@ def parse_target_triple(triple: String, host_os: String, host_arch: String) -> T
   end
 
   pbits: I32 = 64
-  if arch == "x86" or arch == "arm"
+  if arch == "x86" or arch == "arm" or arch == "wasm32"
     pbits = 32
   end
   TargetInfo.new(triple, arch, os_s, abi, pbits)
@@ -796,6 +802,9 @@ def norm_cfg_arch(v: String) -> String
   end
   if v == "amd64"
     return "x86_64"
+  end
+  if v == "wasm"
+    return "wasm32"
   end
   v
 end

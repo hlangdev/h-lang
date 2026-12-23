@@ -2,6 +2,12 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
 
+## [Unreleased]
+
+### Added
+- **WebAssembly (`wasm32-unknown-unknown`) Target (`compiler/{llvm_c,ast,codegen,main}.hln`, `scripts/package-*.sh`, `tests/codegen_opt_driver_test.hln`):**
+  - Registered LLVM WebAssembly target initialization, added `wasm32`/`wasm64`/`wasi` triple and `cfg(arch)` parsing, set `wasm-export-name` attributes on `@[export]` functions, and wired freestanding `wasm-ld` linking (`--no-entry --export-dynamic --gc-sections --allow-undefined --strip-debug`) with implicit `--no-gc --freestanding` and default `.wasm` output suffix.
+
 ## [0.5.2] - 2026-12-22
 
 ### Added

@@ -1628,6 +1628,10 @@ class Codegen
     self.cg_str_contains(@eff_triple, "windows") or self.cg_str_contains(@eff_triple, "mingw")
   end
 
+  def is_wasm_target() -> Bool
+    @target_info.arch == "wasm32" or @target_info.arch == "wasm64" or self.cg_str_contains(@eff_triple, "wasm")
+  end
+
   def resolve_llvm_callconv(cc: String) -> U32
     if cc.len == 0 or cc == "c" or cc == "C" or cc == "naked"
       return 0
@@ -1701,6 +1705,12 @@ class Codegen
     end
     if @target_info.arch == "arm"
       return "arm32"
+    end
+    if @target_info.arch == "wasm32"
+      return "wasm32"
+    end
+    if @target_info.arch == "wasm64"
+      return "wasm64"
     end
     "sysv64"
   end
@@ -2159,7 +2169,7 @@ class Codegen
       return AbiArg.new(4, orig_ll, @ptr_ty, @void_ty, sz, 8, al)
     end
 
-    if eff_abi == "win32" or eff_abi == "sysv32"
+    if eff_abi == "win32" or eff_abi == "sysv32" or eff_abi == "wasm32"
       if is_ret
         if eff_abi == "win32"
           if sz == 1
@@ -2642,7 +2652,7 @@ class Codegen
     @target_info.flags = prev_flags
 
     reloc_mode: I32 = 2
-    if self.is_win_target()
+    if self.is_win_target() or self.is_wasm_target()
       reloc_mode = 0
     end
     if @reloc_override >= 0
@@ -3008,6 +3018,11 @@ class Codegen
       av = llvm_c.create_enum_attr(@ctx, ak, val)
       llvm_c.add_attr_at_index(fn_v, 4294967295, av)
     end
+  end
+
+  def add_fn_str_attr(fn_v: Ptr[Void], key: String, val: String) -> Void
+    sa = llvm_c.create_string_attr(@ctx, key.cstr, key.len.to_u32, val.cstr, val.len.to_u32)
+    llvm_c.add_attr_at_index(fn_v, 4294967295, sa)
   end
 
   def add_ret_attr(fn_v: Ptr[Void], attr_name: String) -> Void
@@ -6249,6 +6264,9 @@ class Codegen
           end
           if tf.is_export and self.is_win_target()
             llvm_c.set_dll_storage_class(fval, 2)
+          end
+          if tf.is_export and self.is_wasm_target()
+            self.add_fn_str_attr(fval, "wasm-export-name", emit_sym)
           end
           eai: Usize = 0
           while eai < tf.export_aliases.len
@@ -15627,7 +15645,7 @@ class Codegen
     end
 
     reloc_mode: I32 = 2
-    if self.cg_str_contains(triple_str, "windows") or self.cg_str_contains(triple_str, "mingw")
+    if self.cg_str_contains(triple_str, "windows") or self.cg_str_contains(triple_str, "mingw") or self.cg_str_contains(triple_str, "wasm")
       reloc_mode = 0
     end
     if @reloc_override >= 0

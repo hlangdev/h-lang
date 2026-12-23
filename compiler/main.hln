@@ -428,6 +428,13 @@ def is_windows_target(triple: String) -> Bool
   str_contains(triple, "windows") or str_contains(triple, "mingw")
 end
 
+def is_wasm_target(triple: String) -> Bool
+  if triple.len == 0
+    return false
+  end
+  has_prefix(triple, "wasm32") or has_prefix(triple, "wasm64")
+end
+
 def is_msvc_target(triple: String, linker_opt: String) -> Bool
   if linker_opt == "msvc"
     return true
@@ -1386,6 +1393,75 @@ def link_executable(
   link_binary(obj_path, runtime_path, extra_link, out_path, debug_info, target_triple, linker_opt, false, "", freestanding_mode, cc_opt, sysroot_opt)
 end
 
+def run_wasm_ld_any(args: Array[String]) -> I32
+  cands = ["wasm-ld", "wasm-ld-23", "wasm-ld-22", "wasm-ld-21", "wasm-ld-20", "wasm-ld-19", "wasm-ld-18", "wasm-ld-17", "wasm-ld-16", "wasm-ld-15", "wasm-ld-14"]
+  i: Usize = 0
+  while i < cands.len
+    rc = os.run_argv(cands[i], args)
+    if rc >= 0
+      return rc
+    end
+    i += 1
+  end
+  -1
+end
+
+def link_wasm(
+  obj_path: String,
+  extra_link: Array[String],
+  out_path: String,
+  debug_info: Bool
+) -> I32
+  args = Array[String].new()
+  has_entry = false
+  i: Usize = 0
+  while i < extra_link.len
+    el = extra_link[i]
+    if el == "--entry" or el == "-e" or has_prefix(el, "--entry=") or has_prefix(el, "-Wl,--entry=") or has_prefix(el, "-Wl,-e,")
+      has_entry = true
+    end
+    i += 1
+  end
+  if !has_entry
+    args.push("--no-entry")
+  end
+  args.push("--export-dynamic")
+  args.push("--gc-sections")
+  args.push("--allow-undefined")
+  if !debug_info
+    args.push("--strip-debug")
+  end
+  args.push(obj_path)
+  j: Usize = 0
+  while j < extra_link.len
+    el = extra_link[j]
+    if has_prefix(el, "-Wl,")
+      rem = el.slice(4, el.len).to_string
+      start: Usize = 0
+      k: Usize = 0
+      while k <= rem.len
+        if k == rem.len or rem[k] == ','
+          if k > start
+            args.push(rem.slice(start, k).to_string)
+          end
+          start = k + 1
+        end
+        k += 1
+      end
+    else
+      args.push(el)
+    end
+    j += 1
+  end
+  args.push("-o")
+  args.push(out_path)
+  rc = run_wasm_ld_any(args)
+  if rc < 0
+    os.eputs("hlc: failed to invoke 'wasm-ld' (install lld to link WebAssembly targets)")
+  end
+  rc
+end
+
 def link_binary(
   obj_path: String,
   runtime_path: String,
@@ -1400,6 +1476,9 @@ def link_binary(
   cc_opt: String,
   sysroot_opt: String
 ) -> I32
+  if is_wasm_target(target_triple)
+    return link_wasm(obj_path, extra_link, out_path, debug_info)
+  end
   if is_windows_target(target_triple)
     if is_msvc_target(target_triple, linker_opt)
       return link_windows_msvc(obj_path, runtime_path, extra_link, out_path, debug_info, is_shared, def_file, target_triple, freestanding_mode)
@@ -2706,6 +2785,15 @@ def main() -> I32
     return 1
   end
 
+  if is_wasm_target(target_triple)
+    if !freestanding_mode and !no_gc_mode
+      no_gc_mode = true
+      freestanding_mode = true
+    elsif !freestanding_mode and !runtime_explicit
+      freestanding_mode = true
+    end
+  end
+
   ti_load = ast.parse_target_triple(target_triple, os.os_name(), os.arch_name())
   ti_load.is_nogc = no_gc_mode
   ti_load.is_freestanding = freestanding_mode
@@ -2953,7 +3041,9 @@ def main() -> I32
       temp_exe = true
     else
       final_out = strip_hl_ext(entry_path)
-      if win_target and !has_suffix(final_out, ".exe")
+      if is_wasm_target(target_triple) and !has_suffix(final_out, ".wasm")
+        final_out = "#{final_out}.wasm"
+      elsif win_target and !has_suffix(final_out, ".exe")
         final_out = "#{final_out}.exe"
       end
     end

@@ -634,3 +634,60 @@ def test_cli_flag_diagnostics_and_typo_suggestions() -> Void
     t.assert(false, et4)
   end
 end
+
+def test_wasm32_freestanding_emit() -> Void
+  hlc = locate_hlc_bin()
+  t.assert(hlc.len > 0, "locate hlc binary")
+  if hlc.len == 0
+    return
+  end
+
+  ws = "#{fs.temp_dir()}/hl_wasm32_test_#{proc.c_getpid()}"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create temp workspace for wasm32 test")
+  defer fs.remove_all(ws)
+
+  src_path = "#{ws}/mod.hln"
+  ir_path = "#{ws}/mod.ll"
+  obj_path = "#{ws}/mod.o"
+  src = "@[cfg(arch = \"wasm32\")]\n"
+  src = src + "static_assert(Target.ptr_bits == 32, \"wasm32 must be 32-bit\")\n"
+  src = src + "@[nogc]\n"
+  src = src + "@[export(\"step_sum\")]\n"
+  src = src + "def step_sum(a: I32, b: I32) -> I32\n"
+  src = src + "  (a + b) * 3\n"
+  src = src + "end\n"
+  t.assert(fs.write_file(src_path, src), "write wasm32 test source")
+
+  r_ir = proc.capture(hlc, ["--target", "wasm32-unknown-unknown", "--no-gc", "--freestanding", "--emit-llvm", src_path, "-o", ir_path])
+  match r_ir
+  when .ok(oir)
+    t.assert_eq(oir.status.to_i64, 0, "wasm32 --emit-llvm succeeds")
+    ir_txt = fs.read_file(ir_path) ?? ""
+    t.assert(ir_txt.len > 0, "wasm32 IR written")
+    t.assert(str.contains(ir_txt, "wasm32-unknown-unknown"), "IR sets wasm32 target triple")
+    t.assert(str.contains(ir_txt, "wasm-export-name"), "IR attaches wasm-export-name attribute")
+  when .err(eir)
+    t.assert(false, eir)
+  end
+
+  r_obj = proc.capture(hlc, ["--target", "wasm32-unknown-unknown", "--no-gc", "--freestanding", "-O2", "-c", src_path, "-o", obj_path])
+  match r_obj
+  when .ok(oobj)
+    t.assert_eq(oobj.status.to_i64, 0, "wasm32 object emit succeeds")
+    match fs.read_bytes(obj_path)
+    when .ok(raw)
+      t.assert(raw.len >= 8, "wasm32 object non-empty")
+      if raw.len >= 8
+        t.assert_eq(raw[0].to_i64, 0, "wasm magic 0")
+        t.assert_eq(raw[1].to_i64, 97, "wasm magic a")
+        t.assert_eq(raw[2].to_i64, 115, "wasm magic s")
+        t.assert_eq(raw[3].to_i64, 109, "wasm magic m")
+      end
+    when .err(eb)
+      t.assert(false, eb)
+    end
+  when .err(eobj)
+    t.assert(false, eobj)
+  end
+end

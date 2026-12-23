@@ -60,7 +60,7 @@ if [ "$LLVM_STATIC" = "1" ]; then
   HLC_OBJ="$STAGE_ROOT/hlc_release.o"
   "$BUILD_DIR/bin/hlc" -c -O2 "$REPO_ROOT/compiler/" -o "$HLC_OBJ"
   LLVM_LDFLAGS="$("$LLVM_CFG" --link-static --ldflags)"
-  LLVM_LIBS="$("$LLVM_CFG" --link-static --libs x86 aarch64 arm core passes analysis target mc bitwriter)"
+  LLVM_LIBS="$("$LLVM_CFG" --link-static --libs x86 aarch64 arm webassembly core passes analysis target mc bitwriter)"
   RAW_SYSLIBS="$("$LLVM_CFG" --link-static --system-libs)"
 
   # Replace Homebrew dynamic -lzstd with static libzstd.a when available so the
