@@ -971,9 +971,15 @@ def link_with_gcc(
         end
         si += 1
       end
-      if !is_static_link
+      if debug_info and !is_static_link
         gcc_args.push("-rdynamic")
       end
+      if !debug_info
+        gcc_args.push("-Wl,--gc-sections")
+      end
+    end
+    if ti.os == "linux" or ti.os == "freebsd"
+      gcc_args.push("-Wl,--as-needed")
     end
     gcc_args.push("-lm")
     gcc_args.push("-lpthread")

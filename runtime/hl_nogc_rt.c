@@ -190,23 +190,9 @@ static void hl_ng_check_mem_env_once(void) {
     }
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-__attribute__((constructor))
-static void hl_ng_mem_profile_ctor(void) {
-    hl_ng_check_mem_env_once();
-}
-#elif defined(_MSC_VER)
-static void __cdecl hl_ng_mem_profile_ctor(void) {
-    hl_ng_check_mem_env_once();
-}
-#pragma section(".CRT$XCU", read)
-__declspec(allocate(".CRT$XCU")) static void (__cdecl *g_hl_ng_ctor_ptr)(void) = hl_ng_mem_profile_ctor;
-#endif
-
 void hl_nogc_set_args(int32_t argc, char **argv) {
     g_nogc_argc = argc;
     g_nogc_argv = argv;
-    hl_ng_check_mem_env_once();
     hl_st_install_crash_handler();
 }
 
@@ -459,6 +445,7 @@ int32_t hl_puts_len(const char *ptr, size_t len) {
 
 static void hl_ng_retire_arena_block_bytes(size_t used) {
     if (used == 0) return;
+    hl_ng_check_mem_env_once();
     uint64_t u = (uint64_t)used;
     for (;;) {
         uint64_t cur = hl_ng_atomic_load64(&g_ng_arena_unmatched_rec);
@@ -497,6 +484,7 @@ static void hl_ng_retire_arena_block_bytes(size_t used) {
 }
 
 void hl_mem_profile_record_arena(size_t bytes, size_t count) {
+    hl_ng_check_mem_env_once();
     uint64_t b = (uint64_t)bytes;
     uint64_t c = (uint64_t)count;
     uint64_t old_rec = hl_ng_atomic_add64(&g_ng_arena_rec_bytes, b);
@@ -522,6 +510,7 @@ void hl_mem_profile_record_arena(size_t bytes, size_t count) {
 }
 
 void hl_mem_profile_record_heap_alloc(size_t bytes) {
+    hl_ng_check_mem_env_once();
     uint64_t b = bytes > 0 ? (uint64_t)bytes : 1ULL;
     uint64_t old_b = hl_ng_atomic_add64(&g_ng_heap_bytes, b);
     uint64_t old_c = hl_ng_atomic_add64(&g_ng_heap_count, 1ULL);
@@ -544,6 +533,7 @@ void hl_mem_profile_record_heap_alloc(size_t bytes) {
 }
 
 void hl_mem_profile_record_heap_free(void) {
+    hl_ng_check_mem_env_once();
     (void)hl_ng_atomic_add64(&g_ng_heap_frees, 1ULL);
 }
 
@@ -575,6 +565,7 @@ int32_t hl_mem_profile_is_trace(void) {
 
 void hl_mem_stats_snapshot(HlMemStats *out) {
     if (!out) return;
+    hl_ng_check_mem_env_once();
     memset(out, 0, sizeof(*out));
     out->arena_alloc_bytes = hl_ng_atomic_load64(&g_ng_arena_rec_bytes) + hl_ng_atomic_load64(&g_ng_arena_unrec_bytes);
     out->arena_alloc_count = hl_ng_atomic_load64(&g_ng_arena_rec_count) + hl_ng_atomic_load64(&g_ng_arena_unrec_count);
@@ -664,6 +655,7 @@ static HlArenaBlock *nogc_arena_new_block(HlArenaBlock *prev, size_t cap) {
 }
 
 HlArena *hl_arena_create(size_t initial_cap) {
+    hl_ng_check_mem_env_once();
     size_t cap = initial_cap >= 256 ? initial_cap : 4096;
     HlArena *arena = (HlArena *)malloc(sizeof(HlArena));
     if (!arena) {

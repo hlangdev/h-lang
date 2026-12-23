@@ -9,6 +9,8 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Registered LLVM WebAssembly target initialization, added `wasm32`/`wasm64`/`wasi` triple and `cfg(arch)` parsing, set `wasm-export-name` attributes on `@[export]` functions, and wired freestanding `wasm-ld` linking (`--no-entry --export-dynamic --gc-sections --allow-undefined --strip-debug`) with implicit `--no-gc --freestanding` and default `.wasm` output suffix.
 
 ### Changed
+- **Lower Binary Startup Overhead and RSS (`runtime/{hl_stacktrace.h,hl_nogc_rt.c}`, `compiler/main.hln`, `scripts/{build-self,bootstrap}.sh`, `bootstrap/hlc_seed*.c.gz`):**
+  - Lazy-loaded `_Unwind_Backtrace` and `_Unwind_GetIP` via `dlsym`/`dlopen("libgcc_s.so.1")` on Linux/FreeBSD (avoiding eager `libgcc_s.so.1` `DT_NEEDED` loading at process startup), deferred `addr2line` lookup until a crash/panic actually formats a trace, replaced the eager `__attribute__((constructor))` memory-profile check in `hl_nogc_rt.c` with lazy initialization on allocator/profile entry points, and enabled `-ffunction-sections -fdata-sections` with `-Wl,--as-needed` and `-Wl,--gc-sections` (limiting `-rdynamic` to `-g` builds).
 - **Compressed Cold-Start Bootstrap Seeds (`bootstrap/hlc_seed*.c.gz`, `Makefile`, `scripts/{bootstrap,test-all}.sh`, `.gitattributes`):**
   - Stored the deterministic C11 bootstrap snapshots as gzipped archives (`gzip -n -9`) and decompressed them on the fly during `make bootstrap` and `make test`, cutting tracked seed size by ~90% and keeping git commit diff stats focused on `.hln` source changes.
 

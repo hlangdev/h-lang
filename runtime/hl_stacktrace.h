@@ -21,7 +21,9 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__APPLE__)
 #include <unwind.h>
+#endif
 #endif
 
 static volatile int g_hl_st_panic_active = 0;
@@ -180,6 +182,7 @@ typedef struct {
     int count;
 } HlStUnwindBuf;
 
+#if defined(__APPLE__)
 static _Unwind_Reason_Code hl_st_unwind_cb(struct _Unwind_Context *ctx, void *arg) {
     HlStUnwindBuf *b = (HlStUnwindBuf *)arg;
     uintptr_t ip = (uintptr_t)_Unwind_GetIP(ctx);
@@ -188,6 +191,60 @@ static _Unwind_Reason_Code hl_st_unwind_cb(struct _Unwind_Context *ctx, void *ar
     }
     return _URC_NO_REASON;
 }
+
+static inline void hl_st_capture_unwind(HlStUnwindBuf *bt) {
+    bt->count = 0;
+    _Unwind_Backtrace(hl_st_unwind_cb, bt);
+}
+#else
+struct _Unwind_Context;
+typedef int (*HlStUnwindTraceFn)(struct _Unwind_Context *, void *);
+typedef int (*HlStUnwindBacktraceFn)(HlStUnwindTraceFn, void *);
+typedef uintptr_t (*HlStUnwindGetIPFn)(struct _Unwind_Context *);
+
+static HlStUnwindBacktraceFn g_hl_st_unwind_bt = NULL;
+static HlStUnwindGetIPFn g_hl_st_unwind_ip = NULL;
+static volatile int g_hl_st_unwind_resolved = 0;
+
+static int hl_st_unwind_cb(struct _Unwind_Context *ctx, void *arg) {
+    HlStUnwindBuf *b = (HlStUnwindBuf *)arg;
+    HlStUnwindGetIPFn get_ip = g_hl_st_unwind_ip;
+    if (!get_ip) return 5;
+    uintptr_t ip = get_ip(ctx);
+    if (ip != 0 && b->count < 32) {
+        b->pcs[b->count++] = ip;
+    }
+    return 0;
+}
+
+static inline void hl_st_capture_unwind(HlStUnwindBuf *bt) {
+    bt->count = 0;
+    if (hl_st_atomic_load(&g_hl_st_unwind_resolved) == 0) {
+        void *bt_sym = dlsym(RTLD_DEFAULT, "_Unwind_Backtrace");
+        void *ip_sym = dlsym(RTLD_DEFAULT, "_Unwind_GetIP");
+        if (!bt_sym || !ip_sym) {
+            void *h = dlopen("libgcc_s.so.1", RTLD_LAZY | RTLD_LOCAL);
+            if (!h) {
+                h = dlopen("libgcc_s.so", RTLD_LAZY | RTLD_LOCAL);
+            }
+            if (h) {
+                if (!bt_sym) bt_sym = dlsym(h, "_Unwind_Backtrace");
+                if (!ip_sym) ip_sym = dlsym(h, "_Unwind_GetIP");
+            }
+        }
+        HlStUnwindBacktraceFn fn_bt = NULL;
+        HlStUnwindGetIPFn fn_ip = NULL;
+        if (bt_sym) memcpy(&fn_bt, &bt_sym, sizeof(fn_bt));
+        if (ip_sym) memcpy(&fn_ip, &ip_sym, sizeof(fn_ip));
+        g_hl_st_unwind_bt = fn_bt;
+        g_hl_st_unwind_ip = fn_ip;
+        hl_st_atomic_store(&g_hl_st_unwind_resolved, 1);
+    }
+    if (g_hl_st_unwind_bt && g_hl_st_unwind_ip) {
+        (void)g_hl_st_unwind_bt(hl_st_unwind_cb, bt);
+    }
+}
+#endif
 
 #if defined(__linux__) || defined(__FreeBSD__)
 typedef struct {
@@ -388,8 +445,7 @@ static inline void hl_st_print_stack_trace_impl(int skip_frames, int allow_symbo
     if (!hl_st_is_enabled()) return;
 
     HlStUnwindBuf bt;
-    bt.count = 0;
-    _Unwind_Backtrace(hl_st_unwind_cb, &bt);
+    hl_st_capture_unwind(&bt);
     if (bt.count <= 0) return;
 
     Dl_info infos[32];
@@ -551,9 +607,6 @@ static inline void hl_st_install_crash_handler(void) {
     if (!hl_st_is_enabled()) return;
     static volatile int installed = 0;
     if (hl_st_atomic_swap(&installed, 1) != 0) return;
-
-    int dummy_atos = 0;
-    (void)hl_st_find_symbolizer(&dummy_atos);
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
