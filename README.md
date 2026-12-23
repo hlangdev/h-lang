@@ -34,7 +34,8 @@
 - **Native compilation:** Compiles ahead of time via LLVM or C (`--backend c`) to executables, `--shared`, and `--static-lib` for Linux, Windows, macOS, and FreeBSD
 - **Flexible memory options:** Pure-H GC by default, plus `@[nogc]`, `with_arena` blocks, `--no-gc`, and `--freestanding`
 - **Foreign interop:** Direct C calls, `--emit-c-header`, and binding generators for C++ (`hl-bindgen-cpp`) and V (`hl-bindgen-v`)
-- **Integrated toolchain:** `hlc`, `hlpkg`, `hlfmt`, `hl-lsp`, `hlproj`, `hlcheck`, `hlrun`, `hlc test`, `std/`, and `hlc mcp`
+- **Integrated toolchain:** `hlc`, `hlpkg`, `hlfmt`, `hl-lsp`, `hlproj`, `hlcheck`, `hlrun`, `hlc test`, and `std/`
+- **Built-in MCP server:** `hlc mcp` (stdio) for diagnostics, symbol and ABI inspection, IR and C-header emission, manifest checks, builds, and tests
 
 ## Example
 

@@ -155,8 +155,6 @@ SBOM_LLVM_MODE="dynamic"
   ${LLVM_VER_STR:+--llvm-version "$LLVM_VER_STR"}
 
 mkdir -p "$OUT_DIR"
-cp "$PKG_DIR/share/doc/h/sbom/${PKG_NAME}.cdx.json" "$OUT_DIR/${PKG_NAME}.cdx.json"
-cp "$PKG_DIR/share/doc/h/sbom/${PKG_NAME}.spdx.json" "$OUT_DIR/${PKG_NAME}.spdx.json"
 TARBALL="$OUT_DIR/${PKG_NAME}.tar.gz"
 tar -C "$STAGE_ROOT" -czf "$TARBALL" "$PKG_NAME"
 
@@ -183,7 +181,7 @@ fi
 "$TEST_ROOT/$PKG_NAME/bin/hlpkg" --version >/dev/null
 "$TEST_ROOT/$PKG_NAME/bin/hlproj" check "$TEST_ROOT/smoke.hln" >/dev/null
 
-(cd "$OUT_DIR" && sha256 -r "${PKG_NAME}.tar.gz" "${PKG_NAME}.cdx.json" "${PKG_NAME}.spdx.json" > "SHA256SUMS-freebsd-${ARCH}.txt")
+(cd "$OUT_DIR" && sha256 -r "${PKG_NAME}.tar.gz" > "SHA256SUMS-freebsd-${ARCH}.txt")
 echo "Packaged and verified: $TARBALL"
 ls -lh "$TARBALL"
 ldd "$TEST_ROOT/$PKG_NAME/bin/hlc"
