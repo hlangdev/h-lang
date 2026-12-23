@@ -843,6 +843,10 @@ def test_desktop_launcher_registration() -> Void
   t.assert(str.contains(replaced, "TryExec=/usr/local/bin/demo\n"), "replaces existing TryExec")
   t.assert(str.contains(replaced, "Exec=/usr/local/bin/demo --flag\n"), "replaces existing Exec with flags")
 
+  spaced = pk.pk_rewrite_desktop_exec("[Desktop Entry]\nExec=demo %u\n", "/opt/my apps/demo")
+  t.assert(str.contains(spaced, "TryExec=/opt/my apps/demo\n"), "keeps TryExec unquoted per desktop spec")
+  t.assert(str.contains(spaced, "Exec=\"/opt/my apps/demo\" %u\n"), "quotes Exec path containing spaces")
+
   if os_name_check()
     tmp_root = fs.temp_dir()
     ws = "#{tmp_root}/h_desk_reg_test"

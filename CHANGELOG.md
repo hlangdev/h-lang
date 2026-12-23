@@ -2,7 +2,7 @@
 
 All notable changes to the H compiler (`hlc`), runtime, standard library, and developer tools are documented in this file and in [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
 
-## [Unreleased]
+## [0.5.2] - 2026-12-22
 
 ### Added
 - **C Backend `StaticArray`, Payload Enums, and `?` Propagation (`compiler/c_emit.hln`, `tests/c_backend_hv_tools_test.hln`, `tests/mcp_test.hln`):**
@@ -25,6 +25,12 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 - **LLVM 14–18 Compatibility (`compiler/{llvm_c,codegen,main}.hln`, `runtime/{hl_runtime.h,hl_ffi.c}`, `scripts/{bootstrap,build-self,package-*,test-all}.sh`, `packaging/debian/control`, `.github/workflows/`):**
   - Extended LLVM-C support to LLVM 14–23 (replacing LLVM 19+ exclusive pointer/array helpers with `LLVMPointerType`, `LLVMArrayType`, `LLVMConstArray`, and `LLVMConstStringInContext`, enabling opaque pointers on LLVM 14 via `LLVMContextSetOpaquePointers`, and resolving `LLVMDIBuilderInsertDeclareRecordAtEnd` vs `LLVMDIBuilderInsertDeclareAtEnd` dynamically via `dlsym` so Debian 12 and older distros build and run `-g` debug info with LLVM).
   - Updated LLVM and `lld-link` probes across build, test, Debian packaging, CI, and release scripts to check versions 23 down through 14.
+
+### Fixed
+- **Runtime Stack Trace & Release Packaging Hardening (`runtime/hl_stacktrace.h`, `compiler/pkg.hln`, `.github/workflows/release.yml`):**
+  - Fixed Windows `SYMBOL_INFO.SizeOfStruct` (`89` -> `88`) so `dbghelp!SymFromAddr` resolves symbols and line numbers on Windows crashes and panics.
+  - Pre-cached `HL_BACKTRACE` and symbolizer path lookups during `hl_st_install_crash_handler()`, switched `SIG_DFL` resets in `hl_st_sig_handler` from `signal()` to `sigaction()`, and enlarged the `addr2line`/`atos` capture buffer from 4 KiB to 16 KiB.
+  - Quoted and escaped `Exec=` paths containing spaces or desktop-entry special characters in `pk_rewrite_desktop_exec` (while keeping `TryExec=` unquoted), and normalized Windows staging paths to forward slashes before invoking `scripts/generate-sbom.sh` in `release.yml`.
 
 ### Removed
 - Removed the redundant `site/` directory from the compiler repository; the project website and install scripts are maintained exclusively in `hlangdev/h-lang-site`.

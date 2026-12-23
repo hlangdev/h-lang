@@ -36,7 +36,7 @@ end
 
 @[nogc]
 def hlc_version() -> String
-  "0.5.1"
+  "0.5.2"
 end
 
 def cert_scope_statement() -> String

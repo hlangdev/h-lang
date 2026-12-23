@@ -93,7 +93,7 @@ done
 if [ -z "$VERSION" ] && [ -f "$REPO_ROOT/compiler/cert.hln" ]; then
   VERSION="$(sed -n 's/^[[:space:]]*"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[^"]*\)"[[:space:]]*$/\1/p' "$REPO_ROOT/compiler/cert.hln" | head -n 1)"
 fi
-[ -n "$VERSION" ] || VERSION="0.5.1"
+[ -n "$VERSION" ] || VERSION="0.5.2"
 
 if [ -z "$TARGET" ]; then
   UNAME_S="$(uname -s | tr '[:upper:]' '[:lower:]')"

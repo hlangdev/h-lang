@@ -26,6 +26,12 @@
 
 static volatile int g_hl_st_panic_active = 0;
 static volatile int g_hl_st_in_handler = 0;
+static volatile int g_hl_st_enabled_cached = -1;
+#ifndef _WIN32
+static const char *g_hl_st_cached_tool = NULL;
+static int g_hl_st_cached_is_atos = 0;
+static volatile int g_hl_st_tool_cached = 0;
+#endif
 
 static inline int hl_st_atomic_load(volatile int *p) {
 #if defined(__GNUC__) || defined(__clang__)
@@ -60,11 +66,14 @@ static inline int hl_st_atomic_swap(volatile int *p, int v) {
 }
 
 static inline int hl_st_is_enabled(void) {
-    const char *v = getenv("HL_BACKTRACE");
-    if (v && v[0] == '0' && v[1] == '\0') {
-        return 0;
+    int cached = hl_st_atomic_load(&g_hl_st_enabled_cached);
+    if (cached >= 0) {
+        return cached;
     }
-    return 1;
+    const char *v = getenv("HL_BACKTRACE");
+    int en = (v && v[0] == '0' && v[1] == '\0') ? 0 : 1;
+    hl_st_atomic_store(&g_hl_st_enabled_cached, en);
+    return en;
 }
 
 static inline void hl_st_prepare_abort(void) {
@@ -218,26 +227,40 @@ static uintptr_t hl_st_load_bias(uintptr_t probe, const void *fbase) {
     return (uintptr_t)fbase;
 }
 
+static inline void hl_st_reset_sig_dfl(int sig) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = SIG_DFL;
+    sigemptyset(&sa.sa_mask);
+    (void)sigaction(sig, &sa, NULL);
+}
+
 static const char *hl_st_find_symbolizer(int *out_is_atos) {
+    if (hl_st_atomic_load(&g_hl_st_tool_cached) != 0) {
+        *out_is_atos = g_hl_st_cached_is_atos;
+        return g_hl_st_cached_tool;
+    }
     *out_is_atos = 0;
+    const char *tool = NULL;
     const char *dis = getenv("HL_BACKTRACE_ADDR2LINE");
-    if (dis && dis[0] == '0' && dis[1] == '\0') {
-        return NULL;
-    }
+    if (!(dis && dis[0] == '0' && dis[1] == '\0')) {
 #ifdef __APPLE__
-    if (access("/usr/bin/atos", X_OK) == 0) {
-        *out_is_atos = 1;
-        return "/usr/bin/atos";
-    }
+        if (access("/usr/bin/atos", X_OK) == 0) {
+            *out_is_atos = 1;
+            tool = "/usr/bin/atos";
+        }
 #else
-    if (access("/usr/bin/addr2line", X_OK) == 0) {
-        return "/usr/bin/addr2line";
-    }
-    if (access("/usr/local/bin/addr2line", X_OK) == 0) {
-        return "/usr/local/bin/addr2line";
-    }
+        if (access("/usr/bin/addr2line", X_OK) == 0) {
+            tool = "/usr/bin/addr2line";
+        } else if (access("/usr/local/bin/addr2line", X_OK) == 0) {
+            tool = "/usr/local/bin/addr2line";
+        }
 #endif
-    return NULL;
+    }
+    g_hl_st_cached_is_atos = *out_is_atos;
+    g_hl_st_cached_tool = tool;
+    hl_st_atomic_store(&g_hl_st_tool_cached, 1);
+    return tool;
 }
 
 typedef struct {
@@ -309,7 +332,7 @@ static void hl_st_batch_symbolize(
     }
 
     close(pfd[1]);
-    char raw[4096];
+    char raw[16384];
     size_t total = 0;
     while (total + 1 < sizeof(raw)) {
         ssize_t r = read(pfd[0], raw + total, sizeof(raw) - 1 - total);
@@ -361,7 +384,7 @@ static void hl_st_batch_symbolize(
     }
 }
 
-static inline void hl_st_print_stack_trace(int skip_frames) {
+static inline void hl_st_print_stack_trace_impl(int skip_frames, int allow_symbolizer) {
     if (!hl_st_is_enabled()) return;
 
     HlStUnwindBuf bt;
@@ -383,7 +406,7 @@ static inline void hl_st_print_stack_trace(int skip_frames) {
     }
 
     int is_atos = 0;
-    const char *tool = hl_st_find_symbolizer(&is_atos);
+    const char *tool = allow_symbolizer ? hl_st_find_symbolizer(&is_atos) : NULL;
     HlStResolvedLine resolved[32];
     memset(resolved, 0, sizeof(resolved));
 
@@ -483,6 +506,10 @@ static inline void hl_st_print_stack_trace(int skip_frames) {
     }
 }
 
+static inline void hl_st_print_stack_trace(int skip_frames) {
+    hl_st_print_stack_trace_impl(skip_frames, 1);
+}
+
 static const char *hl_st_sig_name(int sig) {
     switch (sig) {
     case SIGSEGV: return "SIGSEGV";
@@ -498,12 +525,12 @@ static const char *hl_st_sig_name(int sig) {
 
 static void hl_st_sig_handler(int sig) {
     if (sig == SIGABRT && hl_st_atomic_load(&g_hl_st_panic_active) != 0) {
-        signal(sig, SIG_DFL);
+        hl_st_reset_sig_dfl(sig);
         raise(sig);
         _exit(128 + sig);
     }
     if (hl_st_atomic_swap(&g_hl_st_in_handler, 1) != 0) {
-        signal(sig, SIG_DFL);
+        hl_st_reset_sig_dfl(sig);
         raise(sig);
         _exit(128 + sig);
     }
@@ -514,8 +541,8 @@ static void hl_st_sig_handler(int sig) {
     hl_st_write_str(" (");
     hl_st_write_str(hl_st_sig_name(sig));
     hl_st_write_str(")\n");
-    hl_st_print_stack_trace(0);
-    signal(sig, SIG_DFL);
+    hl_st_print_stack_trace_impl(0, 1);
+    hl_st_reset_sig_dfl(sig);
     raise(sig);
     _exit(128 + sig);
 }
@@ -524,6 +551,9 @@ static inline void hl_st_install_crash_handler(void) {
     if (!hl_st_is_enabled()) return;
     static volatile int installed = 0;
     if (hl_st_atomic_swap(&installed, 1) != 0) return;
+
+    int dummy_atos = 0;
+    (void)hl_st_find_symbolizer(&dummy_atos);
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
@@ -622,7 +652,8 @@ static inline void hl_st_print_stack_trace(int skip_frames) {
         DWORD64 probe = addr > 0 ? (addr - 1) : addr;
         HlSymInfo si;
         memset(&si, 0, sizeof(si));
-        si.SizeOfStruct = (ULONG)(sizeof(HlSymInfo) - sizeof(si.Name) + 1);
+        /* Windows SYMBOL_INFO is 88 bytes (Name[1] at offset 84, 8-byte aligned). */
+        si.SizeOfStruct = 88u;
         si.MaxNameLen = (ULONG)sizeof(si.Name);
         DWORD64 disp = 0;
         int has_sym = syms_ready && sym_from_addr(proc, probe, &disp, &si);

@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version without leading v (e.g. 0.5.0)"
         required: true
-        default: "0.5.1"
+        default: "0.5.2"
 
 jobs:
   package-linux-x86_64:
@@ -216,14 +216,16 @@ jobs:
           $sbomDir = Join-Path $pkgDir 'share\doc\h\sbom'
           New-Item -ItemType Directory -Force -Path $sbomDir | Out-Null
           $bashExe = 'C:\Program Files\Git\bin\bash.exe'
+          $pkgDirPosix = $pkgDir -replace '\\', '/'
+          $sbomDirPosix = $sbomDir -replace '\\', '/'
           & $bashExe ./scripts/generate-sbom.sh `
             --root . `
-            --bin-dir $pkgDir\bin `
-            --lib-dir $pkgDir\share\h `
-            --std-dir $pkgDir\share\h\std `
+            --bin-dir "$pkgDirPosix/bin" `
+            --lib-dir "$pkgDirPosix/share/h" `
+            --std-dir "$pkgDirPosix/share/h/std" `
             --lib-subpath share/h `
             --std-subpath share/h/std `
-            --out-dir $sbomDir `
+            --out-dir "$sbomDirPosix" `
             --version $ver `
             --target windows-x86_64 `
             --prefix $pkgName `

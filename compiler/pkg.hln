@@ -2806,7 +2806,42 @@ def pk_rewrite_exec_args(line_val: String) -> String
   line_val.slice(j, line_val.len).to_string
 end
 
+def pk_quote_desktop_exec_path(exec_path: String) -> String
+  needs_quote = false
+  i: Usize = 0
+  while i < exec_path.len
+    c = exec_path[i]
+    if c == ' ' or c == '\t' or c == '"' or c == '\\' or c == '$' or c == '`' or c == '%'
+      needs_quote = true
+      break
+    end
+    i += 1
+  end
+  if !needs_quote
+    return exec_path
+  end
+  buf = Array[U8].new()
+  buf.push('"')
+  i = 0
+  while i < exec_path.len
+    c = exec_path[i]
+    if c == '"' or c == '\\' or c == '$' or c == '`'
+      buf.push('\\')
+      buf.push(c)
+    elsif c == '%'
+      buf.push('%')
+      buf.push('%')
+    else
+      buf.push(c)
+    end
+    i += 1
+  end
+  buf.push('"')
+  buf.as_slice.to_string
+end
+
 def pk_rewrite_desktop_exec(content: String, exec_path: String) -> String
+  quoted_exec = pk_quote_desktop_exec_path(exec_path)
   has_try_exec = false
   lines = Array[String].new()
   pos: Usize = 0
@@ -2843,7 +2878,7 @@ def pk_rewrite_desktop_exec(content: String, exec_path: String) -> String
         has_try_exec = true
       end
       rest = pk_rewrite_exec_args(line.slice(5, line.len).to_string)
-      out.push("Exec=#{exec_path}#{rest}")
+      out.push("Exec=#{quoted_exec}#{rest}")
     else
       out.push(line)
     end

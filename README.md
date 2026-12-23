@@ -13,6 +13,9 @@
 
 The **H** programming language ([h-lang.dev](https://h-lang.dev)). `h-lang` is the name of this repository.
 
+> [!WARNING]
+> **H** is pre-1.0. It is in a relatively stable spot and used in my own projects, and its syntax, grammar, and features are frozen against breaking changes that would force rewrites of existing code. AI has been used for codegen/docs throughout the project, but it is routinely audited by humans.
+
 H is a statically typed language that compiles ahead of time to native code through LLVM or C (`--backend c`). It uses Ruby-style block syntax, enforces compile-time `nil` checking, and combines default garbage collection with opt-in `@[nogc]`, scoped arena, `--no-gc`, and `--freestanding` modes.
 
 ## Example
@@ -55,9 +58,6 @@ end
 ```
 
 Run it with `hlc run sample.hln` (output: `player: pos=(4, 3) len2=25 sum=15`).
-
-> [!NOTE]
-> The **H** language features, syntax, and grammar are frozen. No major features will be added, ongoing work focuses on bug fixes and improving existing features without trying to break existing codebases. AI was used throughout development of this project.
 
 ## Overview
 
