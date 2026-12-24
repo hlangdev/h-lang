@@ -17,7 +17,7 @@ make test
 
 ## License
 
-All contributions to **H** (`hlangdev/h-lang`) are submitted under the [Apache License 2.0](LICENSE) (Section 5, Submission of Contributions).
+All contributions to **H** (`hlangdev/h-lang`) are submitted under the [Apache License 2.0](LICENSE) (Section 5, Submission of Contributions). By opening a pull request, you confirm your changes are original work (or properly attributed permissive-licensed code) that you have the right to submit under the Apache License 2.0.
 
 ## Pull requests
 
