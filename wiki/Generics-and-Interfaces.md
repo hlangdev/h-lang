@@ -151,8 +151,8 @@ text = render(pt)   # "(3,4)" — statically verified and monomorphized, zero vt
 For each required method `m` in interface `I`, `check_iface` (and `check_iface_in_mod` for cross-module implementations) verifies:
 
 1. **Method lookup:** Searches first for a member method `Type__m` on `T`, and if none exists, falls back to a visible free UFCS function `m(self: T, ...)` whose first parameter equals `T`.
-2. **`@[nogc]` contract:** If the interface marks `m` as `@[nogc]`, the implementation must also be `@[nogc]`.
-3. **`mut def` contract:** If the interface marks `m` as `mut def`, the implementation must also be `mut def` (or a `class` method, which is always mutable).
+2. **`@[nogc]` contract**: If the interface marks `m` as `@[nogc]`, the implementation must also be `@[nogc]`.
+3. **`mut def` contract**: If the interface marks `m` as `mut def`, the implementation must also be `mut def` (or a `class` method, which is always mutable).
 4. **Signature equality:** Parameter count, every parameter type, and the return type must match exactly.
 
 Because interface bounds on generic parameters (`[T: Bound]`) are checked at monomorphization time, calls through bounded type parameters compile to direct static function calls with zero dynamic dispatch or vtable overhead.
@@ -173,6 +173,7 @@ items.push(Point.new(3, 4))
 
 - **Allocation rules:** Coercing a `class` instance or a pointer (`&val` / `Ptr[Struct|Union|Enum]`) stores the pointer directly in `data_ptr` with zero heap allocation and is allowed inside `@[nogc]`. Coercing a value `struct`, `union`, or `enum` allocates a GC box for `data_ptr` and is rejected inside `@[nogc]` unless you pass `&val`.
 - **Structural UFCS & visibility:** Conformance checks member methods first and then visible UFCS free functions (including on `enum` types). `priv` methods on external types cannot satisfy another module's interface. Calling a `mut def` method on an `Interface` requires a mutable binding (copy immutable parameters to a local variable first).
+- **Backend note:** Runtime `Interface` dynamic dispatch requires the LLVM backend (`--backend llvm`). Tagged-union payload enums (`Result[T, E]`), `StaticArray[T, N]`, and postfix `?` propagation work on both `--backend llvm` and `--backend c`.
 
 ---
 

@@ -31,11 +31,11 @@
 - **H is relatively stable now**
 - **Readable syntax:** `def ... end` blocks, `for ... in` loops, string interpolation, and method chaining
 - **Static typing & nil safety:** Non-nullable types by default, verified at compile time with `?`
-- **Native compilation:** Compiles ahead of time via LLVM or C (`--backend c`) to executables, `--shared`, and `--static-lib` for Linux, Windows, macOS, and FreeBSD
+- **Native compilation:** Compiles ahead of time via LLVM or C (`--backend c`) to executables, `--shared`, and `--static-lib` for Linux, Windows, macOS, and FreeBSD, plus freestanding WebAssembly (`wasm32-unknown-unknown`) via LLVM and `wasm-ld`
 - **Flexible memory options:** Pure-H GC by default, plus `@[nogc]`, `with_arena` blocks, `--no-gc`, and `--freestanding`
 - **Foreign interop:** Direct C calls, `--emit-c-header`, and binding generators for C++ (`hl-bindgen-cpp`) and V (`hl-bindgen-v`)
 - **Integrated toolchain:** `hlc`, `hlpkg`, `hlfmt`, `hl-lsp`, `hlproj`, `hlcheck`, `hlrun`, `hlc test`, and `std/`
-- **Built-in MCP server:** `hlc mcp` (stdio) for diagnostics, symbol and ABI inspection, IR and C-header emission, manifest checks, builds, and tests
+- **Built-in MCP server:** `hlc --mcp` (stdio) for diagnostics, symbol and ABI inspection, IR and C-header emission, manifest checks, builds, and tests
 
 ## Example
 

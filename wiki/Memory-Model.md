@@ -53,8 +53,8 @@ The following table documents the LLVM IR representation emitted by `hlc` on 64-
 - Constructing `Vec2.new(3.0, 4.0)`, `Vec2.zero()`, or named/partial literals `Vec2 { x: 3.0 }` / `Vec2 {}` (which zero-initialize omitted fields and fold into `const` globals when constant) performs zero heap allocation and is legal inside `@[nogc]`.
 - Adding `@[repr(C)]` guarantees C-compatible field order and padding for FFI structs.
 - **Immutability by default:** `struct` parameters and non-`mut` methods cannot assign to `@field`.
-- **In-place mutation (`mut def`):** Declaring a method `mut def scale(factor: F64) -> Void` passes `self` as a hidden `Ptr[Vec2]` pointing to the caller's storage. Calling a `mut def` method on a `const` binding or temporary rvalue (such as `Vec2.new(1.0, 2.0).scale(2.0)`) is a compile-time error.
-- **Parameter passing ABI:** C ABI aggregate lowering (`classify_abi_type` in `compiler/codegen.hln`) lowers value aggregates (`struct`, `union`, payload `enum`, `String`, `Slice`, `StaticArray`, fat `Fn`, and non-NPO optionals) according to the active target ABI (`sysv64`, `win64`, `aapcs64`, `win32`, `sysv32`, or `arm32`), with `zeroext` emitted on `Bool`.
+- **In-place mutation** (`mut def`): Declaring a method `mut def scale(factor: F64) -> Void` passes `self` as a hidden `Ptr[Vec2]` pointing to the caller's storage. Calling a `mut def` method on a `const` binding or temporary rvalue (such as `Vec2.new(1.0, 2.0).scale(2.0)`) is a compile-time error.
+- **Parameter passing ABI:** C ABI aggregate lowering (`classify_abi_type` in `compiler/codegen.hln`) lowers value aggregates (`struct`, `union`, payload `enum`, `String`, `Slice`, `StaticArray`, fat `Fn`, and non-NPO optionals) according to the active target ABI (`sysv64`, `win64`, `aapcs64`, `win32`, `sysv32`, `arm32`, `wasm32`, or `wasm64`), with `zeroext` emitted on `Bool`.
 
 ```ruby
 @[repr(C)]
@@ -200,9 +200,9 @@ Both `Embed.bytes` and `Embed.str` are `@[nogc]`-safe and take a string literal 
 `Ptr[T]` is a non-nullable typed raw pointer (use `Ptr[T]?` when `nil` is possible).
 
 - **Single-level auto-dereference:** When `p` has type `Ptr[StructType]`, `p.field` reads or writes the field and `p.method(...)` invokes the method by dereferencing **one** pointer level automatically (`(*p).field`). Nested `Ptr[Ptr[T]]` does not auto-deref multiple levels.
-- **Explicit dereference (`p.*`):** Reads or writes the pointee (`slot.* = 42`, `v = slot.*`). Dereferencing `Ptr[Void]` is a compile-time error.
-- **Pointer indexing (`p[i]`):** Indexes `i` elements from `p` (unchecked C-style pointer arithmetic).
-- **Pointer arithmetic (`p.offset(delta: I64) -> Ptr[T]`):** Emits LLVM `getelementptr` by `delta` elements of type `T`.
+- **Explicit dereference** (`p.*`): Reads or writes the pointee (`slot.* = 42`, `v = slot.*`). Dereferencing `Ptr[Void]` is a compile-time error.
+- **Pointer indexing** (`p[i]`): Indexes `i` elements from `p` (unchecked C-style pointer arithmetic).
+- **Pointer arithmetic** (`p.offset(delta: I64) -> Ptr[T]`): Emits LLVM `getelementptr` by `delta` elements of type `T`.
 - **Reinterpretation, address, & container casts:**
   - `&place` — takes `Ptr[T]` to an addressable local, global, indexed element, or struct/union field.
   - `p.to_usize() -> Usize`, `p.to_u64() -> U64`, `fn_ptr.to_usize() -> Usize`, `fn_ptr.to_u64() -> U64` — `ptrtoint` conversions.
@@ -233,13 +233,13 @@ end
 ```
 
 - **NPO types (8 bytes, zero tag overhead):** `Ptr[T]?`, `Array[T]?`, `(@[nogc] Fn(...) -> R)?`, and `MyClass?`. Checking `!= nil` emits a single `icmp ne ptr %v, null` (`LLVMBuildIsNotNull`), and unwrapping is a zero-cost no-op.
-- **Tagged optionals (`{ i1, T }`):** Primitives (`I64?`, `Bool?`, `F64?`), `String?`, `Slice[T]?`, `StaticArray[T, N]?`, `struct?`, `enum?`, and general fat `Fn(...) -> R?`. Presence is stored in field 0 (`i1`) and payload in field 1 (`T`).
+- **Tagged optionals** (`{ i1, T }`): Primitives (`I64?`, `Bool?`, `F64?`), `String?`, `Slice[T]?`, `StaticArray[T, N]?`, `struct?`, `enum?`, and general fat `Fn(...) -> R?`. Presence is stored in field 0 (`i1`) and payload in field 1 (`T`).
 
 ---
 
 ## 8. `@[nogc]` Verification & Whole-Target `--no-gc` Mode
 
-Functions and methods annotated with `@[nogc]` are statically checked so that function does not allocate through H. In normal builds without `--no-gc`, the binary still links `runtime/hl_gc.hln` and calls `hl_gc_init()` at startup. When `--no-gc` (or `nogc = true` in `h.toml`) is enabled, `@[nogc]` is enforced across every function and global in the module graph, `class` declarations are rejected, `libhl_runtime_h.o` / `libhl_runtime_win.{a,lib}` is omitted in favor of `libhl_runtime_nogc.a` / `libhl_runtime_nogc_win.{a,lib}` (zero `hl_gc_*` symbols), and internal bounds/slice/manual-heap/arena helpers are synthesized on demand with internal linkage so `--no-gc --static-lib` archives stand alone without a runtime archive. When `--freestanding` (`freestanding = true` in `h.toml`) is also set, no runtime archive or libc is linked, `with_arena`, `Heap.*`, and `puts` are rejected, bounds/slice traps emit `llvm.trap` instead of calling `abort` or `hl_bounds_check`, and Windows targets (`x86_64`, `i686`, `aarch64`) automatically emit a weak hidden `_fltused` symbol unless defined by user code. Built-in primitive bit methods (`.clz()`, `.ctz()`, `.popcount()`, `.bswap()`, `.bit_reverse()`, `.rotl(n)`, `.rotr(n)`) and float math methods (`.sqrt()`, `.fabs()`, `.abs()`, `.floor()`, `.ceil()`, `.trunc()`, `.round()`, `.copysign(s)`, `.min(b)`, `.max(b)`) are `@[nogc]` and compile with zero `libm` calls under LLVM `--freestanding`. Inside any `@[nogc]` function, `--no-gc` build, or `--freestanding` build, the compiler rejects:
+Functions and methods annotated with `@[nogc]` are statically checked so that function does not allocate through H. In normal builds without `--no-gc`, the binary still links `runtime/hl_gc.hln` and calls `hl_gc_init()` at startup. When `--no-gc` (or `nogc = true` in `h.toml`) is enabled, `@[nogc]` is enforced across every function and global in the module graph, `class` declarations are rejected, `libhl_runtime_h.o` / `libhl_runtime_win.{a,lib}` is omitted in favor of `libhl_runtime_nogc.a` / `libhl_runtime_nogc_win.{a,lib}` (zero `hl_gc_*` symbols), and internal bounds/slice/manual-heap/arena helpers are synthesized on demand with internal linkage so `--no-gc --static-lib` archives stand alone without a runtime archive. Combined with lazy `libgcc_s.so.1` unwinding, lazy `hl_nogc_rt.c` initialization, and `-ffunction-sections -fdata-sections -Wl,--as-needed -Wl,--gc-sections`, standalone `--no-gc` Linux ELF binaries are ~26 KiB. When `--freestanding` (`freestanding = true` in `h.toml`, also implied by `--target wasm32-unknown-unknown`) is set, no runtime archive or libc is linked, `with_arena`, `Heap.*`, and `puts` are rejected, bounds/slice traps emit `llvm.trap` instead of calling `abort` or `hl_bounds_check`, and Windows targets (`x86_64`, `i686`, `aarch64`) automatically emit a weak hidden `_fltused` symbol (retained via `llvm.used`) unless defined by user code. Built-in primitive bit methods (`.clz()`, `.ctz()`, `.popcount()`, `.bswap()`, `.bit_reverse()`, `.rotl(n)`, `.rotr(n)`) and float math methods (`.sqrt()`, `.fabs()`, `.abs()`, `.floor()`, `.ceil()`, `.trunc()`, `.round()`, `.copysign(s)`, `.min(b)`, `.max(b)`) are `@[nogc]` and compile with zero `libm` calls under LLVM `--freestanding`. Inside any `@[nogc]` function, `--no-gc` build, or `--freestanding` build, the compiler rejects:
 
 1. **Calling non-`@[nogc]` H code:** Calling any H function, method, generic instantiation, or `Fn` callback not marked `@[nogc]`. (`extern "C"` declarations are always permitted in `@[nogc]`.)
 2. **Class instantiation:** Calling `ClassName.new(...)` (which invokes `hl_gc_alloc`).

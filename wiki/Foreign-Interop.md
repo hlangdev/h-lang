@@ -41,8 +41,8 @@ const g_calc_vtbl: ICalcVtbl = ICalcVtbl.new(&plugin_calc)
 
 ### Exports, Calling Conventions, & Constant Vtable Placement
 
-- **`@[export]` / `@[export("ExactName")]`:** Disables `<mod>__` mangling on functions and globals and marks the symbol `dllexport` when targeting Windows PE (`--def <file.def>` supplies PE ordinals or aliases).
-- **`@[callconv("c" | "win64" | "sysv64" | "winapi" | "stdcall" | "thiscall" | "vectorcall" | "naked")]`:** Supported on H functions, `extern` declarations (`extern "win64" def ...`), and `@[nogc] @[callconv("...")] Fn(...) -> R` function pointer types (distinct calling conventions do not implicitly mix).
+- `@[export]` / `@[export("ExactName")]`: Disables `<mod>__` mangling on functions and globals, marks the symbol `dllexport` when targeting Windows PE (`--def <file.def>` supplies PE ordinals or aliases), and attaches `wasm-export-name` when targeting WebAssembly (`wasm32-unknown-unknown`).
+- `@[callconv("c" | "win64" | "sysv64" | "winapi" | "stdcall" | "thiscall" | "vectorcall" | "naked")]`: Supported on H functions, `extern` declarations (`extern "win64" def ...`), and `@[nogc] @[callconv("...")] Fn(...) -> R` function pointer types (distinct calling conventions do not implicitly mix).
 - **Constant globals & COM vtables:** `const` structs/arrays initialized from scalar literals, `.rodata` strings, and `&fn` function pointers fold to LLVM `constant` globals with zero `llvm.global_ctors` (landing in `.rodata` for scalar tables and `.data.rel.ro` when holding relocated pointers in PIC `.so` builds). C++ COM interfaces work directly via `@[repr(C)]` vtable structs and `field_parent_ptr`; non-COM C++ classes/templates still require `hl-bindgen-cpp`.
 
 ### ABI Rules & Type Mapping
@@ -62,7 +62,7 @@ const g_calc_vtbl: ICalcVtbl = ICalcVtbl.new(&plugin_calc)
 | Plain literal `"fmt\n"` | `const char*` | Implicitly coerces to `.rodata` `Ptr[U8]` at compile time |
 | Dynamic `String` | `s.cstr` (`const char*`) | `O(1)` extraction of NUL-terminated base pointer while `s` stays live |
 
-All `extern "C"` functions are callable inside `@[nogc]` H functions without triggering GC checks. Value aggregates (`@[repr(C)] struct`, `union`, `String`, `Slice`, `StaticArray`, payload `enum`) follow target-aware C ABI lowering (`sysv64`, `win64`, `aapcs64`, `win32`, `sysv32`, and `arm32`).
+All `extern "C"` functions are callable inside `@[nogc]` H functions without triggering GC checks. Value aggregates (`@[repr(C)] struct`, `union`, `String`, `Slice`, `StaticArray`, payload `enum`) follow target-aware C ABI lowering (`sysv64`, `win64`, `aapcs64`, `win32`, `sysv32`, `arm32`, and `wasm32`/`wasm64`, where single-field aggregates wrapping one same-sized scalar, pointer, or `Simd` leaf unwrap directly by value and multi-field or over-aligned aggregates lower via `sret`/`byval`).
 
 ### C Variadic Function Definitions & `VaList`
 
@@ -83,7 +83,7 @@ def sum_i32(count: I32, ...) -> I64
 end
 ```
 
-- **`VaList` & intrinsics:** Initialize a cursor with `VaList.zero()`, then use `va_start(ap)` (only valid inside a variadic `...` function on a mutable local or place), `va_arg[T](ap)`, `va_copy(dst, src)`, and `va_end(ap)`.
+- `VaList` & intrinsics: Initialize a cursor with `VaList.zero()`, then use `va_start(ap)` (only valid inside a variadic `...` function on a mutable local or place), `va_arg[T](ap)`, `va_copy(dst, src)`, and `va_end(ap)`.
 - **C default argument promotions:** At direct and indirect variadic call sites, `F32` promotes to `F64`, `Bool`/`U8`/`U16` zero-extend to `I32`, `I8`/`I16` sign-extend to `I32`, and plain string literals pass as NUL-terminated C `Ptr[U8]`. Consequently, `va_arg[T](ap)` rejects `Void`, `Bool`, `I8`, `I16`, `U8`, `U16`, and `F32` (read `I32`, `U32`, or `F64` instead), as well as `String`, `Array`, `Slice`, `VaList`, and GC `class` types (`Ptr[T]` and `@[repr(C)]` structs are accepted).
 - **Target ABIs:** Windows (`x86_64`, `i686`, `aarch64`) represents `VaList` as `char*` (`Ptr`), `x86_64` SysV64 uses 24-byte `[1 x __va_list_tag]` with parameter pointer decay when passing `VaList` to helpers, and Linux `aarch64` uses 32-byte AAPCS64 `struct.__va_list` with inline register/stack `va_arg` lowering. `--backend c` / `--emit-c` lowers `VaList` and `va_*` through `<stdarg.h>`.
 - **Variadic function pointers:** `@[nogc] Fn(fixed..., ...) -> R` (optionally with `@[callconv("...")]`) represents a C variadic function pointer; `&sum_i32` yields this type and can be invoked directly or through arbitrary callable expressions (`fn_table[i](...)`, `get_cb()(...)`).
@@ -98,9 +98,10 @@ Pass object files (`.o`/`.obj`), static archives (`.a`/`.lib`), assembly files (
 
 ### Native Object Headers, Symbol Prefixing, & Freestanding DLLs
 
-- **`--emit-c-header <path.h>`:** Emits a C11 header declaring public `@[repr(C)]` structs/unions (including `: width` and `: 0` bitfields), scalar enums, scalar `const` values, non-NPO `HlOpt_*` optionals, and `extern` function prototypes (including `@[export]` aliases) matching the emitted native object symbols. `priv` declarations, GC `class` types, and payload enums are omitted from the generated header.
-- **`--symbol-prefix <pfx>`:** Prefixes non-`extern`, non-`@[export]` LLVM functions and globals (aside from `main` / `__hl_user_main`) so multiple freestanding `.o`/`.obj` compilation units can link together without helper collisions.
-- **Freestanding Windows PE DLLs:** Combining `--shared --no-gc --freestanding` with a Windows MSVC target passes `/DLL /NODEFAULTLIB` to `link.exe` / `lld-link`, alongside optional `--def <file.def>` and `-e` / `--entry <sym>`. Under `--freestanding` on Windows targets (`x86_64`, `i686`, `aarch64`), `hlc` automatically emits a weak hidden `_fltused` symbol (`linkonce_odr hidden global i32 1`, retained via `llvm.compiler.used`) if user code does not define `_fltused`.
+- `--emit-c-header <path.h>`: Emits a C11 header declaring public `@[repr(C)]` structs/unions (including `: width` and `: 0` bitfields), scalar enums, scalar `const` values, non-NPO `HlOpt_*` optionals, and `extern` function prototypes (including `@[export]` aliases) matching the emitted native object symbols. `priv` declarations, GC `class` types, and payload enums are omitted from the generated header.
+- `--symbol-prefix <pfx>`: Prefixes non-`extern`, non-`@[export]` LLVM functions and globals (aside from `main` / `__hl_user_main`) so multiple freestanding `.o`/`.obj` compilation units can link together without helper collisions.
+- **Deterministic static archives** (`--static-lib`): Stages object members under bare deterministic basenames via `os.run_argv_dir` (probing `llvm-lib` / `llvm-ar` `23`..`14`, `ar`, and `lib.exe`) so `.a` and Windows COFF `.lib` archives embed zero local temp paths.
+- **Freestanding Windows PE DLLs:** Combining `--shared --no-gc --freestanding` with a Windows MSVC target passes `/DLL /NODEFAULTLIB` to `link.exe` / `lld-link`, alongside optional `--def <file.def>` and `-e` / `--entry <sym>`. Under `--freestanding` on Windows targets (`x86_64`, `i686`, `aarch64`), `hlc` automatically emits a weak hidden `_fltused` symbol (`linkonce_odr hidden global i32 1`, retained via `llvm.used`) if user code does not define `_fltused`.
 
 ---
 
@@ -108,7 +109,7 @@ Pass object files (`.o`/`.obj`), static archives (`.a`/`.lib`), assembly files (
 
 C++ classes, templates, and exceptions cannot be called directly across a plain C ABI without handling name mangling, `this` pointers, and stack unwinding. The H tool `tools/hl_bindgen_cpp.hln` (`hl-bindgen-cpp`) reads a C++ header and writes the wrapper. It is not a full C++ compiler. The header it is tested against, `examples/cpp_real_header/ledger.hpp`, uses a namespace, a class, an overload, an `enum class`, `std::string`, and an exception. Inheritance and arbitrary standard-library types are outside that test. For a supported header, it generates:
 
-1. A C++17 `extern "C"` shim (`.cpp`) wrapping namespaces, POD `struct` types (including `: width` and `: 0` bitfields emitted as `@[repr(C)]` H structs), `class` constructors, destructors, `static` and instance methods, overloaded methods/functions, `enum`/`enum class`, `std::string`/`std::string_view`, and explicitly annotated single-parameter template functions inside `try`/`catch` guards (supporting `--abi itanium|msvc` and `--dll` export macros; global unnamespaced free functions use `hlcpp_` shim names to avoid linkage conflicts with the C++ header).
+1. A C++17 `extern "C"` shim (`.cpp`) wrapping namespaces (including `inline namespace` blocks), POD `struct` types (including `: width` and `: 0` bitfields emitted as `@[repr(C)]` H structs), `class` constructors, destructors, `static` and instance methods, overloaded methods/functions, `enum`/`enum class`, `std::string`/`std::string_view`, and explicitly annotated single-parameter template functions (including nested template instantiations such as `Foo<Bar<...>>`) inside `try`/`catch` guards (supporting `--abi itanium|msvc` and `--dll` export macros; global unnamespaced free functions use `hlcpp_` shim names to avoid linkage conflicts with the C++ header).
 2. An H binding module (`.hln`) with `extern "C"` declarations, enum definitions + raw mappers, error inspection helpers, and wrapper `class`es.
 
 ### Header Directives & CLI Usage
@@ -179,8 +180,8 @@ Every generated `extern "C"` C++ wrapper clears a `thread_local std::string g_hl
 
 H supports bidirectional native interop with **V** (`v` 0.5+) over the C ABI, tested against V 0.5.3 with both `-gc none` and default GC-enabled V shared libraries:
 
-1. **H calling V (`std/interop/v` + `hl-bindgen-v`):** Bind either `@[export: '...']` V functions directly or whole V modules via `--emit-v-shim`, mapping `VString`, `VArray`, `VMap`, fixed arrays `[N]T`, enum backing reprs, `mut` parameters (`Ptr[T]`), struct methods, function-pointer callbacks, `?T` Options (`T?`), and `!T` Results (`Result[T, String]`).
-2. **V calling H (`hlc -c --no-gc --freestanding --emit-c-header` + `hl-bindgen-v --from-h`):** Compile a freestanding H module to a native `.o` and C11 header (`.h`), and generate a ready-to-import V module with `#flag`, `#include`, `C.*` declarations, and `pub fn` wrappers.
+1. **H calling V** (`std/interop/v` + `hl-bindgen-v`): Bind either `@[export: '...']` V functions directly or whole V modules via `--emit-v-shim`, mapping `VString`, `VArray`, `VMap`, fixed arrays `[N]T`, enum backing reprs, `mut` parameters (`Ptr[T]`), struct methods (including `@[nogc]` struct methods), function-pointer callbacks, `?T` Options (`T?`), and `!T` Results (`Result[T, String]`).
+2. **V calling H** (`hlc -c --no-gc --freestanding --emit-c-header` + `hl-bindgen-v --from-h`): Compile a freestanding H module to a native `.o` and C11 header (`.h`), and generate a ready-to-import V module with `#flag`, `#include`, `C.*` declarations, and `pub fn` wrappers.
 
 ### V ABI Module (`std/interop/v.hln`)
 
@@ -200,7 +201,7 @@ H supports bidirectional native interop with **V** (`v` 0.5+) over the C ABI, te
 
 ### V Binding Generator (`hl-bindgen-v`)
 
-`tools/hl_bindgen_v.hln` (`hl-bindgen-v`) scans a `.v` file or module directory (skipping `*_test.v`, generic declarations, and variadic functions).
+`tools/hl_bindgen_v.hln` (`hl-bindgen-v`) scans a `.v` file or module directory (skipping `*_test.v`, `priv` declarations, `interface` blocks, generic structs/receivers/functions, and variadic functions, while handling escaped quotes and `@[nogc]` struct methods).
 
 Direct `@[export: '...']` bindings (`-gc none` or default GC):
 

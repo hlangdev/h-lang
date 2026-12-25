@@ -2,7 +2,7 @@
 
 This guide covers installing prebuilt **H** toolchains (current release: `0.5.3`), building from source, running verification suites, and configuring projects with `h.toml`, `h.lock`, and `hlpkg`. To try H without installing anything locally, use the browser playground at [h-lang.dev/playground/](https://h-lang.dev/playground/).
 
-Release archives are built and smoke-tested in GitHub Actions for **Linux (`x86_64`, `aarch64`)**, **macOS (`arm64` Apple Silicon)**, **FreeBSD (`x86_64`)**, and **Windows (`x86_64`)**. CI verifies **Linux `x86_64`** and **Windows `x86_64`** (`cl.exe` / `link.exe`), while `make test` also runs **Linux `aarch64`** execution under `qemu-aarch64` when available and emits native objects for `wasm32-unknown-unknown` (linked via `wasm-ld`), `armv7a-linux-gnueabihf`, `arm-none-eabi`, `i686-linux-gnu`, `i686-pc-windows-msvc`, and `aarch64-pc-windows-msvc` (native ARM32 and Windows ARM64 execution are not run in CI).
+Release archives are built and smoke-tested in GitHub Actions for **Linux** (`x86_64`, `aarch64`), **macOS** (`arm64`, Apple Silicon), **FreeBSD** (`x86_64`), and **Windows** (`x86_64`). CI verifies **Linux** `x86_64`, **macOS** `arm64`, and **Windows** `x86_64` (`cl.exe` / `link.exe`), while `make test` also runs **Linux** `aarch64` execution under `qemu-aarch64` when available and emits native objects for `wasm32-unknown-unknown` (freestanding `.wasm` modules linked via `wasm-ld`), `armv7a-linux-gnueabihf`, `arm-none-eabi`, `i686-linux-gnu`, `i686-pc-windows-msvc`, and `aarch64-pc-windows-msvc` (native ARM32 and Windows ARM64 execution are not run in CI).
 
 ## Installing a Prebuilt Release
 
@@ -14,7 +14,7 @@ curl -fsSL https://h-lang.dev/install.sh | sh
 
 The installer accepts `--version <tag>` and `--prefix <dir>` (default `$HOME/.local`) and unpacks `bin/` (`hlc`, `hlfmt`, `hl-lsp`, `hlproj`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, `hlrun`), `share/h/` (`std/` and runtime archives), and `share/man/` (UNIX man pages).
 
-On **Windows (`x86_64`)**, install with PowerShell (downloads the latest `.zip`, verifies SHA-256 against `SHA256SUMS.txt`, extracts into `%LOCALAPPDATA%\h`, and adds `bin\` to your user `PATH`):
+On **Windows** (`x86_64`), install with PowerShell (downloads the latest `.zip`, verifies SHA-256 against `SHA256SUMS.txt`, extracts into `%LOCALAPPDATA%\h`, and adds `bin\` to your user `PATH`):
 
 ```powershell
 irm https://h-lang.dev/install.ps1 | iex
@@ -22,7 +22,32 @@ irm https://h-lang.dev/install.ps1 | iex
 
 Or extract `h-<version>-windows-x86_64.zip` manually anywhere and add its `bin\` directory to `PATH` (`hlc.exe` bundles `LLVM-C.dll` and resolves `share\h\` relative to itself). Linking compiled Windows executables requires Visual Studio Build Tools (**Desktop development with C++**, providing `link.exe` and Windows SDK libraries) or MinGW-w64 (`--linker gnu`). Windows release binaries are not Authenticode code-signed yet, so Windows Defender SmartScreen or antivirus scanners may display an unrecognized-app warning on first run; verify checksums with `SHA256SUMS.txt` before running.
 
-Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, `libhl_runtime_win.lib`, and `libhl_runtime_nogc_win.lib`) are published on [GitHub Releases](https://github.com/hlangdev/h-lang/releases). Release archives and checksums include CycloneDX 1.5 (`.cdx.json`) and SPDX 2.3 (`.spdx.json`) SBOMs.
+### Package Managers
+
+**Ubuntu PPA** (`x86_64`):
+
+```bash
+sudo add-apt-repository ppa:hlanguage/ppa
+sudo apt update
+sudo apt install h-lang
+```
+
+**Homebrew** (Linux and macOS):
+
+```bash
+brew tap hlangdev/hlang
+brew install hlangdev/hlang/h-lang
+```
+
+**FreeBSD Ports** (`x86_64`, `aarch64`, `lang/h`, pending commit in [PR 302037](https://bugs.freebsd.org/bugzilla/show_bug.cgi?id=302037)):
+
+```bash
+pkg install lang/h
+# or from the ports tree:
+make -C /usr/ports/lang/h install clean
+```
+
+Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, `libhl_runtime_win.lib`, and `libhl_runtime_nogc_win.lib`) are published on [GitHub Releases](https://github.com/hlangdev/h-lang/releases). Release archives and checksums include CycloneDX 1.5 (`.cdx.json`) and SPDX 2.3 (`.spdx.json`) SBOMs (`make sbom` generates them locally).
 
 ## Building from Source
 
@@ -40,8 +65,9 @@ Boehm `libgc` is not used. The collector is written in H (`runtime/hl_gc.hln`).
 
 Only required when building or running the corresponding interop examples or projects:
 
-- **C++ (`g++` with C++17 & `libstdc++`, or MSVC `cl.exe` on Windows):** compiles `hl-bindgen-cpp` shims (`examples/cpp_interop/`, `examples/cpp_real_header/`)
-- **V (`v` 0.5+, tested with 0.5.3):** compiles and runs V shared libraries and `examples/v_interop/` (`hl-bindgen-v` itself runs without `v` installed)
+- **C++** (`g++` with C++17 & `libstdc++`, or MSVC `cl.exe` on Windows): compiles `hl-bindgen-cpp` shims (`examples/cpp_interop/`, `examples/cpp_real_header/`)
+- **V** (`v` 0.5+, tested with 0.5.3): compiles and runs V shared libraries and `examples/v_interop/` (`hl-bindgen-v` itself runs without `v` installed)
+- **WebAssembly** (`wasm-ld` from `lld`): links freestanding `wasm32-unknown-unknown` `.wasm` modules (`hlc --target wasm32-unknown-unknown mod.hln -o mod.wasm`; implies `--no-gc --freestanding` and rejects `hlc run`)
 
 ### Full Bootstrap & Verification
 
@@ -146,6 +172,18 @@ hlc examples/modules/ -o modules_demo
 ```
 
 When given a directory path, `hlc` checks for `<dir>/h.toml` first and otherwise resolves `<dir>/main.hln`.
+
+Compile a freestanding WebAssembly module (requires `wasm-ld`, implicitly enables `--no-gc --freestanding`, and exports `@[export]` functions via `wasm-export-name`):
+
+```bash
+hlc --target wasm32-unknown-unknown mod.hln -o mod.wasm
+```
+
+Start the built-in compiler MCP server over stdio (read-only static/compile tools confined to a directory; see [Tooling and LSP](Tooling-and-LSP.md#4-built-in-compiler-mcp-server-hlc---mcp)):
+
+```bash
+hlc --mcp --mcp-root .
+```
 
 ## Running Native Unit Tests
 

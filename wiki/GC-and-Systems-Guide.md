@@ -13,9 +13,9 @@ For ABI sizes, LLVM IR layouts, and exact runtime struct definitions, see [Memor
 | Tier | How You Enable It | Runtime Linked | Allowed Allocation Forms | Primary Use Case |
 | :--- | :--- | :--- | :--- | :--- |
 | **Tier 1: Default GC** | Default (`hlc`) | Full runtime + `runtime/hl_gc.hln` | `class`, `Array[T]`, GC `String`, escaping closures, `with_arena`, `Heap.*`, value `struct`s | CLIs, servers, parsers, compilers, tools, application logic |
-| **Tier 2: Hybrid (`@[nogc]`)** | `@[nogc]` on selected functions/methods | Full runtime + `runtime/hl_gc.hln` (untouched by marked paths) | Inside `@[nogc]`: value `struct`/`union`, `StaticArray`, `Simd`, `Slice`, `with_arena`, `Heap.*`, stack closures, `&val` interfaces | Latency-sensitive paths inside a GC application (frame ticks, packet loops, DSP, scoring) |
-| **Tier 3: Target-Wide `--no-gc`** | `hlc --no-gc` or `nogc = true` in `h.toml` | `libhl_runtime_nogc` (zero `hl_gc_*` symbols) | Value `struct`/`union`, `StaticArray`, `Simd`, `Slice`, `with_arena`, `Heap.*` + `defer`, stack closures, `&val` interfaces | Shared libraries (`.so`/`.dll`/`.dylib`), static libraries (`.a`/`.lib`) embedded in C/C++/V, daemons with hard tail-latency budgets |
-| **Tier 4: `--freestanding`** | `hlc --freestanding` or `freestanding = true` in `h.toml` | None (zero GC, zero CRT startup, zero libc) | Stack locals, `StaticArray`, static globals, caller-provided `Slice[T]`/`Ptr[T]`, `@[repr(C)]` bitfields, atomics, inline asm | Kernels, bootloaders, firmware, WASM/bare-metal cores, pure-compute C-ABI objects |
+| **Tier 2: Hybrid** (`@[nogc]`) | `@[nogc]` on selected functions/methods | Full runtime + `runtime/hl_gc.hln` (untouched by marked paths) | Inside `@[nogc]`: value `struct`/`union`, `StaticArray`, `Simd`, `Slice`, `with_arena`, `Heap.*`, stack closures, `&val` interfaces | Latency-sensitive paths inside a GC application (frame ticks, packet loops, DSP, scoring) |
+| **Tier 3: Target-Wide** (`--no-gc`) | `hlc --no-gc` or `nogc = true` in `h.toml` | `libhl_runtime_nogc` (zero `hl_gc_*` symbols) | Value `struct`/`union`, `StaticArray`, `Simd`, `Slice`, `with_arena`, `Heap.*` + `defer`, stack closures, `&val` interfaces | Shared libraries (`.so`/`.dll`/`.dylib`), static libraries (`.a`/`.lib`) embedded in C/C++/V, daemons with hard tail-latency budgets |
+| **Tier 4: Freestanding** (`--freestanding`) | `hlc --freestanding` or `freestanding = true` in `h.toml` | None (zero GC, zero CRT startup, zero libc) | Stack locals, `StaticArray`, static globals, caller-provided `Slice[T]`/`Ptr[T]`, `@[repr(C)]` bitfields, atomics, inline asm | Kernels, bootloaders, firmware, WebAssembly (`wasm32-unknown-unknown`), pure-compute C-ABI objects |
 
 ### Tier 1: Default GC
 
@@ -23,8 +23,8 @@ Normal builds link `runtime/hl_gc.hln`, a stop-the-world conservative mark-and-s
 
 Small allocations (`<= 256` bytes) come from 64 KiB-aligned BIBOP slabs through a per-thread TLAB bump and slot fast path (with a direct single-threaded fast path before threads are spawned). Allocations are split by pointer content so the marker avoids unnecessary scanning:
 
-- **Atomic scalar slabs (`hl_gc_alloc_atomic` / `hl_array_new_atomic`):** Used for `String` buffers, `Array` backing stores of scalar types, and `class` types whose fields hold no pointers. The collector never scans their interiors.
-- **Typed pointer bitmasks (`hl_gc_alloc_typed`):** Used for `class` types with pointer fields up to 64 words wide. The marker visits only the words indicated by the bitmask instead of scanning every field conservatively.
+- **Atomic scalar slabs** (`hl_gc_alloc_atomic` / `hl_array_new_atomic`): Used for `String` buffers, `Array` backing stores of scalar types, and `class` types whose fields hold no pointers. The collector never scans their interiors.
+- **Typed pointer bitmasks** (`hl_gc_alloc_typed`): Used for `class` types with pointer fields up to 64 words wide. The marker visits only the words indicated by the bitmask instead of scanning every field conservatively.
 - **Conservative stack and root scanning:** Stack frames and registered roots are scanned conservatively during collection.
 
 For most application code, Tier 1 is fast enough and keeps ownership simple. You can still use value `struct`s, `StaticArray`, `Slice`, and `with_arena` in Tier 1 without turning off the GC globally.
@@ -39,7 +39,7 @@ Key tools in Tier 2:
 
 - **Unboxed value `struct`s and `mut def`:** Live on the stack or inside arrays with no pointer indirection.
 - **`Slice[T]` views:** Pass sub-ranges of `String` (`s.slice(a, b)`), `Array[T]` (`arr.as_slice`), `StaticArray[T, N]` (`buf.as_slice`), or arena storage without copying.
-- **`with_arena(n)`:** Scoped bump allocator. When `n <= 512`, `hlc` places both `HlArena` and a 512-byte `HlArenaBlock` directly on the caller's stack frame. If the block never spills to `malloc`, scope exit finishes inline with zero heap calls. If it spills, extra blocks are allocated from `malloc` and freed automatically on exit (including `return`, `break`, `next`, and `?`).
+- `with_arena(n)`: Scoped bump allocator. When `n <= 512`, `hlc` places both `HlArena` and a 512-byte `HlArenaBlock` directly on the caller's stack frame. If the block never spills to `malloc`, scope exit finishes inline with zero heap calls. If it spills, extra blocks are allocated from `malloc` and freed automatically on exit (including `return`, `break`, `next`, and `?`).
 - **Non-escaping stack closures:** Capturing `fn(...) -> R do ... end` closures inside `@[nogc]` stack-allocate their capture environment (`alloca`), verified by `compiler/region.hln` so they cannot escape the enclosing scope.
 
 ### Tier 3: Target-Wide `--no-gc`
@@ -56,11 +56,11 @@ What stays available in Tier 3:
 - Runtime `Interface` dynamic dispatch via `&val` (`Ptr[Struct|Union|Enum]`) with zero boxing allocation
 - Plain `.rodata` string literals, `Embed.bytes`, `Embed.str`, and `puts` / `extern "C"` libc functions
 
-Because `--no-gc` libraries export zero `hl_gc_*` symbols and synthesize internal bounds/slice/arena/heap helpers on demand when building `--static-lib`, they drop cleanly into C, C++, V, or game-engine hosts without bringing along a second runtime or collector thread coordination.
+Because `--no-gc` libraries export zero `hl_gc_*` symbols and synthesize internal bounds/slice/arena/heap helpers on demand when building `--static-lib`, they drop cleanly into C, C++, V, or game-engine hosts without bringing along a second runtime or collector thread coordination. With lazy `libgcc_s.so.1` unwinding, lazy `hl_nogc_rt.c` initialization, and `-ffunction-sections -fdata-sections -Wl,--as-needed -Wl,--gc-sections`, standalone `--no-gc` Linux ELF binaries are ~26 KiB.
 
 ### Tier 4: `--freestanding`
 
-Passing `--freestanding` (or setting `freestanding = true` in `h.toml`) implies `--no-gc`, omits CRT startup and all runtime archives, and forbids every operation that requires libc: `with_arena`, `Heap.*`, and `puts`. Bounds and slice check failures lower to `llvm.trap` instead of calling `abort` or `hl_bounds_check`. On Windows targets (`x86_64`, `i686`, `aarch64`), `hlc` automatically emits a weak hidden `_fltused` symbol unless user code provides one. Built-in integer bit methods (`.clz()`, `.ctz()`, `.popcount()`, `.bswap()`, `.rotl()`, `.rotr()`) and float math methods (`.sqrt()`, `.floor()`, `.ceil()`, `.trunc()`, `.round()`, `.min()`, `.max()`) lower inline under LLVM with zero `libm` calls.
+Passing `--freestanding` (or setting `freestanding = true` in `h.toml`, or targeting `--target wasm32-unknown-unknown`) implies `--no-gc`, omits CRT startup and all runtime archives, and forbids every operation that requires libc: `with_arena`, `Heap.*`, and `puts`. Bounds and slice check failures lower to `llvm.trap` instead of calling `abort` or `hl_bounds_check`. On Windows targets (`x86_64`, `i686`, `aarch64`), `hlc` automatically emits a weak hidden `_fltused` symbol (retained via `llvm.used`) unless user code provides one; on WebAssembly (`wasm32-unknown-unknown`), `hlc` attaches `wasm-export-name` to `@[export]` functions and links via `wasm-ld`. Built-in integer bit methods (`.clz()`, `.ctz()`, `.popcount()`, `.bswap()`, `.rotl()`, `.rotr()`) and float math methods (`.sqrt()`, `.floor()`, `.ceil()`, `.trunc()`, `.round()`, `.min()`, `.max()`) lower inline under LLVM with zero `libm` calls.
 
 Storage in Tier 4 comes strictly from stack locals, `StaticArray`, module globals, `.rodata` literals/`Embed`, and buffers passed in by the caller (`Ptr[T]` / `Slice[T]`). Combine this with `@[repr(C)]`, bitfields, `static_assert`, hardware atomics, `@[export]`, `--emit-c-header`, and inline or module `asm`.
 
@@ -451,7 +451,7 @@ Avoid accidental large copies:
 
 Projects and libraries can declare their target memory mode and constraints in `h.toml` so builds and dependency checks stay consistent across the module graph.
 
-**Build flags (`nogc` and `freestanding`)**
+**Build flags** (`nogc` and `freestanding`)
 
 In `h.toml` (top-level or inside `[build]`):
 
@@ -558,9 +558,9 @@ puts(mem_profile.format_delta(delta))
 
 Alongside the four-tier comparison in `examples/memory_tiers/`, [`examples/hybrid/`](../examples/hybrid/README.md) provides three self-contained hybrid applications showing the "high-level GC shell + one `@[nogc]` arena hot path" architecture:
 
-1. **`examples/hybrid/01_log_analytics_arena.hln`:** High-level GC reporting shell (`class ServiceSummary`, `Array`, formatted table output) paired with a 20,000-record telemetry parser and aggregator running in 256-record `with_arena(8192)` windows with zero GC churn.
-2. **`examples/hybrid/02_http_frame_parser_hybrid.hln`:** GC route dispatcher and response renderer paired with an `@[nogc]` + `with_arena(512)` HTTP request-line, query-parameter, and header parser that keeps scratch `KvSpan` tables on the stack and promotes only matched route fields to GC `String` values.
-3. **`examples/hybrid/03_game_frame_arena_scratch.hln`:** GC scene and emitter loader (`class WorldSpec`, `Array[EmitterConfig]`) paired with a 60-tick `@[nogc]` simulation over persistent `Heap.alloc_slice` Structure-of-Arrays particle buffers and per-tick `with_arena(4096)` CSR spatial-grid scratch slices.
+1. `examples/hybrid/01_log_analytics_arena.hln`: High-level GC reporting shell (`class ServiceSummary`, `Array`, formatted table output) paired with a 20,000-record telemetry parser and aggregator running in 256-record `with_arena(8192)` windows with zero GC churn.
+2. `examples/hybrid/02_http_frame_parser_hybrid.hln`: GC route dispatcher and response renderer paired with an `@[nogc]` + `with_arena(512)` HTTP request-line, query-parameter, and header parser that keeps scratch `KvSpan` tables on the stack and promotes only matched route fields to GC `String` values.
+3. `examples/hybrid/03_game_frame_arena_scratch.hln`: GC scene and emitter loader (`class WorldSpec`, `Array[EmitterConfig]`) paired with a 60-tick `@[nogc]` simulation over persistent `Heap.alloc_slice` Structure-of-Arrays particle buffers and per-tick `with_arena(4096)` CSR spatial-grid scratch slices.
 
 Run all three directly with `hlc`:
 

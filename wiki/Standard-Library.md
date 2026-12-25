@@ -502,8 +502,8 @@ HTTP and HTTPS URL parsing, IPv6 host bracketing, and relative redirect resoluti
 
 HTTP/1.1 client and server built on `std/net`, `std/tls`, `std/url`, `std/compress/gzip`, `std/json`, and `std/map`.
 
-- **Client (`request_url`, `get`, `get_bytes`, `post_json_url`):** supports both HTTP and HTTPS via `std/tls`, `Transfer-Encoding: chunked` (`decode_chunked_bytes`), `Content-Encoding: gzip`, and `301`/`302`/`303`/`307`/`308` redirects (dropping `Authorization` across origin changes). HTTP/2 and HTTP/3 are not implemented.
-- **Server (`HttpServer`, `HttpConn`):** supports custom headers, URL percent-decoded query parameters, binary payloads, concurrent multi-threaded connections via `accept_conn()`, `Content-Length` / `Connection: close` framing, and Server-Sent Events (`keep-alive`).
+- **Client** (`request_url`, `get`, `get_bytes`, `post_json_url`): supports both HTTP and HTTPS via `std/tls`, `Transfer-Encoding: chunked` (`decode_chunked_bytes`), `Content-Encoding: gzip`, and `301`/`302`/`303`/`307`/`308` redirects (dropping `Authorization` across origin changes). HTTP/2 and HTTP/3 are not implemented.
+- **Server** (`HttpServer`, `HttpConn`): supports custom headers, URL percent-decoded query parameters, binary payloads, concurrent multi-threaded connections via `accept_conn()`, `Content-Length` / `Connection: close` framing, and Server-Sent Events (`keep-alive`).
 
 ### Request, Response & Query Helpers
 
@@ -612,10 +612,10 @@ Runtime shared-library loading (`DynLib`) backed by `runtime/hl_ffi.c` (`dlopen`
 
 Pure-H checksum and cryptographic digest modules (no OpenSSL or zlib dependency):
 
-- **`std/hash/crc32`:** IEEE 802.3 CRC-32 (`0xEDB88320`): `@[nogc] crc32_byte_step(crc: U32, b: U8) -> U32`, `@[nogc] checksum(data: Slice[U8]) -> U32`, and `class Crc32` (`Crc32.new()`, `reset()`, `update(data: Slice[U8])`, `update_byte(b: U8)`, `finish() -> U32`).
-- **`std/hash/adler32`:** RFC 1950 Adler-32 (`65521` modulus): `@[nogc] checksum(data: Slice[U8]) -> U32`, and `class Adler32` (`Adler32.new()`, `reset()`, `update(data: Slice[U8])`, `update_byte(byte_v: U8)`, `finish() -> U32`).
-- **`std/hash/sha1`:** FIPS 180-4 SHA-1: streaming `class Sha1` (`Sha1.new()`, `reset()`, `update(data: Slice[U8])`, `update_str(s: String)`, `finish() -> StaticArray[U8, 20]`, `finish_hex() -> String`), one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and zero-allocation `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 20]`.
-- **`std/hash/sha256`:** FIPS 180-4 SHA-256: streaming `class Sha256` (`Sha256.new()`, `reset()`, `update(data: Slice[U8])`, `update_str(s: String)`, `finish() -> StaticArray[U8, 32]`, `finish_hex() -> String`), one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and zero-allocation `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 32]`.
+- `std/hash/crc32`: IEEE 802.3 CRC-32 (`0xEDB88320`): `@[nogc] crc32_byte_step(crc: U32, b: U8) -> U32`, `@[nogc] checksum(data: Slice[U8]) -> U32`, and `class Crc32` (`Crc32.new()`, `reset()`, `update(data: Slice[U8])`, `update_byte(b: U8)`, `finish() -> U32`).
+- `std/hash/adler32`: RFC 1950 Adler-32 (`65521` modulus): `@[nogc] checksum(data: Slice[U8]) -> U32`, and `class Adler32` (`Adler32.new()`, `reset()`, `update(data: Slice[U8])`, `update_byte(byte_v: U8)`, `finish() -> U32`).
+- `std/hash/sha1`: FIPS 180-4 SHA-1: streaming `class Sha1` (`Sha1.new()`, `reset()`, `update(data: Slice[U8])`, `update_str(s: String)`, `finish() -> StaticArray[U8, 20]`, `finish_hex() -> String`), one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and zero-allocation `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 20]`.
+- `std/hash/sha256`: FIPS 180-4 SHA-256: streaming `class Sha256` (`Sha256.new()`, `reset()`, `update(data: Slice[U8])`, `update_str(s: String)`, `finish() -> StaticArray[U8, 32]`, `finish_hex() -> String`), one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and zero-allocation `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 32]`.
 
 ---
 
@@ -623,10 +623,10 @@ Pure-H checksum and cryptographic digest modules (no OpenSSL or zlib dependency)
 
 Pure-H archive and compression codecs (zero `libz` or `libbz2` link dependency):
 
-- **`std/compress/flate`:** RFC 1951 raw DEFLATE decompressor (stored, fixed Huffman, and dynamic Huffman blocks via `class FlateReader`, `from_file`, `from_file_range`, `from_slice`, and `decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]`) plus LZ77 + fixed-Huffman compressor `compress_fixed(data: Slice[U8]) -> Array[U8]` (no dynamic-tree encoder).
-- **`std/compress/gzip`:** RFC 1952 multi-member gzip decompressor verifying CRC-32 and `ISIZE` (`class GzipReader`, `open_file`, `from_slice`, `decompress_slice`, `decompress`) and single-member gzip compressor `compress(data: Slice[U8]) -> Array[U8]`.
-- **`std/compress/bzip2`:** `BZh1`–`BZh9` multi-stream decompressor (`class Bzip2Reader`, `open_file`, `from_slice`, `decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]`; decompression only, no bzip2 encoder).
-- **`std/compress/zip`:** Pure-H ZIP32 and ZIP64 archive reader (`open_file(path: String) -> Result[ZipArchive, String]`, `ZipArchive.find_entry(name)`, `ZipArchive.open_entry(entry)`, `ZipArchive.read_entry_bytes(entry)`, `ZipArchive.close()` supporting methods `0` Store and `8` Deflate). Reader only: ZIP writing and encrypted entries are not supported.
+- `std/compress/flate`: RFC 1951 raw DEFLATE decompressor (stored, fixed Huffman, and dynamic Huffman blocks via `class FlateReader`, `from_file`, `from_file_range`, `from_slice`, and `decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]`) plus LZ77 + fixed-Huffman compressor `compress_fixed(data: Slice[U8]) -> Array[U8]` (no dynamic-tree encoder).
+- `std/compress/gzip`: RFC 1952 multi-member gzip decompressor verifying CRC-32 and `ISIZE` (`class GzipReader`, `open_file`, `from_slice`, `decompress_slice`, `decompress`) and single-member gzip compressor `compress(data: Slice[U8]) -> Array[U8]`.
+- `std/compress/bzip2`: `BZh1`–`BZh9` multi-stream decompressor (`class Bzip2Reader`, `open_file`, `from_slice`, `decompress_slice(data: Slice[U8]) -> Result[Array[U8], String]`; decompression only, no bzip2 encoder).
+- `std/compress/zip`: Pure-H ZIP32 and ZIP64 archive reader (`open_file(path: String) -> Result[ZipArchive, String]`, `ZipArchive.find_entry(name)`, `ZipArchive.open_entry(entry)`, `ZipArchive.read_entry_bytes(entry)`, `ZipArchive.close()` supporting methods `0` Store and `8` Deflate). Reader only: ZIP writing and encrypted entries are not supported.
 
 ---
 
@@ -680,12 +680,12 @@ Unicode 16.0.0 UTF-8 codec, General Category lookup, decimal digit queries, and 
 
 ## `std/base64`, `std/csv`, `std/log`, `std/uuid`, `std/toml`, & `std/regex`
 
-- **`std/base64`:** `@[nogc]` buffer APIs `encoded_len`, `decoded_max_len`, `encode_buf`, `decode_slice_buf`, `decode_buf` alongside allocating `encode`, `encode_url`, `encode_url_nopad`, `encode_str`, `decode`, `decode_url`, and `decode_to_str`.
-- **`std/csv`:** `struct CsvDoc { headers, rows }` with `col_index`, `row_get`, `parse`, `parse_with_delim`, `parse_with_headers`, `parse_with_headers_delim`, `stringify`, `stringify_with_delim`, `stringify_row`, and `stringify_doc`.
-- **`std/log`:** `enum LogLevel`, `struct LogField`, `field(key, val)`, and `class Logger` (`should_log`, `log`, `log_with`, `debug`, `info`, `warn`, `error`, `*_with`).
-- **`std/uuid`:** `@[nogc]` `struct Uuid` (`to_buf`, `is_nil`, `version`, `variant`, `==`), `nil_uuid()`, `from_bytes`, `v4()`, `v7()`, `v7_at(unix_ms)`, `parse`, `.to_string`, and `.to_hex`.
-- **`std/toml`:** `enum TomlValue`, `class TomlEntry`, `parse`, `stringify`, typed extractors (`as_bool`, `as_i64`, `as_f64`, `as_str`, `as_arr`, `as_table`), and table lookups (`get`, `get_path`, `get_str`, `get_i64`, `get_f64`, `get_bool`, `get_arr`, `get_table`).
-- **`std/regex`:** Linear-time UTF-8 Thompson NFA engine (no catastrophic backtracking; bounded nesting depth): `compile(pattern) -> Result[Regex, String]`, `Regex` (`is_match`, `find`, `find_all`, `replace`, `replace_all`, `split`), and `class RegexMatch` (`start`, `end_idx`, `text`, `groups`, `group`, `group_count`).
+- `std/base64`: `@[nogc]` buffer APIs `encoded_len`, `decoded_max_len`, `encode_buf`, `decode_slice_buf`, `decode_buf` alongside allocating `encode`, `encode_url`, `encode_url_nopad`, `encode_str`, `decode`, `decode_url`, and `decode_to_str`.
+- `std/csv`: `struct CsvDoc { headers, rows }` with `col_index`, `row_get`, `parse`, `parse_with_delim`, `parse_with_headers`, `parse_with_headers_delim`, `stringify`, `stringify_with_delim`, `stringify_row`, and `stringify_doc`.
+- `std/log`: `enum LogLevel`, `struct LogField`, `field(key, val)`, and `class Logger` (`should_log`, `log`, `log_with`, `debug`, `info`, `warn`, `error`, `*_with`).
+- `std/uuid`: `@[nogc]` `struct Uuid` (`to_buf`, `is_nil`, `version`, `variant`, `==`), `nil_uuid()`, `from_bytes`, `v4()`, `v7()`, `v7_at(unix_ms)`, `parse`, `.to_string`, and `.to_hex`.
+- `std/toml`: `enum TomlValue`, `class TomlEntry`, `parse` (with 128-bit IEEE-754 decimal float scaling), `stringify`, typed extractors (`as_bool`, `as_i64`, `as_f64`, `as_str`, `as_arr`, `as_table`), and table lookups (`get`, `get_path`, `get_str`, `get_i64`, `get_f64`, `get_bool`, `get_arr`, `get_table`).
+- `std/regex`: Linear-time UTF-8 Thompson NFA engine (no catastrophic backtracking; bounded nesting depth): `compile(pattern) -> Result[Regex, String]`, `Regex` (`is_match`, `find`, `find_all`, `replace`, `replace_all`, `split`), and `class RegexMatch` (`start`, `end_idx`, `text`, `groups`, `group`, `group_count`).
 
 ---
 
