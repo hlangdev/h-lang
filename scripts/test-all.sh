@@ -41,19 +41,76 @@ if [ -z "$PYTHON" ]; then
   done
 fi
 
+HOST_MULTIARCH=""
+if [ "$HOST_OS" = "Linux" ]; then
+  case "$(uname -m)" in
+    x86_64|amd64) HOST_MULTIARCH="/usr/lib/x86_64-linux-gnu" ;;
+    aarch64|arm64) HOST_MULTIARCH="/usr/lib/aarch64-linux-gnu" ;;
+  esac
+fi
+
 LLVM_CFG=""
-for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 \
-  llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 \
-  llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 \
-  llvm-config18 llvm-config17 llvm-config16 llvm-config15 llvm-config14 \
-  llvm-config; do
-  if command -v "$cand" >/dev/null 2>&1; then
-    LLVM_CFG="$cand"
-    break
+LLVM_FLAGS=""
+try_llvm_config() {
+  rlf_cfg="$1"
+  if ! command -v "$rlf_cfg" >/dev/null 2>&1 && [ ! -x "$rlf_cfg" ]; then
+    return 1
   fi
-done
+  rlf_ver="$("$rlf_cfg" --version 2>/dev/null | cut -d. -f1)"
+  case "$rlf_ver" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  if [ "$rlf_ver" -lt 15 ] 2>/dev/null; then
+    return 1
+  fi
+  rlf_libdir="$("$rlf_cfg" --libdir 2>/dev/null)" || return 1
+  rlf_rp="${LLVM_RPATH:-$rlf_libdir}"
+  if [ "$HOST_OS" = "Darwin" ] && [ -e "$rlf_libdir/libLLVM.dylib" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-L$rlf_libdir -Wl,-rpath,$rlf_rp -lLLVM"
+    return 0
+  fi
+  if [ -z "${LLVM_RPATH:-}" ] && [ -n "$HOST_MULTIARCH" ] && [ -e "$HOST_MULTIARCH/libLLVM-$rlf_ver.so" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-lLLVM-$rlf_ver"
+    return 0
+  fi
+  if [ -e "$rlf_libdir/libLLVM-$rlf_ver.so" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-lLLVM-$rlf_ver"
+    case "$rlf_libdir" in
+      /usr/lib|/usr/lib64|/usr/lib/x86_64-linux-gnu|/usr/lib/aarch64-linux-gnu) ;;
+      *) LLVM_FLAGS="-L$rlf_libdir -Wl,-rpath,$rlf_rp $LLVM_FLAGS" ;;
+    esac
+    return 0
+  fi
+  if [ -e "$rlf_libdir/libLLVM.so" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-lLLVM"
+    case "$rlf_libdir" in
+      /usr/lib|/usr/lib64|/usr/lib/x86_64-linux-gnu|/usr/lib/aarch64-linux-gnu) ;;
+      *) LLVM_FLAGS="-L$rlf_libdir -Wl,-rpath,$rlf_rp $LLVM_FLAGS" ;;
+    esac
+    return 0
+  fi
+  return 1
+}
+
+if [ -n "${LLVM_CONFIG:-}" ]; then
+  try_llvm_config "$LLVM_CONFIG" || true
+else
+  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 \
+    llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 \
+    llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 \
+    llvm-config18 llvm-config17 llvm-config16 llvm-config15 \
+    llvm-config; do
+    if try_llvm_config "$cand"; then
+      break
+    fi
+  done
+fi
 if [ -z "$LLVM_CFG" ]; then
-  echo "error: llvm-config not found" >&2
+  echo "error: usable LLVM 15+ llvm-config with shared libLLVM not found" >&2
   exit 1
 fi
 
@@ -68,13 +125,6 @@ if [ -z "$OBJDUMP" ]; then
     fi
   done
 fi
-LLVM_VER="$("$LLVM_CFG" --version | cut -d. -f1)"
-LLVM_LIBDIR="$("$LLVM_CFG" --libdir)"
-LLVM_FLAGS="-lLLVM-$LLVM_VER"
-case "$LLVM_LIBDIR" in
-  /usr/lib|/usr/lib64|/usr/lib/x86_64-linux-gnu|/usr/lib/aarch64-linux-gnu) ;;
-  *) LLVM_FLAGS="-L$LLVM_LIBDIR -Wl,-rpath,$LLVM_LIBDIR $LLVM_FLAGS" ;;
-esac
 
 TMP_DIR="$(mktemp -d /tmp/hl_test_all.XXXXXX)"
 HTTPS_PID=""
@@ -1963,7 +2013,7 @@ if strings "$TMP_DIR/libhsys.a" | grep -Eq '(/tmp/|hl_self_|hl_ar_)'; then
 fi
 
 HAVE_LLVM_LIB=""
-for cand_lib in llvm-lib llvm-lib-23 llvm-lib-22 llvm-lib-21 llvm-lib-20 llvm-lib-19 llvm-lib-18 llvm-lib-17 llvm-lib-16 llvm-lib-15 llvm-lib-14; do
+for cand_lib in llvm-lib llvm-lib-23 llvm-lib-22 llvm-lib-21 llvm-lib-20 llvm-lib-19 llvm-lib-18 llvm-lib-17 llvm-lib-16 llvm-lib-15; do
   if command -v "$cand_lib" >/dev/null 2>&1; then
     HAVE_LLVM_LIB="$cand_lib"
     break
@@ -3176,7 +3226,7 @@ if command -v opt >/dev/null 2>&1; then
   fi
 fi
 LLD_LINK_BIN=""
-for lld_cand in lld-link lld-link-23 lld-link-22 lld-link-21 lld-link-20 lld-link-19; do
+for lld_cand in lld-link lld-link-23 lld-link-22 lld-link-21 lld-link-20 lld-link-19 lld-link-18 lld-link-17 lld-link-16 lld-link-15; do
   if command -v "$lld_cand" >/dev/null 2>&1; then
     LLD_LINK_BIN="$lld_cand"
     break

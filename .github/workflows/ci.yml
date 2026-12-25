@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           LLVM_PKG="llvm-dev"
           LLD_PKG=""
-          for ver in 20 19 18 17 16 15 14; do
+          for ver in 20 19 18 17 16 15; do
             if apt-cache show "llvm-${ver}-dev" >/dev/null 2>&1; then
               LLVM_PKG="llvm-${ver}-dev"
               if apt-cache show "lld-${ver}" >/dev/null 2>&1; then
@@ -375,3 +375,52 @@ jobs:
           (cd /tmp && /tmp/hl_ci_install/bin/hlc run "$GITHUB_WORKSPACE/examples/hello.hln")
           LLVM_CONFIG="$LLVM_PREFIX/bin/llvm-config" LLVM_RPATH="$LLVM_PREFIX/lib" \
             HLC=/tmp/hl_ci_install/bin/hlc OUT_DIR=/tmp/hl_ci_self ./scripts/build-self.sh
+
+  linux-compat:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debian-12-llvm15
+            image: debian:bookworm
+            llvm_pkg: llvm-15-dev
+          - name: ubuntu-22.04-llvm15
+            image: ubuntu:22.04
+            llvm_pkg: llvm-15-dev
+          - name: ubuntu-24.04-llvm18
+            image: ubuntu:24.04
+            llvm_pkg: llvm-18-dev
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain dependencies (${{ matrix.name }})
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y gcc g++ make gzip "${{ matrix.llvm_pkg }}"
+
+      - name: Cold-start LLVM bootstrap, fixed-point, and ABI/va_start tests
+        run: |
+          make bootstrap
+          ./build/bin/hlc run examples/hello.hln
+          ./build/bin/hlc test tests/systems_abi_test.hln --runtime build/lib/libhl_runtime_h.o
+          ./build/bin/hlc test tests/systems_vodka_features_test.hln --runtime build/lib/libhl_runtime_h.o
+
+      - name: Verify NO_LLVM=1 fallback and LLVM 14 graceful C-backend fallback
+        run: |
+          NO_LLVM=1 OUT_DIR=/tmp/hl_compat_nollvm ./scripts/bootstrap.sh
+          /tmp/hl_compat_nollvm/bin/hlc --backend c run examples/hello.hln
+          mkdir -p /tmp/hl_fake_llvm14
+          cat << 'EOF' > /tmp/hl_fake_llvm14/llvm-config-14
+          #!/bin/sh
+          case "$1" in
+            --version) echo "14.0.6" ;;
+            --libdir) echo "/usr/lib/llvm-14/lib" ;;
+          esac
+          EOF
+          chmod +x /tmp/hl_fake_llvm14/llvm-config-14
+          LLVM_CONFIG=/tmp/hl_fake_llvm14/llvm-config-14 OUT_DIR=/tmp/hl_compat_llvm14 ./scripts/bootstrap.sh
+          /tmp/hl_compat_llvm14/bin/hlc --backend c run examples/hello.hln

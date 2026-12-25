@@ -39,14 +39,18 @@ LLVM_VER_STR=""
 ZSTD_STATIC_FLAG=0
 if [ "$LLVM_STATIC" = "1" ]; then
   LLVM_CFG=""
-  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 llvm-config \
+  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config \
     /opt/homebrew/opt/llvm/bin/llvm-config /opt/homebrew/opt/llvm@20/bin/llvm-config /opt/homebrew/opt/llvm@19/bin/llvm-config \
     /opt/homebrew/opt/llvm@18/bin/llvm-config /opt/homebrew/opt/llvm@17/bin/llvm-config /opt/homebrew/opt/llvm@16/bin/llvm-config \
-    /opt/homebrew/opt/llvm@15/bin/llvm-config /opt/homebrew/opt/llvm@14/bin/llvm-config \
+    /opt/homebrew/opt/llvm@15/bin/llvm-config \
     /usr/local/opt/llvm/bin/llvm-config; do
     if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
-      LLVM_CFG="$cand"
-      break
+      cand_major="$("$cand" --version 2>/dev/null | cut -d. -f1)"
+      cand_libdir="$("$cand" --libdir 2>/dev/null || true)"
+      if [ -n "$cand_major" ] && [ "$cand_major" -ge 15 ] 2>/dev/null && [ -f "$cand_libdir/libLLVMCore.a" ]; then
+        LLVM_CFG="$cand"
+        break
+      fi
     fi
   done
   if [ -z "$LLVM_CFG" ]; then

@@ -49,41 +49,99 @@ else
   exit 1
 fi
 
+HOST_MULTIARCH=""
+if [ "$HOST_OS" = "Linux" ]; then
+  case "$(uname -m)" in
+    x86_64|amd64) HOST_MULTIARCH="/usr/lib/x86_64-linux-gnu" ;;
+    aarch64|arm64) HOST_MULTIARCH="/usr/lib/aarch64-linux-gnu" ;;
+  esac
+fi
+
 LLVM_CFG=""
+LLVM_FLAGS=""
+LLVM_TOO_OLD=""
+LLVM_MISSING_LIB=""
+
+try_llvm_config() {
+  rlf_cfg="$1"
+  if ! command -v "$rlf_cfg" >/dev/null 2>&1 && [ ! -x "$rlf_cfg" ]; then
+    return 1
+  fi
+  rlf_ver="$("$rlf_cfg" --version 2>/dev/null | cut -d. -f1)"
+  case "$rlf_ver" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  if [ "$rlf_ver" -lt 15 ] 2>/dev/null; then
+    [ -z "$LLVM_TOO_OLD" ] && LLVM_TOO_OLD="$rlf_ver"
+    return 1
+  fi
+  rlf_libdir="$("$rlf_cfg" --libdir 2>/dev/null)" || return 1
+  rlf_rp="${LLVM_RPATH:-$rlf_libdir}"
+  if [ "$HOST_OS" = "Darwin" ] && [ -e "$rlf_libdir/libLLVM.dylib" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-L$rlf_libdir -Wl,-rpath,$rlf_rp -lLLVM"
+    return 0
+  fi
+  if [ -z "${LLVM_RPATH:-}" ] && [ -n "$HOST_MULTIARCH" ] && [ -e "$HOST_MULTIARCH/libLLVM-$rlf_ver.so" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-lLLVM-$rlf_ver"
+    return 0
+  fi
+  if [ -e "$rlf_libdir/libLLVM-$rlf_ver.so" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-lLLVM-$rlf_ver"
+    case "$rlf_libdir" in
+      /usr/lib|/usr/lib64|/usr/lib/x86_64-linux-gnu|/usr/lib/aarch64-linux-gnu) ;;
+      *) LLVM_FLAGS="-L$rlf_libdir -Wl,-rpath,$rlf_rp $LLVM_FLAGS" ;;
+    esac
+    return 0
+  fi
+  if [ -e "$rlf_libdir/libLLVM.so" ]; then
+    LLVM_CFG="$rlf_cfg"
+    LLVM_FLAGS="-lLLVM"
+    case "$rlf_libdir" in
+      /usr/lib|/usr/lib64|/usr/lib/x86_64-linux-gnu|/usr/lib/aarch64-linux-gnu) ;;
+      *) LLVM_FLAGS="-L$rlf_libdir -Wl,-rpath,$rlf_rp $LLVM_FLAGS" ;;
+    esac
+    return 0
+  fi
+  [ -z "$LLVM_MISSING_LIB" ] && LLVM_MISSING_LIB="$rlf_ver"
+  return 1
+}
+
 if [ "$NO_LLVM" != "1" ]; then
-  if [ -n "${LLVM_CONFIG:-}" ] && { command -v "$LLVM_CONFIG" >/dev/null 2>&1 || [ -x "$LLVM_CONFIG" ]; }; then
-    LLVM_CFG="$LLVM_CONFIG"
+  if [ -n "${LLVM_CONFIG:-}" ]; then
+    try_llvm_config "$LLVM_CONFIG" || true
   else
     for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 \
-      llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 \
+      llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 \
       llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 \
-      llvm-config18 llvm-config17 llvm-config16 llvm-config15 llvm-config14 llvm-config \
+      llvm-config18 llvm-config17 llvm-config16 llvm-config15 llvm-config \
       /opt/homebrew/opt/llvm/bin/llvm-config /opt/homebrew/opt/llvm@22/bin/llvm-config \
       /opt/homebrew/opt/llvm@21/bin/llvm-config /opt/homebrew/opt/llvm@20/bin/llvm-config \
       /opt/homebrew/opt/llvm@19/bin/llvm-config /opt/homebrew/opt/llvm@18/bin/llvm-config \
       /opt/homebrew/opt/llvm@17/bin/llvm-config /opt/homebrew/opt/llvm@16/bin/llvm-config \
-      /opt/homebrew/opt/llvm@15/bin/llvm-config /opt/homebrew/opt/llvm@14/bin/llvm-config \
+      /opt/homebrew/opt/llvm@15/bin/llvm-config \
       /usr/local/opt/llvm/bin/llvm-config /usr/local/opt/llvm@20/bin/llvm-config \
       /usr/local/opt/llvm@19/bin/llvm-config /usr/local/opt/llvm@16/bin/llvm-config \
       /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 \
       /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19 /usr/local/bin/llvm-config18 \
       /usr/local/bin/llvm-config17 /usr/local/bin/llvm-config16 /usr/local/bin/llvm-config15 \
-      /usr/local/bin/llvm-config14; do
-      if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
-        LLVM_CFG="$cand"
+      llvm-config-14 llvm-config14; do
+      if try_llvm_config "$cand"; then
         break
       fi
     done
   fi
   if [ -z "$LLVM_CFG" ]; then
-    echo "note: llvm-config not found; falling back to NO_LLVM=1 (C backend)" >&2
-    NO_LLVM=1
-  else
-    LLVM_VER_CHK="$("$LLVM_CFG" --version | cut -d. -f1)"
-    if [ "$LLVM_VER_CHK" -lt 14 ] 2>/dev/null; then
-      echo "note: LLVM $LLVM_VER_CHK is older than LLVM 14; falling back to NO_LLVM=1 (C backend)" >&2
-      NO_LLVM=1
+    if [ -n "$LLVM_MISSING_LIB" ]; then
+      echo "note: found llvm-config for LLVM $LLVM_MISSING_LIB, but libLLVM-$LLVM_MISSING_LIB.so was not found (install llvm-$LLVM_MISSING_LIB-dev for the LLVM backend); falling back to NO_LLVM=1 (C backend)" >&2
+    elif [ -n "$LLVM_TOO_OLD" ]; then
+      echo "note: LLVM $LLVM_TOO_OLD is older than LLVM 15 (install llvm-15-dev or newer for the LLVM backend); falling back to NO_LLVM=1 (C backend)" >&2
+    else
+      echo "note: llvm-config not found; falling back to NO_LLVM=1 (C backend)" >&2
     fi
+    NO_LLVM=1
   fi
 fi
 
@@ -126,27 +184,6 @@ if [ "$NO_LLVM" = "1" ]; then
   fi
   echo "Zero-LLVM self-hosted build complete (zero LLVM, zero libgc): $OUT_DIR/bin/hlc"
   exit 0
-fi
-
-LLVM_VER="$("$LLVM_CFG" --version | cut -d. -f1)"
-LLVM_LIBDIR="$("$LLVM_CFG" --libdir)"
-LLVM_RP="${LLVM_RPATH:-$LLVM_LIBDIR}"
-if [ "$HOST_OS" = "Darwin" ] && [ -e "$LLVM_LIBDIR/libLLVM.dylib" ]; then
-  LLVM_FLAGS="-L$LLVM_LIBDIR -Wl,-rpath,$LLVM_RP -lLLVM"
-elif [ -e "$LLVM_LIBDIR/libLLVM-$LLVM_VER.so" ]; then
-  LLVM_FLAGS="-lLLVM-$LLVM_VER"
-  case "$LLVM_LIBDIR" in
-    /usr/lib|/usr/lib64|/usr/lib/x86_64-linux-gnu|/usr/lib/aarch64-linux-gnu) ;;
-    *) LLVM_FLAGS="-L$LLVM_LIBDIR -Wl,-rpath,$LLVM_RP $LLVM_FLAGS" ;;
-  esac
-elif [ -e "$LLVM_LIBDIR/libLLVM.so" ]; then
-  LLVM_FLAGS="-L$LLVM_LIBDIR -Wl,-rpath,$LLVM_RP -lLLVM"
-else
-  LLVM_FLAGS="-lLLVM-$LLVM_VER"
-  case "$LLVM_LIBDIR" in
-    /usr/lib|/usr/lib64|/usr/lib/x86_64-linux-gnu|/usr/lib/aarch64-linux-gnu) ;;
-    *) LLVM_FLAGS="-L$LLVM_LIBDIR -Wl,-rpath,$LLVM_RP $LLVM_FLAGS" ;;
-  esac
 fi
 
 echo "Building H GC + runtime + POSIX OS + TLS + FFI with $SEED_HLC..."

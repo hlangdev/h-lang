@@ -4,6 +4,15 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 
 ## [Unreleased]
 
+### Fixed
+- **Debian 12 & Ubuntu Compilation, Packaging, and LLVM 15–17 Compatibility (`compiler/{llvm_c,codegen}.hln`, `scripts/{bootstrap,build-self,test-all,build-deb,package-*,generate-sbom}.sh`, `packaging/debian/`, `.github/workflows/{ci,release}.yml`, `bootstrap/hlc_seed*.c.gz`):**
+  - Raised the LLVM backend minimum from LLVM 14 to LLVM 15+ across bootstrap, self-host, test, packaging, SBOM, and CI scripts (LLVM 14 lacks `LLVMAddAlias2` and C-API `LLVMContextSetOpaquePointers`, causing link and typed-pointer failures on Debian 12 and Ubuntu 22.04 defaults), falling back cleanly to `NO_LLVM=1` when only LLVM 14 or runtime-only `llvm-config` without `libLLVM-*.so` is present.
+  - Verified linkable `libLLVM` availability per `llvm-config` candidate (preferring multiarch `/usr/lib/{x86_64,aarch64}-linux-gnu/libLLVM-<ver>.so` without redundant rpath when `LLVM_RPATH` is unset, removing the now-obsolete `01-ubuntu-system-llvm-no-rpath.patch` quilt patch) and checked `libLLVMCore.a` before static LLVM packaging.
+  - Checked `LLVMIntrinsicIsOverloaded` in `Codegen.emit_intrinsic_decl` so non-overloaded `llvm.va_start`/`llvm.va_end`/`llvm.va_copy` intrinsics compile cleanly on LLVM 15–17 as well as LLVM 18–23.
+  - Updated `packaging/debian/control` `Build-Depends` to put `llvm-dev (>= 1:15)` first (with `scripts/build-deb.sh` pinning `llvm-15-dev` for `bookworm` and `jammy` and supporting `--llvm-dep`) so `sbuild` and Launchpad PPA resolvers no longer fail on unavailable `llvm-23-dev`.
+  - Added a `linux-compat` CI matrix covering `debian:bookworm` (`llvm-15-dev`), `ubuntu:22.04` (`llvm-15-dev`), and `ubuntu:24.04` (`llvm-18-dev`) plus `NO_LLVM=1` / LLVM 14 fallback verification, and moved portable Linux `release.yml` packaging jobs into `ubuntu:22.04` containers for glibc 2.35+ compatibility on Debian 12 and Ubuntu 22.04+.
+  - Regenerated compressed cold-start seeds (`bootstrap/hlc_seed.c.gz` and `bootstrap/hlc_seed_nollvm.c.gz`).
+
 ## [0.5.3] - 2026-12-24
 
 ### Added

@@ -11,15 +11,18 @@ on:
 jobs:
   package-linux-x86_64:
     runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
     steps:
       - uses: actions/checkout@v4
 
       - name: Install build and static LLVM dependencies
         run: |
-          sudo apt-get update
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
           LLVM_PKG="llvm-dev"
           LLD_PKG=""
-          for ver in 20 19 18 17 16 15 14; do
+          for ver in 20 19 18 17 16 15; do
             if apt-cache show "llvm-${ver}-dev" >/dev/null 2>&1; then
               LLVM_PKG="llvm-${ver}-dev"
               if apt-cache show "lld-${ver}" >/dev/null 2>&1; then
@@ -34,7 +37,7 @@ jobs:
             LLD_PKG="lld"
           fi
           echo "Installing $LLVM_PKG $LLD_PKG"
-          sudo apt-get install -y gcc g++ "$LLVM_PKG" $LLD_PKG zlib1g-dev libzstd-dev libxml2-dev libffi-dev libtinfo-dev
+          apt-get install -y gcc g++ make python3 git binutils ca-certificates openssl libssl3 gzip tar "$LLVM_PKG" $LLD_PKG zlib1g-dev libzstd-dev libxml2-dev libffi-dev libtinfo-dev
 
       - name: Bootstrap and test toolchain
         run: |
@@ -80,7 +83,10 @@ jobs:
           hits = []
           with tempfile.TemporaryDirectory() as td:
               with tarfile.open(tarballs[0], "r:gz") as tf:
-                  tf.extractall(td, filter="data")
+                  if hasattr(tarfile, "data_filter"):
+                      tf.extractall(td, filter="data")
+                  else:
+                      tf.extractall(td)
               for p in pathlib.Path(td).rglob("*"):
                   if not p.is_file():
                       continue
@@ -342,15 +348,18 @@ jobs:
 
   package-linux-aarch64:
     runs-on: ubuntu-24.04-arm
+    container:
+      image: ubuntu:22.04
     steps:
       - uses: actions/checkout@v4
 
       - name: Install build and static LLVM dependencies
         run: |
-          sudo apt-get update
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
           LLVM_PKG="llvm-dev"
           LLD_PKG=""
-          for ver in 20 19 18 17 16 15 14; do
+          for ver in 20 19 18 17 16 15; do
             if apt-cache show "llvm-${ver}-dev" >/dev/null 2>&1; then
               LLVM_PKG="llvm-${ver}-dev"
               if apt-cache show "lld-${ver}" >/dev/null 2>&1; then
@@ -365,7 +374,7 @@ jobs:
             LLD_PKG="lld"
           fi
           echo "Installing $LLVM_PKG $LLD_PKG"
-          sudo apt-get install -y gcc g++ "$LLVM_PKG" $LLD_PKG zlib1g-dev libzstd-dev libxml2-dev libffi-dev libtinfo-dev
+          apt-get install -y gcc g++ make python3 git binutils ca-certificates openssl libssl3 gzip tar "$LLVM_PKG" $LLD_PKG zlib1g-dev libzstd-dev libxml2-dev libffi-dev libtinfo-dev
 
       - name: Bootstrap and test ARM64 toolchain
         run: |
@@ -396,7 +405,10 @@ jobs:
           hits = []
           with tempfile.TemporaryDirectory() as td:
               with tarfile.open(tarballs[0], "r:gz") as tf:
-                  tf.extractall(td, filter="data")
+                  if hasattr(tarfile, "data_filter"):
+                      tf.extractall(td, filter="data")
+                  else:
+                      tf.extractall(td)
               for p in pathlib.Path(td).rglob("*"):
                   if not p.is_file():
                       continue
@@ -458,7 +470,10 @@ jobs:
           hits = []
           with tempfile.TemporaryDirectory() as td:
               with tarfile.open(tarballs[0], "r:gz") as tf:
-                  tf.extractall(td, filter="data")
+                  if hasattr(tarfile, "data_filter"):
+                      tf.extractall(td, filter="data")
+                  else:
+                      tf.extractall(td)
               for p in pathlib.Path(td).rglob("*"):
                   if not p.is_file():
                       continue
@@ -518,7 +533,10 @@ jobs:
           hits = []
           with tempfile.TemporaryDirectory() as td:
               with tarfile.open(tarballs[0], "r:gz") as tf:
-                  tf.extractall(td, filter="data")
+                  if hasattr(tarfile, "data_filter"):
+                      tf.extractall(td, filter="data")
+                  else:
+                      tf.extractall(td)
               for p in pathlib.Path(td).rglob("*"):
                   if not p.is_file():
                       continue

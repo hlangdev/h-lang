@@ -40,17 +40,21 @@ ZSTD_STATIC_FLAG=0
 XML2_STATIC_FLAG=0
 if [ "$LLVM_STATIC" = "1" ]; then
   LLVM_CFG=""
-  for cand in llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config18 llvm-config17 llvm-config16 llvm-config15 llvm-config14 \
-    llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 \
+  for cand in llvm-config23 llvm-config22 llvm-config21 llvm-config20 llvm-config19 llvm-config18 llvm-config17 llvm-config16 llvm-config15 \
+    llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 \
     llvm-config \
-    /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19 /usr/local/bin/llvm-config18 /usr/local/bin/llvm-config17 /usr/local/bin/llvm-config16 /usr/local/bin/llvm-config15 /usr/local/bin/llvm-config14; do
+    /usr/local/bin/llvm-config23 /usr/local/bin/llvm-config22 /usr/local/bin/llvm-config21 /usr/local/bin/llvm-config20 /usr/local/bin/llvm-config19 /usr/local/bin/llvm-config18 /usr/local/bin/llvm-config17 /usr/local/bin/llvm-config16 /usr/local/bin/llvm-config15; do
     if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then
-      LLVM_CFG="$cand"
-      break
+      cand_major="$("$cand" --version 2>/dev/null | cut -d. -f1)"
+      cand_libdir="$("$cand" --libdir 2>/dev/null || true)"
+      if [ -n "$cand_major" ] && [ "$cand_major" -ge 15 ] 2>/dev/null && [ -f "$cand_libdir/libLLVMCore.a" ]; then
+        LLVM_CFG="$cand"
+        break
+      fi
     fi
   done
   if [ -z "$LLVM_CFG" ]; then
-    echo "error: llvm-config not found for LLVM_STATIC=1" >&2
+    echo "error: LLVM 15+ llvm-config with static libraries (libLLVMCore.a) not found for LLVM_STATIC=1" >&2
     exit 1
   fi
 

@@ -14,6 +14,7 @@ ORIG_OVERRIDE=""
 NO_ORIG=0
 MAINTAINER_NAME="${DEBFULLNAME:-Buntatoes}"
 MAINTAINER_EMAIL="${DEBEMAIL:-}"
+LLVM_DEP_OVERRIDE=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -37,6 +38,8 @@ while [ "$#" -gt 0 ]; do
     --maintainer-name) shift; MAINTAINER_NAME="$1" ;;
     --maintainer-email=*) MAINTAINER_EMAIL="${1#--maintainer-email=}" ;;
     --maintainer-email) shift; MAINTAINER_EMAIL="$1" ;;
+    --llvm-dep=*) LLVM_DEP_OVERRIDE="${1#--llvm-dep=}" ;;
+    --llvm-dep) shift; LLVM_DEP_OVERRIDE="$1" ;;
     -h|--help)
       cat << 'EOF'
 Usage: ./scripts/build-deb.sh [options]
@@ -44,7 +47,7 @@ Usage: ./scripts/build-deb.sh [options]
 Options:
   --mode <source|binary|both>  Package artifacts to build (default: both)
   --version <ver>              Upstream version (default: 0.5.3)
-  --series <codename>          Ubuntu target series (default: noble)
+  --series <codename>          Debian/Ubuntu target series (default: noble)
   --ppa-rev <n>                PPA upload revision number (default: 1)
   --out <dir>                  Output directory (default: dist-deb)
   --sign-key <gpg-key-id>      GPG key ID to sign with (default: unsigned -us -uc)
@@ -53,6 +56,7 @@ Options:
   --no-orig                    Omit .orig.tar.gz from _source.changes (-sd, when already in PPA)
   --maintainer-name <name>     Maintainer display name (default: $DEBFULLNAME or Buntatoes)
   --maintainer-email <email>   Maintainer email (default: $DEBEMAIL; required for signed/PPA uploads)
+  --llvm-dep <pkg>             Override primary LLVM Build-Depends package (auto: llvm-15-dev on bookworm/jammy)
 EOF
       exit 0
       ;;
@@ -116,11 +120,23 @@ MAINTAINER="${MAINTAINER_NAME} <${MAINTAINER_EMAIL}>"
 # Inject maintainer identity into staged debian/control and debian/changelog only (never tracked in git).
 sed -i "s|@MAINTAINER@|${MAINTAINER}|g" "$STAGE_DIR/debian/control"
 
+# On Debian 12 (bookworm) and Ubuntu 22.04 (jammy), default llvm-dev resolves to LLVM 14;
+# pin the primary Build-Depends entry to llvm-15-dev so sbuild/Launchpad install LLVM 15+.
+LLVM_BUILD_DEP="$LLVM_DEP_OVERRIDE"
+if [ -z "$LLVM_BUILD_DEP" ]; then
+  case "$SERIES" in
+    bookworm|jammy) LLVM_BUILD_DEP="llvm-15-dev" ;;
+  esac
+fi
+if [ -n "$LLVM_BUILD_DEP" ]; then
+  sed -i "s|^ llvm-dev (>= 1:15).*$| ${LLVM_BUILD_DEP}|" "$STAGE_DIR/debian/control"
+fi
+
 NOW_RFC2822="$(date -R)"
 cat > "$STAGE_DIR/debian/changelog" << EOF
 h-lang (${DEB_VER}) ${SERIES}; urgency=medium
 
-  * Ubuntu PPA package for H ${VERSION} (${SERIES}).
+  * Debian/Ubuntu package for H ${VERSION} (${SERIES}).
 
  -- ${MAINTAINER}  ${NOW_RFC2822}
 EOF

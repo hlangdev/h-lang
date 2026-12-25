@@ -1,4 +1,4 @@
-# Direct LLVM-C (LLVM 14+) bindings for the self-hosted H compiler (hlc).
+# Direct LLVM-C (LLVM 15+) bindings for the self-hosted H compiler (hlc).
 
 import os
 
@@ -149,6 +149,7 @@ extern "C" def get_string_attr_at_index(f: Ptr[Void], idx: U32, k: Ptr[U8], klen
 extern "C" def add_attr_at_index(f: Ptr[Void], idx: U32, attr: Ptr[Void]) -> Void = "LLVMAddAttributeAtIndex"
 extern "C" def add_call_site_attr(c: Ptr[Void], idx: U32, attr: Ptr[Void]) -> Void = "LLVMAddCallSiteAttribute"
 extern "C" def lookup_intrinsic_id(name: Ptr[U8], slen: Usize) -> U32 = "LLVMLookupIntrinsicID"
+extern "C" def intrinsic_is_overloaded(id: U32) -> I32 = "LLVMIntrinsicIsOverloaded"
 extern "C" def get_intrinsic_declaration(m: Ptr[Void], id: U32, ov_tys: Ptr[Ptr[Void]]?, ov_cnt: Usize) -> Ptr[Void] = "LLVMGetIntrinsicDeclaration"
 extern "C" def build_va_arg(b: Ptr[Void], list: Ptr[Void], ty: Ptr[Void], name: Ptr[U8]) -> Ptr[Void] = "LLVMBuildVAArg"
 extern "C" def append_module_inline_asm(m: Ptr[Void], asm_str: Ptr[U8], len: Usize) -> Void = "LLVMAppendModuleInlineAsm"

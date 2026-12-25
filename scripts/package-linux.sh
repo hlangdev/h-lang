@@ -36,14 +36,18 @@ PKG_DIR="$STAGE_ROOT/$PKG_NAME"
 LLVM_VER_STR=""
 if [ "$LLVM_STATIC" = "1" ]; then
   LLVM_CFG=""
-  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config-14 llvm-config; do
+  for cand in llvm-config-23 llvm-config-22 llvm-config-21 llvm-config-20 llvm-config-19 llvm-config-18 llvm-config-17 llvm-config-16 llvm-config-15 llvm-config; do
     if command -v "$cand" >/dev/null 2>&1; then
-      LLVM_CFG="$cand"
-      break
+      cand_major="$("$cand" --version 2>/dev/null | cut -d. -f1)"
+      cand_libdir="$("$cand" --libdir 2>/dev/null || true)"
+      if [ -n "$cand_major" ] && [ "$cand_major" -ge 15 ] 2>/dev/null && [ -f "$cand_libdir/libLLVMCore.a" ]; then
+        LLVM_CFG="$cand"
+        break
+      fi
     fi
   done
   if [ -z "$LLVM_CFG" ]; then
-    echo "error: llvm-config not found for LLVM_STATIC=1" >&2
+    echo "error: LLVM 15+ llvm-config with static libraries (libLLVMCore.a) not found for LLVM_STATIC=1" >&2
     exit 1
   fi
 
