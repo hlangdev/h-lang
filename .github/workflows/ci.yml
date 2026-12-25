@@ -6,6 +6,8 @@ on:
     paths-ignore:
       - "README.md"
       - "CHANGELOG.md"
+      - "BENCHMARKS.md"
+      - "assets/**"
       - "wiki/**"
       - "site/**"
   pull_request:
@@ -13,6 +15,8 @@ on:
     paths-ignore:
       - "README.md"
       - "CHANGELOG.md"
+      - "BENCHMARKS.md"
+      - "assets/**"
       - "wiki/**"
       - "site/**"
   workflow_dispatch:
