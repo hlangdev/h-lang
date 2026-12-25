@@ -1,4 +1,4 @@
-# H Synthetic Benchmarks (`0.5.0`)
+# H Synthetic Benchmarks (`0.5.3`)
 
 > **Disclaimer:** These are **synthetic microbenchmarks**, not real-world applications. They are published only to give a rough, reproducible picture of where the **H** compiler (`hlc`) sits on compute, parsing, compression, hashing, multi-threaded execution, heap allocation, and compile throughput compared to other compiled and JIT-compiled languages. Numbers come from one Linux `x86_64` machine and one toolchain snapshot; results will differ across CPUs, OSes, compiler versions, flags, and real application workloads.
 
@@ -6,7 +6,124 @@ The full cross-language source code and harness live in [`hlangdev/hbench`](http
 
 ---
 
-## Full 11-Language Interleaved Suite (`0.5.0`, Post-GC-Tuning)
+## Full 14-Language Interleaved Suite (`0.5.3`, H `--no-gc`, Cinema GUI Chart Style)
+
+![hbench 0.5.3 Geometric Mean across 14 Languages (Cinema Theme)](assets/benchmarks/hbench_14lang_053_geomean.png)
+
+![hbench 0.5.3 Per-Workload Heatmap across 14 Languages (Cinema Theme)](assets/benchmarks/hbench_14lang_053_heatmap.png)
+
+### Methodology & Caveats
+
+- **Suite:** 20 synthetic benchmarks across **C**, **C++**, **Zig**, **Rust**, **D**, **V**, **Go**, **C#**, **H**, **HV**, **Blood**, **Alien**, **Metal**, and **Sweat** (`01_sieve`–`15_regex_nfa` single-threaded; `16_mt_mandelbrot`–`20_mt_binary_trees` 16-worker parallel).
+- **Parity check:** Every binary prints a deterministic `RESULT=...` checksum checked against `benchmarks/expected.json`. All 14 languages matched exactly across all 20 benchmarks (`20/20` exact parity, `1,400` timed samples).
+- **Sampling:** `hlbench all --langs c,cpp,zig,rs,d,v,go,cs,h,hv,blood,aln,metl,swt --interleave --warmup 1 --runs 5 --compile-time --binary-size --chart charts --theme cinema` (`1` warmup + `5` round-robin interleaved timed runs per language per benchmark; wall-clock process execution time including startup and teardown). Charts are rendered with `hbench`'s built-in `hlgui` `Cinema` theme preset (`scripts/chart.py --theme cinema --png`).
+- **Limits and implementation differences:**
+  - **H build (`hlc 0.5.3 -O3 --no-gc`):** All 20 H workloads compile with `--no-gc` (zero garbage collector linked, `26.3–34.6 KiB` ELF binaries) using `@[nogc]` functions, raw `Ptr[T]` indexing, `std/arena_util` result formatting, and OS threads (`pthread_create`/`pthread_join`) for `16`–`20`.
+  - **HV build (`hvc 0.0.4`):** Compiled with precompiled `@[nogc]` `libhv_runtime.a` (`--backend=llvm`, `89.6 ms` median compile time) running inside HV's Dual-Plane Broker/Target kernel sandbox (Linux default-deny `seccomp-bpf` allowlist + Landlock).
+  - **Bounds checking & pointer style:** H, C, C++, and D (`-boundscheck=off`) use unchecked indexing on compute arrays; Rust, Go, C#, Blood, Alien, and Sweat keep safe bounds/ownership checks enabled.
+  - **ISA / backend differences:** Alien emits AVX2/FMA3 by default on x86-64 (boosting tight `f64` loops such as `02_nbody`, `03_matmul`, `04_mandelbrot`, `11_fft`), whereas `gcc -O3`, `g++ -O3`, `hlc -O3 --no-gc`, `hvc build`, `rustc -C opt-level=3`, and `ldc2 -O3` target baseline `x86_64` without `-march=native`.
+  - **C# (.NET 10):** Timing includes .NET host startup and tiered JIT compilation; reported binary size (`4.5–8.5 KiB`) is the managed IL `.dll` only and excludes the .NET runtime.
+  - **Memory management (`08_binary_trees`, `20_mt_binary_trees`):** H (`--no-gc`) uses `Heap.alloc[Node]()`/`Heap.free` (zero-initializing `calloc`/`free`), C uses `malloc`/`free`, C++ uses `new`/`delete`, Zig uses its allocator, Rust, Blood, and Sweat use `Box`, Metal uses static arenas/free-lists without heap `malloc` or recursion, while HV, Alien, D, V, Go, and C# rely on garbage collection.
+  - **Platform & Hardware:** Linux `7.3.4+deb13-amd64` `x86_64`, `AMD Ryzen 9 7950X 16-Core Processor`.
+
+### Toolchain Versions (`0.5.3` 14-Language Run)
+
+| Language | Compiler & Flags | Version |
+| :--- | :--- | :--- |
+| **C** | `gcc -O3 -std=c11 -pthread -lm` | `gcc (Debian 14.2.0-19) 14.2.0` |
+| **C++** | `g++ -O3 -std=c++20 -pthread -lm` | `g++ (Debian 14.2.0-19) 14.2.0` |
+| **Zig** | `zig build-exe -O ReleaseFast` | `0.17.1` |
+| **Rust** | `rustc -C opt-level=3` | `rustc 1.100.1 (20ddd0171 2026-11-25)` |
+| **D** | `ldc2 -O3 -release -boundscheck=off` | `LDC 1.43.0` |
+| **V** | `v -prod` | `V 0.5.3 c5e0272` |
+| **Go** | `go build` | `go1.27.5 linux/amd64` |
+| **C#** | `csc.dll -optimize+` / `dotnet` | `.NET 10.0.405` |
+| **H** | `hlc -O3 --no-gc` | `hlc 0.5.3` |
+| **HV** | `hvc build` | `hvc 0.0.4` |
+| **Blood** | `blood build --release --opt 3` | `blood 0.0.19 (#5e13f0cd, store vintage #c0ae8ad1)` |
+| **Alien** | `alien --file bench.aln -O2 --out-elf <out>` | `Alien -- Agent Language: Immutable, Effect-safe, Native` |
+| **Metal** | `metal build <src> --io [--workers] --opt -o <out>` | `metal x86_64 (no --version flag)` |
+| **Sweat** | `sweat build <src> --release -o <out>` | `sweat 1.1.2 (self-hosted, Tase Technologies)` |
+
+### Overall Geometric Mean vs C (`gcc -O3` = `1.000x`, Lower Is Faster)
+
+| Rank | Language | All 20 vs C | vs Fastest (Chart) | ST (`01`–`15`) | MT (`16`–`20`) | Fastest in Row | Median Compile | Median Size |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Zig (`zig`) | `0.988x` | `1.215x` | `1.025x` | `0.884x` | 5 | `8226.6 ms` | `3972.9 KiB` |
+| 2 | **HV (`hvc`)** | **`0.996x`** | **`1.225x`** | `0.960x` | `1.113x` | 0 | `89.6 ms` | `247.4 KiB` |
+| 3 | C (`gcc`) | `1.000x` | `1.230x` | `1.000x` | `1.000x` | 3 | `59.4 ms` | `15.9 KiB` |
+| 4 | **H (`hlc --no-gc`)** | **`1.003x`** | **`1.234x`** | `1.006x` | `0.996x` | 2 | `96.5 ms` | `26.4 KiB` |
+| 5 | Rust (`rustc`) | `1.044x` | `1.284x` | `1.032x` | `1.080x` | 0 | `89.6 ms` | `4391.4 KiB` |
+| 6 | C++ (`g++`) | `1.059x` | `1.302x` | `1.064x` | `1.043x` | 0 | `205.9 ms` | `16.9 KiB` |
+| 7 | Blood (`blood`) | `1.078x` | `1.325x` | `1.044x` | `1.187x` | 1 | `129.0 ms` | `123.6 KiB` |
+| 8 | D (`ldc2`) | `1.314x` | `1.615x` | `1.035x` | `2.683x` | 2 | `106.2 ms` | `627.9 KiB` |
+| 9 | V (`v -prod`) | `1.316x` | `1.619x` | `1.248x` | `1.546x` | 0 | `213.7 ms` | `792.8 KiB` |
+| 10 | Go (`go`) | `1.484x` | `1.825x` | `1.430x` | `1.658x` | 0 | `136.3 ms` | `2310.6 KiB` |
+| 11 | Alien (`alien`) | `1.574x` | `1.936x` | `1.537x` | `1.692x` | 6 | `54.5 ms` | `89.1 KiB` |
+| 12 | C# (`.NET`) | `2.624x` | `3.226x` | `2.236x` | `4.240x` | 0 | `381.2 ms` | `5.5 KiB` |
+| 13 | Sweat (`sweat`) | `3.543x` | `4.357x` | `2.822x` | `7.008x` | 0 | `10.3 ms` | `17.5 KiB` |
+| 14 | Metal (`metal`) | `3.704x` | `4.555x` | `3.519x` | `4.320x` | 1 | `1.1 ms` | `6.4 KiB` |
+
+### 14-Language Interleaved Results (5-Sample Medians, Lower Is Faster)
+
+| Benchmark | C (`gcc`) | C++ (`g++`) | Zig (`zig`) | Rust (`rustc`) | D (`ldc2`) | V (`v -prod`) | Go (`go`) | C# (`.NET`) | **H (`hlc`)** | **HV (`hvc`)** | Blood (`blood`) | Alien (`alien`) | Metal (`metal`) | Sweat (`sweat`) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `01_sieve` | 83.54 ms | 86.45 ms | 72.60 ms | 72.24 ms | 68.52 ms | 85.44 ms | 108.12 ms | 123.98 ms | **70.26 ms** | 68.82 ms | 61.85 ms | 111.38 ms | 203.84 ms | 158.66 ms |
+| `02_nbody` | 765.91 ms | 745.21 ms | 842.78 ms | 880.07 ms | 757.86 ms | 3236.91 ms | 1919.44 ms | 1042.89 ms | **913.30 ms** | 758.41 ms | 810.79 ms | 508.52 ms | 5803.39 ms | 2150.98 ms |
+| `03_matmul` | 18.48 ms | 20.28 ms | 28.29 ms | 18.94 ms | 19.85 ms | 18.96 ms | 53.91 ms | 57.09 ms | **18.68 ms** | 19.27 ms | 15.45 ms | 14.83 ms | 253.70 ms | 182.97 ms |
+| `04_mandelbrot` | 772.70 ms | 775.71 ms | 781.14 ms | 822.50 ms | 829.88 ms | 773.04 ms | 775.93 ms | 843.88 ms | **822.88 ms** | 825.23 ms | 822.59 ms | 751.24 ms | 3526.28 ms | 1135.23 ms |
+| `05_quicksort` | 89.59 ms | 90.76 ms | 88.88 ms | 91.62 ms | 87.98 ms | 91.11 ms | 92.60 ms | 149.15 ms | **87.49 ms** | 89.34 ms | 89.00 ms | 215.43 ms | 117.80 ms | 166.09 ms |
+| `06_sha256` | 281.68 ms | 351.62 ms | 396.55 ms | 315.96 ms | 332.95 ms | 298.25 ms | 330.94 ms | 399.80 ms | **332.53 ms** | 335.89 ms | 309.21 ms | 1081.72 ms | 4251.44 ms | 877.90 ms |
+| `07_hashmap` | 125.62 ms | 121.43 ms | 118.25 ms | 136.29 ms | 118.87 ms | 119.57 ms | 145.33 ms | 158.62 ms | **124.33 ms** | 122.09 ms | 140.30 ms | 503.22 ms | 242.41 ms | 259.24 ms |
+| `08_binary_trees` | 137.74 ms | 167.69 ms | 100.44 ms | 160.74 ms | 282.62 ms | 138.08 ms | 246.38 ms | 168.24 ms | **160.80 ms** | 82.77 ms | 279.61 ms | 47.60 ms | 93.92 ms | 404.56 ms |
+| `09_json_parse` | 9.74 ms | 11.92 ms | 8.68 ms | 9.65 ms | 9.28 ms | 9.74 ms | 13.48 ms | 103.40 ms | **8.80 ms** | 9.77 ms | 11.47 ms | 32.05 ms | 28.36 ms | 40.26 ms |
+| `10_dijkstra` | 87.26 ms | 90.37 ms | 88.80 ms | 87.66 ms | 85.13 ms | 256.36 ms | 97.41 ms | 134.52 ms | **87.68 ms** | 89.26 ms | 89.89 ms | 96.99 ms | 143.74 ms | 201.09 ms |
+| `11_fft` | 80.06 ms | 81.74 ms | 77.97 ms | 72.56 ms | 71.94 ms | 81.08 ms | 84.01 ms | 106.16 ms | **72.24 ms** | 71.19 ms | 81.52 ms | 62.47 ms | 370.23 ms | 137.64 ms |
+| `12_raytrace` | 16.75 ms | 17.86 ms | 13.74 ms | 15.59 ms | 20.71 ms | 23.56 ms | 20.27 ms | 200.15 ms | **16.38 ms** | 16.60 ms | 14.67 ms | 26.88 ms | 96.45 ms | 71.81 ms |
+| `13_lz77` | 34.32 ms | 36.58 ms | 45.12 ms | 35.47 ms | 35.13 ms | 47.71 ms | 45.61 ms | 81.30 ms | **36.06 ms** | 34.66 ms | 41.68 ms | 59.02 ms | 88.91 ms | 150.19 ms |
+| `14_blake3` | 126.13 ms | 126.43 ms | 130.37 ms | 154.62 ms | 146.94 ms | 129.78 ms | 384.52 ms | 1274.50 ms | **140.78 ms** | 140.84 ms | 152.29 ms | 563.20 ms | 1825.52 ms | 376.95 ms |
+| `15_regex_nfa` | 384.34 ms | 403.18 ms | 398.48 ms | 370.20 ms | 248.86 ms | 389.72 ms | 432.72 ms | 434.44 ms | **309.83 ms** | 322.57 ms | 266.58 ms | 780.13 ms | 417.76 ms | 885.24 ms |
+| `16_mt_mandelbrot` | 207.88 ms | 209.13 ms | 208.46 ms | 221.82 ms | 221.61 ms | 210.34 ms | 211.88 ms | 245.95 ms | **219.42 ms** | 220.62 ms | 220.23 ms | 206.97 ms | 963.56 ms | 566.85 ms |
+| `17_mt_matmul` | 19.34 ms | 18.70 ms | 20.47 ms | 18.16 ms | 23.13 ms | 18.56 ms | 29.18 ms | 77.90 ms | **15.09 ms** | 16.85 ms | 16.73 ms | 24.49 ms | 137.48 ms | 131.97 ms |
+| `18_mt_raytrace` | 69.72 ms | 73.66 ms | 61.29 ms | 65.58 ms | 89.81 ms | 104.86 ms | 94.41 ms | 280.05 ms | **66.63 ms** | 71.14 ms | 66.21 ms | 291.12 ms | 449.24 ms | 326.14 ms |
+| `19_mt_blake3` | 23.01 ms | 24.45 ms | 20.36 ms | 32.32 ms | 29.61 ms | 22.36 ms | 64.45 ms | 216.10 ms | **25.08 ms** | 24.80 ms | 26.17 ms | 89.52 ms | 270.56 ms | 61.46 ms |
+| `20_mt_binary_trees` | 50.79 ms | 57.49 ms | 33.27 ms | 56.29 ms | 3345.22 ms | 315.94 ms | 108.99 ms | 387.30 ms | **58.00 ms** | 85.38 ms | 120.77 ms | 34.36 ms | 30.62 ms | 3693.48 ms |
+
+### H (`0.5.3`, `-O3 --no-gc`) Per-Benchmark Stats
+
+| Benchmark | Median | Min – Max | SD | p95 | Ratio vs C | Compile | Size | Parity Checksum |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| `01_sieve` | **70.26 ms** | 68.95 – 72.39 ms | 1.24 ms | 72.01 ms | `0.84x` | `75.5 ms` | `26.3 KiB` | `RESULT=5761455:17422162` |
+| `02_nbody` | **913.30 ms** | 912.59 – 917.59 ms | 2.15 ms | 917.25 ms | `1.19x` | `97.2 ms` | `30.3 KiB` | `RESULT=-169031665` |
+| `03_matmul` | **18.68 ms** | 17.95 – 19.46 ms | 0.54 ms | 19.31 ms | `1.01x` | `81.2 ms` | `26.3 KiB` | `RESULT=26242188:15750000` |
+| `04_mandelbrot` | **822.88 ms** | 821.86 – 830.56 ms | 4.03 ms | 830.14 ms | `1.06x` | `80.4 ms` | `26.3 KiB` | `RESULT=1594960:14681621457362101993` |
+| `05_quicksort` | **87.49 ms** | 86.19 – 88.66 ms | 1.07 ms | 88.57 ms | `0.98x` | `95.3 ms` | `26.3 KiB` | `RESULT=1:19606741146561:9231308693830019223:18446737634249660920` |
+| `06_sha256` | **332.53 ms** | 328.73 – 335.49 ms | 3.04 ms | 335.41 ms | `1.18x` | `100.6 ms` | `26.3 KiB` | `RESULT=52bc53846995fd9be5576e1806b9aa336ed6c8a7ca6dba6ee19ca791617d1a53` |
+| `07_hashmap` | **124.33 ms** | 116.32 – 131.47 ms | 5.74 ms | 130.65 ms | `0.99x` | `99.9 ms` | `26.3 KiB` | `RESULT=1500000:1500000:5625008250000` |
+| `08_binary_trees` | **160.80 ms** | 159.54 – 166.71 ms | 2.81 ms | 165.62 ms | `1.17x` | `75.8 ms` | `26.4 KiB` | `RESULT=262143:14592688:131071` |
+| `09_json_parse` | **8.80 ms** | 8.51 – 9.69 ms | 0.47 ms | 9.56 ms | `0.90x` | `120.8 ms` | `30.3 KiB` | `RESULT=200000:3250000:4999950000:4999950000:66666` |
+| `10_dijkstra` | **87.68 ms** | 85.02 – 110.97 ms | 11.01 ms | 106.41 ms | `1.00x` | `95.8 ms` | `30.2 KiB` | `RESULT=1301433947 4191` |
+| `11_fft` | **72.24 ms** | 71.47 – 72.92 ms | 0.55 ms | 72.80 ms | `0.90x` | `86.3 ms` | `26.4 KiB` | `RESULT=3998720:789757` |
+| `12_raytrace` | **16.38 ms** | 15.96 – 16.76 ms | 0.38 ms | 16.75 ms | `0.98x` | `108.0 ms` | `34.3 KiB` | `RESULT=9817260:12124669:15460613` |
+| `13_lz77` | **36.06 ms** | 35.57 – 37.11 ms | 0.63 ms | 36.91 ms | `1.05x` | `103.7 ms` | `26.4 KiB` | `RESULT=1843973:6235489784869813101` |
+| `14_blake3` | **140.78 ms** | 139.74 – 144.78 ms | 2.12 ms | 144.32 ms | `1.12x` | `106.5 ms` | `30.4 KiB` | `RESULT=4ec337e3aad2c0aaa15e0b62f2e7d10c41aba0c3a4fa48f439e41c686e797ca7` |
+| `15_regex_nfa` | **309.83 ms** | 308.69 – 312.22 ms | 1.55 ms | 312.15 ms | `0.81x` | `107.1 ms` | `26.3 KiB` | `RESULT=99806:12534607399846086761` |
+| `16_mt_mandelbrot` | **219.42 ms** | 218.18 – 220.64 ms | 0.89 ms | 220.43 ms | `1.06x` | `90.8 ms` | `30.4 KiB` | `RESULT=6380124:1738002543:16431120539883852268` |
+| `17_mt_matmul` | **15.09 ms** | 13.61 – 16.80 ms | 1.24 ms | 16.61 ms | `0.78x` | `87.2 ms` | `26.5 KiB` | `RESULT=2000000:148533203` |
+| `18_mt_raytrace` | **66.63 ms** | 65.91 – 77.90 ms | 5.97 ms | 77.57 ms | `0.96x` | `123.6 ms` | `34.5 KiB` | `RESULT=39265129:48494499:61838188` |
+| `19_mt_blake3` | **25.08 ms** | 22.53 – 26.18 ms | 1.52 ms | 26.16 ms | `1.09x` | `122.5 ms` | `34.6 KiB` | `RESULT=7e55f4b606e0aa92765d4bddc23eedee246c3007f5f09ea69c06433f806f1d2c:4276244280556121230` |
+| `20_mt_binary_trees` | **58.00 ms** | 55.16 – 60.14 ms | 1.98 ms | 59.99 ms | `1.14x` | `83.0 ms` | `26.5 KiB` | `RESULT=262143:29185376:131071` |
+
+```bash
+git clone https://github.com/hlangdev/hbench.git
+cd hbench
+hlbench all --langs c,cpp,zig,rs,d,v,go,cs,h,hv,blood,aln,metl,swt --interleave --warmup 1 --runs 5 --compile-time --binary-size --json results.json --chart charts --theme cinema
+python3 scripts/chart.py results.json --out-dir charts --title "hbench 0.5.3 (14 Languages, H --no-gc)" --theme cinema --png
+```
+
+---
+
+## Full 11-Language Interleaved Suite (`0.5.0`, Historical Baseline)
 
 ![hbench Full 11-Language Interleaved Suite (H 0.5.0, post-GC-tuning)](assets/benchmarks/hbench_11lang_050.png)
 
