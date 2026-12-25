@@ -63,7 +63,7 @@ Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1)
 | `--def <file.def>` | Pass a module-definition `.def` file to MinGW or MSVC/`lld-link` when linking Windows PE DLLs (for ordinal exports or symbol aliases) |
 | `-g` | Emit basic DWARF v4 debug info (compile unit, file/line tables, subprograms, and scalar/pointer locals) via LLVM `DIBuilder` and pass `-g` to the linker; defaults optimization level to `-O0` unless `-O*` is explicitly supplied |
 | `-O0`, `-O1`, `-O2`, `-O3` | Optimization level (default `-O2`, or `-O0` when `-g` is set without an explicit `-O*`). Runs LLVM's `LLVMRunPasses` with `default<O1>`, `default<O2>`, or `default<O3>` when `opt_level > 0`, and skips IR optimization passes at `-O0` |
-| `--target <triple>` | Target triple (e.g. `x86_64-pc-windows-gnu`, `x86_64-pc-windows-msvc`, `aarch64-linux-gnu`, `aarch64-apple-darwin`, `x86_64-unknown-freebsd`, `arm-none-eabi`) |
+| `--target <triple>` | Target triple (e.g. `x86_64-pc-windows-gnu`, `x86_64-pc-windows-msvc`, `aarch64-linux-gnu`, `aarch64-apple-darwin`, `x86_64-unknown-freebsd`, `arm-none-eabi`, `wasm32-unknown-unknown`) |
 | `--cpu <name>`, `-mcpu=<name>` | Target CPU passed to `LLVMCreateTargetMachine` |
 | `--pic`, `--no-pic`, `--reloc <mode>` | Overrides relocation model (`default`, `static`, `pic`, or `dynamic-no-pic`; aliases `-fPIC`, `-fno-pic`, `--static-reloc`) |
 | `--visibility <viz>`, `-fvisibility=<viz>` | Default ELF/Mach-O symbol visibility (`default`, `hidden`, or `protected`) |
@@ -73,11 +73,11 @@ Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1)
 | `--sysroot <dir>`, `--sysroot=<dir>` | Passes `--sysroot` to GNU/Clang/cross compiler drivers |
 | `-I <dir>` / `-I<dir>` | Adds an extra module import search directory (repeatable) |
 | `--emit-llvm` | Verify the LLVM module and emit unoptimized LLVM IR (to `-o <path>` or stdout) without running `LLVMRunPasses` |
-| `--emit-c` | Emit a standalone ISO C11 snapshot of the checked compiler subset (used to regenerate `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c`), including `StaticArray[T, N]`, tagged-union payload enums (`Result[T, E]`), and postfix `?` propagation; rejects `Simd[T, N]`, inline `asm`, `global_asm`, `naked` functions, cross-ABI `callconv`, hardware atomics, and runtime `Interface` dispatch |
+| `--emit-c` | Emit a standalone ISO C11 snapshot of the checked compiler subset (used to regenerate `bootstrap/hlc_seed.c.gz` and `bootstrap/hlc_seed_nollvm.c.gz`), including `StaticArray[T, N]`, tagged-union payload enums (`Result[T, E]`), and postfix `?` propagation; rejects `Simd[T, N]`, inline `asm`, `global_asm`, `naked` functions, cross-ABI `callconv`, hardware atomics, and runtime `Interface` dispatch |
 | `--emit-c-header <path>` | Emit a C11 `.h` header matching emitted native object symbols (emits C `: width` / `: 0` bitfields; omits `priv` top-level items, payload enums, and `class`es) |
 | `--runtime <path>` | Explicit path to the runtime object/archive (`libhl_runtime_h.o` / `libhl_runtime_nogc.a` on POSIX, `libhl_runtime_win.{a,lib}` / `libhl_runtime_nogc_win.{a,lib}` on Windows) |
 | `-l<lib>`, `-L<dir>`, `-Wl,...`, `-T`, `-e`, `--entry`, `-static`, `-nostdlib`, `-pie`, `-no-pie`, `-m32`, `*.o`, `*.obj`, `*.a`, `*.lib`, `*.s`, `*.S` | Forwarded to the linker or archiver |
-| `-V`, `--version` | Print `hlc 0.5.2` and exit `0` |
+| `-V`, `--version` | Print `hlc 0.5.3` and exit `0` |
 | `-h`, `--help` | Print usage text and exit `0` |
 
 ### Portable Path Resolution (`H_HOME` & `os.exe_path()`)
@@ -86,7 +86,7 @@ Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1)
 
 ### Bootstrap C Seeds
 
-`build/bin/hlc` is the self-hosted H compiler. `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c` exist only to build the first compiler on machines without `hlc` (including zero-LLVM builds with `NO_LLVM=1` / `--no-llvm`).
+`build/bin/hlc` is the self-hosted H compiler. `bootstrap/hlc_seed.c.gz` and `bootstrap/hlc_seed_nollvm.c.gz` exist only to build the first compiler on machines without `hlc` (including zero-LLVM builds with `NO_LLVM=1` / `--no-llvm`).
 
 ---
 
@@ -206,7 +206,7 @@ hlfmt --check compiler/*.hln std/*.hln
 
 ## 7. Package Manager (`hlpkg`)
 
-`tools/hlpkg.hln` (`hlpkg 0.5.2`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
+`tools/hlpkg.hln` (`hlpkg 0.5.3`) manages `h.toml` projects and `h.lock` SHA-256 dependency locks in `$H_PKG_CACHE` using pure H (`std/http`, `std/tls`, `std/hash/sha256`, `std/archive/tar`, and `std/compress/zip`):
 
 | Command | Behavior |
 | :--- | :--- |
@@ -219,7 +219,7 @@ hlfmt --check compiler/*.hln std/*.hln
 | `hlpkg memory [--dev] [--strict-memory] [--offline] [dir]` | Audits declared `memory` / `[memory]` contracts across the package and its dependency graph |
 | `hlpkg install <hllib \| owner/repo[@tag] \| https://... \| ./path> [--name <bin>] [--opt <0-3>] [--bin-dir <dir>] [--desktop \| --no-desktop] [--runtime <obj>] [--locked] [--offline]` | Builds and installs a standalone H (or HV when `entry` ends in `.hlv`, dispatching to `hvc build`) CLI binary into `~/.local/bin` (or `$H_BIN_DIR`). On Linux/FreeBSD, installs matching `.desktop` entries and `.svg`/`.png` icons under `$XDG_DATA_HOME` (running `update-desktop-database` and `gtk-update-icon-cache` when present), quoting/escaping `Exec=` paths with spaces or special characters while keeping `TryExec=` unquoted; `--desktop` forces registration with `--bin-dir` and `--no-desktop` opts out |
 | `hlpkg drop <name>` | Removes a dependency from `h.toml` and prunes `h.lock` |
-| `-V`, `--version` | Prints `hlpkg 0.5.2` |
+| `-V`, `--version` | Prints `hlpkg 0.5.3` |
 
 ### Official `hllibs` Monorepo (31 Packages)
 
@@ -348,14 +348,14 @@ See [Foreign Interop](Foreign-Interop.md) for details on both generators.
 
 ## 12. Makefile Targets & LLVM Detection
 
-`scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-14`, then `llvm-config` (or builds with `NO_LLVM=1` / `--no-llvm` using `bootstrap/hlc_seed_nollvm.c` and C backend mode when LLVM is absent or disabled). This tree is developed with LLVM 22–23.
+`scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-14`, then `llvm-config` (or builds with `NO_LLVM=1` / `--no-llvm` using `bootstrap/hlc_seed_nollvm.c.gz` and C backend mode when LLVM is absent or disabled). This tree is developed with LLVM 22–23.
 
 | Command | What it does |
 | :--- | :--- |
-| `make bootstrap` | Compiles `bootstrap/hlc_seed.c` (or `bootstrap/hlc_seed_nollvm.c` under `NO_LLVM=1`), builds `build/bin/hlc` and the tools, and checks the fixed point and the C snapshot |
+| `make bootstrap` | Decompresses and compiles `bootstrap/hlc_seed.c.gz` (or `bootstrap/hlc_seed_nollvm.c.gz` under `NO_LLVM=1`), builds `build/bin/hlc` and the tools, and checks the fixed point and the C snapshot |
 | `make test` | Runs `scripts/test-all.sh`: H tests, examples, spec checks, and interop |
 | `make self` | Rebuilds from an existing `build/bin/hlc` |
-| `make snapshot` | Regenerates `bootstrap/hlc_seed.c` and `bootstrap/hlc_seed_nollvm.c` with `hlc --emit-c` |
+| `make snapshot` | Regenerates `bootstrap/hlc_seed.c.gz` and `bootstrap/hlc_seed_nollvm.c.gz` with `hlc --emit-c` and `gzip -n -9` |
 | `make windows` | Cross-builds Windows executables with MinGW |
 | `make sbom` | Runs `scripts/generate-sbom.sh` to emit CycloneDX 1.5 and SPDX 2.3 JSON SBOMs under `build/sbom/` |
 | `make install` | Runs `scripts/install.sh` |

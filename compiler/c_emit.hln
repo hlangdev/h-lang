@@ -99,6 +99,8 @@ class CFn
   is_mut: Bool
   is_export: Bool
   is_weak: Bool
+  is_used: Bool
+  section: String
   export_aliases: Array[String]
   callconv: String
   ast_decl: FnDecl?
@@ -119,6 +121,8 @@ class CFn
   )
     @is_export = false
     @is_weak = false
+    @is_used = false
+    @section = ""
     @export_aliases = Array[String].new()
     @callconv = ""
   end
@@ -134,12 +138,22 @@ class CGlobal
   is_const: Bool
   is_thread_local: Bool
   is_weak: Bool
+  is_extern: Bool
+  is_export: Bool
+  is_used: Bool
+  section: String
+  align_bytes: U32
 
   def initialize(@owner_mod: I32, @name: String, @c_sym: String, @ty: TypeRef, @init_expr: Expr?)
     @static_init = nil
     @is_const = false
     @is_thread_local = false
     @is_weak = false
+    @is_extern = false
+    @is_export = false
+    @is_used = false
+    @section = ""
+    @align_bytes = 0
   end
 end
 
@@ -5908,6 +5922,14 @@ class CEmitter
     elsif !fe.is_export
       parts.push("static ")
     end
+    if !fe.is_extern
+      if fe.is_used
+        parts.push("__HL_USED ")
+      end
+      if fe.section.len > 0
+        parts.push("__HL_SECTION(#{ce_escape_cstr(fe.section)}) ")
+      end
+    end
     cc_a = self.c_callconv_attr(fe.callconv)
     if cc_a.len > 0
       parts.push(cc_a)
@@ -6064,13 +6086,25 @@ class CEmitter
       tg = tc.globals[gi]
       m = @mods[tg.owner_mod.to_usize]
       csym = "hlg_#{m.name}__#{tg.name}"
+      if tg.is_extern or tg.is_export
+        if tg.export_name.len > 0
+          csym = tg.export_name
+        else
+          csym = tg.name
+        end
+      end
       cg_g = CGlobal.new(tg.owner_mod, tg.name, csym, tg.ty, tg.init_expr)
       cg_g.is_const = tg.is_const
       cg_g.is_thread_local = tg.is_thread_local
       cg_g.is_weak = tg.is_weak
+      cg_g.is_extern = tg.is_extern
+      cg_g.is_export = tg.is_export
+      cg_g.is_used = tg.is_used
+      cg_g.section = tg.section
+      cg_g.align_bytes = tg.align_bytes
       @cur_mod_id = tg.owner_mod
       iex0 = tg.init_expr
-      if iex0 != nil
+      if iex0 != nil and !tg.is_extern
         cg_g.static_init = self.try_emit_const_init(iex0, tg.ty)
       end
       @globals.push(cg_g)
@@ -6109,6 +6143,8 @@ class CEmitter
       fe = CFn.new(tf.owner_mod, tf.short_name, tf.sym_name, csym, tf.param_tys, tf.ret_ty, tf.is_extern, tf.is_variadic, tf.is_mut, tf.ast_decl, ce_agg)
       fe.is_export = tf.is_export
       fe.is_weak = tf.is_weak
+      fe.is_used = tf.is_used
+      fe.section = tf.section
       fe.callconv = tf.callconv
       @fns.push(fe)
       if tf.sym_name == "__hl_user_main"
@@ -6549,6 +6585,25 @@ class CEmitter
     end
     hdr.push("\n")
 
+    need_used_macros = false
+    umi: Usize = 0
+    while umi < @globals.len and !need_used_macros
+      if !@globals[umi].is_extern and (@globals[umi].is_used or @globals[umi].section.len > 0)
+        need_used_macros = true
+      end
+      umi += 1
+    end
+    umi = 0
+    while umi < @fns.len and !need_used_macros
+      if !@fns[umi].is_extern and (@fns[umi].is_used or @fns[umi].section.len > 0)
+        need_used_macros = true
+      end
+      umi += 1
+    end
+    if need_used_macros
+      hdr.push("#ifdef _MSC_VER\n#define __HL_USED\n#define __HL_SECTION(s)\n#elif defined(__has_attribute)\n#if __has_attribute(retain)\n#define __HL_USED __attribute__((used, retain))\n#else\n#define __HL_USED __attribute__((used))\n#endif\n#define __HL_SECTION(s) __attribute__((section(s)))\n#else\n#define __HL_USED __attribute__((used))\n#define __HL_SECTION(s) __attribute__((section(s)))\n#endif\n\n")
+    end
+
     # Globals
     tls_gc_lines = Array[String].new()
     gi = 0
@@ -6558,23 +6613,39 @@ class CEmitter
       tl_pfx = ""
       if g.is_thread_local
         tl_pfx = "_Thread_local "
-        if !@no_gc_mode and self.type_may_hold_gc_ptr(g.ty)
+        if !g.is_extern and !@no_gc_mode and self.type_may_hold_gc_ptr(g.ty)
           tls_gc_lines.push("  hl_gc_add_thread_root((void *)&#{g.c_sym}, sizeof(#{g.c_sym}));\n")
         end
       end
-      g_stor = "static "
-      if g.is_weak
-        g_stor = "#ifndef _MSC_VER\n__attribute__((weak))\n#endif\n"
-      end
-      sinit = g.static_init
-      if sinit != nil
-        c_qual = ""
-        if g.is_const and !g.is_thread_local and !g.is_weak and !self.type_may_hold_gc_ptr(g.ty)
-          c_qual = "const "
-        end
-        hdr.push("#{g_stor}#{tl_pfx}#{c_qual}#{self.c_type(g.ty)} #{g.c_sym} = #{sinit};\n")
+      if g.is_extern
+        hdr.push("extern #{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
       else
-        hdr.push("#{g_stor}#{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
+        g_stor = "static "
+        if g.is_weak
+          g_stor = "#ifndef _MSC_VER\n__attribute__((weak))\n#endif\n"
+        elsif g.is_export
+          g_stor = ""
+        end
+        g_attrs = ""
+        if g.is_used
+          g_attrs = g_attrs + "__HL_USED "
+        end
+        if g.section.len > 0
+          g_attrs = g_attrs + "__HL_SECTION(#{ce_escape_cstr(g.section)}) "
+        end
+        if g.align_bytes > 0
+          g_attrs = g_attrs + "_Alignas(#{g.align_bytes}) "
+        end
+        sinit = g.static_init
+        if sinit != nil
+          c_qual = ""
+          if g.is_const and !g.is_thread_local and !g.is_weak and !self.type_may_hold_gc_ptr(g.ty)
+            c_qual = "const "
+          end
+          hdr.push("#{g_stor}#{g_attrs}#{tl_pfx}#{c_qual}#{self.c_type(g.ty)} #{g.c_sym} = #{sinit};\n")
+        else
+          hdr.push("#{g_stor}#{g_attrs}#{tl_pfx}#{self.c_type(g.ty)} #{g.c_sym};\n")
+        end
       end
       gi += 1
     end

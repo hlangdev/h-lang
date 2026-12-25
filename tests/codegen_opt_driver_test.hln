@@ -690,4 +690,60 @@ def test_wasm32_freestanding_emit() -> Void
   when .err(eobj)
     t.assert(false, eobj)
   end
+
+  # WebAssembly Basic C ABI single-field aggregate unwrap + driver edge cases
+  abi_src_path = "#{ws}/wasm_abi.hln"
+  abi_ir_path = "#{ws}/wasm_abi.ll"
+  abi_src = "@[repr(C)]\nstruct SingleI32\n  x: I32\nend\n\n"
+  abi_src = abi_src + "@[repr(C)]\nstruct WrapF64\n  v: F64\nend\n\n"
+  abi_src = abi_src + "@[repr(C)]\nstruct NestedF64\n  inner: WrapF64\nend\n\n"
+  abi_src = abi_src + "@[repr(C)]\nstruct Arr1F32\n  a: StaticArray[F32, 1]\nend\n\n"
+  abi_src = abi_src + "@[repr(C)]\nunion SingleU64\n  u: U64\nend\n\n"
+  abi_src = abi_src + "@[repr(C)]\n@[align(16)]\nstruct OverAlignedI32\n  x: I32\nend\n\n"
+  abi_src = abi_src + "@[repr(C)]\nstruct PairI32\n  a: I32\n  b: I32\nend\n\n"
+  abi_src = abi_src + "@[nogc]\n@[export(\"w_single_i32\")]\ndef w_single_i32(v: SingleI32) -> SingleI32\n  SingleI32.new(v.x + 1)\nend\n\n"
+  abi_src = abi_src + "@[nogc]\n@[export(\"w_nested_f64\")]\ndef w_nested_f64(v: NestedF64) -> NestedF64\n  v\nend\n\n"
+  abi_src = abi_src + "@[nogc]\n@[export(\"w_arr1_f32\")]\ndef w_arr1_f32(v: Arr1F32) -> Arr1F32\n  v\nend\n\n"
+  abi_src = abi_src + "@[nogc]\n@[export(\"w_union1_u64\")]\ndef w_union1_u64(v: SingleU64) -> SingleU64\n  v\nend\n\n"
+  abi_src = abi_src + "@[nogc]\n@[export(\"w_over16\")]\ndef w_over16(v: OverAlignedI32) -> OverAlignedI32\n  v\nend\n\n"
+  abi_src = abi_src + "@[nogc]\n@[export(\"w_pair_i32\")]\ndef w_pair_i32(v: PairI32) -> PairI32\n  PairI32.new(v.a + v.b, v.a - v.b)\nend\n"
+  t.assert(fs.write_file(abi_src_path, abi_src), "write wasm_abi.hln")
+
+  r_abi = proc.capture(hlc, ["--target", "wasm32-unknown-unknown", "--emit-llvm", abi_src_path, "-o", abi_ir_path])
+  match r_abi
+  when .ok(oabi)
+    t.assert_eq(oabi.status.to_i64, 0, "wasm32 ABI --emit-llvm succeeds with implicit --no-gc --freestanding")
+    abi_ir = fs.read_file(abi_ir_path) ?? ""
+    t.assert(str.contains(abi_ir, "define i32 @w_single_i32(i32 "), "SingleI32 unwraps to direct i32 param and return on wasm32")
+    t.assert(str.contains(abi_ir, "define double @w_nested_f64(double "), "NestedF64 unwraps recursively to direct double on wasm32")
+    t.assert(str.contains(abi_ir, "define float @w_arr1_f32(float "), "StaticArray[F32, 1] struct unwraps to direct float on wasm32")
+    t.assert(str.contains(abi_ir, "define i64 @w_union1_u64(i64 "), "1-field union unwraps to direct i64 on wasm32")
+    t.assert(str.contains(abi_ir, "define void @w_over16(ptr ") and str.contains(abi_ir, "sret(") and str.contains(abi_ir, "byval("), "over-aligned 1-field struct uses sret/byval on wasm32")
+    t.assert(str.contains(abi_ir, "define void @w_pair_i32(ptr "), "2-field struct uses sret/byval on wasm32")
+  when .err(eabi)
+    t.assert(false, eabi)
+  end
+
+  # Reject 'hlc run' cleanly on WebAssembly targets
+  r_run = proc.capture(hlc, ["run", "--target", "wasm32-unknown-unknown", src_path])
+  match r_run
+  when .ok(orun)
+    t.assert(orun.status != 0, "hlc run rejected on wasm32 target")
+    t.assert(str.contains(orun.stderr, "not supported for WebAssembly target"), "clear diagnostic for hlc run on wasm32")
+  when .err(erun)
+    t.assert(false, erun)
+  end
+
+  # h.toml project build with --target wasm32-unknown-unknown applies implicit freestanding before memory verification
+  wproj = "#{ws}/wproj"
+  t.assert(fs.mkdir_all("#{wproj}/src"), "create wasm h.toml project dir")
+  t.assert(fs.write_file("#{wproj}/h.toml", "[package]\nname = \"wmod\"\nversion = \"0.1.0\"\nentry = \"src/main.hln\"\n"), "write wasm h.toml")
+  t.assert(fs.write_file("#{wproj}/src/main.hln", "static_assert(Target.is_freestanding, \"wasm h.toml implicit freestanding\")\n@[nogc]\n@[export(\"w_ping\")]\ndef w_ping() -> I32\n  9\nend\n"), "write wasm project main.hln")
+  r_wp = proc.capture(hlc, ["build", wproj, "--target", "wasm32-unknown-unknown", "-c", "-o", "#{wproj}/wmod.o"])
+  match r_wp
+  when .ok(owp)
+    t.assert_eq(owp.status.to_i64, 0, "h.toml project builds cleanly for wasm32 with implicit freestanding")
+  when .err(ewp)
+    t.assert(false, ewp)
+  end
 end

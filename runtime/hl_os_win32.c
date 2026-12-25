@@ -599,11 +599,23 @@ static HANDLE hl_proc_dup_terminate(int32_t key, DWORD *out_pid) {
     return hDup;
 }
 
-int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc) {
+int32_t hl_spawn_argv_dir(const char *prog, const char *const *args, size_t argc, const char *cwd) {
     if (!prog || prog[0] == '\0') return -EINVAL;
     wchar_t *wcmd = NULL;
     int32_t brc = hl_win_build_spawn_wcmd(prog, args, argc, &wcmd);
     if (brc != 0) return brc;
+
+    wchar_t *wcwd = NULL;
+    if (cwd && cwd[0] != '\0') {
+        wcwd = hl_win_utf8_to_wide(cwd);
+        if (!wcwd) {
+            free(wcmd);
+            return -ENOMEM;
+        }
+        for (wchar_t *p = wcwd; *p != L'\0'; p++) {
+            if (*p == L'/') *p = L'\\';
+        }
+    }
 
     fflush(NULL);
     STARTUPINFOW si;
@@ -612,15 +624,20 @@ int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc) {
     memset(&pi, 0, sizeof(pi));
     si.cb = sizeof(si);
 
-    BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    BOOL ok = CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, 0, NULL, wcwd, &si, &pi);
     DWORD err = ok ? 0 : GetLastError();
     free(wcmd);
+    free(wcwd);
     if (!ok) {
         return hl_map_win_spawn_err(err);
     }
 
     CloseHandle(pi.hThread);
     return hl_proc_register(pi.dwProcessId, pi.hProcess);
+}
+
+int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc) {
+    return hl_spawn_argv_dir(prog, args, argc, NULL);
 }
 
 int32_t hl_wait_pid(int32_t pid, int32_t *out_status) {

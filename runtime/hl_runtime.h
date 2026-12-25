@@ -54,6 +54,7 @@ int64_t hl_file_size(const char *path);
 int32_t hl_mkdir(const char *path, int32_t mode);
 const char **hl_list_dir(const char *path, uint8_t **out_kinds, size_t *out_count);
 int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc);
+int32_t hl_spawn_argv_dir(const char *prog, const char *const *args, size_t argc, const char *cwd);
 int32_t hl_wait_pid(int32_t pid, int32_t *out_status);
 int32_t hl_kill_pid(int32_t pid, int32_t sig);
 int32_t hl_capture_argv(

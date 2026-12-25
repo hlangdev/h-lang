@@ -129,9 +129,20 @@ if [ "$NO_LLVM" = "1" ]; then
   "$OUT_DIR/seed/hlc-seed" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/bin/hlc"
 
   echo "=== 4. Verifying zero-LLVM self-hosting and C snapshot reproducibility ==="
-  "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/seed/hlc2"
-  cmp "$OUT_DIR/bin/hlc" "$OUT_DIR/seed/hlc2"
-  rm -f "$OUT_DIR/seed/hlc2"
+  if [ "$HOST_OS" = "Darwin" ]; then
+    # Apple Silicon ad-hoc Mach-O code signatures embed the output filename;
+    # build Stage 2 under the same 'hlc' basename and compare emitted compiler objects.
+    mkdir -p "$OUT_DIR/seed/stage2"
+    "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/seed/stage2/hlc"
+    "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c -c compiler/ -o "$OUT_DIR/seed/hlc1.o"
+    "$OUT_DIR/seed/stage2/hlc" --cfg no_llvm --backend c -c compiler/ -o "$OUT_DIR/seed/hlc2.o"
+    cmp "$OUT_DIR/seed/hlc1.o" "$OUT_DIR/seed/hlc2.o"
+    rm -rf "$OUT_DIR/seed/stage2" "$OUT_DIR/seed/hlc1.o" "$OUT_DIR/seed/hlc2.o"
+  else
+    "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/seed/hlc2"
+    cmp "$OUT_DIR/bin/hlc" "$OUT_DIR/seed/hlc2"
+    rm -f "$OUT_DIR/seed/hlc2"
+  fi
   "$OUT_DIR/bin/hlc" --cfg no_llvm --emit-c compiler/ -o "$OUT_DIR/seed/hlc_seed_nollvm_check.c"
   cmp "$OUT_DIR/seed/hlc_seed_nollvm.c" "$OUT_DIR/seed/hlc_seed_nollvm_check.c"
   rm -f "$OUT_DIR/seed/hlc_seed_nollvm.c" "$OUT_DIR/seed/hlc_seed_nollvm_check.c"

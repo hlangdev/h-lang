@@ -1907,7 +1907,7 @@ def copy_slice[T](dst: Slice[T], src: Slice[T]) -> Usize
   dst_addr = dst.ptr.to_usize
   src_addr = src.ptr.to_usize
   esz = sizeof[T]()
-  if dst_addr > src_addr and dst_addr < src_addr + n * esz
+  if esz > 0 and dst_addr > src_addr and (dst_addr - src_addr) / esz < n
     k = n
     while k > 0
       k -= 1

@@ -142,6 +142,10 @@ def find_matching_delim(s: String, open_idx: Usize, open_ch: U8, close_ch: U8) -
   i = open_idx
   while i < s.len
     ch = s[i]
+    if (in_sq or in_dq) and ch == 92 and i + 1 < s.len
+      i += 2
+      next
+    end
     if ch == 39 and !in_dq
       in_sq = !in_sq
     elsif ch == 34 and !in_sq
@@ -176,6 +180,10 @@ def split_top_level_commas(s: String) -> Array[String]
   i: Usize = 0
   while i < trimmed.len
     ch = trimmed[i]
+    if (in_sq or in_dq) and ch == 92 and i + 1 < trimmed.len
+      i += 2
+      next
+    end
     if ch == 39 and !in_dq
       in_sq = !in_sq
     elsif ch == 34 and !in_sq
@@ -217,6 +225,10 @@ def find_top_level_char(s: String, target: U8) -> Usize?
   i: Usize = 0
   while i < s.len
     ch = s[i]
+    if (in_sq or in_dq) and ch == 92 and i + 1 < s.len
+      i += 2
+      next
+    end
     if ch == 39 and !in_dq
       in_sq = !in_sq
     elsif ch == 34 and !in_sq
@@ -247,6 +259,10 @@ def find_top_level_ws(s: String) -> Usize?
   i: Usize = 0
   while i < s.len
     ch = s[i]
+    if (in_sq or in_dq) and ch == 92 and i + 1 < s.len
+      i += 2
+      next
+    end
     if ch == 39 and !in_dq
       in_sq = !in_sq
     elsif ch == 34 and !in_sq
@@ -825,6 +841,11 @@ def parse_v_source(src: String, info: VModuleInfo) -> Void
         elsif !str.contains(line, "}")
           in_struct = true
         end
+      else
+        brace_depth += count_v_brace_delta(line)
+        if brace_depth < 0
+          brace_depth = 0
+        end
       end
       has_export = false
       pending_export = ""
@@ -876,6 +897,11 @@ def parse_v_source(src: String, info: VModuleInfo) -> Void
           end
         elsif !str.contains(line, "}")
           in_enum = true
+        end
+      else
+        brace_depth += count_v_brace_delta(line)
+        if brace_depth < 0
+          brace_depth = 0
         end
       end
       has_export = false
@@ -974,8 +1000,8 @@ def parse_v_source(src: String, info: VModuleInfo) -> Void
         rp_opt = find_matching_delim(rest, lp_opt, 40, 41)
         if rp_opt != nil and rp_opt > lp_opt
           fname = str.trim(s_slice(rest, 0, lp_opt))
-          # Skip generic functions, operator overloads, and C.* extern decls
-          if fname.len > 0 and !str.contains(fname, "[") and !str.starts_with(fname, "C.") and !str.starts_with(fname, "JS.") and is_ident_char(fname[0])
+          # Skip generic functions, generic receivers, operator overloads, and C.* extern decls
+          if fname.len > 0 and !str.contains(fname, "[") and !str.contains(recv_type, "[") and !str.starts_with(fname, "C.") and !str.starts_with(fname, "JS.") and is_ident_char(fname[0])
             pstr = s_slice(rest, lp_opt + 1, rp_opt)
             after = str.trim(s_slice(rest, rp_opt + 1, rest.len))
             brace_opt = find_top_level_char(after, 123)
@@ -1017,6 +1043,10 @@ def parse_v_source(src: String, info: VModuleInfo) -> Void
       next
     end
 
+    brace_depth += count_v_brace_delta(line)
+    if brace_depth < 0
+      brace_depth = 0
+    end
     if !str.starts_with(line, "@[") and !str.starts_with(line, "[")
       has_export = false
       pending_export = ""
@@ -1729,8 +1759,31 @@ def parse_h_params(pstr: String) -> Array[HParam]
   out
 end
 
-def h_line_opens_block(line: String) -> Bool
-  str.starts_with(line, "if ") or str.starts_with(line, "unless ") or str.starts_with(line, "while ") or str.starts_with(line, "for ") or str.starts_with(line, "match ") or str.contains(line, " match ") or str.ends_with(line, " match") or str.starts_with(line, "def ") or str.starts_with(line, "mut def ") or str.starts_with(line, "struct ") or str.starts_with(line, "class ") or str.starts_with(line, "enum ") or str.starts_with(line, "union ") or str.starts_with(line, "interface ") or str.starts_with(line, "unsafe") or str.contains(line, " do |") or str.ends_with(line, " do")
+def strip_h_attrs_and_vis(raw_line: String) -> String
+  cur = str.trim(raw_line)
+  changed = true
+  while changed
+    changed = false
+    if str.starts_with(cur, "@[")
+      rb = find_matching_delim(cur, 1, 91, 93)
+      if rb != nil
+        cur = str.trim(s_slice(cur, rb + 1, cur.len))
+        changed = true
+      end
+    elsif str.starts_with(cur, "priv ")
+      cur = str.trim(s_slice(cur, 5, cur.len))
+      changed = true
+    elsif str.starts_with(cur, "pub ")
+      cur = str.trim(s_slice(cur, 4, cur.len))
+      changed = true
+    end
+  end
+  cur
+end
+
+def h_line_opens_block(raw_line: String) -> Bool
+  line = strip_h_attrs_and_vis(raw_line)
+  str.starts_with(line, "if ") or str.starts_with(line, "unless ") or str.starts_with(line, "while ") or str.starts_with(line, "for ") or str.starts_with(line, "match ") or str.contains(line, " match ") or str.ends_with(line, " match") or str.starts_with(line, "def ") or str.starts_with(line, "mut def ") or str.starts_with(line, "struct ") or str.starts_with(line, "class ") or str.starts_with(line, "enum ") or str.starts_with(line, "union ") or str.starts_with(line, "interface ") or line == "unsafe" or str.starts_with(line, "unsafe ") or str.contains(line, " do |") or str.ends_with(line, " do")
 end
 
 def h_is_float_const_val(s: String) -> Bool
@@ -1789,6 +1842,7 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
   cur_struct_idx: Usize = 0
   in_enum = false
   cur_enum_idx: Usize = 0
+  in_interface = false
   in_block_depth: I64 = 0
 
   pending_repr = ""
@@ -1808,7 +1862,7 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
       if in_block_depth > 0
         if line == "end"
           in_block_depth -= 1
-        elsif str.starts_with(line, "if ") or str.starts_with(line, "unless ") or str.starts_with(line, "while ") or str.starts_with(line, "for ") or str.starts_with(line, "match ") or str.starts_with(line, "def ") or str.starts_with(line, "mut def ") or str.contains(line, " do |") or str.ends_with(line, " do")
+        elsif h_line_opens_block(line)
           in_block_depth += 1
         end
         next
@@ -1817,7 +1871,8 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
         in_struct = false
         next
       end
-      if str.starts_with(line, "def ") or str.starts_with(line, "mut def ")
+      m_line = strip_h_attrs_and_vis(line)
+      if str.starts_with(m_line, "def ") or str.starts_with(m_line, "mut def ")
         in_block_depth += 1
         next
       end
@@ -1828,6 +1883,13 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
         if fname.len > 0 and ftype.len > 0 and !str.contains(fname, " ")
           info.structs[cur_struct_idx].fields.push(HField.new(fname, ftype))
         end
+      end
+      next
+    end
+
+    if in_interface
+      if line == "end"
+        in_interface = false
       end
       next
     end
@@ -1885,6 +1947,16 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
       next
     end
 
+    is_priv = false
+    while str.starts_with(line, "priv ") or str.starts_with(line, "pub ")
+      if str.starts_with(line, "priv ")
+        is_priv = true
+        line = str.trim(s_slice(line, 5, line.len))
+      else
+        line = str.trim(s_slice(line, 4, line.len))
+      end
+    end
+
     if str.starts_with(line, "struct ")
       rest = str.trim(s_slice(line, 7, line.len))
       bi: Usize = 0
@@ -1893,7 +1965,7 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
       end
       sname = s_slice(rest, 0, bi)
       after_s = str.trim(s_slice(rest, bi, rest.len))
-      if pending_repr == "C" and sname.len > 0 and !str.starts_with(after_s, "[")
+      if !is_priv and pending_repr == "C" and sname.len > 0 and !str.starts_with(after_s, "[")
         cur_struct_idx = info.structs.len
         info.structs.push(HStructDecl.new(sname))
         in_struct = true
@@ -1914,7 +1986,7 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
       end
       ename = s_slice(rest, 0, bi)
       after_e = str.trim(s_slice(rest, bi, rest.len))
-      if ename.len > 0 and !str.starts_with(after_e, "[")
+      if !is_priv and ename.len > 0 and !str.starts_with(after_e, "[")
         repr_v = map_h_repr_to_v(pending_repr)
         cur_enum_idx = info.enums.len
         info.enums.push(HEnumDecl.new(ename, repr_v))
@@ -1929,32 +2001,34 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
     end
 
     if str.starts_with(line, "const ")
-      rest = str.trim(s_slice(line, 6, line.len))
-      col_opt = find_top_level_char(rest, 58)
-      eq_opt = find_top_level_char(rest, 61)
-      if col_opt != nil and eq_opt != nil and eq_opt > col_opt
-        cname = str.trim(s_slice(rest, 0, col_opt))
-        ctype = str.trim(s_slice(rest, col_opt + 1, eq_opt))
-        cval = str.trim(s_slice(rest, eq_opt + 1, rest.len))
-        dot_ok = !str.contains(cval, ".") or h_is_float_const_val(cval) or (cval.len >= 2 and cval[0] == '"')
-        if cname.len > 0 and cval.len > 0 and !str.contains(cval, "(") and dot_ok
-          info.consts.push(HConstDecl.new(cname, ctype, cval))
-        end
-      elsif col_opt == nil and eq_opt != nil and eq_opt > 0
-        cname = str.trim(s_slice(rest, 0, eq_opt))
-        cval = str.trim(s_slice(rest, eq_opt + 1, rest.len))
-        inf_ty = ""
-        if cval == "true" or cval == "false"
-          inf_ty = "Bool"
-        elsif cval.len >= 2 and cval[0] == '"'
-          inf_ty = "String"
-        elsif h_is_float_const_val(cval)
-          inf_ty = "F64"
-        elsif !str.contains(cval, ".") and !str.contains(cval, "(")
-          inf_ty = "I64"
-        end
-        if cname.len > 0 and inf_ty.len > 0
-          info.consts.push(HConstDecl.new(cname, inf_ty, cval))
+      if !is_priv
+        rest = str.trim(s_slice(line, 6, line.len))
+        col_opt = find_top_level_char(rest, 58)
+        eq_opt = find_top_level_char(rest, 61)
+        if col_opt != nil and eq_opt != nil and eq_opt > col_opt
+          cname = str.trim(s_slice(rest, 0, col_opt))
+          ctype = str.trim(s_slice(rest, col_opt + 1, eq_opt))
+          cval = str.trim(s_slice(rest, eq_opt + 1, rest.len))
+          dot_ok = !str.contains(cval, ".") or h_is_float_const_val(cval) or (cval.len >= 2 and cval[0] == '"')
+          if cname.len > 0 and cval.len > 0 and !str.contains(cval, "(") and dot_ok
+            info.consts.push(HConstDecl.new(cname, ctype, cval))
+          end
+        elsif col_opt == nil and eq_opt != nil and eq_opt > 0
+          cname = str.trim(s_slice(rest, 0, eq_opt))
+          cval = str.trim(s_slice(rest, eq_opt + 1, rest.len))
+          inf_ty = ""
+          if cval == "true" or cval == "false"
+            inf_ty = "Bool"
+          elsif cval.len >= 2 and cval[0] == '"'
+            inf_ty = "String"
+          elsif h_is_float_const_val(cval)
+            inf_ty = "F64"
+          elsif !str.contains(cval, ".") and !str.contains(cval, "(")
+            inf_ty = "I64"
+          end
+          if cname.len > 0 and inf_ty.len > 0
+            info.consts.push(HConstDecl.new(cname, inf_ty, cval))
+          end
         end
       end
       pending_repr = ""
@@ -1966,7 +2040,7 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
     if str.starts_with(line, "def ")
       rest = str.trim(s_slice(line, 4, line.len))
       in_block_depth = 1
-      if pending_export
+      if pending_export and !is_priv
         lp_opt = str.index_of(rest, "(")
         if lp_opt != nil
           rp_opt = find_matching_delim(rest, lp_opt, 40, 41)
@@ -1996,7 +2070,15 @@ def parse_h_source(src: String, info: HModuleInfo) -> Void
       next
     end
 
-    if str.starts_with(line, "class ") or str.starts_with(line, "union ") or str.starts_with(line, "interface ")
+    if str.starts_with(line, "interface ")
+      in_interface = true
+      pending_repr = ""
+      pending_export = false
+      pending_export_sym = ""
+      next
+    end
+
+    if str.starts_with(line, "class ") or str.starts_with(line, "union ")
       in_block_depth = 1
       pending_repr = ""
       pending_export = false

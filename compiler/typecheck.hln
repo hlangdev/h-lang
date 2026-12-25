@@ -3351,6 +3351,38 @@ class TypeChecker
               end
             end
           end
+          if e.bop == BinOp.and_op
+            lv_sc = self.try_eval_const_int_d(l, depth + 1)
+            if lv_sc != nil
+              if lv_sc == 0
+                return 0
+              end
+              rv_sc = self.try_eval_const_int_d(r, depth + 1)
+              if rv_sc != nil
+                if rv_sc != 0
+                  return 1
+                end
+                return 0
+              end
+            end
+            return nil
+          end
+          if e.bop == BinOp.or_op
+            lv_sc = self.try_eval_const_int_d(l, depth + 1)
+            if lv_sc != nil
+              if lv_sc != 0
+                return 1
+              end
+              rv_sc = self.try_eval_const_int_d(r, depth + 1)
+              if rv_sc != nil
+                if rv_sc != 0
+                  return 1
+                end
+                return 0
+              end
+            end
+            return nil
+          end
           lv = self.try_eval_const_int_d(l, depth + 1)
           rv = self.try_eval_const_int_d(r, depth + 1)
           if lv != nil
@@ -15205,7 +15237,14 @@ class TypeChecker
     end
   end
 
+  def reg_pop_locals_to(target_len: Usize) -> Void
+    while @reg_locals.len > target_len
+      _ = @reg_locals.pop
+    end
+  end
+
   def reg_check_stmt_list_impl(stmts: Array[Stmt], implicit_ret: Bool, ret_ty: TypeRef) -> Bool
+    saved_rl = @reg_locals.len
     need_ret = implicit_ret and (ret_ty.kind != TypeKind.void_t)
     i: Usize = 0
     while i < stmts.len
@@ -15223,16 +15262,21 @@ class TypeChecker
               self.reg_record_yield_caller_ret()
             end
           end
+          self.reg_pop_locals_to(saved_rl)
           return true
         elsif st.kind == StmtKind.if_s and st.else_body.len > 0
-          return self.reg_check_if_stmt_ret(st, true, ret_ty)
+          if_term = self.reg_check_if_stmt_ret(st, true, ret_ty)
+          self.reg_pop_locals_to(saved_rl)
+          return if_term
         end
       end
       if self.reg_check_stmt(st)
+        self.reg_pop_locals_to(saved_rl)
         return true
       end
       i += 1
     end
+    self.reg_pop_locals_to(saved_rl)
     false
   end
 

@@ -1,8 +1,8 @@
 # Getting Started
 
-This guide covers installing prebuilt **H** toolchains (current release: `0.5.2`), building from source, running verification suites, and configuring projects with `h.toml`, `h.lock`, and `hlpkg`. To try H without installing anything locally, use the browser playground at [h-lang.dev/playground/](https://h-lang.dev/playground/).
+This guide covers installing prebuilt **H** toolchains (current release: `0.5.3`), building from source, running verification suites, and configuring projects with `h.toml`, `h.lock`, and `hlpkg`. To try H without installing anything locally, use the browser playground at [h-lang.dev/playground/](https://h-lang.dev/playground/).
 
-Release archives are built and smoke-tested in GitHub Actions for **Linux (`x86_64`, `aarch64`)**, **macOS (`arm64` Apple Silicon)**, **FreeBSD (`x86_64`)**, and **Windows (`x86_64`)**. CI verifies **Linux `x86_64`** and **Windows `x86_64`** (`cl.exe` / `link.exe`), while `make test` also runs **Linux `aarch64`** execution under `qemu-aarch64` when available and emits native objects for `armv7a-linux-gnueabihf`, `arm-none-eabi`, `i686-linux-gnu`, `i686-pc-windows-msvc`, and `aarch64-pc-windows-msvc` (native ARM32 and Windows ARM64 execution are not run in CI).
+Release archives are built and smoke-tested in GitHub Actions for **Linux (`x86_64`, `aarch64`)**, **macOS (`arm64` Apple Silicon)**, **FreeBSD (`x86_64`)**, and **Windows (`x86_64`)**. CI verifies **Linux `x86_64`** and **Windows `x86_64`** (`cl.exe` / `link.exe`), while `make test` also runs **Linux `aarch64`** execution under `qemu-aarch64` when available and emits native objects for `wasm32-unknown-unknown` (linked via `wasm-ld`), `armv7a-linux-gnueabihf`, `arm-none-eabi`, `i686-linux-gnu`, `i686-pc-windows-msvc`, and `aarch64-pc-windows-msvc` (native ARM32 and Windows ARM64 execution are not run in CI).
 
 ## Installing a Prebuilt Release
 
@@ -30,7 +30,7 @@ Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, 
 
 #### Core Toolchain
 
-- **GCC or Clang** (C11): compiles `bootstrap/hlc_seed.c` (or `bootstrap/hlc_seed_nollvm.c`) and links object files emitted by `hlc`. (`scripts/bootstrap.sh` defaults to `gcc` on Linux and `clang` on macOS and FreeBSD.)
+- **GCC or Clang** (C11): compiles the decompressed `bootstrap/hlc_seed.c.gz` (or `bootstrap/hlc_seed_nollvm.c.gz`) snapshot and links object files emitted by `hlc`. (`scripts/bootstrap.sh` defaults to `gcc` on Linux and `clang` on macOS and FreeBSD.)
 - **LLVM 14 or newer (optional)** (`llvm-config` and shared `libLLVM`, or `LLVM-C.dll` on Windows): used by the default LLVM backend for optimization passes (`LLVMRunPasses`), object emission, and `-g` DWARF debug info. `scripts/bootstrap.sh` probes `llvm-config-23` down through `llvm-config-14`, then `llvm-config` (plus Homebrew/FreeBSD prefix paths), enabling opaque pointers via `LLVMContextSetOpaquePointers` on LLVM 14 and falling back to `LLVMDIBuilderInsertDeclareAtEnd` for LLVM 14–18. This tree is developed with LLVM 22–23. When `llvm-config` is absent or `NO_LLVM=1` / `--no-llvm` is passed, `scripts/bootstrap.sh` falls back to the zero-LLVM C backend (`--backend c`).
 - **pthread**, **libm**, and **libdl** (provided by standard system toolchains). On FreeBSD, invoke the `Makefile` with `gmake`.
 
@@ -54,10 +54,10 @@ make test
 
 `make bootstrap` runs `scripts/bootstrap.sh`, which performs five steps when LLVM is present:
 
-1. Compiles `bootstrap/hlc_seed.c` with the C bootstrap runtime into `build/seed/hlc-seed`.
+1. Decompresses `bootstrap/hlc_seed.c.gz` and compiles it with the C bootstrap runtime into `build/seed/hlc-seed`.
 2. Uses `hlc-seed` to compile `runtime/hl_gc.hln` and `runtime/hl_runtime.hln`, and compiles `runtime/hl_os.c`, `runtime/hl_tls.c`, `runtime/hl_ffi.c`, and `runtime/hl_nogc_rt.c` with `$CC`, archiving `build/lib/libhl_runtime_h.o` and `build/lib/libhl_runtime_nogc.a`.
 3. Uses `hlc-seed` to compile `compiler/` into `build/bin/hlc`.
-4. Compiles `compiler/` twice more to verify fixed-point reproducibility (`hlc` == `hlc2` == `hlc3` on Linux/FreeBSD, or matching compiler `.o` object files on macOS where ad-hoc Mach-O code signatures embed output paths) and checks that `hlc --emit-c compiler/` matches `bootstrap/hlc_seed.c`.
+4. Compiles `compiler/` twice more to verify fixed-point reproducibility (`hlc` == `hlc2` == `hlc3` on Linux/FreeBSD, or matching compiler `.o` object files on macOS where ad-hoc Mach-O code signatures embed output paths) and checks that `hlc --emit-c compiler/` matches the decompressed `bootstrap/hlc_seed.c.gz`.
 5. Builds `hlfmt`, `hl-lsp`, `hlproj`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, and `hlrun` in `build/bin/`, verifying none link `libgc` and none of the tools/apps link `libLLVM`.
 
 To build `hlc` without LLVM (C backend, compiler bootstrap subset only):
@@ -66,7 +66,7 @@ To build `hlc` without LLVM (C backend, compiler bootstrap subset only):
 NO_LLVM=1 ./scripts/bootstrap.sh
 ```
 
-This compiles `bootstrap/hlc_seed_nollvm.c` and verifies `hlc` == `hlc2` and `bootstrap/hlc_seed_nollvm.c` reproducibility with zero `libLLVM` and zero `libgc`.
+This decompresses and compiles `bootstrap/hlc_seed_nollvm.c.gz` and verifies fixed-point and `bootstrap/hlc_seed_nollvm.c.gz` reproducibility with zero `libLLVM` and zero `libgc`.
 
 `make test` runs `scripts/test-all.sh`: snapshot reproducibility, shared-library audits, pure-H unit/runtime suites, examples, `hlcheck`/`hlrun`, negative `SPEC.md` checks, multi-module visibility, C/C++/V interop, systems ABI and `--no-gc`/`--freestanding` checks, TLS client and `hlpkg`/`hl-lsp` checks, ARM/x86 cross-compilation (`qemu-aarch64` when installed), and `NO_LLVM=1` C backend checks.
 

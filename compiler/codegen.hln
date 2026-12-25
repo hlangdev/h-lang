@@ -2044,6 +2044,71 @@ class Codegen
     @i64_ty
   end
 
+  def wasm_single_leaf_type(ty: TypeRef, depth: I32) -> TypeRef?
+    if depth > 16 or ty.kind == TypeKind.void_t
+      return nil
+    end
+    if !self.is_value_agg_type(ty)
+      return ty
+    end
+    if ty.kind == TypeKind.static_array_t
+      if ty.arr_len == 1
+        inn = ty.inner
+        if inn != nil
+          return self.wasm_single_leaf_type(inn, depth + 1)
+        end
+      end
+      return nil
+    end
+    if ty.kind == TypeKind.named_t
+      ae = self.find_agg_by_type_cg(ty)
+      if ae != nil and !ae.decl.is_class
+        saved_mod = @cur_mod_id
+        @cur_mod_id = ae.owner_mod
+        found: TypeRef? = nil
+        non_zero_count: I32 = 0
+        fi: Usize = 0
+        while fi < ae.decl.fields.len
+          fld = ae.decl.fields[fi]
+          if fld.is_bitfield
+            if fld.bit_width > 0
+              non_zero_count += 1
+              if non_zero_count > 1
+                @cur_mod_id = saved_mod
+                return nil
+              end
+              sub_bf = self.wasm_single_leaf_type(fld.ty, depth + 1)
+              if sub_bf == nil
+                @cur_mod_id = saved_mod
+                return nil
+              end
+              found = sub_bf
+            end
+          else
+            fsz = self.type_size_bytes(fld.ty)
+            if ae.decl.is_union or fsz > 0
+              non_zero_count += 1
+              if non_zero_count > 1 or fsz == 0
+                @cur_mod_id = saved_mod
+                return nil
+              end
+              sub_f = self.wasm_single_leaf_type(fld.ty, depth + 1)
+              if sub_f == nil
+                @cur_mod_id = saved_mod
+                return nil
+              end
+              found = sub_f
+            end
+          end
+          fi += 1
+        end
+        @cur_mod_id = saved_mod
+        return found
+      end
+    end
+    nil
+  end
+
   def classify_abi_type(ty: TypeRef, is_ret: Bool, eff_abi: String) -> AbiArg
     orig_ll = self.ll_type(ty)
     if ty.kind == TypeKind.va_list_t and eff_abi == "sysv64" and !is_ret
@@ -2169,7 +2234,26 @@ class Codegen
       return AbiArg.new(4, orig_ll, @ptr_ty, @void_ty, sz, 8, al)
     end
 
-    if eff_abi == "win32" or eff_abi == "sysv32" or eff_abi == "wasm32"
+    if eff_abi == "wasm32" or eff_abi == "wasm64"
+      ptr_sz_w: U64 = 4
+      if eff_abi == "wasm64"
+        ptr_sz_w = 8
+      end
+      w_leaf = self.wasm_single_leaf_type(ty, 0)
+      if w_leaf != nil
+        leaf_sz = self.type_size_bytes(w_leaf)
+        if leaf_sz == sz
+          leaf_ll = self.ll_type(w_leaf)
+          return AbiArg.new(1, orig_ll, leaf_ll, @void_ty, sz, leaf_sz, al)
+        end
+      end
+      if is_ret
+        return AbiArg.new(5, orig_ll, @ptr_ty, @void_ty, sz, ptr_sz_w, al)
+      end
+      return AbiArg.new(4, orig_ll, @ptr_ty, @void_ty, sz, ptr_sz_w, al)
+    end
+
+    if eff_abi == "win32" or eff_abi == "sysv32"
       if is_ret
         if eff_abi == "win32"
           if sz == 1
@@ -5993,7 +6077,7 @@ class Codegen
       return
     end
     arr_ty = llvm_c.array_type2(@ptr_ty, @used_globals.len.to_u64)
-    ug = llvm_c.add_global(@mod, arr_ty, "llvm.compiler.used")
+    ug = llvm_c.add_global(@mod, arr_ty, "llvm.used")
     llvm_c.set_linkage(ug, 7)
     llvm_c.set_section(ug, "llvm.metadata")
     llvm_c.set_initializer(ug, llvm_c.const_array2(@ptr_ty, @used_globals.as_slice.ptr, @used_globals.len.to_u64))
@@ -7004,6 +7088,38 @@ class Codegen
                 return 0
               end
             end
+          end
+          if e.bop == BinOp.and_op
+            lv_sc = self.try_eval_const_i64_cg(l)
+            if lv_sc != nil
+              if lv_sc == 0
+                return 0
+              end
+              rv_sc = self.try_eval_const_i64_cg(r)
+              if rv_sc != nil
+                if rv_sc != 0
+                  return 1
+                end
+                return 0
+              end
+            end
+            return nil
+          end
+          if e.bop == BinOp.or_op
+            lv_sc = self.try_eval_const_i64_cg(l)
+            if lv_sc != nil
+              if lv_sc != 0
+                return 1
+              end
+              rv_sc = self.try_eval_const_i64_cg(r)
+              if rv_sc != nil
+                if rv_sc != 0
+                  return 1
+                end
+                return 0
+              end
+            end
+            return nil
           end
           lv = self.try_eval_const_i64_cg(l)
           rv = self.try_eval_const_i64_cg(r)
@@ -11389,10 +11505,25 @@ class Codegen
       env_ptr = llvm_c.const_null(@ptr_ty)
       if e.cl_stack_env
         env_ptr = self.emit_alloca(env_st, "cl.env")
+        max_env_al: U32 = 1
+        ci = 0
+        while ci < cap_vals.len
+          cal_e = self.type_align_bytes(cap_vals[ci].ty)
+          if cal_e > max_env_al
+            max_env_al = cal_e
+          end
+          ci += 1
+        end
+        if max_env_al > 8
+          llvm_c.set_alignment(env_ptr, max_env_al)
+        end
         ci = 0
         while ci < cap_vals.len
           gep = llvm_c.build_struct_gep2(@builder, env_st, env_ptr, ci.to_u32, "capf")
-          _ = llvm_c.build_store(@builder, cap_vals[ci].ll, gep)
+          st_c = llvm_c.build_store(@builder, cap_vals[ci].ll, gep)
+          if self.type_align_bytes(cap_vals[ci].ty) > 8
+            llvm_c.set_alignment(st_c, 1)
+          end
           ci += 1
         end
       else
@@ -11402,7 +11533,10 @@ class Codegen
           ci = 0
           while ci < cap_vals.len
             gep = llvm_c.build_struct_gep2(@builder, env_st, env_ptr, ci.to_u32, "capf")
-            _ = llvm_c.build_store(@builder, cap_vals[ci].ll, gep)
+            st_c = llvm_c.build_store(@builder, cap_vals[ci].ll, gep)
+            if self.type_align_bytes(cap_vals[ci].ty) > 8
+              llvm_c.set_alignment(st_c, 1)
+            end
             ci += 1
           end
         end
@@ -11453,6 +11587,9 @@ class Codegen
         cll = self.ll_type(cty)
         gep = llvm_c.build_struct_gep2(@builder, env_st, env_param, ci.to_u32, "capg")
         cval = llvm_c.build_load2(@builder, cll, gep, cap_vars[ci].name.cstr)
+        if self.type_align_bytes(cty) > 8
+          llvm_c.set_alignment(cval, 1)
+        end
         slot = self.emit_alloca_ty(cty, cap_vars[ci].name)
         _ = llvm_c.build_store(@builder, cval, slot)
         @locals.push(LocalVar.new(cap_vars[ci].name, cty, slot, true, nil))

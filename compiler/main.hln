@@ -655,6 +655,119 @@ def find_project_dir_for_test(input_path: String) -> String
   ""
 end
 
+def path_basename(path: String) -> String
+  end_n = path.len
+  while end_n > 1 and is_sep(path[end_n - 1])
+    end_n -= 1
+  end
+  start: Usize = 0
+  i = end_n
+  while i > 0
+    i -= 1
+    if is_sep(path[i])
+      start = i + 1
+      break
+    end
+  end
+  path.slice(start, end_n).to_string
+end
+
+def archive_primary_stem(out_path: String) -> String
+  base = path_basename(out_path)
+  stem = base
+  if (has_suffix(base, ".lib") or has_suffix(base, ".LIB")) and base.len > 4
+    stem = base.slice(0, base.len - 4).to_string
+  elsif (has_suffix(base, ".a") or has_suffix(base, ".A")) and base.len > 2
+    stem = base.slice(0, base.len - 2).to_string
+  elsif has_suffix(base, ".hln") and base.len > 4
+    stem = base.slice(0, base.len - 4).to_string
+  end
+  if has_prefix(stem, "lib") and stem.len > 3
+    stem = stem.slice(3, stem.len).to_string
+  end
+  if stem.len == 0 or stem == "." or stem == ".."
+    return "unit"
+  end
+  stem
+end
+
+def dedup_member_name(used: Array[String], raw_base: String) -> String
+  base = path_basename(raw_base)
+  if base.len == 0 or base == "." or base == ".."
+    base = "member.o"
+  end
+  cand = base
+  n: I64 = 1
+  while true
+    clash = (cand == "__hl_out.a" or cand == "__hl_out.lib")
+    ui: Usize = 0
+    while !clash and ui < used.len
+      if used[ui] == cand
+        clash = true
+      end
+      ui += 1
+    end
+    if !clash
+      used.push(cand)
+      return cand
+    end
+    dot_idx = base.len
+    di = base.len
+    while di > 0
+      di -= 1
+      if base[di] == '.'
+        if di > 0
+          dot_idx = di
+        end
+        break
+      end
+    end
+    stem = base.slice(0, dot_idx).to_string
+    ext = base.slice(dot_idx, base.len).to_string
+    cand = "#{stem}_#{n}#{ext}"
+    n += 1
+  end
+  base
+end
+
+def join_stage(stage_dir: String, name: String) -> String
+  if os.os_name() == "windows"
+    return "#{stage_dir}\\#{name}"
+  end
+  "#{stage_dir}/#{name}"
+end
+
+def copy_file_bytes_os(src: String, dst: String) -> Bool
+  raw = os.read_file_bytes(src)
+  if raw != nil
+    return os.write_bytes(dst, raw.as_slice)
+  end
+  false
+end
+
+def move_file_with_fallback(src: String, dst: String) -> Bool
+  _ = os.remove_file(dst)
+  if os.rename_file(src, dst)
+    return true
+  end
+  if copy_file_bytes_os(src, dst)
+    _ = os.remove_file(src)
+    return true
+  end
+  false
+end
+
+def cleanup_temp_exe(exe_path: String) -> Void
+  _ = os.remove_file(exe_path)
+  if has_suffix(exe_path, ".exe") and exe_path.len > 4
+    stem = exe_path.slice(0, exe_path.len - 4).to_string
+    _ = os.remove_file("#{stem}.lib")
+    _ = os.remove_file("#{stem}.exp")
+    _ = os.remove_file("#{stem}.pdb")
+    _ = os.remove_file("#{stem}.ilk")
+  end
+end
+
 def path_stem(path: String) -> String
   start: Usize = 0
   i = path.len
@@ -1144,6 +1257,32 @@ def run_lld_link_any(args: Array[String]) -> I32
   -1
 end
 
+def run_llvm_lib_any(args: Array[String], cwd: String) -> I32
+  cands = ["llvm-lib", "llvm-lib-23", "llvm-lib-22", "llvm-lib-21", "llvm-lib-20", "llvm-lib-19", "llvm-lib-18", "llvm-lib-17", "llvm-lib-16", "llvm-lib-15", "llvm-lib-14"]
+  i: Usize = 0
+  while i < cands.len
+    rc = os.run_argv_dir(cands[i], args, cwd)
+    if rc >= 0
+      return rc
+    end
+    i += 1
+  end
+  -1
+end
+
+def run_llvm_ar_any(args: Array[String], cwd: String) -> I32
+  cands = ["llvm-ar", "llvm-ar-23", "llvm-ar-22", "llvm-ar-21", "llvm-ar-20", "llvm-ar-19", "llvm-ar-18", "llvm-ar-17", "llvm-ar-16", "llvm-ar-15", "llvm-ar-14"]
+  i: Usize = 0
+  while i < cands.len
+    rc = os.run_argv_dir(cands[i], args, cwd)
+    if rc >= 0
+      return rc
+    end
+    i += 1
+  end
+  -1
+end
+
 def link_windows_msvc(
   obj_path: String,
   runtime_path: String,
@@ -1166,6 +1305,7 @@ def link_windows_msvc(
   end
   if debug_info
     args.push("/DEBUG")
+    args.push("/PDBALTPATH:%_PDB%")
   end
   if ti.arch == "aarch64"
     args.push("/MACHINE:ARM64")
@@ -1259,17 +1399,43 @@ def build_static_archive(obj_path: String, extra_link: Array[String], out_path: 
   ti_ar = ast.parse_target_triple(target_triple, os.os_name(), os.arch_name())
   host_arch = os.arch_name()
   _ = os.remove_file(out_path)
-  temp_objs = Array[String].new()
-  objs = Array[String].new()
-  objs.push(obj_path)
   pid = os.getpid()
+  stage_dir = join_temp("hl_ar_#{pid}")
+  _ = os.remove_all(stage_dir)
+  if !os.mkdir_all(stage_dir)
+    return 1
+  end
+
+  use_msvc_lib = is_windows_target(target_triple) and is_msvc_target(target_triple, linker_opt)
+  prim_ext = ".o"
+  if use_msvc_lib
+    prim_ext = ".obj"
+  end
+
+  member_names = Array[String].new()
+  prim_name = dedup_member_name(member_names, "#{archive_primary_stem(out_path)}#{prim_ext}")
+  if !copy_file_bytes_os(obj_path, join_stage(stage_dir, prim_name))
+    _ = os.remove_all(stage_dir)
+    return 1
+  end
+
   i: Usize = 0
   while i < extra_link.len
     el = extra_link[i]
     if has_suffix(el, ".o") or has_suffix(el, ".obj")
-      objs.push(el)
+      mname = dedup_member_name(member_names, path_basename(el))
+      if !copy_file_bytes_os(el, join_stage(stage_dir, mname))
+        _ = os.remove_all(stage_dir)
+        return 1
+      end
     elsif has_suffix(el, ".s") or has_suffix(el, ".S")
-      tobj = join_temp("hl_asm_#{pid}_#{i}.o")
+      asm_base = path_basename(el)
+      asm_stem = asm_base
+      if asm_base.len > 2
+        asm_stem = asm_base.slice(0, asm_base.len - 2).to_string
+      end
+      mname = dedup_member_name(member_names, "#{asm_stem}#{prim_ext}")
+      tobj = join_stage(stage_dir, mname)
       arc: I32 = -1
       if cc_opt.len > 0
         arc = os.run_argv(cc_opt, ["-c", el, "-o", tobj])
@@ -1309,44 +1475,36 @@ def build_static_archive(obj_path: String, extra_link: Array[String], out_path: 
         end
       end
       if arc != 0
-        ti_f: Usize = 0
-        while ti_f < temp_objs.len
-          _ = os.remove_file(temp_objs[ti_f])
-          ti_f += 1
-        end
+        _ = os.remove_all(stage_dir)
         return arc
       end
-      temp_objs.push(tobj)
-      objs.push(tobj)
     end
     i += 1
   end
 
   rc: I32 = 1
-  if is_windows_target(target_triple) and is_msvc_target(target_triple, linker_opt)
+  rel_out = "__hl_out.a"
+  if use_msvc_lib
+    rel_out = "__hl_out.lib"
     margs = Array[String].new()
     margs.push("/NOLOGO")
-    if os.os_name() == "windows"
-      margs.push("/OUT:#{win_slashes(out_path)}")
-    else
-      margs.push("/OUT:#{out_path}")
-    end
+    margs.push("/OUT:#{rel_out}")
     oi: Usize = 0
-    while oi < objs.len
-      margs.push(objs[oi])
+    while oi < member_names.len
+      margs.push(member_names[oi])
       oi += 1
     end
-    rc = os.run_argv("llvm-lib", margs)
+    rc = run_llvm_lib_any(margs, stage_dir)
     if rc < 0
-      rc = os.run_argv("lib.exe", margs)
+      rc = os.run_argv_dir("lib.exe", margs, stage_dir)
     end
   else
     aargs = Array[String].new()
     aargs.push("rcs")
-    aargs.push(out_path)
+    aargs.push(rel_out)
     oi: Usize = 0
-    while oi < objs.len
-      aargs.push(objs[oi])
+    while oi < member_names.len
+      aargs.push(member_names[oi])
       oi += 1
     end
     if is_windows_target(target_triple)
@@ -1356,28 +1514,32 @@ def build_static_archive(obj_path: String, extra_link: Array[String], out_path: 
       elsif ti_ar.arch == "x86"
         war = "i686-w64-mingw32-ar"
       end
-      rc = os.run_argv(war, aargs)
+      rc = os.run_argv_dir(war, aargs, stage_dir)
       if rc < 0
-        rc = os.run_argv("llvm-ar", aargs)
+        rc = run_llvm_ar_any(aargs, stage_dir)
       end
       if rc < 0
-        rc = os.run_argv("ar", aargs)
+        rc = os.run_argv_dir("ar", aargs, stage_dir)
       end
     elsif target_triple.len > 0 and ti_ar.arch != host_arch
-      rc = os.run_argv("llvm-ar", aargs)
+      rc = run_llvm_ar_any(aargs, stage_dir)
       if rc < 0
-        rc = os.run_argv("ar", aargs)
+        rc = os.run_argv_dir("ar", aargs, stage_dir)
       end
     else
-      rc = os.run_argv("ar", aargs)
+      rc = os.run_argv_dir("ar", aargs, stage_dir)
+      if rc < 0
+        rc = run_llvm_ar_any(aargs, stage_dir)
+      end
     end
   end
 
-  ti: Usize = 0
-  while ti < temp_objs.len
-    _ = os.remove_file(temp_objs[ti])
-    ti += 1
+  if rc == 0
+    if !move_file_with_fallback(join_stage(stage_dir, rel_out), out_path)
+      rc = 1
+    end
   end
+  _ = os.remove_all(stage_dir)
   rc
 end
 
@@ -1544,13 +1706,14 @@ def compile_c_to_obj(
   args.push("-O#{opt_level}")
   if debug_info
     args.push("-g")
+    args.push("-ffile-prefix-map=#{c_dir}=.")
   end
   if freestanding_mode
     args.push("-ffreestanding")
   end
   if reloc_mode == 1
     args.push("-fno-pic")
-  elsif !is_windows_target(target_triple)
+  elsif !is_windows_target(target_triple) and !is_wasm_target(target_triple)
     args.push("-fPIC")
   end
   if default_visibility.len > 0
@@ -2094,7 +2257,7 @@ def run_test_file(
   end
 
   run_rc = run_executable(exe_path)
-  _ = os.remove_file(exe_path)
+  cleanup_temp_exe(exe_path)
   run_rc == 0
 end
 
@@ -2637,6 +2800,15 @@ def main() -> I32
     active_cache_dir = resolved_cache_dir
   end
 
+  if is_wasm_target(target_triple)
+    if !freestanding_mode and !no_gc_mode
+      no_gc_mode = true
+      freestanding_mode = true
+    elsif !freestanding_mode and !runtime_explicit
+      freestanding_mode = true
+    end
+  end
+
   if test_mode
     test_target = input_path
     proj_dir = find_project_dir_for_test(input_path)
@@ -2788,13 +2960,10 @@ def main() -> I32
     return 1
   end
 
-  if is_wasm_target(target_triple)
-    if !freestanding_mode and !no_gc_mode
-      no_gc_mode = true
-      freestanding_mode = true
-    elsif !freestanding_mode and !runtime_explicit
-      freestanding_mode = true
-    end
+  if run_after and is_wasm_target(target_triple)
+    os.eputs("hlc: 'run' / '--run' is not supported for WebAssembly target '#{target_triple}'")
+    os.eputs("  = help: build a '.wasm' module with 'hlc --target #{target_triple} <file.hln>' and execute it in a WebAssembly runtime")
+    return 1
   end
 
   ti_load = ast.parse_target_triple(target_triple, os.os_name(), os.arch_name())
@@ -3030,7 +3199,9 @@ def main() -> I32
       end
     elsif emit_shared
       base_sh = strip_hl_ext(entry_path)
-      if win_target
+      if is_wasm_target(target_triple)
+        final_out = "#{base_sh}.wasm"
+      elsif win_target
         final_out = "#{base_sh}.dll"
       else
         final_out = "#{base_sh}.so"
@@ -3083,7 +3254,7 @@ def main() -> I32
   end
   if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, bin_kind, cert_art_path, cert_key_arg)
     if temp_exe
-      _ = os.remove_file(final_out)
+      cleanup_temp_exe(final_out)
     end
     return 1
   end
@@ -3091,7 +3262,7 @@ def main() -> I32
   if run_after
     run_rc = run_executable(final_out)
     if temp_exe
-      _ = os.remove_file(final_out)
+      cleanup_temp_exe(final_out)
     end
     return run_rc
   end

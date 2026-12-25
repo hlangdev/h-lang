@@ -1,0 +1,525 @@
+import "std/test" as t
+import "std/map" as map
+import "std/nogc_collections" as nc
+import "std/archive/tar" as tar
+import "std/fs" as fs
+import "std/str" as str
+import "std/time" as time
+import "std/result" as result
+import "std/process" as process
+import "../compiler/pkg_archive" as pa
+import "../compiler/cert" as cert
+import "../compiler/mcp_json" as mj
+import "../tools/hlfmt" as hlfmt
+import "../tools/hl_bindgen_cpp" as bindgen_cpp
+import "../tools/hl_bindgen_v" as bindgen_v
+
+@[align(32)]
+struct Aligned32Box
+  a: I64
+  b: I64
+end
+
+const g_short_and: Bool = false and (1 / 0 == 0)
+const g_short_or: Bool = true or (1 / 0 == 0)
+
+def locate_hlc_bin() -> String
+  if fs.is_executable("build/bin/hlc")
+    return "build/bin/hlc"
+  end
+  if fs.is_executable("build-self/bin/hlc")
+    return "build-self/bin/hlc"
+  end
+  found = process.look_path("hlc")
+  if found != nil
+    return found
+  end
+  "build/bin/hlc"
+end
+
+def append_tar_octal(hdr: Array[U8], off: Usize, width: Usize, val: U64) -> Void
+  digits = width - 1
+  v = val
+  i = digits
+  while i > 0
+    i -= 1
+    hdr[off + i] = ('0'.to_u64 + (v & 7)).to_u8
+    v = v >> 3
+  end
+  hdr[off + digits] = 0
+end
+
+def make_minimal_tar_entry(entry_name: String, type_ch: U8, body: String) -> Array[U8]
+  raw = Array[U8].new()
+  i: Usize = 0
+  while i < 512
+    raw.push(0)
+    i += 1
+  end
+  ni: Usize = 0
+  while ni < entry_name.len and ni < 100
+    raw[ni] = entry_name[ni]
+    ni += 1
+  end
+  append_tar_octal(raw, 100, 8, 493)
+  append_tar_octal(raw, 124, 12, body.len.to_u64)
+  ci: Usize = 148
+  while ci < 156
+    raw[ci] = ' '
+    ci += 1
+  end
+  raw[156] = type_ch
+  raw[257] = 'u'
+  raw[258] = 's'
+  raw[259] = 't'
+  raw[260] = 'a'
+  raw[261] = 'r'
+  raw[262] = 0
+  raw[263] = '0'
+  raw[264] = '0'
+  csum: U64 = 0
+  k: Usize = 0
+  while k < 512
+    csum += raw[k].to_u64
+    k += 1
+  end
+  append_tar_octal(raw, 148, 7, csum)
+  raw[155] = ' '
+  bi: Usize = 0
+  while bi < body.len
+    raw.push(body[bi])
+    bi += 1
+  end
+  rem = body.len % 512
+  if rem != 0
+    pad = 512 - rem
+    pi: Usize = 0
+    while pi < pad
+      raw.push(0)
+      pi += 1
+    end
+  end
+  raw
+end
+
+def push_u16_le(buf: Array[U8], v: U32) -> Void
+  buf.push((v & 255).to_u8)
+  buf.push(((v >> 8) & 255).to_u8)
+end
+
+def push_u32_le(buf: Array[U8], v: U32) -> Void
+  buf.push((v & 255).to_u8)
+  buf.push(((v >> 8) & 255).to_u8)
+  buf.push(((v >> 16) & 255).to_u8)
+  buf.push(((v >> 24) & 255).to_u8)
+end
+
+def build_zip_with_symlink() -> Array[U8]
+  out = Array[U8].new()
+  cd = Array[U8].new()
+
+  names = ["pkg/link_sym", "pkg/real.hln"]
+  datas = ["/etc/passwd", "def ok() -> I32\n  1\nend\n"]
+  # POSIX S_IFLNK (0120777 = 41471) vs S_IFREG (0100644 = 33188) in upper 16 bits of external_attr
+  modes: Array[U32] = [41471, 33188]
+
+  ei: Usize = 0
+  while ei < 2
+    nm = names[ei]
+    dt = datas[ei]
+    dt_bytes = Array[U8].new()
+    di: Usize = 0
+    while di < dt.len
+      dt_bytes.push(dt[di])
+      di += 1
+    end
+    crc = pa.pa_crc32(dt_bytes.as_slice)
+    lh_off = out.len.to_u32
+
+    # Local file header
+    push_u32_le(out, 0x04034b50)
+    push_u16_le(out, 20)
+    push_u16_le(out, 0)
+    push_u16_le(out, 0)
+    push_u16_le(out, 0)
+    push_u16_le(out, 0)
+    push_u32_le(out, crc)
+    push_u32_le(out, dt_bytes.len.to_u32)
+    push_u32_le(out, dt_bytes.len.to_u32)
+    push_u16_le(out, nm.len.to_u32)
+    push_u16_le(out, 0)
+    ni: Usize = 0
+    while ni < nm.len
+      out.push(nm[ni])
+      ni += 1
+    end
+    di = 0
+    while di < dt_bytes.len
+      out.push(dt_bytes[di])
+      di += 1
+    end
+
+    # Central directory header (version_made_by Unix = 3 << 8 | 20 = 788)
+    push_u32_le(cd, 0x02014b50)
+    push_u16_le(cd, 788)
+    push_u16_le(cd, 20)
+    push_u16_le(cd, 0)
+    push_u16_le(cd, 0)
+    push_u16_le(cd, 0)
+    push_u16_le(cd, 0)
+    push_u32_le(cd, crc)
+    push_u32_le(cd, dt_bytes.len.to_u32)
+    push_u32_le(cd, dt_bytes.len.to_u32)
+    push_u16_le(cd, nm.len.to_u32)
+    push_u16_le(cd, 0)
+    push_u16_le(cd, 0)
+    push_u16_le(cd, 0)
+    push_u16_le(cd, 0)
+    push_u32_le(cd, modes[ei] << 16)
+    push_u32_le(cd, lh_off)
+    ni = 0
+    while ni < nm.len
+      cd.push(nm[ni])
+      ni += 1
+    end
+    ei += 1
+  end
+
+  cd_off = out.len.to_u32
+  ci: Usize = 0
+  while ci < cd.len
+    out.push(cd[ci])
+    ci += 1
+  end
+
+  # EOCD
+  push_u32_le(out, 0x06054b50)
+  push_u16_le(out, 0)
+  push_u16_le(out, 0)
+  push_u16_le(out, 2)
+  push_u16_le(out, 2)
+  push_u32_le(out, cd.len.to_u32)
+  push_u32_le(out, cd_off)
+  push_u16_le(out, 0)
+  out
+end
+
+@[nogc]
+def apply_nogc_fn(f: Fn(I64) -> I64, x: I64) -> I64
+  f(x)
+end
+
+@[nogc]
+def check_stack_closure_aligned(box: Aligned32Box, vec: Simd[I32, 4], k: I64) -> I64
+  cb = fn(x: I64) -> I64 do
+    (box.a + box.b) * x + vec[0].to_i64 + vec[3].to_i64
+  end
+  apply_nogc_fn(cb, k)
+end
+
+def make_escaping_aligned_closure(box: Aligned32Box, vec: Simd[I32, 4]) -> Fn(I64) -> I64
+  fn(x: I64) -> I64 do
+    box.a * x + box.b + vec[1].to_i64 + vec[2].to_i64
+  end
+end
+
+@[nogc]
+def region_branch_sibling_no_leak(cond: Bool, ext_ptr: Ptr[I64]) -> Ptr[I64]
+  out = ext_ptr
+  with_arena(128) do |a|
+    if cond
+      scoped_p = a.alloc[I64]()
+      scoped_p.* = 77
+    else
+      scoped_p = ext_ptr
+      out = scoped_p
+    end
+  end
+  out
+end
+
+def test_map_str_key_tombstones() -> Void
+  empty_m = map.StrKeyMap[I64].new()
+  t.assert(empty_m.get("none") == nil, "get on fresh StrKeyMap returns nil")
+  t.assert(!empty_m.remove("none"), "remove on fresh StrKeyMap returns false")
+
+  m = map.StrKeyMap[I64].new()
+  i: I64 = 0
+  while i < 40
+    m.set("k_#{i}", i)
+    i += 1
+  end
+  i = 0
+  while i < 40
+    t.assert(m.remove("k_#{i}"), "remove inserted key succeeds")
+    i += 1
+  end
+  t.assert_eq_u64(m.len().to_u64, 0, "StrKeyMap empty after removing all keys")
+  t.assert(m.get("missing_after_tombstones") == nil, "get on all-tombstone table terminates")
+  t.assert(!m.has("missing_after_tombstones"), "has on all-tombstone table returns false")
+  t.assert(!m.remove("missing_after_tombstones"), "remove on all-tombstone table terminates")
+end
+
+def test_nogc_copy_slice_overlap() -> Void
+  buf = Array[I64].new()
+  i: I64 = 0
+  while i < 8
+    buf.push(i + 1)
+    i += 1
+  end
+  sl = buf.as_slice
+  n1 = nc.copy_slice[I64](sl.slice(2, 7), sl.slice(0, 5))
+  t.assert_eq_u64(n1.to_u64, 5, "copy_slice forward overlap returns copied length")
+  t.assert_eq_i64(buf[2], 1, "forward overlap elem 2")
+  t.assert_eq_i64(buf[3], 2, "forward overlap elem 3")
+  t.assert_eq_i64(buf[4], 3, "forward overlap elem 4")
+  t.assert_eq_i64(buf[5], 4, "forward overlap elem 5")
+  t.assert_eq_i64(buf[6], 5, "forward overlap elem 6")
+
+  n2 = nc.copy_slice[I64](sl.slice(0, 4), sl.slice(3, 7))
+  t.assert_eq_u64(n2.to_u64, 4, "copy_slice backward overlap returns copied length")
+  t.assert_eq_i64(buf[0], 2, "backward overlap elem 0")
+  t.assert_eq_i64(buf[3], 5, "backward overlap elem 3")
+end
+
+def test_tar_trailing_slash_symlink_base_dir() -> Void
+  if Target.os == "windows"
+    return
+  end
+  base = "#{fs.temp_dir()}/hl_tar_sym_#{time.now_ns()}"
+  _ = fs.remove_all(base)
+  t.assert(fs.mkdir_all("#{base}/real_dir"), "create temp directory for tar test")
+  defer fs.remove_all(base)
+
+  sym_dir = "#{base}/sym_dir"
+  if !fs.symlink("#{base}/real_dir", sym_dir)
+    return
+  end
+
+  chk = tar.tar_check_no_symlinks("#{sym_dir}/", "ok.txt")
+  t.assert(result.is_err(chk), "tar_check_no_symlinks rejects trailing-slash symlink base_dir")
+
+  raw = make_minimal_tar_entry("pwn.txt", '0', "hi")
+  z: Usize = 0
+  while z < 1024
+    raw.push(0)
+    z += 1
+  end
+  res = tar.extract_tar(raw.as_slice, "#{sym_dir}/", false)
+  t.assert(result.is_err(res), "extract_tar rejects trailing-slash symlink destination")
+  t.assert(!fs.exists("#{base}/real_dir/pwn.txt"), "file was not written through symlinked destination")
+
+  ok_res = tar.extract_tar(raw.as_slice, "#{base}/real_dir/", false)
+  t.assert(result.is_ok(ok_res), "extract_tar succeeds on real directory with trailing slash")
+  t.assert(fs.exists("#{base}/real_dir/pwn.txt"), "expected file extracted into real directory")
+end
+
+def test_pkg_archive_zip_symlink_and_v7_tar_dir() -> Void
+  ws = "#{fs.temp_dir()}/hl_pkg_arch_fix_#{time.now_ns()}"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create pkg_archive test workspace")
+  defer fs.remove_all(ws)
+
+  # 1. ZIP POSIX symlink entry is skipped while regular entries extract cleanly
+  zbytes = build_zip_with_symlink()
+  zdest = "#{ws}/zip_out"
+  zerr = pa.PkgErrBox.new()
+  t.assert(pa.pkg_extract_archive(zbytes.as_slice, zdest, zerr), "extract ZIP skipping symlink entry")
+  t.assert(!fs.exists("#{zdest}/link_sym"), "POSIX symlink ZIP entry was not materialized")
+  t.assert(fs.is_file("#{zdest}/real.hln"), "regular file in ZIP extracted cleanly")
+
+  # 2. v7 tar '0' typeflag 0-byte entry ending with '/' is treated as a directory
+  tar_bytes = make_minimal_tar_entry("pkg/sub/", '0', "")
+  file_part = make_minimal_tar_entry("pkg/sub/mod.hln", '0', "def f() -> I32\n  7\nend\n")
+  fi: Usize = 0
+  while fi < file_part.len
+    tar_bytes.push(file_part[fi])
+    fi += 1
+  end
+  zi: Usize = 0
+  while zi < 1024
+    tar_bytes.push(0)
+    zi += 1
+  end
+  tdest = "#{ws}/tar_out"
+  terr = pa.PkgErrBox.new()
+  t.assert(pa.pa_extract_tar_bytes(tar_bytes.as_slice, tdest, terr), "extract v7 tar with trailing-slash '0' dir entry")
+  t.assert(fs.is_dir("#{tdest}/sub"), "v7 tar trailing-slash entry created directory")
+  t.assert(fs.is_file("#{tdest}/sub/mod.hln"), "nested file inside v7 tar directory extracted")
+end
+
+def test_cert_merkle_replay_module_mismatch() -> Void
+  hlc = locate_hlc_bin()
+  ws = "#{fs.temp_dir()}/hl_cert_merkle_fix_#{time.now_ns()}"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create cert replay workspace")
+  defer fs.remove_all(ws)
+
+  helper_p = "#{ws}/helper_mod.hln"
+  entry_p = "#{ws}/entry_mod.hln"
+  decoy_p = "#{ws}/decoy_mod.hln"
+  cert_p = "#{ws}/entry.hlcert.json"
+  tampered1_p = "#{ws}/tampered_count.hlcert.json"
+  tampered2_p = "#{ws}/tampered_path.hlcert.json"
+
+  helper_src = "def helper_val() -> I32\n  42\nend\n"
+  entry_src = "import \"helper_mod\" as hm\n\ndef main() -> I32\n  hm.helper_val()\nend\n"
+  decoy_src = "def decoy_val() -> I32\n  0\nend\n"
+  t.assert(fs.write_file(helper_p, helper_src), "write helper_mod.hln")
+  t.assert(fs.write_file(entry_p, entry_src), "write entry_mod.hln")
+  t.assert(fs.write_file(decoy_p, decoy_src), "write decoy_mod.hln")
+
+  chk = process.capture(hlc, ["check", entry_p, "--emit-cert", cert_p])
+  match chk
+  when .ok(co)
+    t.assert_eq_i64(co.status.to_i64, 0, "emit multi-module proof cert")
+  when .err(ce)
+    t.assert(false, ce)
+    return
+  end
+
+  ok_v = cert.verify_proof_certificate(cert_p, "", false, "")
+  t.assert(ok_v.ok, "untampered multi-module cert verifies")
+
+  # Tamper 1: drop imported helper_mod.hln from source_merkle.modules and recompute Merkle + cert SHA-256
+  raw_json = fs.read_file(cert_p) ?? ""
+  parsed1 = mj.mcp_json_parse(raw_json)
+  t.assert(parsed1 != nil, "parse emitted cert JSON")
+  if parsed1 != nil
+    sm1 = parsed1.get("source_merkle")
+    if sm1 != nil
+      mods1 = sm1.get("modules")
+      if mods1 != nil and mods1.items.len == 2
+        keep_item = mods1.items[0]
+        if str.contains(mods1.items[1].get_str("path", ""), "entry_mod.hln")
+          keep_item = mods1.items[1]
+        end
+        new_mods1 = mj.mj_arr()
+        new_mods1.add(keep_item)
+        sm1.put("modules", new_mods1)
+        kp = keep_item.get_str("path", "")
+        kb = keep_item.get_int("bytes", 0)
+        kh = keep_item.get_str("sha256", "")
+        tr1 = "hlc-merkle-v1\nmod:#{kp}:#{kb}:#{kh}\n"
+        sm1.put("merkle_root_sha256", mj.mj_str(cert.cert_sha256_str(tr1)))
+        unsigned1 = mj.mj_clone_without_keys(parsed1, "certificate_sha256", "signature")
+        parsed1.put("certificate_sha256", mj.mj_str(cert.cert_sha256_str(mj.mcp_json_canonical(unsigned1))))
+        t.assert(fs.write_file(tampered1_p, mj.mcp_json_canonical(parsed1)), "write tampered1 cert")
+        bad_v1 = cert.verify_proof_certificate(tampered1_p, "", false, "")
+        t.assert(!bad_v1.ok, "verify_proof_certificate rejects omitted module in source_merkle")
+        t.assert(str.contains(bad_v1.err_msg, "source_merkle module count"), "reports module count mismatch")
+      end
+    end
+  end
+
+  # Tamper 2: same module count (2), replace helper_mod.hln with decoy_mod.hln in source_merkle
+  parsed2 = mj.mcp_json_parse(raw_json)
+  if parsed2 != nil
+    sm2 = parsed2.get("source_merkle")
+    if sm2 != nil
+      mods2 = sm2.get("modules")
+      if mods2 != nil and mods2.items.len == 2
+        entry_it = mods2.items[0]
+        if str.contains(mods2.items[1].get_str("path", ""), "entry_mod.hln")
+          entry_it = mods2.items[1]
+        end
+        decoy_sha = cert.cert_sha256_str(decoy_src)
+        decoy_it = mj.mj_obj()
+        decoy_it.put("path", mj.mj_str(decoy_p))
+        decoy_it.put("bytes", mj.mj_int(decoy_src.len.to_i64))
+        decoy_it.put("sha256", mj.mj_str(decoy_sha))
+        new_mods2 = mj.mj_arr()
+        new_mods2.add(decoy_it)
+        new_mods2.add(entry_it)
+        sm2.put("modules", new_mods2)
+        ep = entry_it.get_str("path", "")
+        eb = entry_it.get_int("bytes", 0)
+        eh = entry_it.get_str("sha256", "")
+        tr2 = "hlc-merkle-v1\nmod:#{decoy_p}:#{decoy_src.len}:#{decoy_sha}\nmod:#{ep}:#{eb}:#{eh}\n"
+        sm2.put("merkle_root_sha256", mj.mj_str(cert.cert_sha256_str(tr2)))
+        unsigned2 = mj.mj_clone_without_keys(parsed2, "certificate_sha256", "signature")
+        parsed2.put("certificate_sha256", mj.mj_str(cert.cert_sha256_str(mj.mcp_json_canonical(unsigned2))))
+        t.assert(fs.write_file(tampered2_p, mj.mcp_json_canonical(parsed2)), "write tampered2 cert")
+        bad_v2 = cert.verify_proof_certificate(tampered2_p, "", false, "")
+        t.assert(!bad_v2.ok, "verify_proof_certificate rejects substituted module in source_merkle")
+        t.assert(str.contains(bad_v2.err_msg, "does not match replayed module"), "reports module identity mismatch")
+      end
+    end
+  end
+end
+
+def test_region_branch_scoped_local_no_leak() -> Void
+  slot: I64 = 123
+  got = region_branch_sibling_no_leak(false, &slot)
+  t.assert_eq_i64(got.*, 123, "sibling branch local in with_arena does not inherit escaped arena region")
+end
+
+def test_const_short_circuit_and_aligned_closures() -> Void
+  static_assert(!(false and (1 / 0 == 0)), "const and short-circuits rhs")
+  static_assert(true or (1 / 0 == 0), "const or short-circuits rhs")
+  t.assert(!g_short_and, "global const short-circuit and evaluates false")
+  t.assert(g_short_or, "global const short-circuit or evaluates true")
+
+  box = Aligned32Box.new(5, 7)
+  vec = Simd[I32, 4].new(10, 20, 30, 40)
+  stk_v = check_stack_closure_aligned(box, vec, 3)
+  t.assert_eq_i64(stk_v, 86, "stack @[nogc] closure captures 32B-aligned struct and Simd cleanly")
+
+  # Allocate several uneven GC objects before building escaping closures to exercise heap alignments
+  i: I64 = 0
+  while i < 16
+    _ = "pad_#{i}"
+    esc = make_escaping_aligned_closure(box, vec)
+    t.assert_eq_i64(esc(4), 77, "escaping heap closure captures 32B-aligned struct and Simd without alignment fault")
+    i += 1
+  end
+end
+
+def test_hlfmt_bindgen_cpp_and_v_fixes() -> Void
+  src1 = "@[export(\"bad]sym\")] def foo() -> I64\n  x = 1\n  x\nend\n"
+  t.assert_eq_str(hlfmt.format_source(src1), src1, "hlfmt preserves indentation when @[export] contains ']'")
+
+  src2 = "@[export(\"open[sym\")] def bar() -> I64\n  y = 2\n  y\nend\n"
+  t.assert_eq_str(hlfmt.format_source(src2), src2, "hlfmt preserves indentation when @[export] contains '['")
+
+  hdr = "inline namespace v1 {\n  struct Widget {\n    int x;\n    int get() const;\n  };\n  template<typename T>\n  int size_of_box(T v);\n}\n// @hl-instantiate v1::size_of_box<Vec<Pair<int, int>>>\n"
+  classes = Array[CppClass].new()
+  enums = Array[CppEnum].new()
+  free_fns = Array[CppFreeFn].new()
+  templates = Array[CppTemplateFn].new()
+  insts = Array[InstSpec].new()
+  bindgen_cpp.parse_header(hdr, classes, enums, free_fns, templates, insts)
+  t.assert_eq_u64(classes.len.to_u64, 1, "inline namespace struct parsed")
+  if classes.len == 1
+    t.assert_eq_str(classes[0].name, "Widget", "inline namespace class name")
+    t.assert_eq_str(classes[0].ns, "v1", "inline namespace recorded")
+  end
+  t.assert_eq_u64(insts.len.to_u64, 1, "template instantiation parsed")
+  if insts.len == 1
+    t.assert_eq_str(insts[0].fn_name, "v1::size_of_box", "instantiation fn name")
+    t.assert_eq_str(insts[0].cpp_ty, "Vec<Pair<int, int>>", "nested template instantiation preserves inner angle brackets")
+  end
+
+  s1 = "foo(\"a\\\")b\", 1)"
+  close_idx = bindgen_v.find_matching_delim(s1, 3, '(', ')')
+  t.assert(close_idx != nil and close_idx == s1.len - 1, "find_matching_delim ignores ')' after escaped quote")
+
+  parts = bindgen_v.split_top_level_commas("a: \"x\\\",y\", b: I64")
+  t.assert_eq_u64(parts.len.to_u64, 2, "split_top_level_commas ignores ',' inside quoted literal")
+
+  v_src = "module mymod\n\npub struct Box[T] {\n  val T\n}\n\npub fn (b Box[T]) get() T {\n  return b.val\n}\n\npub interface Speaker {\n  speak() string\n}\n\nstruct Helper {\n  x i64\n}\n\npub struct Point {\npub:\n  x f64\n  y f64\n}\n\npub fn add(a i64, b i64) i64 {\n  return a + b\n}\n"
+  v_info = VModuleInfo.new()
+  bindgen_v.parse_v_source(v_src, v_info)
+  t.assert_eq_u64(v_info.structs.len.to_u64, 1, "parse_v_source records only concrete pub struct Point")
+  t.assert_eq_u64(v_info.fns.len.to_u64, 1, "parse_v_source skips generic-receiver method Box[T].get")
+
+  h_src = "interface Printable\n  def show() -> String\n  mut def clear() -> Void\nend\n\npriv def helper(x: I64) -> I64\n  unsafe_flag = 1\n  if x > 0\n    return x + unsafe_flag\n  end\n  0\nend\n\npriv struct Hidden\n  z: I64\nend\n\npriv class Internal\n  @[nogc]\n  def m() -> I64\n    1\n  end\nend\n\n@[repr(C)]\npub struct Vec2\n  x: F64\n  @[nogc] def norm() -> F64\n    @x\n  end\n  priv def inner() -> F64\n    match @x\n    when 0.0\n      0.0\n    else\n      @x\n    end\n  end\n  y: F64\nend\n\n@[export(\"c_add\")]\npub def add(a: I64, b: I64) -> I64\n  a + b\nend\n\npub const max_items: I64 = 42\npriv const secret_val: I64 = 99\n"
+  h_info = HModuleInfo.new()
+  bindgen_v.parse_h_source(h_src, h_info)
+  t.assert_eq_u64(h_info.structs.len.to_u64, 1, "parse_h_source captures pub @[repr(C)] Vec2 after interface and priv decls")
+  if h_info.structs.len == 1
+    t.assert_eq_u64(h_info.structs[0].fields.len.to_u64, 2, "Vec2 has 2 fields after skipping struct methods")
+  end
+  t.assert_eq_u64(h_info.fns.len.to_u64, 1, "parse_h_source excludes priv exported fn")
+  t.assert_eq_u64(h_info.consts.len.to_u64, 1, "parse_h_source excludes priv const")
+end

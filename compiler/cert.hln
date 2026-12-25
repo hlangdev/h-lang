@@ -36,7 +36,7 @@ end
 
 @[nogc]
 def hlc_version() -> String
-  "0.5.2"
+  "0.5.3"
 end
 
 def cert_scope_statement() -> String
@@ -1033,6 +1033,44 @@ def verify_proof_certificate(
     lmsg = ldr.err_msg ?? "failed to load entry module"
     res.err_msg = "verify-cert: replay module load failed: #{lmsg}"
     return res
+  end
+
+  if ldr.mods.len != mods_node.items.len
+    res.err_msg = "verify-cert: source_merkle module count (#{mods_node.items.len}) does not match replayed module graph (#{ldr.mods.len})"
+    return res
+  end
+  r_paths = Array[String].new()
+  r_shas = Array[String].new()
+  rmi: Usize = 0
+  while rmi < ldr.mods.len
+    r_paths.push(loader.ml_canonicalize_mod_path(ldr.mods[rmi].file_path))
+    r_shas.push(cert_sha256_str(ldr.mods[rmi].source))
+    rmi += 1
+  end
+  rsi: Usize = 1
+  while rsi < r_paths.len
+    rp_k = r_paths[rsi]
+    rs_k = r_shas[rsi]
+    rsj = rsi
+    while rsj > 0 and cert_str_less(rp_k, r_paths[rsj - 1])
+      r_paths[rsj] = r_paths[rsj - 1]
+      r_shas[rsj] = r_shas[rsj - 1]
+      rsj -= 1
+    end
+    r_paths[rsj] = rp_k
+    r_shas[rsj] = rs_k
+    rsi += 1
+  end
+  smi: Usize = 0
+  while smi < mods_node.items.len
+    mitem_s = mods_node.items[smi]
+    rec_p = loader.ml_canonicalize_mod_path(mitem_s.get_str("path", ""))
+    rec_h = mitem_s.get_str("sha256", "")
+    if rec_p != r_paths[smi] or rec_h != r_shas[smi]
+      res.err_msg = "verify-cert: source_merkle module '#{rec_p}' does not match replayed module '#{r_paths[smi]}'"
+      return res
+    end
+    smi += 1
   end
 
   tc = TypeChecker.new()

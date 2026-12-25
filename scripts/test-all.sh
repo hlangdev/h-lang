@@ -1795,8 +1795,8 @@ fi
 
 echo "=== 9. Systems ABI, --no-gc libraries, inline/external asm, and negative typecheck gates ==="
 ver_out="$("$HLC" --version)"
-if [ "$ver_out" != "hlc 0.5.2" ]; then
-  echo "FAIL: expected 'hlc 0.5.2' from --version, got '$ver_out'" >&2
+if [ "$ver_out" != "hlc 0.5.3" ]; then
+  echo "FAIL: expected 'hlc 0.5.3' from --version, got '$ver_out'" >&2
   exit 1
 fi
 
@@ -1944,6 +1944,64 @@ EOF
 "$HLC" --no-gc --static-lib "$TMP_DIR/hsys_lib.hln" "$TMP_DIR/ext_helper.s" -o "$TMP_DIR/libhsys.a"
 "$HLC" --no-gc --shared "$TMP_DIR/hsys_lib.hln" "$TMP_DIR/ext_helper.s" -o "$TMP_DIR/libhsys.so"
 
+# Verify deterministic bare archive member names and zero temp-path leaks in .a and Windows COFF .lib
+ar_members="$(ar t "$TMP_DIR/libhsys.a")"
+if printf '%s\n' "$ar_members" | grep -Eq '(/|\\|hl_self_|hl_asm_|hl_ar_)'; then
+  echo "FAIL: non-deterministic or path-qualified member name in libhsys.a:" >&2
+  printf '%s\n' "$ar_members" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$ar_members" | grep -Fxq 'hsys.o' || ! printf '%s\n' "$ar_members" | grep -Fxq 'ext_helper.o'; then
+  echo "FAIL: expected bare deterministic members 'hsys.o' and 'ext_helper.o' in libhsys.a, got:" >&2
+  printf '%s\n' "$ar_members" >&2
+  exit 1
+fi
+if strings "$TMP_DIR/libhsys.a" | grep -Eq '(/tmp/|hl_self_|hl_ar_)'; then
+  echo "FAIL: temp path leaked in libhsys.a" >&2
+  strings "$TMP_DIR/libhsys.a" | grep -E '(/tmp/|hl_self_|hl_ar_)' >&2 || true
+  exit 1
+fi
+
+HAVE_LLVM_LIB=""
+for cand_lib in llvm-lib llvm-lib-23 llvm-lib-22 llvm-lib-21 llvm-lib-20 llvm-lib-19 llvm-lib-18 llvm-lib-17 llvm-lib-16 llvm-lib-15 llvm-lib-14; do
+  if command -v "$cand_lib" >/dev/null 2>&1; then
+    HAVE_LLVM_LIB="$cand_lib"
+    break
+  fi
+done
+if [ -n "$HAVE_LLVM_LIB" ] && [ -n "$PYTHON" ]; then
+  cat << 'EOF' > "$TMP_DIR/win_coff_lib.hln"
+@[export("win_coff_add")]
+@[nogc]
+def win_coff_add(a: I32, b: I32) -> I32
+  a + b
+end
+EOF
+  "$HLC" --target x86_64-pc-windows-msvc --no-gc --static-lib "$TMP_DIR/win_coff_lib.hln" -o "$TMP_DIR/very_long_coff_archive_name.lib"
+  "$PYTHON" - "$TMP_DIR/very_long_coff_archive_name.lib" << 'PY'
+import sys
+
+raw = open(sys.argv[1], "rb").read()
+assert raw.startswith(b"!<arch>\n"), "invalid COFF .lib magic"
+assert b"very_long_coff_archive_name.obj" in raw, "expected deterministic bare .obj member name in COFF .lib"
+for forbidden in (b"/tmp/", b"\\Temp\\", b"\\Users\\", b"/home/", b"hl_self_", b"hl_ar_"):
+    assert forbidden not in raw, f"temp/user path leaked in COFF .lib: {forbidden!r}"
+PY
+fi
+
+# Verify --backend c -g remaps temporary C directory out of DWARF debug info
+cat << 'EOF' > "$TMP_DIR/c_dwarf_clean.hln"
+@[nogc]
+def dwarf_add(a: I32, b: I32) -> I32
+  a + b
+end
+EOF
+"$HLC" --backend c --no-gc -g -c "$TMP_DIR/c_dwarf_clean.hln" -o "$TMP_DIR/c_dwarf_clean.o"
+if strings "$TMP_DIR/c_dwarf_clean.o" | grep -Fq 'hl_cback_'; then
+  echo "FAIL: temporary C backend directory 'hl_cback_' leaked into DWARF object" >&2
+  exit 1
+fi
+
 if nm "$TMP_DIR/libhsys.a" | grep -Eq 'hl_gc_|libgc'; then
   echo "FAIL: --no-gc static archive unexpectedly references GC symbols" >&2
   nm "$TMP_DIR/libhsys.a" >&2
@@ -2070,8 +2128,8 @@ echo "  --no-gc static-lib (.a), shared (.so), .rodata COM vtable, win64 ABI, na
 echo "=== 10. Verified TLS 1.3 client & SHA-256 package manager (hlpkg seed/pin/sync/drop + hl-lsp) ==="
 HLPKG="$BUILD_DIR/bin/hlpkg"
 pkg_ver="$("$HLPKG" --version)"
-if [ "$pkg_ver" != "hlpkg 0.5.2" ]; then
-  echo "FAIL: expected 'hlpkg 0.5.2' from --version, got '$pkg_ver'" >&2
+if [ "$pkg_ver" != "hlpkg 0.5.3" ]; then
+  echo "FAIL: expected 'hlpkg 0.5.3' from --version, got '$pkg_ver'" >&2
   exit 1
 fi
 if command -v openssl >/dev/null 2>&1 && [ -n "$PYTHON" ]; then
@@ -2678,8 +2736,39 @@ EOF
 "$HLC" --no-gc --shared --visibility hidden "$TMP_DIR/abi_interop_lib.hln" -o "$TMP_DIR/libabi_interop.so"
 "$HLC" --no-gc --static-lib --visibility hidden "$TMP_DIR/abi_interop_lib.hln" -o "$TMP_DIR/libabi_interop.a"
 "$HLC" --no-gc --visibility hidden --emit-llvm "$TMP_DIR/abi_interop_lib.hln" > "$TMP_DIR/abi_interop_lib.ll"
-grep -Fq 'llvm.compiler.used' "$TMP_DIR/abi_interop_lib.ll"
+grep -Fq 'llvm.used' "$TMP_DIR/abi_interop_lib.ll"
 grep -Fq '@hl_abi_small4_alias = alias' "$TMP_DIR/abi_interop_lib.ll"
+
+# Verify unreferenced @[used] @[section(...)] symbols survive final executable linking under default -Wl,--gc-sections (both LLVM and C backends)
+cat << 'EOF' > "$TMP_DIR/used_gc_sections.hln"
+@[section(".rodata.custom_keep")]
+@[used]
+const unref_keep_magic: U64 = 0x55AA77CC99EE1133
+
+@[section(".text.custom_keep_fn")]
+@[used]
+@[nogc]
+def unref_keep_fn() -> I32
+  777
+end
+
+@[nogc]
+def main() -> I32
+  0
+end
+EOF
+"$HLC" --no-gc "$TMP_DIR/used_gc_sections.hln" -o "$TMP_DIR/used_gc_llvm"
+"$HLC" --backend c --no-gc "$TMP_DIR/used_gc_sections.hln" -o "$TMP_DIR/used_gc_c"
+if ! nm "$TMP_DIR/used_gc_llvm" | grep -Fq 'unref_keep_magic' || ! nm "$TMP_DIR/used_gc_llvm" | grep -Fq 'unref_keep_fn'; then
+  echo "FAIL: unreferenced @[used] symbols stripped by --gc-sections in LLVM backend executable" >&2
+  nm "$TMP_DIR/used_gc_llvm" >&2 || true
+  exit 1
+fi
+if ! nm "$TMP_DIR/used_gc_c" | grep -Fq 'unref_keep_magic' || ! nm "$TMP_DIR/used_gc_c" | grep -Fq 'unref_keep_fn'; then
+  echo "FAIL: unreferenced @[used] symbols stripped by --gc-sections in C backend executable" >&2
+  nm "$TMP_DIR/used_gc_c" >&2 || true
+  exit 1
+fi
 if readelf -S "$TMP_DIR/libabi_interop.so" | grep -Fq '.hlcustom'; then
   :
 else

@@ -378,11 +378,24 @@ def format_source(src: String) -> String
       while ap_i < raw.len and raw[ap_i] == '@' and ap_i + 1 < raw.len and raw[ap_i + 1] == '['
         ap_i += 2
         ab_d: I64 = 1
+        ab_sq = false
+        ab_dq = false
         while ap_i < raw.len and ab_d > 0
-          if raw[ap_i] == '['
-            ab_d += 1
-          elsif raw[ap_i] == ']'
-            ab_d -= 1
+          ach = raw[ap_i]
+          if (ab_sq or ab_dq) and ach == '\\' and ap_i + 1 < raw.len
+            ap_i += 2
+            next
+          end
+          if ach == '\'' and !ab_dq
+            ab_sq = !ab_sq
+          elsif ach == '"' and !ab_sq
+            ab_dq = !ab_dq
+          elsif !ab_sq and !ab_dq
+            if ach == '['
+              ab_d += 1
+            elsif ach == ']'
+              ab_d -= 1
+            end
           end
           ap_i += 1
         end

@@ -3,6 +3,7 @@ extern "C" def c_argv(idx: I32) -> Ptr[U8] = "hl_argv"
 extern "C" def c_read_file(path: Ptr[U8], out_len: Ptr[Usize]) -> Ptr[U8]? = "hl_read_file"
 extern "C" def c_write_file(path: Ptr[U8], data: Ptr[U8], len: Usize) -> I32 = "hl_write_file"
 extern "C" def c_spawn_argv(prog: Ptr[U8], args: Ptr[Ptr[U8]], argc: Usize) -> I32 = "hl_spawn_argv"
+extern "C" def c_spawn_argv_dir(prog: Ptr[U8], args: Ptr[Ptr[U8]], argc: Usize, cwd: Ptr[U8]) -> I32 = "hl_spawn_argv_dir"
 extern "C" def c_wait_pid(pid: I32, out_status: Ptr[I32]) -> I32 = "hl_wait_pid"
 extern "C" def c_remove_file(path: Ptr[U8]) -> I32 = "hl_remove_file"
 extern "C" def c_eputs(msg: Ptr[U8]) -> Void = "hl_eputs"
@@ -60,6 +61,10 @@ def write_file(path: String, text: String) -> I32
 end
 
 def run_argv(prog: String, argv_list: Array[String]) -> I32
+  run_argv_dir(prog, argv_list, "")
+end
+
+def run_argv_dir(prog: String, argv_list: Array[String], cwd: String) -> I32
   with_arena(256) do |a|
     sl = a.alloc_slice[Ptr[U8]](argv_list.len)
     i: Usize = 0
@@ -67,7 +72,7 @@ def run_argv(prog: String, argv_list: Array[String]) -> I32
       sl[i] = argv_list[i].cstr
       i += 1
     end
-    cpid = c_spawn_argv(prog.cstr, sl.ptr, argv_list.len)
+    cpid = c_spawn_argv_dir(prog.cstr, sl.ptr, argv_list.len, cwd.cstr)
     if cpid <= 0
       return -1
     end

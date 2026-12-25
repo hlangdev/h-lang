@@ -351,7 +351,14 @@ def sanitize_rel_archive_path(raw_name: String) -> Result[String, String]
 end
 
 def tar_check_no_symlinks(base_dir: String, rel: String) -> Result[Bool, String]
-  if fs.is_symlink(base_dir)
+  clean_base = base_dir
+  while clean_base.len > 1 and (clean_base[clean_base.len - 1] == '/' or clean_base[clean_base.len - 1] == '\\')
+    if clean_base.len == 3 and clean_base[1] == ':'
+      break
+    end
+    clean_base = clean_base.slice(0, clean_base.len - 1).to_string
+  end
+  if fs.is_symlink(clean_base)
     return Result[Bool, String].err("refusing to extract into symlinked destination '#{base_dir}'")
   end
   segs = str.split(rel, '/')

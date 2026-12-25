@@ -3,10 +3,10 @@ Author: buntatoes
 Origin: packaging
 --- a/scripts/bootstrap.sh
 +++ b/scripts/bootstrap.sh
-@@ -62,6 +62,8 @@
-   LLVM_LIBDIR="$("$LLVM_CFG" --libdir)"
+@@ -85,6 +85,8 @@
+   LLVM_RP="${LLVM_RPATH:-$LLVM_LIBDIR}"
    if [ "$HOST_OS" = "Darwin" ] && [ -e "$LLVM_LIBDIR/libLLVM.dylib" ]; then
-     LLVM_FLAGS="-L$LLVM_LIBDIR -Wl,-rpath,$LLVM_LIBDIR -lLLVM"
+     LLVM_FLAGS="-L$LLVM_LIBDIR -Wl,-rpath,$LLVM_RP -lLLVM"
 +  elif [ -e "/usr/lib/x86_64-linux-gnu/libLLVM-$LLVM_VER.so" ] || [ -e "/usr/lib/aarch64-linux-gnu/libLLVM-$LLVM_VER.so" ]; then
 +    LLVM_FLAGS="-lLLVM-$LLVM_VER"
    elif [ -e "$LLVM_LIBDIR/libLLVM-$LLVM_VER.so" ]; then

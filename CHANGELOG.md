@@ -4,9 +4,11 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-24
+
 ### Added
 - **WebAssembly (`wasm32-unknown-unknown`) Target (`compiler/{llvm_c,ast,codegen,main}.hln`, `scripts/package-*.sh`, `tests/codegen_opt_driver_test.hln`):**
-  - Registered LLVM WebAssembly target initialization, added `wasm32`/`wasm64`/`wasi` triple and `cfg(arch)` parsing, set `wasm-export-name` attributes on `@[export]` functions, and wired freestanding `wasm-ld` linking (`--no-entry --export-dynamic --gc-sections --allow-undefined --strip-debug`) with implicit `--no-gc --freestanding` and default `.wasm` output suffix.
+  - Registered LLVM WebAssembly target initialization, added `wasm32`/`wasm64`/`wasi` triple and `cfg(arch)` parsing, implemented WebAssembly Basic C ABI single-field aggregate unwrapping (`struct`, 1-field `union`, and 1-element `StaticArray` wrapping a single same-sized scalar/pointer/`Simd` leaf passed directly by value, with multi-field and over-aligned aggregates lowered via `sret`/`byval`), set `wasm-export-name` attributes on `@[export]` functions, and wired freestanding `wasm-ld` linking (`--no-entry --export-dynamic --gc-sections --allow-undefined --strip-debug`) with implicit `--no-gc --freestanding` (applied before `h.toml` manifest memory checks), `.wasm` output suffixes, no `-fPIC` on `--backend c`, and explicit rejection of `hlc run` on WebAssembly targets.
 
 ### Changed
 - **Lower Binary Startup Overhead and RSS (`runtime/{hl_stacktrace.h,hl_nogc_rt.c}`, `compiler/main.hln`, `scripts/{build-self,bootstrap}.sh`, `bootstrap/hlc_seed*.c.gz`):**
@@ -15,8 +17,20 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Stored the deterministic C11 bootstrap snapshots as gzipped archives (`gzip -n -9`) and decompressed them on the fly during `make bootstrap` and `make test`, cutting tracked seed size by ~90% and keeping git commit diff stats focused on `.hln` source changes.
 
 ### Fixed
-- **macOS 26 `LC_UUID` Mach-O Compatibility (`compiler/main.hln`, `scripts/package-macos.sh`, `bootstrap/hlc_seed*.c.gz`):**
-  - Removed `-Wl,-no_uuid` from macOS link invocations so compiled executables include the `LC_UUID` load command required by macOS 26 `dyld`.
+- **macOS 26 `LC_UUID` & `NO_LLVM=1` Bootstrap Compatibility (`compiler/main.hln`, `scripts/{bootstrap,build-self,package-macos}.sh`, `bootstrap/hlc_seed*.c.gz`):**
+  - Removed `-Wl,-no_uuid` from macOS link invocations so compiled executables include the `LC_UUID` load command required by macOS 26 `dyld`, and built Stage 2 `NO_LLVM=1` Darwin compilers under a matching `hlc` basename while comparing emitted compiler objects so ad-hoc Mach-O code signatures do not break fixed-point verification.
+- **Deterministic Static Archives, Windows Path Hygiene & Release Scanning (`runtime/{hl_runtime.h,hl_os.c,hl_os_win32.c}`, `compiler/{os,main}.hln`, `.github/workflows/release.yml`):**
+  - Added `hl_spawn_argv_dir` / `os.run_argv_dir`, versioned `llvm-lib` and `llvm-ar` (`23`..`14`) probes, and temporary staging directories in `build_static_archive` so `.a` and Windows COFF `.lib` archives record bare deterministic member names without leaking temporary `.obj`/`.o` paths.
+  - Passed `/PDBALTPATH:%_PDB%` on MSVC/`lld-link` `-g` links, passed `-ffile-prefix-map` on `--backend c -g` compiles, cleaned up `.lib`/`.exp`/`.pdb`/`.ilk` siblings after temporary Windows `hlc run` and `hlc test` executables, and added a Windows `.zip` secret/IP/path scan step in `release.yml`.
+- **`@[used]` Linker Garbage-Collection Retention (`compiler/{codegen,c_emit}.hln`, `scripts/test-all.sh`):**
+  - Switched LLVM `@[used]` metadata from `llvm.compiler.used` to `llvm.used` and emitted `__attribute__((used, retain))` (falling back to `__attribute__((used))`) plus `__attribute__((section(...)))` in `--backend c` so unreferenced `@[used]` globals and functions survive `-Wl,--gc-sections` and `wasm-ld --gc-sections`.
+- **Compiler, Proof Certificate, Package Archive, Stdlib & Tooling Fixes (`compiler/{cert,pkg_archive,typecheck,codegen}.hln`, `std/{map,nogc_collections,archive/tar}.hln`, `tools/{hlfmt,hl_bindgen_cpp,hl_bindgen_v}.hln`, `tests/release_053_fixes_test.hln`):**
+  - Verified in `verify_proof_certificate` that replayed module counts, canonical paths, and SHA-256 digests match `source_merkle.modules`.
+  - Skipped POSIX symlink entries when extracting ZIP archives and treated 0-byte trailing-slash v7 tar (`typeflag == '0'`) entries as directories in `compiler/pkg_archive.hln`; stripped trailing slashes from `base_dir` before checking destination symlinks in `std/archive/tar.hln`.
+  - Popped block-scoped `@reg_locals` entries on block exit in `TypeChecker.reg_check_stmt_list_impl` so `with_arena` region tags do not leak into sibling branches.
+  - Short-circuited constant `and`/`or` evaluation in `TypeChecker` and `Codegen`, and aligned stack/heap closure environment accesses when capturing `> 8`-byte aligned types (`Simd` and `@[align(N)]` structs).
+  - Bounded `StrKeyMap.get` and `StrKeyMap.remove` probes in `std/map.hln` so empty or all-tombstone tables terminate, and made `copy_slice` overlap detection overflow-safe in `std/nogc_collections.hln`.
+  - Handled bracket characters inside quoted attribute strings in `hlfmt`, nested template instantiations (`Foo<Bar<...>>`) and `inline namespace` blocks in `hl-bindgen-cpp`, and escaped quotes, generic V structs/receivers, `interface` blocks, `priv` declarations, and `@[nogc]` struct methods in `hl-bindgen-v`.
 
 ## [0.5.2] - 2026-12-22
 

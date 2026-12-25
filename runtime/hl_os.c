@@ -338,7 +338,7 @@ static int hl_pipe_cloexec(int p[2]) {
 #endif
 }
 
-int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc) {
+int32_t hl_spawn_argv_dir(const char *prog, const char *const *args, size_t argc, const char *cwd) {
     if (!prog || prog[0] == '\0') return -EINVAL;
 
     char **exec_argv = build_exec_argv(prog, args, argc);
@@ -366,6 +366,14 @@ int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc) {
             signal(SIGPIPE, SIG_DFL);
         }
         close(err_pipe[0]);
+        if (cwd && cwd[0] != '\0') {
+            if (chdir(cwd) != 0) {
+                int32_t ce = errno > 0 ? errno : ENOENT;
+                write_exec_errno(err_pipe[1], ce);
+                close(err_pipe[1]);
+                _exit(127);
+            }
+        }
         execvp(prog, exec_argv);
         int32_t e = errno > 0 ? errno : ENOENT;
         write_exec_errno(err_pipe[1], e);
@@ -384,6 +392,10 @@ int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc) {
         return -child_err;
     }
     return (int32_t)pid;
+}
+
+int32_t hl_spawn_argv(const char *prog, const char *const *args, size_t argc) {
+    return hl_spawn_argv_dir(prog, args, argc, NULL);
 }
 
 typedef struct HlByteBuf {

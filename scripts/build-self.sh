@@ -104,9 +104,18 @@ if [ "$NO_LLVM" = "1" ]; then
 
   echo "Building zero-LLVM self-hosted compiler (C backend)..."
   "$SEED_HLC" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/bin/hlc"
-  "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/bin/hlc2"
-  cmp "$OUT_DIR/bin/hlc" "$OUT_DIR/bin/hlc2"
-  rm -f "$OUT_DIR/bin/hlc2"
+  if [ "$HOST_OS" = "Darwin" ]; then
+    mkdir -p "$OUT_DIR/bin/stage2"
+    "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/bin/stage2/hlc"
+    "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c -c compiler/ -o "$OUT_DIR/bin/hlc1.o"
+    "$OUT_DIR/bin/stage2/hlc" --cfg no_llvm --backend c -c compiler/ -o "$OUT_DIR/bin/hlc2.o"
+    cmp "$OUT_DIR/bin/hlc1.o" "$OUT_DIR/bin/hlc2.o"
+    rm -rf "$OUT_DIR/bin/stage2" "$OUT_DIR/bin/hlc1.o" "$OUT_DIR/bin/hlc2.o"
+  else
+    "$OUT_DIR/bin/hlc" --cfg no_llvm --backend c compiler/ --runtime "$OUT_DIR/lib/libhl_runtime_h.o" -o "$OUT_DIR/bin/hlc2"
+    cmp "$OUT_DIR/bin/hlc" "$OUT_DIR/bin/hlc2"
+    rm -f "$OUT_DIR/bin/hlc2"
+  fi
   if list_dyn_deps "$OUT_DIR/bin/hlc" | grep -qi 'libLLVM'; then
     echo "error: zero-LLVM hlc unexpectedly links libLLVM" >&2
     exit 1

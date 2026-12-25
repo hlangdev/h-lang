@@ -449,9 +449,13 @@ class StrKeyMap[V]
   end
 
   def get(key: String) -> V?
+    if @states.len == 0
+      return nil
+    end
     mask = @states.len.to_u64 - 1
     idx = (fnv1a(key) & mask).to_usize
-    while true
+    probes: Usize = 0
+    while probes < @states.len
       st = @states[idx]
       if st == 0
         return nil
@@ -459,6 +463,7 @@ class StrKeyMap[V]
         return @vals[idx]
       end
       idx = ((idx.to_u64 + 1) & mask).to_usize
+      probes += 1
     end
     nil
   end
@@ -468,9 +473,13 @@ class StrKeyMap[V]
   end
 
   def remove(key: String) -> Bool
+    if @states.len == 0
+      return false
+    end
     mask = @states.len.to_u64 - 1
     idx = (fnv1a(key) & mask).to_usize
-    while true
+    probes: Usize = 0
+    while probes < @states.len
       st = @states[idx]
       if st == 0
         return false
@@ -482,6 +491,7 @@ class StrKeyMap[V]
         return true
       end
       idx = ((idx.to_u64 + 1) & mask).to_usize
+      probes += 1
     end
     false
   end

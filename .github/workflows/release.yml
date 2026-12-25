@@ -6,7 +6,7 @@ on:
       version:
         description: "Release version without leading v (e.g. 0.5.0)"
         required: true
-        default: "0.5.2"
+        default: "0.5.3"
 
 jobs:
   package-linux-x86_64:
@@ -176,19 +176,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $rtLib = Join-Path $pkgDir 'share\h\libhl_runtime_win.lib'
-          & lib.exe /NOLOGO "/OUT:$rtLib" `
-            win-rel-objs\hl_gc.obj `
-            win-rel-objs\hl_runtime_core.obj `
-            win-rel-objs\hl_os_win32.obj `
-            win-rel-objs\hl_tls.obj `
-            win-rel-objs\hl_ffi.obj
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
           $nogcLib = Join-Path $pkgDir 'share\h\libhl_runtime_nogc_win.lib'
-          & lib.exe /NOLOGO "/OUT:$nogcLib" `
-            win-rel-objs\hl_ffi.obj `
-            win-rel-objs\hl_nogc_rt.obj
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Push-Location win-rel-objs
+          try {
+            & lib.exe /NOLOGO "/OUT:$rtLib" `
+              hl_gc.obj `
+              hl_runtime_core.obj `
+              hl_os_win32.obj `
+              hl_tls.obj `
+              hl_ffi.obj
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            & lib.exe /NOLOGO "/OUT:$nogcLib" `
+              hl_ffi.obj `
+              hl_nogc_rt.obj
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
 
           $sysLibs = @('ws2_32.lib', 'secur32.lib', 'crypt32.lib', 'advapi32.lib', 'kernel32.lib', 'legacy_stdio_definitions.lib')
 
@@ -289,6 +294,44 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
           "$hash  $pkgName.zip" | Set-Content -Encoding ascii (Join-Path $PWD 'dist\SHA256SUMS-win.txt')
           Get-Item $zipPath | Select-Object Name, Length
+
+      - name: Scan Windows x86_64 release archive binaries and files
+        shell: pwsh
+        run: |
+          @'
+          import zipfile, tempfile, pathlib, re
+
+          dist = pathlib.Path("dist")
+          zips = list(dist.glob("h-*-windows-x86_64.zip"))
+          assert len(zips) == 1, f"Expected 1 zip archive, found {zips}"
+          bad = [
+              ("secret", re.compile(r"(ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|BEGIN (RSA|OPENSSH|EC|PGP) PRIVATE KEY|AKIA[0-9A-Z]{16})")),
+              ("private_ip", re.compile(r"\b(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)\b")),
+              ("user_path", re.compile(r"(?i)(c:[\\/]users[\\/]|/home/[A-Za-z0-9._-]+[\\/])")),
+          ]
+          bin_exts = {".exe", ".dll", ".lib", ".obj", ".pdb"}
+          hits = []
+          with tempfile.TemporaryDirectory() as td:
+              with zipfile.ZipFile(zips[0], "r") as zf:
+                  zf.extractall(td)
+              for p in pathlib.Path(td).rglob("*"):
+                  if not p.is_file():
+                      continue
+                  if p.suffix.lower() in bin_exts or p.parent.name == "bin":
+                      raw = p.read_bytes()
+                      ascii_s = "\n".join(m.decode("ascii", "ignore") for m in re.findall(rb"[ -~]{4,}", raw))
+                      utf16_s = "\n".join(m.decode("utf-16le", "ignore") for m in re.findall(rb"(?:[ -~]\x00){4,}", raw))
+                      out = ascii_s + "\n" + utf16_s
+                  else:
+                      out = p.read_text(errors="replace")
+                  for name, rx in bad:
+                      m = rx.search(out)
+                      if m:
+                          hits.append((str(p.relative_to(td)), name, m.group(0)))
+          print(f"Windows x86_64 archive scan hits: {len(hits)}")
+          assert len(hits) == 0, f"Scan failed: {hits}"
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1497,7 +1497,23 @@ def preprocess_header(src: String, insts: Array[InstSpec]) -> String
     if str.starts_with(trimmed, "// @hl-instantiate ")
       spec = str.trim(trimmed.slice(19, trimmed.len).to_string)
       lt = find_char(spec, '<')
-      gt = find_char(spec, '>')
+      gt: I64 = -1
+      if lt > 0
+        depth: I64 = 0
+        gi = lt.to_usize
+        while gi < spec.len
+          if spec[gi] == '<'
+            depth += 1
+          elsif spec[gi] == '>'
+            depth -= 1
+            if depth == 0
+              gt = gi.to_i64
+              break
+            end
+          end
+          gi += 1
+        end
+      end
       if lt > 0 and gt > lt
         fn_nm = str.trim(spec.slice(0, lt.to_usize).to_string)
         ty_nm = str.trim(spec.slice(lt.to_usize + 1, gt.to_usize).to_string)
@@ -1996,8 +2012,12 @@ def parse_header(
         next
       end
 
-      if str.starts_with(stmt, "namespace ")
-        ns_nm = str.trim(stmt.slice(10, stmt.len).to_string)
+      ns_hdr = stmt
+      if str.starts_with(ns_hdr, "inline ")
+        ns_hdr = str.trim(ns_hdr.slice(7, ns_hdr.len).to_string)
+      end
+      if str.starts_with(ns_hdr, "namespace ")
+        ns_nm = str.trim(ns_hdr.slice(10, ns_hdr.len).to_string)
         # Strip inline namespace modifier if present
         ns_nm = strip_keyword_token(ns_nm, "inline")
         scopes.push(ScopeFrame.new(ScopeKind.ns_s, ns_nm, -1, true))

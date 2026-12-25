@@ -1168,7 +1168,8 @@ def pa_extract_tar_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
         return false
       end
       if clean_opt != nil
-        if tflag == '5'
+        ends_slash = (eff_name.len > 0 and (eff_name[eff_name.len - 1] == '/' or eff_name[eff_name.len - 1] == '\\'))
+        if tflag == '5' or (tflag == '0' and eff_sz == 0 and ends_slash)
           items.push(PaArchiveItem.new(clean_opt, true, mode, data_off, 0, 0))
         elsif tflag == '0' or tflag == '7'
           items.push(PaArchiveItem.new(clean_opt, false, mode, data_off, eff_sz.to_usize, 0))
@@ -1465,12 +1466,13 @@ def pa_extract_zip_bytes(raw: Slice[U8], dest_dir: String, err: PkgErrBox) -> Bo
         return false
       end
       dst = "#{dest_dir}/#{rel}"
-      if it.is_dir
+      is_zip_symlink = (it.mode != 0 and (it.mode & 61440) == 40960)
+      if it.is_dir and !is_zip_symlink
         if !os.mkdir_all(dst)
           err.fail("failed creating directory '#{dst}'")
           return false
         end
-      else
+      elsif !is_zip_symlink
         pdir = os.parent_dir_os(dst)
         if pdir.len > 0 and pdir != "." and !os.mkdir_all(pdir)
           err.fail("failed creating parent directory '#{pdir}'")

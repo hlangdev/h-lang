@@ -4,7 +4,7 @@
 set -eu
 
 MODE="both"
-VERSION="0.5.2"
+VERSION="0.5.3"
 SERIES="noble"
 PPA_REV="1"
 OUT_DIR="dist-deb"
@@ -43,7 +43,7 @@ Usage: ./scripts/build-deb.sh [options]
 
 Options:
   --mode <source|binary|both>  Package artifacts to build (default: both)
-  --version <ver>              Upstream version (default: 0.5.2)
+  --version <ver>              Upstream version (default: 0.5.3)
   --series <codename>          Ubuntu target series (default: noble)
   --ppa-rev <n>                PPA upload revision number (default: 1)
   --out <dir>                  Output directory (default: dist-deb)
@@ -109,7 +109,7 @@ if [ -z "$MAINTAINER_EMAIL" ]; then
     echo "error: set DEBEMAIL or --maintainer-email when signing a PPA upload" >&2
     exit 1
   fi
-  MAINTAINER_EMAIL="dev@h-lang.dev"
+  MAINTAINER_EMAIL="noreply@example.com"
 fi
 MAINTAINER="${MAINTAINER_NAME} <${MAINTAINER_EMAIL}>"
 
