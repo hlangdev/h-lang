@@ -1488,12 +1488,14 @@ static void hl_gc_suspend_handler(int sig, siginfo_t *si, void *uctx) {
             me->saved_regs[13] = (uintptr_t)uc->uc_mcontext.gregs[REG_R13];
             me->saved_regs[14] = (uintptr_t)uc->uc_mcontext.gregs[REG_R14];
             me->saved_regs[15] = (uintptr_t)uc->uc_mcontext.gregs[REG_R15];
+#if !defined(__FTLC__)
             if (uc->uc_mcontext.fpregs != NULL) {
                 size_t nbytes = sizeof(uc->uc_mcontext.fpregs->_xmm);
                 if (nbytes > sizeof(me->saved_simd)) nbytes = sizeof(me->saved_simd);
                 memcpy(me->saved_simd, uc->uc_mcontext.fpregs->_xmm, nbytes);
                 me->saved_simd_count = nbytes / sizeof(uintptr_t);
             }
+#endif
             uintptr_t uc_sp = (uintptr_t)uc->uc_mcontext.gregs[REG_RSP];
             if (hl_uc_sp_valid(me, uc_sp)) {
                 sp = uc_sp;

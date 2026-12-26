@@ -246,7 +246,7 @@ static inline void hl_st_capture_unwind(HlStUnwindBuf *bt) {
 }
 #endif
 
-#if defined(__linux__) || defined(__FreeBSD__)
+#if (defined(__linux__) || defined(__FreeBSD__)) && !defined(__FTLC__)
 typedef struct {
     uintptr_t probe;
     uintptr_t bias;
@@ -271,7 +271,7 @@ static int hl_st_phdr_cb(struct dl_phdr_info *info, size_t size, void *data) {
 #endif
 
 static uintptr_t hl_st_load_bias(uintptr_t probe, const void *fbase) {
-#if defined(__linux__) || defined(__FreeBSD__)
+#if (defined(__linux__) || defined(__FreeBSD__)) && !defined(__FTLC__)
     HlStPhdrQuery q;
     q.probe = probe;
     q.bias = 0;

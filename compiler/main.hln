@@ -18,7 +18,7 @@ import cert
 import mcp
 
 def print_usage() -> Void
-  os.eputs("Usage: hlc [build|run|test|check|cert-keygen|verify-cert] [file.hln|dir|cert.hlcert.json] [--mcp] [--mcp-root <dir>] [--mcp-allow-exec] [--emit-cert <path.hlcert.json>] [--cert-key <seed.key|hex>] [--pubkey <key.pub|hex>] [--require-sig] [--artifact <bin>] [--backend <llvm|c>] [--cfg <flag>] [--locked] [--offline] [--strict-memory] [-g] [-c] [--shared] [--static-lib] [--no-gc] [--freestanding] [--mem-profile] [--mem-trace] [--incremental] [--no-cache] [--clean-cache] [--cache-dir <dir>] [--def <file.def>] [-o <out>] [-O0|-O1|-O2|-O3] [-I <dir>] [--target <triple>] [--cpu <name>] [--pic|--no-pic|--reloc <mode>] [--visibility <viz>] [--symbol-prefix <pfx>] [--linker <gnu|msvc>] [--cc <bin>] [--sysroot <dir>] [--emit-llvm] [--emit-c] [--emit-c-header <path>] [--run] [-V|--version] [-l<lib>] [-L<dir>] [<extra.o|.obj|.s|.S|.a|.lib>] [--runtime <path>]")
+  os.eputs("Usage: hlc [build|run|test|check|cert-keygen|verify-cert] [file.hln|dir|cert.hlcert.json] [--mcp] [--mcp-root <dir>] [--mcp-allow-exec] [--emit-cert <path.hlcert.json>] [--cert-key <seed.key|hex>] [--pubkey <key.pub|hex>] [--require-sig] [--artifact <bin>] [--backend <llvm|c|ftlc>] [--cfg <flag>] [--locked] [--offline] [--strict-memory] [-g] [-c] [--shared] [--static-lib] [--no-gc] [--freestanding] [--mem-profile] [--mem-trace] [--incremental] [--no-cache] [--clean-cache] [--cache-dir <dir>] [--def <file.def>] [-o <out>] [-O0|-O1|-O2|-O3] [-I <dir>] [--target <triple>] [--cpu <name>] [--pic|--no-pic|--reloc <mode>] [--visibility <viz>] [--symbol-prefix <pfx>] [--linker <gnu|msvc>] [--cc <bin>] [--sysroot <dir>] [--emit-llvm] [--emit-c] [--emit-c-header <path>] [--run] [-V|--version] [-l<lib>] [-L<dir>] [<extra.o|.obj|.s|.S|.a|.lib>] [--runtime <path>]")
   os.eputs("Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1), --cache-dir <dir>, --no-cache, --clean-cache")
 end
 
@@ -1801,6 +1801,116 @@ def compile_c_to_obj(
   true
 end
 
+def detect_ftlc_runtime_dir(h_home: String) -> String
+  if os.file_exists("runtime/hl_runtime.h")
+    return "runtime"
+  end
+  if h_home.len > 0 and os.file_exists("#{h_home}/runtime/hl_runtime.h")
+    return "#{h_home}/runtime"
+  end
+  if h_home.len > 0 and os.file_exists("#{h_home}/share/h/runtime/hl_runtime.h")
+    return "#{h_home}/share/h/runtime"
+  end
+  "runtime"
+end
+
+def compile_and_link_ftlc(
+  tc: TypeChecker,
+  mods: Array[ModuleAst],
+  out_path: String,
+  emit_obj_only: Bool,
+  opt_level: I32,
+  debug_info: Bool,
+  cpu_name: String,
+  no_gc_mode: Bool,
+  freestanding_mode: Bool,
+  lib_mode: Bool,
+  mem_profile_mode: Bool,
+  mem_trace_mode: Bool,
+  h_home: String,
+  cc_opt: String
+) -> Bool
+  ce = CEmitter.new()
+  ce.set_target_info(tc.target_info)
+  if freestanding_mode
+    ce.enable_freestanding()
+  elsif no_gc_mode
+    ce.enable_no_gc()
+  end
+  if lib_mode
+    ce.enable_lib_mode()
+  end
+  if mem_profile_mode
+    ce.enable_mem_profile(mem_trace_mode)
+  end
+  c_src = ce.emit_checked(tc, mods)
+  ce_err = ce.err_msg
+  if c_src == nil or ce_err != nil
+    if ce_err != nil
+      os.eputs(ce_err)
+    else
+      os.eputs("hlc: C emission failed for FTLC backend")
+    end
+    return false
+  end
+  pid = os.getpid()
+  c_dir = join_temp("hl_ftlc_#{pid}")
+  _ = os.mkdir_all(c_dir)
+  c_path = "#{c_dir}/hl_unit.c"
+  if os.write_file(c_path, c_src) != 0
+    _ = os.remove_all(c_dir)
+    os.eputs("hlc: failed to write temporary C file '#{c_path}'")
+    return false
+  end
+
+  rt_dir = detect_ftlc_runtime_dir(h_home)
+  args = Array[String].new()
+  args.push("-std=gnu11")
+  if opt_level == 0
+    args.push("-O0")
+  else
+    args.push("-O3")
+  end
+  if debug_info
+    args.push("-g")
+  end
+  if cpu_name.len > 0 and cpu_name != "generic"
+    args.push("-march=#{cpu_name}")
+  end
+  if !emit_obj_only
+    args.push("-I#{rt_dir}")
+  end
+  if emit_obj_only
+    args.push("-c")
+  end
+  args.push(c_path)
+  if !emit_obj_only and !freestanding_mode
+    if no_gc_mode
+      args.push("#{rt_dir}/hl_nogc_rt.c")
+      args.push("#{rt_dir}/hl_ffi.c")
+    else
+      args.push("#{rt_dir}/hl_runtime.c")
+      args.push("#{rt_dir}/hl_os.c")
+      args.push("#{rt_dir}/hl_ffi.c")
+      args.push("#{rt_dir}/hl_tls.c")
+    end
+  end
+  args.push("-o")
+  args.push(out_path)
+
+  ftlc_bin = "ftlc"
+  if cc_opt.len > 0
+    ftlc_bin = cc_opt
+  end
+  rc = os.run_argv(ftlc_bin, args)
+  _ = os.remove_all(c_dir)
+  if rc != 0
+    os.eputs("hlc: FTLC backend compilation failed for '#{out_path}'")
+    return false
+  end
+  true
+end
+
 @[cfg(not(no_llvm))]
 def emit_llvm_or_obj(
   entry_path: String,
@@ -2243,6 +2353,17 @@ def run_test_file(
     return false
   end
 
+  if backend == "ftlc"
+    if !compile_and_link_ftlc(tc, loader.mods, exe_path, false, opt_level, debug_info, cpu_name, no_gc_mode, freestanding_mode, false, mem_profile_mode, mem_trace_mode, detect_h_home(), cc_opt)
+      _ = os.remove_file(harness_path)
+      return false
+    end
+    _ = os.remove_file(harness_path)
+    run_rc_f = run_executable(exe_path)
+    cleanup_temp_exe(exe_path)
+    return run_rc_f == 0
+  end
+
   ok = compile_checked_to_obj(backend, tfile, tc, loader.mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, false, mem_profile_mode, mem_trace_mode, debug_info, cfg_flags, obj_path, opt_level, cc_opt, sysroot_opt, "")
   _ = os.remove_file(harness_path)
   if !ok
@@ -2511,13 +2632,13 @@ def main() -> I32
       symbol_prefix = os.argv(i)
     elsif arg == "--backend"
       if i + 1 >= n
-        os.eputs("hlc: expected backend (llvm|c) after '--backend'")
+        os.eputs("hlc: expected backend (llvm|c|ftlc) after '--backend'")
         return 1
       end
       i += 1
       backend = os.argv(i)
-      if backend != "llvm" and backend != "c"
-        os.eputs("hlc: unsupported backend '#{backend}'; expected llvm or c")
+      if backend != "llvm" and backend != "c" and backend != "ftlc"
+        os.eputs("hlc: unsupported backend '#{backend}'; expected llvm, c, or ftlc")
         return 1
       end
     elsif arg == "--cfg"
@@ -3168,12 +3289,47 @@ def main() -> I32
         obj_out = "#{strip_hl_ext(entry_path)}.o"
       end
     end
-    ok_c = compile_checked_to_obj(backend, entry_path, tc, loader.mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, emit_shared or emit_static_lib, mem_profile_mode, mem_trace_mode, debug_info, cfg_flags, obj_out, opt_level, cc_opt, sysroot_opt, active_cache_dir)
+    ok_c = false
+    if backend == "ftlc"
+      ok_c = compile_and_link_ftlc(tc, loader.mods, obj_out, true, opt_level, debug_info, cpu_name, no_gc_mode, freestanding_mode, emit_shared or emit_static_lib, mem_profile_mode, mem_trace_mode, h_home, cc_opt)
+    else
+      ok_c = compile_checked_to_obj(backend, entry_path, tc, loader.mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, emit_shared or emit_static_lib, mem_profile_mode, mem_trace_mode, debug_info, cfg_flags, obj_out, opt_level, cc_opt, sysroot_opt, active_cache_dir)
+    end
     if !ok_c
       return 1
     end
     if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "object", obj_out, cert_key_arg)
       return 1
+    end
+    return 0
+  end
+
+  if backend == "ftlc" and !emit_shared and !emit_static_lib
+    temp_ftlc = false
+    ftlc_out = output_path
+    if ftlc_out.len == 0
+      if run_after
+        ftlc_out = join_temp("hl_ftlc_run_#{pid}")
+        temp_ftlc = true
+      else
+        ftlc_out = strip_hl_ext(entry_path)
+      end
+    end
+    if !compile_and_link_ftlc(tc, loader.mods, ftlc_out, false, opt_level, debug_info, cpu_name, no_gc_mode, freestanding_mode, false, mem_profile_mode, mem_trace_mode, h_home, cc_opt)
+      return 1
+    end
+    if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "executable", ftlc_out, cert_key_arg)
+      if temp_ftlc
+        cleanup_temp_exe(ftlc_out)
+      end
+      return 1
+    end
+    if run_after
+      run_rc_f2 = run_executable(ftlc_out)
+      if temp_ftlc
+        cleanup_temp_exe(ftlc_out)
+      end
+      return run_rc_f2
     end
     return 0
   end
