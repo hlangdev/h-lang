@@ -5,6 +5,9 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 ## [Unreleased]
 
 ### Fixed
+- **C Backend Standard Library Prototype Collisions (`compiler/c_emit.hln`, `tests/c_backend_hv_tools_test.hln`, `bootstrap/hlc_seed*.c.gz`):**
+  - Expanded `ce_is_header_extern` to cover standard C11 functions declared by `<stdio.h>`, `<stdlib.h>`, `<string.h>`, and `<math.h>` (including `realloc`, `memmove`, `strcmp`, `getenv`, and float/double math functions) and guarded the skip with `!@freestanding_mode` so `--backend c` and `--emit-c` no longer emit conflicting `uint8_t *` prototypes on strict compilers like GCC 14 while keeping `--freestanding` behavior intact.
+  - Added regression test `test_c_backend_skips_libc_header_redecl` in `tests/c_backend_hv_tools_test.hln` and regenerated compressed bootstrap seeds (`bootstrap/hlc_seed.c.gz` and `bootstrap/hlc_seed_nollvm.c.gz`).
 - **Debian 12 & Ubuntu Compilation, Packaging, and LLVM 15–17 Compatibility (`compiler/{llvm_c,codegen}.hln`, `scripts/{bootstrap,build-self,test-all,build-deb,package-*,generate-sbom}.sh`, `packaging/debian/`, `.github/workflows/{ci,release}.yml`, `bootstrap/hlc_seed*.c.gz`):**
   - Raised the LLVM backend minimum from LLVM 14 to LLVM 15+ across bootstrap, self-host, test, packaging, SBOM, and CI scripts (LLVM 14 lacks `LLVMAddAlias2` and C-API `LLVMContextSetOpaquePointers`, causing link and typed-pointer failures on Debian 12 and Ubuntu 22.04 defaults), falling back cleanly to `NO_LLVM=1` when only LLVM 14 or runtime-only `llvm-config` without `libLLVM-*.so` is present.
   - Verified linkable `libLLVM` availability per `llvm-config` candidate (preferring multiarch `/usr/lib/{x86_64,aarch64}-linux-gnu/libLLVM-<ver>.so` without redundant rpath when `LLVM_RPATH` is unset, removing the now-obsolete `01-ubuntu-system-llvm-no-rpath.patch` quilt patch) and checked `libLLVMCore.a` before static LLVM packaging.

@@ -319,7 +319,23 @@ def ce_i64_lit(v: I64) -> String
 end
 
 def ce_is_header_extern(sym: String) -> Bool
-  sym == "printf" or sym == "memcpy" or sym == "memset" or sym == "memcmp" or sym == "malloc" or sym == "calloc" or sym == "free" or sym == "strlen" or sym == "puts" or sym == "abort"
+  # Standard C11 library symbols declared by <stdio.h>, <stdlib.h>, <string.h>, <math.h>.
+  if sym == "malloc" or sym == "calloc" or sym == "realloc" or sym == "free" or sym == "abort" or sym == "exit" or sym == "_Exit" or sym == "getenv" or sym == "system" or sym == "qsort" or sym == "bsearch"
+    return true
+  end
+  if sym == "atoi" or sym == "atol" or sym == "atoll" or sym == "atof" or sym == "strtol" or sym == "strtoul" or sym == "strtoll" or sym == "strtoull" or sym == "strtof" or sym == "strtod"
+    return true
+  end
+  if sym == "memcpy" or sym == "memmove" or sym == "memset" or sym == "memcmp" or sym == "memchr" or sym == "strlen" or sym == "strcmp" or sym == "strncmp" or sym == "strcpy" or sym == "strncpy" or sym == "strcat" or sym == "strncat" or sym == "strchr" or sym == "strrchr" or sym == "strstr"
+    return true
+  end
+  if sym == "printf" or sym == "fprintf" or sym == "sprintf" or sym == "snprintf" or sym == "puts" or sym == "fputs" or sym == "putchar" or sym == "getchar" or sym == "fopen" or sym == "fclose" or sym == "fread" or sym == "fwrite" or sym == "fseek" or sym == "ftell" or sym == "fflush" or sym == "remove" or sym == "rename" or sym == "perror" or sym == "feof" or sym == "ferror"
+    return true
+  end
+  if sym == "sin" or sym == "cos" or sym == "tan" or sym == "asin" or sym == "acos" or sym == "atan" or sym == "atan2" or sym == "sinh" or sym == "cosh" or sym == "tanh" or sym == "exp" or sym == "log" or sym == "log2" or sym == "log10" or sym == "pow" or sym == "sqrt" or sym == "cbrt" or sym == "hypot" or sym == "fabs" or sym == "floor" or sym == "ceil" or sym == "round" or sym == "trunc" or sym == "fmod" or sym == "fma"
+    return true
+  end
+  sym == "sinf" or sym == "cosf" or sym == "tanf" or sym == "asinf" or sym == "acosf" or sym == "atanf" or sym == "atan2f" or sym == "expf" or sym == "logf" or sym == "log2f" or sym == "log10f" or sym == "powf" or sym == "sqrtf" or sym == "cbrtf" or sym == "hypotf" or sym == "fabsf" or sym == "floorf" or sym == "ceilf" or sym == "roundf" or sym == "truncf" or sym == "fmodf" or sym == "fmaf"
 end
 
 def ce_is_mem_profile_sym(sym: String) -> Bool
@@ -6561,9 +6577,10 @@ class CEmitter
     while fi < @fns.len
       fe = @fns[fi]
       if fe.is_extern
+        skip_hdr = !@freestanding_mode and ce_is_header_extern(fe.sym_name)
         skip_mp = @mem_profile_mode and ce_is_mem_profile_sym(fe.sym_name)
         skip_man = !@no_gc_mode and !@freestanding_mode and (fe.sym_name == "hl_manual_alloc" or fe.sym_name == "hl_manual_free")
-        if !ce_is_header_extern(fe.sym_name) and !ce_is_runtime_preamble_sym(fe.sym_name) and !skip_mp and !skip_man
+        if !skip_hdr and !ce_is_runtime_preamble_sym(fe.sym_name) and !skip_mp and !skip_man
           dup = false
           si: Usize = 0
           while si < seen_ext.len

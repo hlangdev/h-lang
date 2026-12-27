@@ -65,3 +65,28 @@ def test_hlpkg_seed_hv_project() -> Void
   t.assert(str.contains(toml, "entry = \"src/main.hlv\""), "h.toml points to src/main.hlv")
   _ = fs.remove_all(ws)
 end
+
+def test_c_backend_skips_libc_header_redecl() -> Void
+  ws = "#{fs.temp_dir()}/h_c_libc_extern_test"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create ws")
+  src = "extern \"C\" def c_malloc(n: Usize) -> Ptr[U8]? = \"malloc\"\nextern \"C\" def c_realloc(p: Ptr[U8]?, n: Usize) -> Ptr[U8]? = \"realloc\"\nextern \"C\" def c_free(p: Ptr[U8]?) -> Void = \"free\"\nextern \"C\" def c_memmove(dst: Ptr[U8], src: Ptr[U8], n: Usize) -> Ptr[U8] = \"memmove\"\nextern \"C\" def c_strcmp(a: Ptr[U8], b: Ptr[U8]) -> I32 = \"strcmp\"\nextern \"C\" def c_getenv(k: Ptr[U8]) -> Ptr[U8]? = \"getenv\"\nextern \"C\" def c_sqrtf(x: F32) -> F32 = \"sqrtf\"\ndef main() -> I32\n  p = c_malloc(8)\n  if p == nil\n    return 1\n  end\n  p2 = c_realloc(p, 16)\n  if p2 == nil\n    return 2\n  end\n  b: Ptr[U8] = p2\n  _ = c_memmove(b, \"abc\", 4)\n  if c_strcmp(b, \"abc\") != 0\n    c_free(p2)\n    return 3\n  end\n  c_free(p2)\n  _ = c_getenv(\"PATH\")\n  if c_sqrtf(9.0) < 2.9\n    return 4\n  end\n  0\nend\n"
+  src_p = "#{ws}/main.hln"
+  bin_p = "#{ws}/main_bin"
+  t.assert(fs.write_file(src_p, src), "write main.hln")
+  cr = proc.capture("build/bin/hlc", ["--backend", "c", "--no-gc", src_p, "-o", bin_p])
+  match cr
+  when .ok(out)
+    t.assert_eq_i64(out.status.to_i64, 0, "hlc --backend c --no-gc compiles libc header externs: #{out.stderr}")
+  when .err(m)
+    t.assert(false, "spawn hlc failed: #{m}")
+  end
+  rr = proc.capture(bin_p, Array[String].new())
+  match rr
+  when .ok(out2)
+    t.assert_eq_i64(out2.status.to_i64, 0, "libc header extern binary passes")
+  when .err(m2)
+    t.assert(false, "run binary failed: #{m2}")
+  end
+  _ = fs.remove_all(ws)
+end
