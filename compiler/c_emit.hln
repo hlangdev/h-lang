@@ -6351,7 +6351,7 @@ class CEmitter
         hdr.push("static inline void *__hl_nogc_manual_alloc(size_t size) { size_t sz = size == 0 ? 1 : size; void *p = calloc(1, sz); if (!p) abort(); return p; }\n")
         hdr.push("static inline void __hl_nogc_manual_free(void *p) { free(p); }\n")
       end
-      hdr.push("typedef struct HlArenaBlock { struct HlArenaBlock *prev; size_t cap; size_t used; } HlArenaBlock;\n")
+      hdr.push("typedef struct HlArenaBlock { struct HlArenaBlock *prev; size_t cap; size_t used; size_t pad; } HlArenaBlock;\n")
       hdr.push("struct HlArena { HlArenaBlock *current; size_t default_block_size; HlArenaBlock *inline_blk; };\n")
       hdr.push("typedef struct HlArenaInline512 { HlArenaBlock blk; size_t data[512 / sizeof(size_t)]; } HlArenaInline512;\n")
       hdr.push("static inline HlArena *hl_arena_create(size_t initial_cap) { size_t cap = initial_cap < 256 ? 4096 : initial_cap; if (cap > SIZE_MAX - sizeof(HlArenaBlock)) abort(); HlArena *a = (HlArena *)malloc(sizeof(HlArena)); if (!a) abort(); HlArenaBlock *b = (HlArenaBlock *)malloc(sizeof(HlArenaBlock) + cap); if (!b) abort(); b->prev = NULL; b->cap = cap; b->used = 0; a->current = b; a->default_block_size = cap; a->inline_blk = NULL; return a; }\n")
@@ -6370,7 +6370,7 @@ class CEmitter
         hdr.push("extern void hl_mem_profile_record_heap_free(void);\n")
         hdr.push("extern void hl_mem_profile_dump_stderr(void);\n")
       end
-      hdr.push("typedef struct HlArenaBlock { struct HlArenaBlock *prev; size_t cap; size_t used; } HlArenaBlock;\n")
+      hdr.push("typedef struct HlArenaBlock { struct HlArenaBlock *prev; size_t cap; size_t used; size_t pad; } HlArenaBlock;\n")
       hdr.push("struct HlArena { HlArenaBlock *current; size_t default_block_size; HlArenaBlock *inline_blk; };\n")
       hdr.push("typedef struct HlArenaInline512 { HlArenaBlock blk; size_t data[512 / sizeof(size_t)]; } HlArenaInline512;\n")
       hdr.push("extern void hl_init_args(int32_t argc, char **argv);\n")

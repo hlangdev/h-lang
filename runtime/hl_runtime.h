@@ -9,6 +9,7 @@ typedef struct HlArenaBlock {
     struct HlArenaBlock *prev;
     size_t cap;
     size_t used;
+    size_t pad;
     uint8_t data[];
 } HlArenaBlock;
 

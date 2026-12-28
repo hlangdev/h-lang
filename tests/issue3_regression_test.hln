@@ -1,0 +1,177 @@
+import "std/test" as t
+import "std/fs" as fs
+import "std/process" as proc
+import "std/str" as str
+
+@[repr(C)]
+struct BigEntry
+  a: U32
+  b: U32
+  c: U32
+  alive: U8
+end
+
+struct BigTable
+  items: StaticArray[BigEntry, 128]
+  extra: StaticArray[BigEntry, 128]
+
+  @[nogc]
+  def check_item(idx: Usize) -> Bool
+    if idx >= 128
+      return false
+    end
+    d = @items[idx]
+    d.alive != 0
+  end
+
+  @[nogc]
+  mut def set_and_check(idx: Usize, val: U32) -> Bool
+    if idx >= 128
+      return false
+    end
+    @items[idx] = BigEntry.new(val, val + 1, val + 2, 1)
+    self.check_item(idx)
+  end
+
+  @[nogc]
+  mut def clear_if_alive(idx: Usize) -> Bool
+    if !self.check_item(idx)
+      return false
+    end
+    @items[idx].alive = 0
+    true
+  end
+end
+
+@[nogc]
+def read_table_by_val(tbl: BigTable, idx: Usize) -> U32
+  if !tbl.check_item(idx)
+    return 0
+  end
+  tbl.items[idx].a
+end
+
+def test_large_aggregate_byval_and_static_array_reads() -> Void
+  tbl = BigTable.zero()
+  t.assert(!tbl.check_item(5), "initial slot is inactive")
+  t.assert(tbl.set_and_check(5, 42), "set_and_check marks active")
+  t.assert_eq_i64(read_table_by_val(tbl, 5).to_i64, 42, "by-value copy reads updated slot")
+  t.assert(tbl.clear_if_alive(5), "clear_if_alive clears active slot")
+  t.assert(!tbl.check_item(5), "cleared slot is inactive")
+  t.assert(!tbl.clear_if_alive(5), "second clear fails")
+end
+
+def test_main_signature_validation_llvm_and_c() -> Void
+  ws = "#{fs.temp_dir()}/h_issue3_main_sig_test"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create ws")
+
+  bad_params = "def main(argc: I32, argv: Ptr[Ptr[U8]]) -> I32\n  0\nend\n"
+  bad_str = "def main() -> String\n  \"bad\"\nend\n"
+  bad_f64 = "def main() -> F64\n  0.0\nend\n"
+  good_void = "def main() -> Void\nend\n"
+  good_i32 = "def main() -> I32\n  0\nend\n"
+  good_bool = "def main() -> Bool\n  false\nend\n"
+
+  p_params = "#{ws}/bad_params.hln"
+  p_str = "#{ws}/bad_str.hln"
+  p_f64 = "#{ws}/bad_f64.hln"
+  p_void = "#{ws}/good_void.hln"
+  p_i32 = "#{ws}/good_i32.hln"
+  p_bool = "#{ws}/good_bool.hln"
+  t.assert(fs.write_file(p_params, bad_params), "write bad_params")
+  t.assert(fs.write_file(p_str, bad_str), "write bad_str")
+  t.assert(fs.write_file(p_f64, bad_f64), "write bad_f64")
+  t.assert(fs.write_file(p_void, good_void), "write good_void")
+  t.assert(fs.write_file(p_i32, good_i32), "write good_i32")
+  t.assert(fs.write_file(p_bool, good_bool), "write good_bool")
+
+  backends = ["llvm", "c"]
+  bi: Usize = 0
+  while bi < backends.len
+    be = backends[bi]
+    r1 = proc.capture("build/bin/hlc", ["--backend", be, p_params, "-o", "#{ws}/o1_#{be}"])
+    match r1
+    when .ok(out1)
+      t.assert(out1.status != 0, "reject main(argc, argv) on #{be}")
+      t.assert(str.contains(out1.stderr, "'main' cannot take parameters"), "diagnostic for main params on #{be}: #{out1.stderr}")
+    when .err(m1)
+      t.assert(false, "spawn hlc failed: #{m1}")
+    end
+
+    r2 = proc.capture("build/bin/hlc", ["--backend", be, p_str, "-o", "#{ws}/o2_#{be}"])
+    match r2
+    when .ok(out2)
+      t.assert(out2.status != 0, "reject main() -> String on #{be}")
+      t.assert(str.contains(out2.stderr, "'main' must return 'Void', 'Bool', or an integer"), "diagnostic for main String on #{be}: #{out2.stderr}")
+    when .err(m2)
+      t.assert(false, "spawn hlc failed: #{m2}")
+    end
+
+    r3 = proc.capture("build/bin/hlc", ["--backend", be, p_f64, "-o", "#{ws}/o3_#{be}"])
+    match r3
+    when .ok(out3)
+      t.assert(out3.status != 0, "reject main() -> F64 on #{be}")
+      t.assert(str.contains(out3.stderr, "'main' must return 'Void', 'Bool', or an integer"), "diagnostic for main F64 on #{be}: #{out3.stderr}")
+    when .err(m3)
+      t.assert(false, "spawn hlc failed: #{m3}")
+    end
+
+    r4 = proc.capture("build/bin/hlc", ["--backend", be, p_void, "-o", "#{ws}/o4_#{be}"])
+    match r4
+    when .ok(out4)
+      t.assert_eq_i64(out4.status.to_i64, 0, "accept main() -> Void on #{be}: #{out4.stderr}")
+    when .err(m4)
+      t.assert(false, "spawn hlc failed: #{m4}")
+    end
+
+    r5 = proc.capture("build/bin/hlc", ["--backend", be, p_i32, "-o", "#{ws}/o5_#{be}"])
+    match r5
+    when .ok(out5)
+      t.assert_eq_i64(out5.status.to_i64, 0, "accept main() -> I32 on #{be}: #{out5.stderr}")
+    when .err(m5)
+      t.assert(false, "spawn hlc failed: #{m5}")
+    end
+
+    r6 = proc.capture("build/bin/hlc", ["--backend", be, p_bool, "-o", "#{ws}/o6_#{be}"])
+    match r6
+    when .ok(out6)
+      t.assert_eq_i64(out6.status.to_i64, 0, "accept main() -> Bool on #{be}: #{out6.stderr}")
+    when .err(m6)
+      t.assert(false, "spawn hlc failed: #{m6}")
+    end
+    bi += 1
+  end
+
+  _ = fs.remove_all(ws)
+end
+
+def test_nested_loop_kernel_noinline_and_arena_16b_alignment() -> Void
+  with_arena(1024) do |a|
+    p = a.alloc_slice[F64](8)
+    addr = bitcast[Usize](p.ptr)
+    t.assert_eq_i64((addr & 15).to_i64, 0, "with_arena(1024) starts 16-byte aligned")
+  end
+
+  ws = "#{fs.temp_dir()}/h_issue3_o3_ir_test"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create ws")
+  src = "@[nogc]\ndef kernel(p: Ptr[F64], n: Usize) -> Void\n  i: Usize = 0\n  while i < n\n    a = p[i]\n    j = i + 1\n    while j < n\n      b = p[j]\n      d = a - b\n      s = d * d\n      t1 = s * 0.5\n      t2 = t1 + 1.0\n      a = a - d * t2\n      b = b + d * t2\n      p[j] = b\n      j += 1\n    end\n    p[i] = a\n    i += 1\n  end\nend\n\ndef main() -> I32\n  with_arena(1024) do |a|\n    sl = a.alloc_slice[F64](5)\n    kernel(sl.ptr, 5)\n  end\n  0\nend\n"
+  src_p = "#{ws}/k.hln"
+  ir_p = "#{ws}/k.ll"
+  t.assert(fs.write_file(src_p, src), "write k.hln")
+  cr = proc.capture("build/bin/hlc", ["-O3", "--no-gc", "--emit-llvm", src_p, "-o", ir_p])
+  match cr
+  when .ok(out)
+    t.assert_eq_i64(out.status.to_i64, 0, "emit LLVM IR at -O3 --no-gc: #{out.stderr}")
+  when .err(m)
+    t.assert(false, "spawn hlc failed: #{m}")
+  end
+  ir_opt = fs.read_file(ir_p)
+  if ir_opt != nil
+    t.assert(str.contains(ir_opt, "call void @kernel("), "nested-loop kernel stays out-of-line at -O3")
+  else
+    t.assert(false, "read k.ll failed")
+  end
+  _ = fs.remove_all(ws)
+end

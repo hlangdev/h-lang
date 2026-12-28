@@ -2538,6 +2538,24 @@ class Codegen
     end
   end
 
+  # Copy indirect/byval aggregate arguments with llvm.memcpy to avoid SROA/InstCombine blowup.
+  def emit_abi_copy_to_ind(pa: AbiArg, src_ptr: Ptr[Void], src_packed: Bool) -> Ptr[Void]
+    islot = self.emit_alloca(pa.orig_ll, "abi.ind")
+    eff_al = pa.align_bytes
+    if eff_al < 8
+      eff_al = 8
+    end
+    llvm_c.set_alignment(islot, eff_al)
+    if pa.orig_sz > 0
+      src_al: U32 = 1
+      if !src_packed and pa.align_bytes > 0
+        src_al = pa.align_bytes
+      end
+      _ = llvm_c.build_memcpy(@builder, islot, eff_al, src_ptr, src_al, llvm_c.const_int(@usize_ll_ty, pa.orig_sz, 0))
+    end
+    islot
+  end
+
   def emit_abi_call_raw(
     plan: AbiSigPlan,
     fn_val: Ptr[Void],
@@ -2547,7 +2565,7 @@ class Codegen
     ret_ty: TypeRef,
     cname: String
   ) -> Ptr[Void]
-    self.emit_abi_call_raw_ex(plan, self.effective_abi_kind(""), fn_val, cc_id, env_ptr, raw_args, Array[TypeRef].new(), ret_ty, cname)
+    self.emit_abi_call_raw_pre(plan, self.effective_abi_kind(""), fn_val, cc_id, env_ptr, raw_args, Array[Bool].new(), Array[TypeRef].new(), ret_ty, cname)
   end
 
   def emit_abi_call_raw_ex(
@@ -2557,6 +2575,21 @@ class Codegen
     cc_id: U32,
     env_ptr: Ptr[Void]?,
     raw_args: Array[Ptr[Void]],
+    extra_tys: Array[TypeRef],
+    ret_ty: TypeRef,
+    cname: String
+  ) -> Ptr[Void]
+    self.emit_abi_call_raw_pre(plan, eff_abi, fn_val, cc_id, env_ptr, raw_args, Array[Bool].new(), extra_tys, ret_ty, cname)
+  end
+
+  def emit_abi_call_raw_pre(
+    plan: AbiSigPlan,
+    eff_abi: String,
+    fn_val: Ptr[Void],
+    cc_id: U32,
+    env_ptr: Ptr[Void]?,
+    raw_args: Array[Ptr[Void]],
+    pre_ind: Array[Bool],
     extra_tys: Array[TypeRef],
     ret_ty: TypeRef,
     cname: String
@@ -2579,7 +2612,11 @@ class Codegen
     ai: Usize = 0
     while ai < raw_args.len
       if ai < plan.params.len
-        self.emit_abi_lower_arg(plan.params[ai], raw_args[ai], low_args)
+        if ai < pre_ind.len and pre_ind[ai]
+          low_args.push(raw_args[ai])
+        else
+          self.emit_abi_lower_arg(plan.params[ai], raw_args[ai], low_args)
+        end
       else
         ex_idx = ai - plan.params.len
         if ex_idx < extra_tys.len
@@ -2706,9 +2743,13 @@ class Codegen
   end
 
   def call_fn_entry(fe: FnEntry, ll_args: Array[Ptr[Void]], cname: String) -> Ptr[Void]
+    self.call_fn_entry_pre(fe, ll_args, Array[Bool].new(), cname)
+  end
+
+  def call_fn_entry_pre(fe: FnEntry, ll_args: Array[Ptr[Void]], pre_ind: Array[Bool], cname: String) -> Ptr[Void]
     plan = fe.abi_plan
     if plan != nil
-      return self.emit_abi_call_raw(plan, fe.ll_fn, fe.callconv_id, nil, ll_args, fe.ret_ty, cname)
+      return self.emit_abi_call_raw_pre(plan, self.effective_abi_kind(fe.callconv_str), fe.ll_fn, fe.callconv_id, nil, ll_args, pre_ind, Array[TypeRef].new(), fe.ret_ty, cname)
     end
     rv = mk_call(@builder, fe.ll_ty, fe.ll_fn, ll_args, cname)
     if fe.callconv_id != 0
@@ -3299,7 +3340,7 @@ class Codegen
     al = llvm_c.get_param(fn_v, 2)
 
     ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
-    blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 3, 0)
+    blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 4, 0)
     blk_hdr_sz = self.ll_size_of_usize(blk_st)
     cur_p = llvm_c.build_struct_gep2(@builder, ar_st, ar, 0, "curp")
     def_p = llvm_c.build_struct_gep2(@builder, ar_st, ar, 1, "defp")
@@ -3583,7 +3624,7 @@ class Codegen
       _ = self.build_cond_br_likely(has_blk, chk_b, slow_b)
 
       llvm_c.position_at_end(@builder, chk_b)
-      blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 3, 0)
+      blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 4, 0)
       blk_hdr_sz = self.ll_size_of_usize(blk_st)
       cap_p = llvm_c.build_struct_gep2(@builder, blk_st, blk, 1, "capp")
       used_p = llvm_c.build_struct_gep2(@builder, blk_st, blk, 2, "usdp")
@@ -3904,7 +3945,7 @@ class Codegen
       cap = llvm_c.build_select(@builder, ge256, init_cap, llvm_c.const_int(@usize_ll_ty, 4096, 0), "cap")
 
       ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
-      blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 3, 0)
+      blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 4, 0)
       ar_hdr_sz = self.ll_size_of_usize(ar_st)
       blk_hdr_sz = self.ll_size_of_usize(blk_st)
 
@@ -4094,11 +4135,11 @@ class Codegen
     ex.inferred_ty
   end
 
-  def peek_place_type_cg(ex: Expr) -> TypeRef?
+  def peek_place_type_cg(ex: Expr, allow_const: Bool = false) -> TypeRef?
     if ex.kind == ExprKind.ident
       lv = self.find_local(ex.text)
       if lv != nil
-        if lv.is_const
+        if lv.is_const and !allow_const
           return nil
         end
         nr = lv.narrowed
@@ -4111,7 +4152,7 @@ class Codegen
         return lv.ty
       end
       gv = self.find_global(ex.text)
-      if gv != nil and !gv.is_const
+      if gv != nil and (!gv.is_const or allow_const)
         return gv.ty
       end
       return nil
@@ -4119,7 +4160,7 @@ class Codegen
     if ex.kind == ExprKind.ivar
       ae = @cur_agg
       if ae != nil
-        if @cur_is_mut
+        if @cur_is_mut or allow_const
           idx = self.find_agg_field_idx(ae.decl, ex.text)
           if idx >= 0
             return ae.decl.fields[idx.to_usize].ty
@@ -4134,7 +4175,7 @@ class Codegen
     if ex.kind == ExprKind.chain and !ex.safe_nav and !ex.has_parens and ex.args.len == 0
       if ex.aux == "mod_global"
         mge = self.find_global_in_mod(ex.int_val.to_i32, ex.resolved_sym)
-        if mge != nil and !mge.is_const
+        if mge != nil and (!mge.is_const or allow_const)
           return mge.ty
         end
         return nil
@@ -4164,7 +4205,7 @@ class Codegen
                 if ae.decl.is_class
                   return ae.decl.fields[fidx.to_usize].ty
                 end
-                if self.peek_place_type_cg(lex) != nil
+                if self.peek_place_type_cg(lex, allow_const) != nil
                   return ae.decl.fields[fidx.to_usize].ty
                 end
               end
@@ -4182,7 +4223,7 @@ class Codegen
           if lt.kind == TypeKind.array_t or lt.kind == TypeKind.slice_t or lt.kind == TypeKind.ptr_t
             return lt.inner
           end
-          if lt.kind == TypeKind.static_array_t and self.peek_place_type_cg(lex) != nil
+          if lt.kind == TypeKind.static_array_t and self.peek_place_type_cg(lex, allow_const) != nil
             return lt.inner
           end
         end
@@ -4250,7 +4291,7 @@ class Codegen
     false
   end
 
-  def emit_place_addr(ex: Expr) -> Val?
+  def emit_place_addr(ex: Expr, allow_const: Bool = false) -> Val?
     if ex.kind == ExprKind.ident
       lv = self.find_local(ex.text)
       if lv != nil
@@ -4275,11 +4316,14 @@ class Codegen
       slf = self.find_local("self")
       if ae != nil
         if slf != nil
-          if @cur_is_mut
+          if @cur_is_mut or allow_const
             idx = self.find_agg_field_idx(ae.decl, ex.text)
             if idx >= 0
               fty = ae.decl.fields[idx.to_usize].ty
-              self_ptr = llvm_c.build_load2(@builder, @ptr_ty, slf.alloca, "selfp")
+              self_ptr = slf.alloca
+              if @cur_is_mut or ae.decl.is_class
+                self_ptr = llvm_c.build_load2(@builder, @ptr_ty, slf.alloca, "selfp")
+              end
               gep = self_ptr
               if ae.has_bitfields and !ae.decl.is_union
                 boff_iv = self.agg_field_offset_bytes(ae, idx.to_u32)
@@ -4325,7 +4369,7 @@ class Codegen
         lt = self.peek_expr_type_cg(lex)
         if lt != nil
           if self.is_struct_type(lt)
-            p_place = self.emit_place_addr(lex)
+            p_place = self.emit_place_addr(lex, allow_const)
             pae = self.find_agg_by_type_cg(lt)
             if p_place != nil
               if pae != nil
@@ -4409,7 +4453,7 @@ class Codegen
           lt = self.peek_expr_type_cg(lex)
           if lt != nil
             if lt.kind == TypeKind.static_array_t
-              p_place = self.emit_place_addr(lex)
+              p_place = self.emit_place_addr(lex, allow_const)
               elem_ty = lt.inner
               if p_place != nil
                 if elem_ty != nil
@@ -6333,11 +6377,17 @@ class Codegen
                 priv_internalize_fns.push(fval)
               else
                 priv_hide_fns.push(fval)
+                if fd_ld != nil and stmts_total_count(fd_ld.body) >= 12
+                  self.add_fn_attr(fval, "noinline")
+                end
               end
             elsif ld < 2
               internalize_fns.push(fval)
             else
               hide_fns.push(fval)
+              if fd_ld != nil and stmts_total_count(fd_ld.body) >= 12
+                self.add_fn_attr(fval, "noinline")
+              end
             end
           end
           if tf.section.len > 0
@@ -8703,6 +8753,7 @@ class Codegen
       self_slot = self.emit_alloca_ty(self_ty, "self")
       self_val = @void_ty
       decoded_self = false
+      copied_self_slot = false
       if fplan != nil
         if fplan.params.len > 0
           spa = fplan.params[0]
@@ -8724,9 +8775,16 @@ class Codegen
             ll_pidx += 2
             decoded_self = true
           elsif spa.mode == 3 or spa.mode == 4
-            self_val = llvm_c.build_load2(@builder, spa.orig_ll, llvm_c.get_param(fe.ll_fn, ll_pidx), "self.ind")
+            if spa.orig_sz > 0
+              eff_sal = spa.align_bytes
+              if eff_sal < 1
+                eff_sal = 1
+              end
+              _ = llvm_c.build_memcpy(@builder, self_slot, eff_sal, llvm_c.get_param(fe.ll_fn, ll_pidx), eff_sal, llvm_c.const_int(@usize_ll_ty, spa.orig_sz, 0))
+            end
             ll_pidx += 1
             decoded_self = true
+            copied_self_slot = true
           elsif spa.mode == 6
             self_val = llvm_c.const_null(self_ll)
             decoded_self = true
@@ -8737,7 +8795,9 @@ class Codegen
         self_val = llvm_c.get_param(fe.ll_fn, ll_pidx)
         ll_pidx += 1
       end
-      _ = llvm_c.build_store(@builder, self_val, self_slot)
+      if !copied_self_slot
+        _ = llvm_c.build_store(@builder, self_val, self_slot)
+      end
       @locals.push(LocalVar.new("self", self_ty, self_slot, !@cur_is_mut, nil))
       self.emit_debug_local("self", self_ty, self_slot, fn_line, 1)
       param_offset = 1
@@ -8758,6 +8818,7 @@ class Codegen
       end
       pval = @void_ty
       decoded_p = false
+      copied_p_slot = false
       if !is_va_sysv and fplan != nil
         if pidx_h < fplan.params.len
           ppa = fplan.params[pidx_h]
@@ -8778,6 +8839,17 @@ class Codegen
             pval = llvm_c.build_load2(@builder, ppa.orig_ll, p2slot, "arg.ld2")
             ll_pidx += 2
             decoded_p = true
+          elsif (ppa.mode == 3 or ppa.mode == 4) and !p.is_ivar
+            if ppa.orig_sz > 0
+              eff_pal = ppa.align_bytes
+              if eff_pal < 1
+                eff_pal = 1
+              end
+              _ = llvm_c.build_memcpy(@builder, slot, eff_pal, llvm_c.get_param(fe.ll_fn, ll_pidx), eff_pal, llvm_c.const_int(@usize_ll_ty, ppa.orig_sz, 0))
+            end
+            ll_pidx += 1
+            decoded_p = true
+            copied_p_slot = true
           elsif ppa.mode == 3 or ppa.mode == 4
             pval = llvm_c.build_load2(@builder, ppa.orig_ll, llvm_c.get_param(fe.ll_fn, ll_pidx), "arg.ind")
             ll_pidx += 1
@@ -8792,7 +8864,9 @@ class Codegen
         pval = llvm_c.get_param(fe.ll_fn, ll_pidx)
         ll_pidx += 1
       end
-      _ = llvm_c.build_store(@builder, pval, slot)
+      if !copied_p_slot
+        _ = llvm_c.build_store(@builder, pval, slot)
+      end
       lv_p = LocalVar.new(p.name, pty, slot, true, nil)
       lv_p.is_va_param = is_va_sysv
       @locals.push(lv_p)
@@ -9013,7 +9087,7 @@ class Codegen
 
   def emit_store_zero_mem(dst_ptr: Ptr[Void], ty: TypeRef) -> Void
     sz = self.type_size_bytes(ty)
-    if sz > 1024
+    if sz > 64
       if @freestanding_mode
         zf = self.ensure_fs_zero_fn()
         zft = mk_fn_ty(@void_ty, [@ptr_ty, @usize_ll_ty], 0)
@@ -9696,7 +9770,7 @@ class Codegen
         end
         sz_ll = self.coerce_to_usize(sv)
         ar_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @ptr_ty].as_slice.ptr, 3, 0)
-        blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 3, 0)
+        blk_st = llvm_c.struct_type(@ctx, [@ptr_ty, @usize_ll_ty, @usize_ll_ty, @usize_ll_ty].as_slice.ptr, 4, 0)
         inline_words: U64 = 64
         if @target_info.ptr_bits == 32
           inline_words = 128
@@ -11808,9 +11882,9 @@ class Codegen
     idx_opt = e.rhs
     if tgt_opt != nil
       if idx_opt != nil
-        pt_ix = self.peek_place_type_cg(tgt_opt)
+        pt_ix = self.peek_place_type_cg(tgt_opt, true)
         if pt_ix != nil and pt_ix.kind == TypeKind.static_array_t
-          p_addr = self.emit_place_addr(tgt_opt)
+          p_addr = self.emit_place_addr(tgt_opt, true)
           if self.block_terminated()
             return self.dummy_val(pt_ix.inner ?? ast.type_simple(TypeKind.i64_t))
           end
@@ -13206,6 +13280,28 @@ class Codegen
     llvm_c.const_null(@ptr_ty)
   end
 
+  def emit_call_arg_for_param(arg_ex: Expr, pty: TypeRef, plan: AbiSigPlan?, pidx: Usize, cc_str: String, line: I64, pre_ind: Array[Bool]) -> Ptr[Void]
+    if plan != nil and pidx < plan.params.len
+      pa = plan.params[pidx]
+      if (pa.mode == 3 or pa.mode == 4) and pa.orig_sz > 0
+        pt = self.peek_place_type_cg(arg_ex, true)
+        if pt != nil and ast.type_eql(pt, pty)
+          p_addr = self.emit_place_addr(arg_ex, true)
+          if self.block_terminated()
+            pre_ind.push(false)
+            return llvm_c.const_null(self.ll_type(pty))
+          end
+          if p_addr != nil
+            pre_ind.push(true)
+            return self.emit_abi_copy_to_ind(pa, p_addr.ll, self.place_is_packed_cg(arg_ex))
+          end
+        end
+      end
+    end
+    pre_ind.push(false)
+    self.emit_call_arg_val(arg_ex, pty, cc_str, line)
+  end
+
   def emit_call_arg_val(arg_ex: Expr, pty: TypeRef, cc_str: String, line: I64) -> Ptr[Void]
     if pty.kind == TypeKind.va_list_t and self.effective_abi_kind(cc_str) == "sysv64"
       return self.emit_va_place_ptr(arg_ex)
@@ -13522,17 +13618,20 @@ class Codegen
     end
 
     ll_args = Array[Ptr[Void]].new()
+    pre_ind = Array[Bool].new()
     extra_tys = Array[TypeRef].new()
     i: Usize = 0
     while i < args_ast.len
       if i < fe.param_tys.len
-        ll_args.push(self.emit_call_arg_val(args_ast[i], fe.param_tys[i], fe.callconv_str, line))
+        ll_args.push(self.emit_call_arg_for_param(args_ast[i], fe.param_tys[i], fe.abi_plan, i, fe.callconv_str, line, pre_ind))
       elsif fe.is_variadic
         ev_v = self.emit_variadic_extra_arg_val(args_ast[i])
         ll_args.push(ev_v.ll)
+        pre_ind.push(false)
         extra_tys.push(ev_v.ty)
       else
         ll_args.push(self.emit_expr_expected(args_ast[i], nil).ll)
+        pre_ind.push(false)
       end
       if self.block_terminated()
         return self.dummy_val(fe.ret_ty)
@@ -13552,12 +13651,12 @@ class Codegen
     if extra_tys.len > 0
       plan = fe.abi_plan
       if plan != nil
-        rv = self.emit_abi_call_raw_ex(plan, self.effective_abi_kind(fe.callconv_str), fe.ll_fn, fe.callconv_id, nil, ll_args, extra_tys, fe.ret_ty, cname)
+        rv = self.emit_abi_call_raw_pre(plan, self.effective_abi_kind(fe.callconv_str), fe.ll_fn, fe.callconv_id, nil, ll_args, pre_ind, extra_tys, fe.ret_ty, cname)
       else
-        rv = self.call_fn_entry(fe, ll_args, cname)
+        rv = self.call_fn_entry_pre(fe, ll_args, pre_ind, cname)
       end
     else
-      rv = self.call_fn_entry(fe, ll_args, cname)
+      rv = self.call_fn_entry_pre(fe, ll_args, pre_ind, cname)
     end
     if fe.is_extern and (fe.short_name == "hl_panic" or fe.short_name == "abort" or fe.short_name == "c_abort" or fe.short_name == "exit" or fe.short_name == "c_exit" or fe.llvm_name == "hl_panic" or fe.llvm_name == "abort" or fe.llvm_name == "exit")
       if !self.block_terminated()
@@ -14796,9 +14895,10 @@ class Codegen
                 return self.dummy_val(mfe.ret_ty)
               end
               ll_args = [p_addr.ll]
+              pre_ind_m = [false]
               i: Usize = 0
               while i < e.args.len and i + 1 < mfe.param_tys.len
-                ll_args.push(self.emit_call_arg_val(e.args[i], mfe.param_tys[i + 1], mfe.callconv_str, e.line))
+                ll_args.push(self.emit_call_arg_for_param(e.args[i], mfe.param_tys[i + 1], mfe.abi_plan, i + 1, mfe.callconv_str, e.line, pre_ind_m))
                 if self.block_terminated()
                   return self.dummy_val(mfe.ret_ty)
                 end
@@ -14811,8 +14911,76 @@ class Codegen
               if mfe.ret_ty.kind != TypeKind.void_t
                 cname = "mcall"
               end
-              rv = self.call_fn_entry(mfe, ll_args, cname)
+              rv = self.call_fn_entry_pre(mfe, ll_args, pre_ind_m, cname)
               return Val.new(rv, mfe.ret_ty)
+            end
+          elsif !mfe.uses_yield
+            mplan = mfe.abi_plan
+            if mplan != nil and mplan.params.len > 0 and (mplan.params[0].mode == 3 or mplan.params[0].mode == 4) and mplan.params[0].orig_sz > 0
+              p_ro = self.emit_place_addr(recv_ex, true)
+              if self.block_terminated()
+                return self.dummy_val(mfe.ret_ty)
+              end
+              if p_ro != nil
+                ind_recv = self.emit_abi_copy_to_ind(mplan.params[0], p_ro.ll, self.place_is_packed_cg(recv_ex))
+                ll_args_ro = [ind_recv]
+                pre_ind_ro = [true]
+                i: Usize = 0
+                while i < e.args.len and i + 1 < mfe.param_tys.len
+                  ll_args_ro.push(self.emit_call_arg_for_param(e.args[i], mfe.param_tys[i + 1], mplan, i + 1, mfe.callconv_str, e.line, pre_ind_ro))
+                  if self.block_terminated()
+                    return self.dummy_val(mfe.ret_ty)
+                  end
+                  i += 1
+                end
+                if e.args.len + 1 < mfe.param_tys.len
+                  _ = self.fill_default_args_in_mod(mfe.owner_mod, mfe.ast_decl, mfe.param_tys, 1, e.args.len, ll_args_ro, e.line)
+                end
+                cname_ro = ""
+                if mfe.ret_ty.kind != TypeKind.void_t
+                  cname_ro = "mcall"
+                end
+                rv_ro = self.call_fn_entry_pre(mfe, ll_args_ro, pre_ind_ro, cname_ro)
+                return Val.new(rv_ro, mfe.ret_ty)
+              end
+            end
+          end
+        end
+      end
+    end
+
+    if e.aux == "method"
+      pt_ro_ch = self.peek_place_type_cg(recv_ex, true)
+      if pt_ro_ch != nil and self.is_struct_type(pt_ro_ch)
+        mfe_ro = self.find_fn_for_expr(e)
+        if mfe_ro != nil and !mfe_ro.is_mut and !mfe_ro.uses_yield
+          mplan_ro = mfe_ro.abi_plan
+          if mplan_ro != nil and mplan_ro.params.len > 0 and (mplan_ro.params[0].mode == 3 or mplan_ro.params[0].mode == 4) and mplan_ro.params[0].orig_sz > 0
+            p_ro2 = self.emit_place_addr(recv_ex, true)
+            if self.block_terminated()
+              return self.dummy_val(mfe_ro.ret_ty)
+            end
+            if p_ro2 != nil
+              ind_self2 = self.emit_abi_copy_to_ind(mplan_ro.params[0], p_ro2.ll, self.place_is_packed_cg(recv_ex))
+              ll_args_ro2 = [ind_self2]
+              pre_ind_ro2 = [true]
+              i: Usize = 0
+              while i < e.args.len and i + 1 < mfe_ro.param_tys.len
+                ll_args_ro2.push(self.emit_call_arg_for_param(e.args[i], mfe_ro.param_tys[i + 1], mplan_ro, i + 1, mfe_ro.callconv_str, e.line, pre_ind_ro2))
+                if self.block_terminated()
+                  return self.dummy_val(mfe_ro.ret_ty)
+                end
+                i += 1
+              end
+              if e.args.len + 1 < mfe_ro.param_tys.len
+                _ = self.fill_default_args_in_mod(mfe_ro.owner_mod, mfe_ro.ast_decl, mfe_ro.param_tys, 1, e.args.len, ll_args_ro2, e.line)
+              end
+              cname_ro2 = ""
+              if mfe_ro.ret_ty.kind != TypeKind.void_t
+                cname_ro2 = "mcall"
+              end
+              rv_ro2 = self.call_fn_entry_pre(mfe_ro, ll_args_ro2, pre_ind_ro2, cname_ro2)
+              return Val.new(rv_ro2, mfe_ro.ret_ty)
             end
           end
         end
@@ -15619,17 +15787,25 @@ class Codegen
             if mfe != nil
               self_val = recv.ll
               self_ty = recv.ty
+              self_pre_ind = false
               if agg_is_ptr
                 if ae.decl.is_class
                   self_val = llvm_c.build_load2(@builder, @ptr_ty, recv.ll, "cderef")
                   self_ty = agg_ty
                 elsif !mfe.is_mut
-                  ld_sd = llvm_c.build_load2(@builder, ae.ll_struct_ty, recv.ll, "sderef")
-                  if ae.decl.is_packed
-                    llvm_c.set_alignment(ld_sd, 1)
+                  mplan_p = mfe.abi_plan
+                  if !mfe.uses_yield and mplan_p != nil and mplan_p.params.len > 0 and (mplan_p.params[0].mode == 3 or mplan_p.params[0].mode == 4) and mplan_p.params[0].orig_sz > 0
+                    self_val = self.emit_abi_copy_to_ind(mplan_p.params[0], recv.ll, ae.decl.is_packed)
+                    self_ty = agg_ty
+                    self_pre_ind = true
+                  else
+                    ld_sd = llvm_c.build_load2(@builder, ae.ll_struct_ty, recv.ll, "sderef")
+                    if ae.decl.is_packed
+                      llvm_c.set_alignment(ld_sd, 1)
+                    end
+                    self_val = ld_sd
+                    self_ty = agg_ty
                   end
-                  self_val = ld_sd
-                  self_ty = agg_ty
                 end
               end
               if mfe.uses_yield
@@ -15650,9 +15826,10 @@ class Codegen
                 return self.dummy_val(mfe.ret_ty)
               end
               ll_args = [self_val]
+              pre_ind_v = [self_pre_ind]
               i: Usize = 0
               while i < e.args.len and i + 1 < mfe.param_tys.len
-                ll_args.push(self.emit_call_arg_val(e.args[i], mfe.param_tys[i + 1], mfe.callconv_str, e.line))
+                ll_args.push(self.emit_call_arg_for_param(e.args[i], mfe.param_tys[i + 1], mfe.abi_plan, i + 1, mfe.callconv_str, e.line, pre_ind_v))
                 if self.block_terminated()
                   return self.dummy_val(mfe.ret_ty)
                 end
@@ -15665,7 +15842,7 @@ class Codegen
               if mfe.ret_ty.kind != TypeKind.void_t
                 cname = "mcall"
               end
-              rv = self.call_fn_entry(mfe, ll_args, cname)
+              rv = self.call_fn_entry_pre(mfe, ll_args, pre_ind_v, cname)
               return Val.new(rv, mfe.ret_ty)
             end
           end

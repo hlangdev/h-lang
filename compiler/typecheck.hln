@@ -5884,6 +5884,14 @@ class TypeChecker
           end
           fret = self.resolve_type(fd.ret, fd.line)
           fd.ret = fret
+          if m.is_entry and fd.name == "main" and !fd.is_export
+            if fd.params.len > 0 or fd.is_variadic
+              self.add_err(fd.line, "'main' cannot take parameters; use 'std/env' (env.args()) to read command-line arguments")
+            end
+            if !self.is_err_ty(fret) and fret.kind != TypeKind.void_t and fret.kind != TypeKind.bool_t and !ast.type_is_int(fret)
+              self.add_err(fd.line, "'main' must return 'Void', 'Bool', or an integer exit code, got '#{ast.type_mangle(fret)}'")
+            end
+          end
           fn_new = TcFn.new(m.id, fd.name, sym, ptys, fret, false, fd.is_variadic, false, fd.is_nogc, uy, fd, nil)
           fn_new.explicit_nogc = orig_fd_ng
           fn_new.is_export = fd.is_export

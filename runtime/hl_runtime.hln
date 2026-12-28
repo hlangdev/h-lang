@@ -45,6 +45,7 @@ struct HlArenaBlock
   prev: Ptr[HlArenaBlock]?
   cap: Usize
   used: Usize
+  pad: Usize
 end
 
 @[repr(C)]
