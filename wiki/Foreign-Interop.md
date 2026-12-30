@@ -237,4 +237,20 @@ v -o v_calls_h .
 
 ---
 
+## 4. Direct Header & V Source Imports (`0.5.5+`)
+
+As of H `0.5.5`, `compiler/loader.hln` and `tools/hl_lsp.hln` accept C/C++ headers (`.hpp`, `.hh`, `.hxx`, `.h`) and V sources (`.v`) directly through H's existing `import` syntax, with no grammar changes:
+
+```ruby
+import "ledger.hpp" as ledger
+import "vmath.v" as vmath
+```
+
+- **In-memory module synthesis:** The compiler factors the pure-H header and V parsers out of `hl-bindgen-cpp` and `hl-bindgen-v` into `compiler/{interop_str,interop_cpp,interop_v}.hln` (zero `std/` or `libclang` dependencies), synthesizing typed H modules for typechecking, hover, and dot-completion.
+- **Automatic glue compilation (`compiler/interop_build.hln`):** For `hlc build`, `hlc run`, `hlc test`, and direct compilation, H compiles content-addressed collision-free C++ glue objects (`hlcpp_<hash>_*`) and combines multiple imported `.v` modules into a single V glue object (`-gc none -d no_segfault_handler` by default, linking `-lgc` only for opt-in non-MSVC `v_gc = "boehm"`). V staging directory names are validated against `[A-Za-z_][A-Za-z0-9_]*`.
+- **Cache isolation:** Default glue caches live under `LOCALAPPDATA\h\interop` (Windows), `XDG_CACHE_HOME/h/interop`, or `~/.cache/h/interop`, with a PID-scoped temp fallback if none is available.
+- **Optional `[interop]` config in `h.toml`:** Supports `cxx`, `cpp_std`, `cpp_include`, `cpp_sources`, `cpp_flags`, `cpp_templates`, `auto_sibling_cpp`, `v_bin`, `v_gc`, and `v_flags`. Standalone files outside the current working directory do not inherit unrelated cwd `[interop]` settings (`path_is_under_dir` scoping), and manifest parse errors are reported directly.
+
+---
+
 Next: [Tooling and LSP](Tooling-and-LSP.md)

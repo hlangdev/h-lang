@@ -103,6 +103,7 @@ All functions in `std/math` are `@[nogc]`. Pure-H floating-point and trigonometr
 - `index_of(s: String, needle: String) -> Usize?` — byte offset of first match or `nil`
 - `contains(s: String, needle: String) -> Bool`
 - `equal_fold(a: String, b: String) -> Bool` — ASCII case-insensitive equality
+- `cmp(a: String, b: String) -> I32` — lexicographical byte comparison (`< 0`, `0`, `> 0`)
 - `parse_i64(s: String) -> I64?` — parses optional leading `+`/`-` and decimal digits, returning `nil` on empty or invalid input
 - `parse_u64(s: String) -> U64?` — parses unsigned decimal up to `18446744073709551615`, returning `nil` on overflow or invalid input
 
@@ -282,9 +283,9 @@ OS cryptographic random bytes backed by `getrandom` (with `/dev/urandom` fallbac
 
 `StrIntMap`, `StrMap`, and generic `StrKeyMap[V]` are open-addressing hash tables backed by FNV-1a hashing, linear probing, tombstone deletion states (`0` empty, `1` occupied, `2` tombstone), initial capacity 16, and automatic 2x rehashing at 70% load factor:
 
-- `class StrIntMap` — `String -> I64` (`new()`, `set(key, val)`, `get(key) -> I64?`, `has(key) -> Bool`, `remove(key) -> Bool`, `len() -> Usize`, `all_keys() -> Array[String]`)
+- `class StrIntMap` — `String -> I64` (`new()`, `set(key, val)`, `get(key) -> I64?`, `get_or_put(key, default) -> I64`, `has(key) -> Bool`, `remove(key) -> Bool`, `len() -> Usize`, `all_keys() -> Array[String]`)
 - `class StrMap` — `String -> String` (`new()`, `set(key, val)`, `get(key) -> String?`, `has(key) -> Bool`, `remove(key) -> Bool`, `len() -> Usize`, `all_keys() -> Array[String]`)
-- `class StrKeyMap[V]` — `String -> V` (`new()`, `set(key, val)`, `get(key) -> V?`, `has(key) -> Bool`, `remove(key) -> Bool`, `len() -> Usize`, `all_keys() -> Array[String]`)
+- `class StrKeyMap[V]` — `String -> V` (`new()`, `set(key, val)`, `get(key) -> V?`, `get_or_put(key, default) -> V`, `has(key) -> Bool`, `remove(key) -> Bool`, `len() -> Usize`, `all_keys() -> Array[String]`)
 
 ### Generic Equality-Based Collections
 
@@ -768,6 +769,7 @@ Zero-GC (`@[nogc]`) generic value-struct containers (`@[cfg(not(freestanding))]`
 - `struct U64Map[V]` (`u64_map_init[V]()`, `u64_map_with_capacity[V](cap)`) & `struct ArenaU64Map[V]` (`arena_u64_map_init[V](a: Arena, initial_cap: Usize = 16)`): open-addressed `U64 -> V` hash maps with tombstone reuse (`init`, `with_capacity` / `init(a, ...)`, `deinit`, `is_empty`, `clear`, `put(key, val) -> Bool`, `get(key) -> V?`, `get_ptr(key) -> Ptr[V]?`, `contains(key) -> Bool`, `remove(key) -> Bool`; `ArenaU64Map` also exposes `cap()`)
 - `struct BytesMap[V]` (`bytes_map_init[V]()`, `bytes_map_with_capacity[V](cap)`): open-addressed `Slice[U8] -> V` hash map cloning inserted key bytes onto manual heap (`init`, `with_capacity`, `deinit`, `is_empty`, `clear`, `put`, `get`, `get_ptr`, `contains`, `remove`, plus `put_str`, `get_str`, `contains_str`, `remove_str`)
 - `struct BinaryHeap[T]` (`binary_heap_init[T](cmp)`, `binary_heap_with_capacity[T](cap, cmp)`): binary min-heap parameterized by `cmp: @[nogc] Fn(T, T) -> I32` (`init`, `with_capacity`, `deinit`, `is_empty`, `clear`, `as_slice`, `reserve`, `push`, `peek() -> T?`, `pop() -> T?`)
+- `struct SlabPool[T]` (`slab_pool_init[T](initial_chunk_cap: Usize = 256)`): geometric bump-slab pool with an intrusive O(1) free-list (`len`, `grow`, `alloc`, `free`, `deinit`) for `@[nogc]` node-heavy workloads (`SlabChunk`, `@[cfg(not(freestanding))]`)
 
 ---
 
