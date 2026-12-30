@@ -19,6 +19,23 @@ done
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 
+print_banner() {
+  [ -t 1 ] || return 0
+  [ -z "${NO_COLOR:-}" ] || return 0
+  printf '\n'
+  printf '  \033[38;2;230;36;41m▄██▄      ▄██▄\033[0m\n'
+  printf '  \033[38;2;230;36;41m████      ████\033[0m   \033[1mH Programming Language\033[0m\n'
+  printf '  \033[38;2;230;36;41m████      ████\033[0m   \033[2m──────────────────────\033[0m\n'
+  printf '  \033[38;2;230;36;41m████ ▄▄██ ████\033[0m   Static typing, nil safety, optional GC\n'
+  printf '  \033[38;2;230;36;41m████ ██▀▀ ████\033[0m   LLVM · C11 · WebAssembly\n'
+  printf '  \033[38;2;230;36;41m████      ████\033[0m\n'
+  printf '  \033[38;2;230;36;41m████      ████\033[0m   \033[2mhttps://h-lang.dev\033[0m\n'
+  printf '  \033[38;2;230;36;41m▀██▀      ▀██▀\033[0m\n'
+  printf '\n'
+}
+
+print_banner
+
 if [ "$NO_BUILD" -eq 0 ]; then
   if [ ! -x "$REPO_ROOT/build/bin/hlc" ] || [ ! -x "$REPO_ROOT/build/bin/hlfmt" ] || [ ! -x "$REPO_ROOT/build/bin/hl-lsp" ] || [ ! -x "$REPO_ROOT/build/bin/hlproj" ] || [ ! -x "$REPO_ROOT/build/bin/hlpkg" ] || [ ! -x "$REPO_ROOT/build/bin/hl-bindgen-cpp" ] || [ ! -x "$REPO_ROOT/build/bin/hl-bindgen-v" ] || [ ! -x "$REPO_ROOT/build/bin/hlcheck" ] || [ ! -x "$REPO_ROOT/build/bin/hlrun" ]; then
     echo "Building self-hosted H compiler, runtime, and tools from C bootstrap..."

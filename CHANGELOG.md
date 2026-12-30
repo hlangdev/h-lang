@@ -4,6 +4,9 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 
 ## [Unreleased]
 
+### Added
+- Added a compact TTY-only crimson H banner (`#E62429`) to `scripts/install.sh` (suppressed when stdout is not a terminal or when `NO_COLOR` is set).
+
 ## [0.5.5] - 2026-12-30
 
 ### Added
