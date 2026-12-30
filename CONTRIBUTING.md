@@ -21,7 +21,7 @@ All contributions to **H** (`hlangdev/h-lang`) are submitted under the [Apache L
 
 ## Pull requests
 
-Say what changed and which of those commands you ran. Keep the change to the files that task needs. Do not add personal names, home paths, email addresses, or machine names.
+Say what changed and which of those commands you ran. Keep the change to the files that task needs. Do not add personal names, home paths, or machine names. Email addresses are okay if you are comfortable with having them in the repo forever (otherwise use a noreply address).
 
 Commit messages should say why the change was made, in a sentence or two.
 

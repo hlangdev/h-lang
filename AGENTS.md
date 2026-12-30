@@ -8,7 +8,7 @@ Full reference: [SPEC.md](SPEC.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [age
 - **Frozen syntax:** Do not edit `SPEC.md` or change H's grammar/syntax unless explicitly agreed. When the compiler disagrees with `SPEC.md`, fix the compiler and add a regression test.
 - **Static `README.md`:** Leave `README.md` evergreen; record version changes in `CHANGELOG.md`.
 - **Licensing:** Strictly OSI-permissive and corporate-friendly (Apache-2.0, MIT, BSD-2/3-Clause, ISC, Zlib, Unlicense). Contributions are under Apache-2.0 (Section 5).
-- **Hygiene:** Keep changes scoped to the task. Never add personal names, emails, local home paths, hostnames, secrets, or AI meta-commentary to files or commit messages.
+- **Hygiene:** Keep changes scoped to the task. Never add personal names, local home paths, hostnames, secrets, or AI meta-commentary to files or commit messages. Email addresses are okay if you are comfortable with having them in the repo forever (otherwise use a noreply address).
 
 ## Build & Verify
 ```sh
