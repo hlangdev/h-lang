@@ -19,6 +19,12 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Added pure-H CNSA 2.0 release signing and verification tooling (`scripts/release_sign.hln`, `scripts/sign-release.sh`) supporting SHA-384/SHA-512 digests and detached ML-DSA-87 / LMS signatures, updated Unix packaging scripts to emit `SHA384SUMS` and `SHA512SUMS` alongside `SHA256SUMS`, updated `scripts/install.sh` to install `std/crypto/`, marked `std/hash/sha1.hln` as legacy/non-cryptographic in its header comment, and regenerated bootstrap seeds (`bootstrap/hlc_seed*.c.gz`).
 - Added a compact TTY-only crimson H banner (`#E62429`) to `scripts/install.sh` (suppressed when stdout is not a terminal or when `NO_COLOR` is set).
 
+### Changed
+- **LLVM Codegen Optimizations (`compiler/codegen.hln`, `bootstrap/hlc_seed*.c.gz`):**
+  - Lowered `if` and `while` conditions containing short-circuit `and`, `or`, and `!` directly through `emit_cond_br` instead of funneling through `alloca i1` / `phi i1` (eliminating `freeze i1` in optimized loops while preserving flow-narrowing snapshots and `assign_gen` mutation checks).
+  - Lowered small constant-size `Heap.alloc[T]()` calls under `--no-gc` (guarded strictly by `@no_gc_mode`, `!@freestanding_mode`, `!@mem_profile_mode`, `1 <= sizeof(T) <= 256`, and `align <= 16` on 64-bit / `<= 8` on 32-bit) to inline `malloc` + cold `noreturn` `abort()` + `llvm.memset(..., 0)`, allowing LLVM dead-store elimination to drop redundant zeroing when all fields are immediately overwritten while keeping zero-initialization intact otherwise (`Heap.alloc_slice[T]` remains on `calloc`).
+  - Regenerated compressed cold-start bootstrap seeds (`bootstrap/hlc_seed.c.gz` and `bootstrap/hlc_seed_nollvm.c.gz`).
+
 ## [0.5.5] - 2026-12-30
 
 ### Added

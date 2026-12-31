@@ -9556,11 +9556,10 @@ class Codegen
 
         cond_bb = llvm_c.append_bb(@ctx, @cur_fn, "while.cond")
         _ = llvm_c.build_br(@builder, cond_bb)
+        body_bb = llvm_c.append_bb(@ctx, @cur_fn, "while.body")
+        end_bb = llvm_c.append_bb(@ctx, @cur_fn, "while.end")
         llvm_c.position_at_end(@builder, cond_bb)
-        cv = self.emit_expr_expected(cond_ex, ast.type_simple(TypeKind.bool_t))
-        if self.block_terminated()
-          return
-        end
+        self.emit_cond_br(cond_ex, body_bb, end_bb)
 
         w_then = Array[LocalVar].new()
         wi_c = 0
@@ -9570,10 +9569,6 @@ class Codegen
           end
           wi_c += 1
         end
-
-        body_bb = llvm_c.append_bb(@ctx, @cur_fn, "while.body")
-        end_bb = llvm_c.append_bb(@ctx, @cur_fn, "while.end")
-        _ = llvm_c.build_cond_br(@builder, cv.ll, body_bb, end_bb)
 
         @loops.push(LoopTarget.new(cond_bb, end_bb, @scope_depth))
         llvm_c.position_at_end(@builder, body_bb)
@@ -9946,6 +9941,82 @@ class Codegen
     end
   end
 
+  # Branch directly on short-circuit and/or/not expressions to avoid funneling
+  # control-flow conditions through alloca i1 / phi i1 (which can introduce freeze i1).
+  def emit_cond_br(cond_ex: Expr, true_bb: Ptr[Void], false_bb: Ptr[Void]) -> Void
+    if cond_ex.kind == ExprKind.unary and cond_ex.uop == UnaryOp.not_op
+      sub = cond_ex.lhs
+      if sub != nil
+        self.emit_cond_br(sub, false_bb, true_bb)
+        return
+      end
+    end
+    if cond_ex.kind == ExprKind.binary and cond_ex.bop == BinOp.and_op
+      lhs_ex = cond_ex.lhs
+      rhs_ex = cond_ex.rhs
+      if lhs_ex != nil and rhs_ex != nil
+        raw_at = Array[LocalVar].new()
+        raw_ae = Array[LocalVar].new()
+        self.collect_narrowings(lhs_ex, raw_at, raw_ae)
+        at_gen = Array[I64].new()
+        ai_g: Usize = 0
+        while ai_g < raw_at.len
+          at_gen.push(raw_at[ai_g].assign_gen)
+          ai_g += 1
+        end
+        rhs_bb = llvm_c.append_bb(@ctx, @cur_fn, "and.rhs")
+        self.emit_cond_br(lhs_ex, rhs_bb, false_bb)
+        and_then = Array[LocalVar].new()
+        ai_g = 0
+        while ai_g < raw_at.len
+          if raw_at[ai_g].assign_gen == at_gen[ai_g]
+            and_then.push(raw_at[ai_g])
+          end
+          ai_g += 1
+        end
+        llvm_c.position_at_end(@builder, rhs_bb)
+        and_saves = self.apply_narrowings(and_then)
+        self.emit_cond_br(rhs_ex, true_bb, false_bb)
+        self.restore_narrowings(and_saves)
+        return
+      end
+    end
+    if cond_ex.kind == ExprKind.binary and cond_ex.bop == BinOp.or_op
+      lhs_ex = cond_ex.lhs
+      rhs_ex = cond_ex.rhs
+      if lhs_ex != nil and rhs_ex != nil
+        raw_ot = Array[LocalVar].new()
+        raw_oe = Array[LocalVar].new()
+        self.collect_narrowings(lhs_ex, raw_ot, raw_oe)
+        oe_gen = Array[I64].new()
+        oi_g: Usize = 0
+        while oi_g < raw_oe.len
+          oe_gen.push(raw_oe[oi_g].assign_gen)
+          oi_g += 1
+        end
+        rhs_bb = llvm_c.append_bb(@ctx, @cur_fn, "or.rhs")
+        self.emit_cond_br(lhs_ex, true_bb, rhs_bb)
+        or_else = Array[LocalVar].new()
+        oi_g = 0
+        while oi_g < raw_oe.len
+          if raw_oe[oi_g].assign_gen == oe_gen[oi_g]
+            or_else.push(raw_oe[oi_g])
+          end
+          oi_g += 1
+        end
+        llvm_c.position_at_end(@builder, rhs_bb)
+        or_saves = self.apply_narrowings(or_else)
+        self.emit_cond_br(rhs_ex, true_bb, false_bb)
+        self.restore_narrowings(or_saves)
+        return
+      end
+    end
+    cv = self.emit_expr_expected(cond_ex, ast.type_simple(TypeKind.bool_t))
+    if !self.block_terminated()
+      _ = llvm_c.build_cond_br(@builder, cv.ll, true_bb, false_bb)
+    end
+  end
+
   def collect_narrowings(cond_ex: Expr, then_vars: Array[LocalVar], else_vars: Array[LocalVar]) -> Void
     if cond_ex.kind == ExprKind.unary and cond_ex.uop == UnaryOp.not_op
       sub = cond_ex.lhs
@@ -10225,10 +10296,10 @@ class Codegen
         ei_c += 1
       end
 
-      cv = self.emit_expr_expected(cond_ex, ast.type_simple(TypeKind.bool_t))
-      if self.block_terminated()
-        return
-      end
+      then_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.then")
+      else_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.else")
+      merge_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.merge")
+      self.emit_cond_br(cond_ex, then_bb, else_bb)
 
       then_vars = Array[LocalVar].new()
       ti_c = 0
@@ -10255,12 +10326,6 @@ class Codegen
         then_gens.push(then_vars[tgi].assign_gen)
         tgi += 1
       end
-
-      then_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.then")
-      else_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.else")
-      merge_bb = llvm_c.append_bb(@ctx, @cur_fn, "if.merge")
-
-      _ = llvm_c.build_cond_br(@builder, cv.ll, then_bb, else_bb)
 
       llvm_c.position_at_end(@builder, then_bb)
       then_base_gens = Array[I64].new()
@@ -14091,9 +14156,43 @@ class Codegen
       if e.aux == "alloc"
         targ = e.type_arg
         if targ != nil
+          t_ll = self.ll_type(targ)
+          td = @td_cached
+          if @no_gc_mode and !@freestanding_mode and !@mem_profile_mode and td != nil
+            sz_b = llvm_c.abi_size_of_type(td, t_ll)
+            al_b = llvm_c.abi_alignment_of_type(td, t_ll)
+            max_al: U32 = 16
+            if @target_info.ptr_bits == 32
+              max_al = 8
+            end
+            if sz_b >= 1 and sz_b <= 256 and al_b <= max_al
+              ma_fn = self.declare_c_helper("malloc", [@usize_ll_ty], @ptr_ty, 0)
+              ma_ty = mk_fn_ty(@ptr_ty, [@usize_ll_ty], 0)
+              p = mk_call(@builder, ma_ty, ma_fn, [llvm_c.const_int(@usize_ll_ty, sz_b, 0)], "halloc")
+              trap_bb = llvm_c.append_bb(@ctx, @cur_fn, "halloc.trap")
+              ok_bb = llvm_c.append_bb(@ctx, @cur_fn, "halloc.ok")
+              isn = llvm_c.build_is_null(@builder, p, "halloc.isn")
+              _ = self.build_cond_br_unlikely(isn, trap_bb, ok_bb)
+              llvm_c.position_at_end(@builder, trap_bb)
+              ab_fn = self.declare_c_helper("abort", Array[Ptr[Void]].new(), @void_ty, 0)
+              ab_ty = mk_fn_ty(@void_ty, Array[Ptr[Void]].new(), 0)
+              self.mark_cold_noreturn_fn(ab_fn)
+              ab_call = mk_call(@builder, ab_ty, ab_fn, Array[Ptr[Void]].new(), "")
+              self.add_call_attr(ab_call, "noreturn")
+              self.add_call_attr(ab_call, "cold")
+              _ = llvm_c.build_unreachable(@builder)
+              llvm_c.position_at_end(@builder, ok_bb)
+              eff_al: U32 = 1
+              if al_b > 1
+                eff_al = al_b
+              end
+              _ = llvm_c.build_memset(@builder, p, llvm_c.const_int(@i8_ty, 0, 0), llvm_c.const_int(@usize_ll_ty, sz_b, 0), eff_al)
+              return Val.new(p, ast.type_ptr(targ))
+            end
+          end
           fa = self.find_rt_fn("hl_manual_alloc")
           if fa != nil
-            p = mk_call(@builder, fa.ll_ty, fa.ll_fn, [self.ll_size_of_usize(self.ll_type(targ))], "halloc")
+            p = mk_call(@builder, fa.ll_ty, fa.ll_fn, [self.ll_size_of_usize(t_ll)], "halloc")
             return Val.new(p, ast.type_ptr(targ))
           end
         end
