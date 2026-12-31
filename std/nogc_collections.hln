@@ -1946,7 +1946,7 @@ end
 # geometrically growing backing chunks freed cleanly in deinit().
 @[cfg(not(freestanding))]
 priv struct SlabChunk
-  ptr: Ptr[U8]
+  base: Ptr[U8]
   len: Usize
 end
 
@@ -1971,11 +1971,33 @@ struct SlabPool[T]
     if cap < 16
       cap = 16
     end
+    # Heap.alloc_slice only guarantees max_align_t (about 16 bytes). Over-aligned
+    # T needs up to alignof[T]() - 1 spare bytes so the slab start can be rounded up.
+    al = alignof[T]()
+    base_al = 2 * sizeof[Ptr[U8]]()
+    extra: Usize = 0
+    if al > base_al
+      extra = al - 1
+    end
+    max_usize = ~(0.to_usize)
+    if cap > (max_usize - extra) / @slot_bytes
+      c_abort()
+    end
     bytes = cap * @slot_bytes
-    sl = Heap.alloc_slice[U8](bytes)
+    sl = Heap.alloc_slice[U8](bytes + extra)
     _ = @chunks.push(SlabChunk.new(sl.ptr, sl.len))
-    @cur = sl.ptr
-    @cur_end = &sl.ptr[bytes]
+    # Only realign when spare bytes were reserved above; otherwise the slab must
+    # start at the allocation base so it never extends past the allocation.
+    off: Usize = 0
+    if extra > 0
+      rem = sl.ptr.to_usize % al
+      if rem != 0
+        off = al - rem
+      end
+    end
+    start = &sl.ptr[off]
+    @cur = start
+    @cur_end = &start[bytes]
     if cap < 65536
       grown = cap * 2
       if grown > 65536
@@ -2025,7 +2047,7 @@ struct SlabPool[T]
     i: Usize = 0
     while i < @chunks.len
       ch = @chunks.get(i)
-      Heap.free_slice(make_slice_view[U8](ch.ptr, ch.len))
+      Heap.free_slice(make_slice_view[U8](ch.base, ch.len))
       i += 1
     end
     @chunks.deinit()

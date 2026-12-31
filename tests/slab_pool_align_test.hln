@@ -1,0 +1,47 @@
+import "std/test" as t
+import "std/nogc_collections" as nc
+
+@[align(64)]
+struct SlabAligned64
+  x: U64
+end
+
+@[nogc]
+def slab_pool_over_aligned_suite() -> Void
+  pool = nc.slab_pool_init[SlabAligned64](16)
+  defer pool.deinit()
+
+  # Allocate across several backing chunks; every slot must honor alignof[T]().
+  ptrs = StaticArray[Ptr[SlabAligned64]?, 80].zero()
+  i: Usize = 0
+  while i < 80
+    p = pool.alloc()
+    p.x = i.to_u64
+    ptrs[i] = p
+    i += 1
+  end
+
+  i = 0
+  while i < 80
+    p = ptrs[i]
+    if p != nil
+      t.assert_eq_u64((p.to_usize & 63).to_u64, 0, "SlabPool slot aligned to alignof[T]")
+    else
+      t.fail("SlabPool returned nil slot")
+    end
+    i += 1
+  end
+
+  i = 0
+  while i < 80
+    p = ptrs[i]
+    if p != nil
+      pool.free(p)
+    end
+    i += 1
+  end
+end
+
+def test_slab_pool_over_aligned() -> Void
+  slab_pool_over_aligned_suite()
+end
