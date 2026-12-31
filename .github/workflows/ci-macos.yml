@@ -1,5 +1,8 @@
 name: CI (macOS ARM64)
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, testing, unstable]

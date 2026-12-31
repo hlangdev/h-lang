@@ -1,5 +1,8 @@
 name: Build Release Archives
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
     inputs:
