@@ -1,6 +1,6 @@
 # Tooling and LSP
 
-The **H** toolchain ships with the `hlc` compiler CLI (including a built-in test runner, DWARF debug support, LLVM and C backends via `--backend <llvm|c>`, `--emit-c-header`, `--freestanding`, `--mcp`, and SHA-256 + Ed25519 proof certificates), a canonical source formatter (`hlfmt`), a zero-LLVM semantic Language Server Protocol server (`hl-lsp`), a projectional AST editor (`hlproj`), a package manager (`hlpkg`), a C++ binding generator (`hl-bindgen-cpp`), a V binding generator (`hl-bindgen-v`), two standalone H applications (`hlcheck` and `hlrun`), a standalone install script (`scripts/install.sh`), and 11 editor integrations under `editors/`.
+The **H** toolchain ships with the `hlc` compiler CLI (including a built-in test runner, DWARF debug support, LLVM and C backends via `--backend <llvm|c>`, `--emit-c-header`, `--freestanding`, `--mcp`, and SHA-256/SHA-384 + ML-DSA-87 / Ed25519 proof certificates), a canonical source formatter (`hlfmt`), a zero-LLVM semantic Language Server Protocol server (`hl-lsp`), a projectional AST editor (`hlproj`), a package manager (`hlpkg`), a C++ binding generator (`hl-bindgen-cpp`), a V binding generator (`hl-bindgen-v`), two standalone H applications (`hlcheck` and `hlrun`), a standalone install script (`scripts/install.sh`), CNSA 2.0 release signing tooling (`scripts/sign-release.sh`), and 11 editor integrations under `editors/`.
 
 ---
 
@@ -9,8 +9,8 @@ The **H** toolchain ships with the `hlc` compiler CLI (including a built-in test
 ```text
 Usage: hlc [build|run|test|check|cert-keygen|verify-cert] [file.hln|dir|cert.hlcert.json]
            [--mcp] [--mcp-root <dir>] [--mcp-allow-exec] [--emit-cert <path.hlcert.json>]
-           [--cert-key <seed.key|hex>] [--pubkey <key.pub|hex>] [--require-sig]
-           [--artifact <bin>] [--backend <llvm|c>] [--cfg <flag>] [--locked] [--offline]
+           [--cert-alg <ml-dsa-87|ed25519>] [--cert-key <seed.key|hex>] [--pubkey <key.pub|hex>]
+           [--require-sig] [--require-cnsa2] [--artifact <bin>] [--backend <llvm|c>] [--cfg <flag>] [--locked] [--offline]
            [--strict-memory] [-g] [-c] [--shared] [--static-lib] [--no-gc] [--freestanding]
            [--mem-profile] [--mem-trace] [--incremental] [--no-cache] [--clean-cache]
            [--cache-dir <dir>] [--def <file.def>] [-o <out>] [-O0|-O1|-O2|-O3] [-I <dir>]
@@ -29,8 +29,8 @@ Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1)
 | `run` (or `--run` / `-r`) | Compiles to a temporary binary (or `-o <out>`), executes it, deletes the temporary binary, and propagates its exit code |
 | `test` | Discovers `*_test.hln` files and `def test_*()` functions, compiles and runs a native test harness with `std/test` |
 | `check` (or `--check`) | Runs module loading, parsing, typechecking, `@[nogc]`, lexical `with_arena` region checks, `static_assert`, and `match` exhaustiveness without emitting code (supports `--emit-cert`) |
-| `cert-keygen` (or `--cert-keygen`) | Generates an Ed25519 keypair (`<prefix>.key` private 32-byte seed and `<prefix>.pub` public key via `-o <prefix>` or positional `<prefix>`) |
-| `verify-cert` (or `--verify-cert`) | Verifies a `.hlcert.json` certificate's SHA-256, optional/required Ed25519 signature, transitive source/lockfile Merkle hashes, optional artifact hash, and replayed frontend obligations |
+| `cert-keygen` (or `--cert-keygen`) | Generates a signing keypair (`--cert-alg ml-dsa-87` for CNSA 2.0 ML-DSA-87 or default `ed25519`; writes `<prefix>.key` and `<prefix>.pub` via `-o <prefix>` or positional `<prefix>`) |
+| `verify-cert` (or `--verify-cert`) | Verifies a `.hlcert.json` certificate's SHA-256/SHA-384 digests, optional/required ML-DSA-87 or Ed25519 signature (`--require-cnsa2` rejects unsigned and legacy Ed25519 certs), transitive source/lockfile Merkle hashes, optional artifact hash, and replayed frontend obligations |
 
 ### Flags
 
@@ -40,9 +40,11 @@ Experimental flags (opt-in, off by default): --incremental (or HL_INCREMENTAL=1)
 | `--mcp-root <dir>` | Confines `--mcp` file, output, key, and project path operations strictly inside `<dir>` (canonicalized via `realpath`) |
 | `--mcp-allow-exec` | Enables the `hl_run_tests` MCP tool (target execution is disabled by default) |
 | `--emit-cert <path.hlcert.json>` | Writes a `hlc.proof_certificate.v1` JSON certificate attesting frontend static safety, region non-escape, `static_assert`, and C-ABI layouts |
-| `--cert-key <seed.key\|hex>` | Signs `--emit-cert` output with an Ed25519 private seed file or 64-char hex seed (falls back to `$HLC_CERT_KEY`) |
-| `--pubkey <key.pub\|hex>` | Pins the expected Ed25519 public key file or 64-char hex key during `verify-cert` (falls back to `$HLC_CERT_PUBKEY`) |
+| `--cert-alg <ml-dsa-87\|ed25519>` | Selects the keypair algorithm for `cert-keygen` (`ml-dsa-87` writes `mldsa87:<seed>` / `mldsa87:<pub>` for CNSA 2.0; default `ed25519`) |
+| `--cert-key <seed.key\|hex>` | Signs `--emit-cert` output with an ML-DSA-87 (`mldsa87:...`) or legacy Ed25519 private seed file/hex (falls back to `$HLC_CERT_KEY`) |
+| `--pubkey <key.pub\|hex>` | Pins the expected ML-DSA-87 (`mldsa87:...`) or Ed25519 public key file/hex during `verify-cert` (falls back to `$HLC_CERT_PUBKEY`) |
 | `--require-sig` | Fails `verify-cert` if the certificate is unsigned (requires `--pubkey` or `$HLC_CERT_PUBKEY`) |
+| `--require-cnsa2` | Fails `verify-cert` unless signed with FIPS 204 ML-DSA-87 + SHA-384 (`ml-dsa-87-sha384`), rejecting unsigned and legacy Ed25519 certificates (also `HLC_REQUIRE_CNSA2=1`) |
 | `--artifact <bin>` | Overrides the compiled artifact path hashed by `verify-cert` against `artifact.sha256` |
 | `--backend <llvm\|c>` | Selects backend (`llvm` by default, or `c` when built with `NO_LLVM=1` / `--cfg no_llvm`) |
 | `--cfg <flag>` | Enables a custom `@[cfg(<flag>)]` conditional compilation flag |
@@ -156,28 +158,28 @@ hlc --mcp --mcp-root ./project --mcp-allow-exec
 
 ## 5. Proof Certificates (`--emit-cert`, `hlc check`, `cert-keygen`, `verify-cert`)
 
-`compiler/cert.hln` and `compiler/ed25519.hln` generate and independently replay deterministic JSON proof certificates (schema `hlc.proof_certificate.v1`) bound with FIPS 180-4 SHA-256 and optional RFC 8032 Ed25519 signatures.
+`compiler/cert.hln`, `std/crypto/ml_dsa_87.hln`, `std/hash/sha384.hln`, and `compiler/ed25519.hln` generate and independently replay deterministic JSON proof certificates (schema `hlc.proof_certificate.v1`) bound with FIPS 180-4 SHA-256/SHA-384 and optional FIPS 204 ML-DSA-87 (CNSA 2.0) or legacy RFC 8032 Ed25519 signatures.
 
 ```bash
-# 1. Generate an Ed25519 signing keypair (writes release.key and release.pub)
-hlc cert-keygen -o release
+# 1. Generate a CNSA 2.0 ML-DSA-87 signing keypair (or omit --cert-alg for legacy Ed25519)
+hlc cert-keygen --cert-alg ml-dsa-87 -o release
 
 # 2. Check or build while emitting a signed proof certificate
 hlc check --no-gc src/main.hln --emit-cert main.hlcert.json --cert-key release.key
 hlc build src/main.hln -o app --emit-cert app.hlcert.json --cert-key release.key
 
-# 3. Independently verify hashes, signature, artifact, and replayed obligations
-hlc verify-cert app.hlcert.json --pubkey release.pub --require-sig --artifact app
+# 3. Independently verify hashes, ML-DSA-87 signature, artifact, and replayed obligations
+hlc verify-cert app.hlcert.json --pubkey release.pub --require-cnsa2 --artifact app
 ```
 
-Environment variable fallbacks: `$HLC_CERT_KEY` supplies the private signing seed when `--cert-key` is omitted, and `$HLC_CERT_PUBKEY` supplies the trusted public key when `--pubkey` is omitted.
+Environment variable fallbacks: `$HLC_CERT_KEY` supplies the private signing seed when `--cert-key` is omitted, `$HLC_CERT_PUBKEY` supplies the trusted public key when `--pubkey` is omitted, and `HLC_REQUIRE_CNSA2=1` enforces `--require-cnsa2`.
 
 ### Certificate Schema & Verification Steps
 
-- **Recorded sections:** `schema`, `scope_statement`, `compiler` (version, backend, entry path, resolved target/ABI/flags/deps), `source_merkle` (sorted module paths, byte lengths, SHA-256 digests, optional `h.lock` SHA-256, and `merkle_root_sha256`), `artifact` (kind, path, bytes, SHA-256, or `check_only`), `obligations` (`type_and_nil_soundness`, `nogc_allocation_freedom`, `lexical_region_non_escape`, `pattern_and_type_well_foundedness`, `static_assertions`, `c_abi_layout_witnesses`), `certificate_sha256`, and optional `signature` (`ed25519-sha256` over `"hlc.proof_certificate.v1:<certificate_sha256>"`).
-- **Verification checks** (`hlc verify-cert`): Recomputes canonical `certificate_sha256`, verifies the Ed25519 signature (if present, or fails if `--require-sig` / `--pubkey` is given without a signature), re-hashes every referenced `.hln` module and `h.lock` on disk to verify `merkle_root_sha256`, hashes the compiled artifact (or `--artifact <bin>`) if present, and replays `ModuleLoader` + `TypeChecker` in full to confirm replayed module counts, canonical paths, SHA-256 digests, proof obligations, and C-ABI witnesses match `source_merkle.modules`.
+- **Recorded sections:** `schema`, `scope_statement`, `compiler` (version, backend, entry path, resolved target/ABI/flags/deps), `source_merkle` (sorted module paths, byte lengths, SHA-256 digests, optional `h.lock` SHA-256, and `merkle_root_sha256`), `artifact` (kind, path, bytes, SHA-256, or `check_only`), `obligations` (`type_and_nil_soundness`, `nogc_allocation_freedom`, `lexical_region_non_escape`, `pattern_and_type_well_foundedness`, `static_assertions`, `c_abi_layout_witnesses`), `certificate_sha256`, `certificate_sha384`, and optional `signature` (`ml-dsa-87-sha384` or legacy `ed25519-sha256`).
+- **Verification checks** (`hlc verify-cert`): Recomputes canonical `certificate_sha256` and `certificate_sha384`, verifies the ML-DSA-87 or Ed25519 signature (failing if `--require-sig` / `--require-cnsa2` / `--pubkey` is unmet), re-hashes every referenced `.hln` module and `h.lock` on disk to verify `merkle_root_sha256`, hashes the compiled artifact (or `--artifact <bin>`) if present, and replays `ModuleLoader` + `TypeChecker` in full to confirm replayed module counts, canonical paths, SHA-256 digests, proof obligations, and C-ABI witnesses match `source_merkle.modules`.
 
-> **Documented Scope & Limits** (`cert_scope_statement`): Proof certificates certify static type soundness, non-null `T?` flow-narrowing, transitive `@[nogc]` allocation freedom, lexical `with_arena` region non-escape, `match` exhaustiveness, acyclic value types, compile-time `static_assert` witnesses, and target C-ABI layouts discharged by the `hlc` frontend verifier, bound via FIPS 180-4 SHA-256 and optional RFC 8032 Ed25519 signatures to the transitive `.hln` source graph and emitted artifact. They do **not** prove arbitrary functional postconditions or formal verification of backend machine-code generation.
+> **Documented Scope & Limits** (`cert_scope_statement`): Proof certificates certify static type soundness, non-null `T?` flow-narrowing, transitive `@[nogc]` allocation freedom, lexical `with_arena` region non-escape, `match` exhaustiveness, acyclic value types, compile-time `static_assert` witnesses, and target C-ABI layouts discharged by the `hlc` frontend verifier, bound via FIPS 180-4 SHA-256/SHA-384 and optional FIPS 204 ML-DSA-87 (CNSA 2.0) or legacy RFC 8032 Ed25519 signatures to the transitive `.hln` source graph and emitted artifact. They do **not** prove arbitrary functional postconditions or formal verification of backend machine-code generation.
 
 ---
 
@@ -296,7 +298,7 @@ hlproj serve
 ./scripts/install.sh [--prefix=<dir>] [--no-build]
 ```
 
-Installs all 9 binaries (`hlc`, `hlfmt`, `hl-lsp`, `hlproj`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, and `hlrun`) to `$PREFIX/bin` (default `$HOME/.local/bin`), installs `libhl_runtime_h.o`, `libhl_runtime_nogc.a` (if present), and `std/` (all 45 modules across `std/`, `std/interop/`, `std/hash/`, `std/compress/`, and `std/archive/`) to `$PREFIX/share/h/`, and installs manual pages to `$PREFIX/share/man/man{1,3,7}/`.
+Installs all 9 binaries (`hlc`, `hlfmt`, `hl-lsp`, `hlproj`, `hlpkg`, `hl-bindgen-cpp`, `hl-bindgen-v`, `hlcheck`, and `hlrun`) to `$PREFIX/bin` (default `$HOME/.local/bin`), installs `libhl_runtime_h.o`, `libhl_runtime_nogc.a` (if present), and `std/` (all 53 modules across `std/`, `std/interop/`, `std/hash/`, `std/crypto/`, `std/compress/`, and `std/archive/`) to `$PREFIX/share/h/`, and installs manual pages to `$PREFIX/share/man/man{1,3,7}/`.
 
 ### Editor Integrations (`editors/`)
 

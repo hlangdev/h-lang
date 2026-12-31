@@ -18,16 +18,16 @@ hlc \- H programming language compiler, MCP server, and certificate tool
 [\fIfile.hln\fR|\fIproject_dir\fR] [\fB\-\-emit\-cert\fR \fIpath.hlcert.json\fR] [\fB\-\-cert\-key\fR \fIseed.key|hex\fR] [\fIoptions\fR]
 .br
 .B hlc cert-keygen
-\fB\-o\fR \fIprefix\fR
+[\fB\-\-cert\-alg\fR \fIml\-dsa\-87|ed25519\fR] \fB\-o\fR \fIprefix\fR
 .br
 .B hlc verify-cert
-\fIcert.hlcert.json\fR [\fB\-\-pubkey\fR \fIkey.pub|hex\fR] [\fB\-\-require\-sig\fR] [\fB\-\-artifact\fR \fIbin\fR]
+\fIcert.hlcert.json\fR [\fB\-\-pubkey\fR \fIkey.pub|hex\fR] [\fB\-\-require\-sig\fR] [\fB\-\-require\-cnsa2\fR] [\fB\-\-artifact\fR \fIbin\fR]
 .br
 .B hlc \-\-mcp
 [\fB\-\-mcp\-root\fR \fIdir\fR] [\fB\-\-mcp\-allow\-exec\fR]
 .SH DESCRIPTION
 .B hlc
-is the ahead-of-time compiler for H (\fI.hln\fR). It runs static type, nil-safety, \fB@[nogc]\fR, and lexical \fBwith_arena\fR / stack-closure region checks, then checks programs or compiles source files and \fIh.toml\fR projects to native executables, relocatable object files (\fB\-c\fR), shared libraries (\fB\-\-shared\fR), static archives (\fB\-\-static\-lib\fR), LLVM IR (\fB\-\-emit\-llvm\fR), C11 headers (\fB\-\-emit\-c\-header\fR), C11 bootstrap source (\fB\-\-emit\-c\fR), or SHA-256 + Ed25519 proof certificates (\fB\-\-emit\-cert\fR).
+is the ahead-of-time compiler for H (\fI.hln\fR). It runs static type, nil-safety, \fB@[nogc]\fR, and lexical \fBwith_arena\fR / stack-closure region checks, then checks programs or compiles source files and \fIh.toml\fR projects to native executables, relocatable object files (\fB\-c\fR), shared libraries (\fB\-\-shared\fR), static archives (\fB\-\-static\-lib\fR), LLVM IR (\fB\-\-emit\-llvm\fR), C11 headers (\fB\-\-emit\-c\-header\fR), C11 bootstrap source (\fB\-\-emit\-c\fR), or SHA-256/SHA-384 + ML-DSA-87 / Ed25519 proof certificates (\fB\-\-emit\-cert\fR).
 .PP
 In \fBhlc test\fR, both \fB[dependencies]\fR and \fB[dev\-dependencies]\fR from \fIh.toml\fR are resolved, and transitive \fB[link]\fR / \fB[link.<os>]\fR library metadata is merged into \fBbuild\fR and \fBtest\fR links. \fBhlc \-\-mcp\fR exposes static analysis, C-ABI inspection, IR emission, builds, and certificate tooling over JSON-RPC 2.0 stdio in static/compile-only mode by default.
 .SH OPTIONS
@@ -60,7 +60,7 @@ Compile without CRT startup or libc runtime archives (implies \fB\-\-no\-gc\fR).
 Pass a module-definition (\fI.def\fR) file when linking Windows DLL targets.
 .TP
 .BR \-\-backend " " \fIllvm|c\fR
-Select codegen backend. The C backend targets the compiler bootstrap subset.
+Select codegen backend. The C backend covers the compiler bootstrap subset plus \fBfor ... in\fR loops, \fBStaticArray[T, N]\fR, tagged-union payload enums (\fBResult[T, E]\fR), and postfix \fB?\fR propagation.
 .TP
 .BR \-\-cfg " " \fIflag\fR
 Enable a custom compile-time \fB@[cfg(\fIflag\fB)]\fR predicate (repeatable).
@@ -83,17 +83,17 @@ Experimental opt-in content-addressed object build cache (disabled by default; m
 .BR \-\-mcp ", " \-\-mcp\-root " " \fIdir\fR ", " \-\-mcp\-allow\-exec
 Run the built-in JSON-RPC 2.0 MCP server over stdio, optionally confining file paths and symlink targets under \fIdir\fR and enabling \fBhl_run_tests\fR execution.
 .TP
-.BR \-\-emit\-cert " " \fIpath\fR ", " \-\-cert\-key " " \fIseed.key|hex\fR
-Emit an \fIhlc.proof_certificate.v1\fR (\fI.hlcert.json\fR) proof certificate for type/nil/\fB@[nogc]\fR/arena/ABI obligations, optionally signed with an RFC 8032 Ed25519 seed (or \fIHLC_CERT_KEY\fR).
+.BR \-\-emit\-cert " " \fIpath\fR ", " \-\-cert\-alg " " \fIml\-dsa\-87|ed25519\fR ", " \-\-cert\-key " " \fIseed.key|hex\fR
+Emit an \fIhlc.proof_certificate.v1\fR (\fI.hlcert.json\fR) proof certificate for type/nil/\fB@[nogc]\fR/arena/ABI obligations, optionally signed with a FIPS 204 ML-DSA-87 (\fImldsa87:...\fR, CNSA 2.0) or legacy RFC 8032 Ed25519 seed (or \fIHLC_CERT_KEY\fR).
 .TP
-.BR \-\-pubkey " " \fIkey.pub|hex\fR ", " \-\-require\-sig ", " \-\-artifact " " \fIbin\fR
-With \fBverify-cert\fR, pin the expected Ed25519 public key (or \fIHLC_CERT_PUBKEY\fR), require a valid pinned Ed25519 signature, or verify an emitted binary artifact SHA-256 digest.
+.BR \-\-pubkey " " \fIkey.pub|hex\fR ", " \-\-require\-sig ", " \-\-require\-cnsa2 ", " \-\-artifact " " \fIbin\fR
+With \fBverify-cert\fR, pin the expected ML-DSA-87 or Ed25519 public key (or \fIHLC_CERT_PUBKEY\fR), require a valid pinned signature (\fB\-\-require\-cnsa2\fR / \fIHLC_REQUIRE_CNSA2=1\fR requires ML-DSA-87 + SHA-384 and rejects unsigned or legacy Ed25519 certificates), or verify an emitted binary artifact SHA-256 digest.
 .TP
 .BR \-I " " \fIdir\fR
 Add an extra module import search directory (repeatable).
 .TP
 .BR \-\-target " " \fItriple\fR
-Set the target LLVM triple (for example \fIx86_64\-pc\-windows\-msvc\fR or \fIaarch64\-linux\-gnu\fR).
+Set the target LLVM triple (for example \fIx86_64\-pc\-windows\-msvc\fR, \fIaarch64\-linux\-gnu\fR, or freestanding \fIwasm32\-unknown\-unknown\fR).
 .TP
 .BR \-\-cpu " " \fIname\fR
 Select target CPU tuning (for example \fBx86\-64\-v3\fR).
@@ -149,10 +149,16 @@ Overrides automatic standard-library and runtime lookup relative to the \fBhlc\f
 Package download and extraction cache directory.
 .TP
 .B HLC_CERT_KEY
-Fallback Ed25519 signing seed file or 64-char hex seed when \fB\-\-cert\-key\fR is omitted.
+Fallback ML-DSA-87 (\fImldsa87:...\fR) or Ed25519 signing seed file/hex when \fB\-\-cert\-key\fR is omitted.
 .TP
 .B HLC_CERT_PUBKEY
-Fallback pinned Ed25519 public key file or 64-char hex key for \fBverify-cert\fR when \fB\-\-pubkey\fR is omitted.
+Fallback pinned ML-DSA-87 or Ed25519 public key file/hex for \fBverify-cert\fR when \fB\-\-pubkey\fR is omitted.
+.TP
+.B HLC_REQUIRE_CNSA2
+When set to \fI1\fR, enforces \fB\-\-require\-cnsa2\fR during \fBverify-cert\fR.
+.TP
+.B HL_TLS_PROFILE
+Sets the default \fBstd/tls\fR profile process-wide (\fIcnsa2\fR or \fIcnsa2_strict\fR).
 .SH SEE ALSO
 .BR h-lang (7),
 .BR hlpkg (1),

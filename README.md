@@ -107,7 +107,7 @@ Release archives and checksums are published on [GitHub Releases](https://github
 
 ### Building from source
 
-Requires a C11 compiler (GCC or Clang) and optionally LLVM 14 or newer (`NO_LLVM=1 ./scripts/bootstrap.sh` builds without LLVM using the C backend). See [Getting Started](wiki/Getting-Started.md) for platform prerequisites.
+Requires a C11 compiler (GCC or Clang) and optionally LLVM 15 or newer (`NO_LLVM=1 ./scripts/bootstrap.sh` builds without LLVM using the C backend). See [Getting Started](wiki/Getting-Started.md) for platform prerequisites.
 
 ```bash
 git clone https://github.com/hlangdev/h-lang.git

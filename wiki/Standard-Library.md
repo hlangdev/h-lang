@@ -1,6 +1,6 @@
 # Standard Library
 
-The **H** standard library lives in `std/` (`45` modules: `44` general modules plus `std/interop/v`, installed to `$PREFIX/share/h/std/` via `scripts/install.sh`) and is written in H on top of the portable C-ABI OS/TLS/FFI shims (`runtime/hl_os.c` on POSIX, `runtime/hl_os_win32.c` on Win32, `runtime/hl_tls.c`, `runtime/hl_ffi.c`). Because the module loader searches `std/<name>.hln` and `$H_HOME/std/<name>.hln` automatically, standard modules can be imported concisely or with explicit paths:
+The **H** standard library lives in `std/` (`53` modules: `52` general modules plus `std/interop/v`, installed to `$PREFIX/share/h/std/` via `scripts/install.sh`) and is written in H on top of the portable C-ABI OS/TLS/FFI shims (`runtime/hl_os.c` on POSIX, `runtime/hl_os_win32.c` on Win32, `runtime/hl_tls.c`, `runtime/hl_ffi.c`). Because the module loader searches `std/<name>.hln` and `$H_HOME/std/<name>.hln` automatically, standard modules can be imported concisely or with explicit paths:
 
 ```ruby
 import math
@@ -47,16 +47,17 @@ For foreign interop (`std/interop/v`, `hl-bindgen-cpp`, and `hl-bindgen-v`), see
 | `std/toml` | TOML parser and serializer (`TomlValue`, dotted tables, inline tables, arrays of tables) |
 | `std/regex` | Linear-time Thompson NFA regular expressions (`compile`, `Regex`, `RegexMatch`, captures, replacement, splitting) |
 | `std/net` | Dual-stack IPv4/IPv6 TCP, UDP, DNS `resolve()`, connect/socket timeouts, and POSIX/Winsock2 I/O (no TLS; see `std/tls`) |
-| `std/tls` | Client-only TLS 1.2/1.3 over `TcpStream` (OpenSSL `dlopen` on POSIX, Schannel on Windows; no server TLS) |
+| `std/tls` | Client-only TLS 1.2/1.3 over `TcpStream` with optional CNSA 2.0 profiles (`TlsProfile`, ML-KEM-1024 / AES-256-GCM-SHA384 on OpenSSL 3.5+, Schannel on Windows; no server TLS) |
 | `std/url` | HTTP/HTTPS URL parser (`Url`), IPv6 bracket formatting, and redirect resolver |
 | `std/http` | HTTP/1.1 server and HTTP/HTTPS client (`std/net` + `std/tls` + `std/url` + `std/compress/gzip`): chunked decoding, gzip decompression, redirects, and SSE (no HTTP/2) |
 | `std/thread` | OS threads registered with the H collector (POSIX pthreads / Win32 threads), plus `Mutex`, `CondVar`, and generic `Channel[T]` |
 | `std/sync` | `@[nogc]` hardware atomics (`AtomicI32`..`AtomicUsize`, `AtomicBool`), memory fences, `cpu_pause`, and `SpinLock` |
 | `std/arena_util` | `@[nogc]` `FixedBuf` (freestanding-safe), `ArenaBuf`, double-buffered `HeapRingArena` (`PingPongScratch`), and GC <-> Arena promotion/copy helpers |
 | `std/mem_profile` | `@[nogc]` runtime memory attribution snapshots (`MemStats`, `MemDelta`), tracing toggles, and fixed-buffer summary/delta formatters |
-| `std/nogc_collections` | `@[nogc]` containers (`RawVec[T]`, `ArenaVec[T]`, `RingDeque[T]`, `U64Map[V]`, `ArenaU64Map[V]`, `BytesMap[V]`, `BinaryHeap[T]`) and freestanding-safe slice algorithms (`sort_slice`, `binary_search_slice`) |
+| `std/nogc_collections` | `@[nogc]` containers (`RawVec[T]`, `ArenaVec[T]`, `RingDeque[T]`, `U64Map[V]`, `ArenaU64Map[V]`, `BytesMap[V]`, `BinaryHeap[T]`, `SlabPool[T]`) and freestanding-safe slice algorithms (`sort_slice`, `binary_search_slice`) |
 | `std/ffi` | Runtime shared-library loader (`DynLib` via `dlopen`/`LoadLibraryW`) |
-| `std/hash/*` | Pure-H `crc32`, `adler32`, `sha1`, and `sha256` digests and incremental classes |
+| `std/hash/*` | Pure-H `@[nogc]` `crc32`, `adler32`, `sha1` (legacy/non-cryptographic), `sha256`, `sha384`, `sha512` (with HMAC-SHA-384/512), and `sha3` (SHA3-256/384/512, SHAKE128/256) |
+| `std/crypto/*` | Pure-H `@[nogc]` CNSA 2.0 primitives: `aes256_gcm`, `ml_kem_1024` (FIPS 203), `ml_dsa_87` (FIPS 204), `lms` (SP 800-208 SHA-256/192), and `p384` (FIPS 186-5 ECDSA P-384 `ES384`) |
 | `std/compress/*` | Pure-H `flate`, `gzip`, `bzip2` (decode), and `zip` (ZIP32/ZIP64 reader) codecs |
 | `std/archive/tar` | Pure-H POSIX USTAR / PAX / GNU LongLink `.tar` reader and `.tar.gz` extractor |
 
@@ -477,12 +478,16 @@ Pair open listeners, streams, and sockets with `defer conn.close()`.
 
 Client-only TLS 1.2/1.3 wrapper backed by `runtime/hl_tls.c` (OpenSSL via `dlopen` on Linux, macOS, and FreeBSD; Schannel SSPI on Windows). Server-side TLS is not implemented.
 
+- `enum TlsProfile`: `default` (TLS 1.2/1.3), `cnsa2` (prefers TLS 1.3 + `TLS_AES_256_GCM_SHA384` + `MLKEM1024:SecP384r1MLKEM1024` + `mldsa87:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512`), `cnsa2_strict` (requires TLS 1.3 + CNSA 2.0 suites and rejects TLS 1.2 and legacy curves/ciphers). Environment variable `HL_TLS_PROFILE` (`cnsa2` or `cnsa2_strict`) overrides `default` process-wide.
 - `connect(host: String, port: U16 = 443, timeout_ms: I64 = 15000) -> Result[TlsStream, String]`: connects over TCP and verifies hostname and certificate chain
+- `connect_with_profile(host: String, port: U16 = 443, profile: TlsProfile = TlsProfile.cnsa2, timeout_ms: I64 = 15000) -> Result[TlsStream, String]`: connects with an explicit `TlsProfile`
 - `connect_insecure(host: String, port: U16, timeout_ms: I64 = 15000) -> Result[TlsStream, String]`: skips certificate verification (testing only)
 - `wrap_client(tcp: TcpStream, server_name: String, insecure_skip_verify: Bool = false) -> Result[TlsStream, String]`: upgrades an existing `TcpStream` (verification requires a non-empty `server_name`)
+- `wrap_client_with_profile(tcp: TcpStream, server_name: String, profile: TlsProfile, insecure_skip_verify: Bool = false) -> Result[TlsStream, String]`: upgrades an existing `TcpStream` under an explicit `TlsProfile`
 - `class TlsStream`:
   - `write_str(data: String) -> Result[Usize, String]`, `write_bytes(data: Slice[U8]) -> Result[Usize, String]`
   - `read_str(max_bytes: Usize) -> Result[String, String]`, `read_bytes(buf: Slice[U8]) -> Result[Usize, String]`
+  - `info() -> String`: negotiated `<protocol>/<cipher>/<group>` description (e.g. `TLSv1.3/TLS_AES_256_GCM_SHA384/MLKEM1024`)
   - `set_timeout_ms(timeout_ms: I64) -> Bool`
   - `close() -> Void`
 
@@ -609,14 +614,21 @@ Runtime shared-library loading (`DynLib`) backed by `runtime/hl_ffi.c` (`dlopen`
 
 ---
 
-## `std/hash/crc32`, `std/hash/adler32`, `std/hash/sha1`, & `std/hash/sha256`
+## `std/hash/*` & `std/crypto/*`
 
-Pure-H checksum and cryptographic digest modules (no OpenSSL or zlib dependency):
+Pure-H checksum, cryptographic hash, and CNSA 2.0 post-quantum cryptography modules (zero OpenSSL or zlib link dependency; core functions are `@[nogc]`):
 
 - `std/hash/crc32`: IEEE 802.3 CRC-32 (`0xEDB88320`): `@[nogc] crc32_byte_step(crc: U32, b: U8) -> U32`, `@[nogc] checksum(data: Slice[U8]) -> U32`, and `class Crc32` (`Crc32.new()`, `reset()`, `update(data: Slice[U8])`, `update_byte(b: U8)`, `finish() -> U32`).
 - `std/hash/adler32`: RFC 1950 Adler-32 (`65521` modulus): `@[nogc] checksum(data: Slice[U8]) -> U32`, and `class Adler32` (`Adler32.new()`, `reset()`, `update(data: Slice[U8])`, `update_byte(byte_v: U8)`, `finish() -> U32`).
-- `std/hash/sha1`: FIPS 180-4 SHA-1: streaming `class Sha1` (`Sha1.new()`, `reset()`, `update(data: Slice[U8])`, `update_str(s: String)`, `finish() -> StaticArray[U8, 20]`, `finish_hex() -> String`), one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and zero-allocation `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 20]`.
-- `std/hash/sha256`: FIPS 180-4 SHA-256: streaming `class Sha256` (`Sha256.new()`, `reset()`, `update(data: Slice[U8])`, `update_str(s: String)`, `finish() -> StaticArray[U8, 32]`, `finish_hex() -> String`), one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and zero-allocation `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 32]`.
+- `std/hash/sha1`: FIPS 180-4 SHA-1 (legacy/non-cryptographic only — do not use for signatures, integrity, or password hashing): streaming `class Sha1`, one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 20]`.
+- `std/hash/sha256`: FIPS 180-4 SHA-256: streaming `class Sha256`, one-shot helpers (`sum`, `sum_hex`, `sum_str_hex`), and `@[nogc] digest(data: Slice[U8]) -> StaticArray[U8, 32]`.
+- `std/hash/sha384` & `std/hash/sha512`: FIPS 180-4 SHA-384 and SHA-512 (`@[nogc] Sha512State`, `digest`, `digest384`, `hmac_sha384`, `hmac_sha512`, and streaming `Sha384` / `Sha512` classes).
+- `std/hash/sha3`: FIPS 202 Keccak-f[1600] (`@[nogc] KeccakState`, `sha3_256`, `sha3_384`, `sha3_512`, streaming `shake128` / `shake256`).
+- `std/crypto/aes256_gcm`: FIPS 197 AES-256 + NIST SP 800-38D GCM AEAD (`@[nogc]` `seal`, `open` with constant-time tag verification and output zeroing on failure).
+- `std/crypto/ml_kem_1024`: FIPS 203 ML-KEM-1024 (`@[nogc]` `keygen_internal`, `validate_ek`, `encaps_internal`, `decaps`; `ek=1568B`, `dk=3168B`, `ct=1568B`, `ss=32B`).
+- `std/crypto/ml_dsa_87`: FIPS 204 ML-DSA-87 (`@[nogc]` `keygen_internal`, `sign_deterministic`, `sign_internal`, `verify`; `pk=2592B`, `sk=4896B`, `sig=4627B`).
+- `std/crypto/lms`: NIST SP 800-208 / RFC 8554 stateful hash-based LMS (`@[nogc]` `LMS_SHA256_M24_H5..H25` SHA-256/192 and `M32`, `LMOTS_SHA256_N24/N32_W4/W8`, `keygen_m24_h5_w8`, `sign_m24_h5_w8`, `verify`).
+- `std/crypto/p384`: FIPS 186-5 ECDSA P-384 (`secp384r1` + SHA-384 = `ES384`, `@[nogc]` `public_key`, `sign_digest_with_k`, `verify_raw`, `verify_der`).
 
 ---
 
