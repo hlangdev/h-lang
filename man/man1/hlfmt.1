@@ -9,6 +9,10 @@ hlfmt \- canonical source code formatter for H (.hln)
 formats H (\fI.hln\fR) source files using 2-space indentation per block level, aligns \fBmatch\fR / \fBwhen\fR / \fBelse\fR arms, keeps bodyless \fBinterface\fR method signatures unindented, tracks bracket and line-continuation depth, strips trailing whitespace, collapses consecutive blank lines, and ensures a single trailing newline.
 .SH OPTIONS
 .TP
+.B \-
+Read standard input and write formatted source to standard output.
+May be used with \fB\-\-check\fR, but not with file arguments or \fB\-\-write\fR.
+.TP
 .BR \-w ", " \-\-write
 Rewrite files in place when formatting changes.
 .TP

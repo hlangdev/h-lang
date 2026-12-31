@@ -1460,6 +1460,16 @@ EOF
 "$HLC" "$TMP_DIR/main_bool.hln" --runtime "$RT" -o "$TMP_DIR/main_bool_bin"
 "$TMP_DIR/main_bool_bin"
 
+# hlfmt stdin: preserve stdout exactly, including the final newline.
+printf 'def main()\n  puts("hi")\nend\n' > "$TMP_DIR/fmt_expected.hln"
+printf 'def main()\nputs("hi")\nend' | "$BUILD_DIR/bin/hlfmt" - > "$TMP_DIR/fmt_pipe.hln"
+cmp "$TMP_DIR/fmt_expected.hln" "$TMP_DIR/fmt_pipe.hln"
+"$BUILD_DIR/bin/hlfmt" --check - < "$TMP_DIR/fmt_pipe.hln"
+if "$BUILD_DIR/bin/hlfmt" --write - < "$TMP_DIR/fmt_pipe.hln" 2>/dev/null; then
+  echo "FAIL: hlfmt accepted --write on stdin" >&2
+  exit 1
+fi
+
 # hlfmt regression: match arm containing if/end and multi-line string literal preservation
 cat << 'EOF' > "$TMP_DIR/fmt_test.hln"
 def demo(x: I64) -> String

@@ -2,6 +2,7 @@
 
 import fs
 import env
+import result
 import "hlfmt_core" as fmt_core
 
 extern "C" def c_eputs(s: Ptr[U8]) -> Void = "hl_eputs"
@@ -31,13 +32,36 @@ def format_source(src: String) -> String
   fmt_core.format_source(src)
 end
 
+def read_stdin() -> String?
+  input = fs.stdin_file()
+  bytes = Array[U8].new()
+  buf = Heap.alloc_slice[U8](16384)
+  defer Heap.free_slice(buf)
+  while true
+    n = result.ok(input.read(buf))
+    if n == nil
+      return nil
+    end
+    if n == 0
+      break
+    end
+    i: Usize = 0
+    while i < n
+      bytes.push(buf[i])
+      i += 1
+    end
+  end
+  bytes.as_slice.to_string
+end
+
 def main() -> I32
   argv = env.args()
   if argv.len < 2
-    c_eputs("Usage: hlfmt [--write|-w] [--check|-c] <file.hln|file.hlv> [...]")
+    c_eputs("Usage: hlfmt [--write|-w] [--check|-c] <file.hln|file.hlv> [...] or hlfmt [--check] -")
     return 1
   end
 
+  stdin_mode = false
   write_mode = false
   check_mode = false
   end_of_flags = false
@@ -53,12 +77,18 @@ def main() -> I32
     end
     if a == "--"
       end_of_flags = true
+    elsif a == "-"
+      if stdin_mode
+        c_eputs("hlfmt: stdin specified twice")
+        return 1
+      end
+      stdin_mode = true
     elsif a == "--write" or a == "-w"
       write_mode = true
     elsif a == "--check" or a == "-c"
       check_mode = true
     elsif a == "-h" or a == "--help"
-      puts("Usage: hlfmt [--write|-w] [--check|-c] <file.hln|file.hlv> [...]")
+      puts("Usage: hlfmt [--write|-w] [--check|-c] <file.hln|file.hlv> [...] or hlfmt [--check] -")
       return 0
     elsif a.len > 0 and a[0] == '-'
       msg = "hlfmt: unknown option '#{a}'"
@@ -70,6 +100,14 @@ def main() -> I32
     i += 1
   end
 
+  if stdin_mode
+    if write_mode or files.len > 0
+      c_eputs("hlfmt: cannot combine stdin with --write or file arguments")
+      return 1
+    end
+    files.push("stdin")
+  end
+
   if files.len == 0
     c_eputs("hlfmt: no input files specified")
     return 1
@@ -79,7 +117,12 @@ def main() -> I32
   fi: Usize = 0
   while fi < files.len
     path = files[fi]
-    src = fs.read_file(path)
+    src: String? = nil
+    if stdin_mode
+      src = read_stdin()
+    else
+      src = fs.read_file(path)
+    end
     if src == nil
       msg = "hlfmt: cannot read '#{path}'"
       c_eputs(msg.cstr)
