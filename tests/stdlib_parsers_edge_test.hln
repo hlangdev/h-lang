@@ -1,0 +1,76 @@
+import "std/test" as test
+import base64
+import csv
+import result
+import str
+import toml
+
+def check_csv_endings(ending: String) -> Void
+  src = "id,notes,tag\r\n,\"left, \"\"right\"\"\r\nnext\"," + ending
+  rows = result.expect(csv.parse(src), "parse multiline CSV")
+  test.assert_eq_u64(rows.len.to_u64, 2, "no phantom row after final delimiter")
+  test.assert_eq_u64(rows[1].len.to_u64, 3, "keep both empty fields")
+  test.assert_eq_str(rows[1][0], "", "leading empty field")
+  test.assert_eq_str(rows[1][1], "left, \"right\"\r\nnext", "preserve quoted CRLF and escaped quotes")
+  test.assert_eq_str(rows[1][2], "", "last empty field")
+end
+
+def test_csv_trailing_comma_with_and_without_final_newline() -> Void
+  check_csv_endings("")
+  check_csv_endings("\n")
+  check_csv_endings("\r\n")
+end
+
+def test_toml_comments_and_escapes_in_nested_array() -> Void
+  src = "[server.http]\nlabels = [\"a#b\", # first\n  \"line\\nend\",] # last\n"
+  match toml.parse(src)
+  when .err(msg)
+    test.fail("nested table: #{msg}")
+  when .ok(doc)
+    http = toml.get_path(doc, "server.http")
+    if http == nil
+      test.fail("missing server.http")
+      return
+    end
+    labels = toml.get_arr(http, "labels")
+    if labels == nil
+      test.fail("missing labels array")
+      return
+    end
+    test.assert_eq_u64(labels.len.to_u64, 2, "comments and trailing comma add no elements")
+    test.assert_eq_str(toml.as_str(labels[0]) ?? "", "a#b", "hash inside a string is literal")
+    test.assert_eq_str(toml.as_str(labels[1]) ?? "", "line\nend", "decode newline escape")
+  end
+end
+
+def test_toml_missing_array_comma_reports_position() -> Void
+  match toml.parse("[server.http]\nports = [80 443]\n")
+  when .ok(_)
+    test.fail("accepted adjacent values without a comma")
+  when .err(msg)
+    test.assert(str.contains(msg, "array"), "identify the malformed array")
+    test.assert(str.contains(msg, "offset 26"), "point to the second value")
+  end
+end
+
+def check_base64_tail(raw: String, encoded: String) -> Void
+  test.assert_eq_str(base64.encode_str(raw), encoded, "canonical Base64 padding")
+  match base64.decode_to_str(encoded)
+  when .ok(decoded)
+    test.assert_eq_str(decoded, raw, "recover original bytes")
+  when .err(msg)
+    test.fail("Base64 decode: #{msg}")
+  end
+end
+
+def test_base64_tail_after_complete_group() -> Void
+  check_base64_tail("", "")
+  check_base64_tail("abc", "YWJj")
+  check_base64_tail("abcd", "YWJjZA==")
+  check_base64_tail("abcde", "YWJjZGU=")
+  test.assert(result.is_err(base64.decode("YWJjZA")), "standard encoding requires padding")
+  test.assert(result.is_err(base64.decode("YWJjZ=A=")), "misplaced padding in last group")
+  test.assert(result.is_err(base64.decode("YWJjZ!U=")), "invalid character in last group")
+  unpadded = result.expect(base64.decode_url("YWJjZA"), "URL encoding allows omitted padding")
+  test.assert_eq_str(unpadded.as_slice.to_string, "abcd", "decode unpadded URL tail")
+end
