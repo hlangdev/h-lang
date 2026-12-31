@@ -21,6 +21,8 @@ def test_fuzz_entry_passes_embedded_nul_to_lexer() -> Void
   # A truncating implementation would lex just "fn" with no error.
   t.assert(lex.err_msg != nil, "lexer sees the NUL byte after 'fn'")
 
+  # hlc_fuzz_run returns 1 on a lex error, so rc == 1 shows the entry point
+  # itself lexed the NUL (a truncated "fn" would return 0).
   rc = fuzz.hlc_fuzz_run(p, 5)
-  t.assert(rc == 0, "hlc_fuzz_run accepts (data, len) with an embedded NUL byte")
+  t.assert_eq(rc, 1, "hlc_fuzz_run reports a lex error for the embedded NUL byte")
 end

@@ -1,5 +1,6 @@
 # Single-module compiler front-end fuzz entry point (lexer, parser, typechecker).
 # Clears parsed imports so arbitrary inputs never perform filesystem lookups.
+# Return status: 1 on a lex error, 0 otherwise (driver.c ignores it).
 
 import "../../compiler/ast" as ast
 import "../../compiler/lexer" as lexer
@@ -15,7 +16,7 @@ def hlc_fuzz_run(data: Ptr[U8], len: Usize) -> I32
   lex = Lexer.new(src)
   tokens = lex.tokenize_all()
   if lex.err_msg != nil
-    return 0
+    return 1
   end
   p = Parser.new(tokens)
   m = p.parse_module(0, "fuzz", "fuzz.hln", true)
