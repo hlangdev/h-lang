@@ -32,7 +32,7 @@ def format_source(src: String) -> String
   fmt_core.format_source(src)
 end
 
-def read_stdin() -> String?
+priv def read_stdin() -> String?
   input = fs.stdin_file()
   bytes = Array[U8].new()
   buf = Heap.alloc_slice[U8](16384)
