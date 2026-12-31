@@ -188,6 +188,8 @@ def is_call_like_expr(ex: Expr) -> Bool
   ex.kind == ExprKind.chain and (ex.has_parens or ex.args.len > 0)
 end
 
+const max_parse_depth: I64 = 512
+
 class Parser
   tokens: Array[Token]
   pos: Usize
@@ -195,6 +197,7 @@ class Parser
   err_line: I64
   err_col: I64
   temp_id: I64
+  depth: I64
 
   def initialize(@tokens: Array[Token])
     @pos = 0
@@ -202,6 +205,7 @@ class Parser
     @err_line = 0
     @err_col = 0
     @temp_id = 0
+    @depth = 0
   end
 
   def next_ca_temp() -> String
@@ -974,6 +978,17 @@ class Parser
   end
 
   def parse_type() -> TypeRef
+    if @depth >= max_parse_depth
+      self.set_err("type nesting depth exceeded limit (#{max_parse_depth})")
+      return ast.type_simple(TypeKind.void_t)
+    end
+    @depth += 1
+    res = self.parse_type_inner()
+    @depth -= 1
+    res
+  end
+
+  def parse_type_inner() -> TypeRef
     if self.cur().kind == TokenKind.lparen
       _ = self.advance()
       inner = self.parse_type()
@@ -1635,6 +1650,18 @@ class Parser
   end
 
   def parse_stmt() -> Stmt
+    if @depth >= max_parse_depth
+      ln = self.cur().line
+      self.set_err("statement nesting depth exceeded limit (#{max_parse_depth})")
+      return ast.stmt_expr(ast.expr_int(0, ln), ln)
+    end
+    @depth += 1
+    res = self.parse_stmt_inner()
+    @depth -= 1
+    res
+  end
+
+  def parse_stmt_inner() -> Stmt
     t = self.cur()
     ln = t.line
 
@@ -2045,7 +2072,15 @@ class Parser
   end
 
   def parse_expr() -> Expr
-    self.parse_coalesce()
+    if @depth >= max_parse_depth
+      ln = self.cur().line
+      self.set_err("expression nesting depth exceeded limit (#{max_parse_depth})")
+      return ast.expr_int(0, ln)
+    end
+    @depth += 1
+    res = self.parse_coalesce()
+    @depth -= 1
+    res
   end
 
   def parse_coalesce() -> Expr
@@ -2216,6 +2251,18 @@ class Parser
   end
 
   def parse_unary() -> Expr
+    if @depth >= max_parse_depth
+      ln = self.cur().line
+      self.set_err("expression nesting depth exceeded limit (#{max_parse_depth})")
+      return ast.expr_int(0, ln)
+    end
+    @depth += 1
+    res = self.parse_unary_inner()
+    @depth -= 1
+    res
+  end
+
+  def parse_unary_inner() -> Expr
     t = self.cur()
     if t.kind == TokenKind.minus
       _ = self.advance()

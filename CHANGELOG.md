@@ -4,6 +4,12 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 
 ## [Unreleased]
 
+### Fixed
+- **Parser Nesting Limits, `StaticArray` Size Guard & Constant Div/Mod-by-Zero Checks (`compiler/{parser,typecheck}.hln`, `tests/parser_limits_and_const_checks_test.hln`, `bootstrap/hlc_seed*.c.gz`):**
+  - Added a `512`-level recursion-depth guard (`max_parse_depth`) across `parse_type`, `parse_stmt`, `parse_expr`, and `parse_unary` so deeply nested input emits a parse error instead of crashing with a stack overflow (`SIGSEGV`).
+  - Added a `1 GiB` maximum-size and overflow check for `StaticArray[T, N]` in `compiler/typecheck.hln` (rejecting inputs like `StaticArray[I32, 999999999999]` without risking recursive struct cycles).
+  - Added short-circuit-aware compile-time checks rejecting division or modulo by zero in top-level `const` initializers while preserving `false and (1 / 0 == 0)` and `true or (1 % 0 == 0)`.
+
 ### Added
 - **Post-Quantum Cryptography & CNSA 2.0 Compliance Suite (`std/hash/{sha384,sha512,sha3}.hln`, `std/crypto/{aes256_gcm,ml_kem_1024,ml_dsa_87,lms,p384}.hln`, `runtime/hl_tls.c`, `std/tls.hln`, `compiler/{cert,main}.hln`, `scripts/{release_sign.hln,sign-release.sh,package-*.sh,install.sh}`, `tests/{cnsa2_primitives_test,cert_test}.hln`):**
   - *Guidance Note:* Implemented in response to the December 2026 NSA/CISA/ODNI/ONCD/NIST post-quantum cryptography joint statement and NSA CNSA 2.0 transition guidance.

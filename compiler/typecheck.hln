@@ -2641,6 +2641,104 @@ class TypeChecker
     words
   end
 
+  def tc_fixed_elem_bytes(ty: TypeRef) -> U64
+    pb = (@target_info.ptr_bits / 8).to_u64
+    if pb == 0
+      pb = 8
+    end
+    match ty.kind
+    when .bool_t, .i8_t, .u8_t
+      1
+    when .i16_t, .u16_t
+      2
+    when .i32_t, .u32_t, .f32_t
+      4
+    when .i64_t, .u64_t, .f64_t, .usize_t, .isize_t, .arena_t, .ptr_t, .array_t
+      pb
+    when .string_t, .slice_t, .iface_t
+      pb * 2
+    else
+      0
+    end
+  end
+
+  def tc_check_static_array_len(r_inn: TypeRef, n_u64: U64, line: I64) -> Bool
+    max_bytes: U64 = 1073741824
+    if n_u64 > max_bytes
+      self.add_err(line, "StaticArray size exceeds maximum supported size (1 GiB)")
+      return false
+    end
+    if !self.is_err_ty(r_inn)
+      esz = self.tc_fixed_elem_bytes(r_inn)
+      if esz > 0 and n_u64 > max_bytes / esz
+        self.add_err(line, "StaticArray size exceeds maximum supported size (1 GiB)")
+        return false
+      end
+    end
+    true
+  end
+
+  def tc_const_div_zero_err(e: Expr, depth: I32) -> String?
+    if depth > 64
+      return nil
+    end
+    match e.kind
+    when .unary
+      opd = e.lhs
+      if opd != nil
+        return self.tc_const_div_zero_err(opd, depth + 1)
+      end
+      return nil
+    when .binary
+      l = e.lhs
+      r = e.rhs
+      if l != nil and r != nil
+        if e.bop == BinOp.and_op
+          ld = self.tc_const_div_zero_err(l, depth + 1)
+          if ld != nil
+            return ld
+          end
+          lv = self.try_eval_const_int_d(l, depth + 1)
+          if lv != nil and lv == 0
+            return nil
+          end
+          return self.tc_const_div_zero_err(r, depth + 1)
+        end
+        if e.bop == BinOp.or_op
+          ld = self.tc_const_div_zero_err(l, depth + 1)
+          if ld != nil
+            return ld
+          end
+          lv = self.try_eval_const_int_d(l, depth + 1)
+          if lv != nil and lv != 0
+            return nil
+          end
+          return self.tc_const_div_zero_err(r, depth + 1)
+        end
+        ld = self.tc_const_div_zero_err(l, depth + 1)
+        if ld != nil
+          return ld
+        end
+        rd = self.tc_const_div_zero_err(r, depth + 1)
+        if rd != nil
+          return rd
+        end
+        if e.bop == BinOp.div or e.bop == BinOp.mod
+          rv = self.try_eval_const_int_d(r, depth + 1)
+          if rv != nil and rv == 0
+            if e.bop == BinOp.mod
+              return "modulo by zero in constant expression"
+            end
+            return "division by zero in constant expression"
+          end
+        end
+      end
+      return nil
+    else
+      return nil
+    end
+  end
+
   def tc_type_size_bytes(ty: TypeRef) -> U64
     pb = (@target_info.ptr_bits / 8).to_u64
     if pb == 0
@@ -4497,8 +4595,14 @@ class TypeChecker
               self.add_err(line, "StaticArray size N must be positive")
               return ast.type_static_array(r_inn, 1)
             end
+            if !self.tc_check_static_array_len(r_inn, ev_sa.to_u64, line)
+              return ast.type_static_array(r_inn, 1)
+            end
             return ast.type_static_array(r_inn, ev_sa.to_u64)
           end
+        end
+        if !self.tc_check_static_array_len(r_inn, t.arr_len, line)
+          return ast.type_static_array(r_inn, 1)
         end
         return ast.type_static_array(r_inn, t.arr_len)
       end
@@ -5977,6 +6081,12 @@ class TypeChecker
             gd.has_ty = true
             if gv != nil
               gv.ty = vt
+            end
+          end
+          if gd.is_const and !gd.is_extern
+            dz_err = self.tc_const_div_zero_err(iex, 0)
+            if dz_err != nil
+              self.add_err(gd.line, dz_err)
             end
           end
         end

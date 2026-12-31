@@ -1,0 +1,85 @@
+import "std/test" as t
+import "std/fs" as fs
+import "std/str" as str
+import "std/time" as time
+import "std/process" as process
+
+def locate_hlc_bin() -> String
+  if fs.is_executable("build/bin/hlc")
+    return "build/bin/hlc"
+  end
+  if fs.is_executable("build-self/bin/hlc")
+    return "build-self/bin/hlc"
+  end
+  found = process.look_path("hlc")
+  if found != nil
+    return found
+  end
+  "build/bin/hlc"
+end
+
+def expect_check_err(hlc: String, path: String, src: String, needle: String, label: String) -> Void
+  t.assert(fs.write_file(path, src), "#{label}: write source")
+  res = process.capture(hlc, ["check", path])
+  match res
+  when .ok(co)
+    t.assert(co.status == 1, "#{label}: expected status 1, got #{co.status}")
+    t.assert(str.contains(co.stderr, needle), "#{label}: stderr missing '#{needle}' (got: #{co.stderr})")
+  when .err(e)
+    t.assert(false, "#{label}: process error #{e}")
+  end
+end
+
+def expect_check_ok(hlc: String, path: String, src: String, label: String) -> Void
+  t.assert(fs.write_file(path, src), "#{label}: write source")
+  res = process.capture(hlc, ["check", path])
+  match res
+  when .ok(co)
+    t.assert_eq_i64(co.status.to_i64, 0, "#{label}: expected ok, got stderr=#{co.stderr}")
+  when .err(e)
+    t.assert(false, "#{label}: process error #{e}")
+  end
+end
+
+def test_parser_depth_limits() -> Void
+  hlc = locate_hlc_bin()
+  ws = "#{fs.temp_dir()}/hl_parser_limits_#{time.now_ns()}"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create workspace")
+  defer fs.remove_all(ws)
+
+  parens = "def main() -> I32\n  x = #{str.repeat("(", 12000)}1#{str.repeat(")", 12000)}\n  x.to_i32\nend\n"
+  expect_check_err(hlc, "#{ws}/parens.hln", parens, "nesting depth exceeded", "paren_12000")
+
+  arrays = "type T = #{str.repeat("Array[", 20000)}I32#{str.repeat("]", 20000)}\ndef main() -> I32\n  0\nend\n"
+  expect_check_err(hlc, "#{ws}/arrays.hln", arrays, "nesting depth exceeded", "array_20000")
+
+  unary = "def main() -> I32\n  x = #{str.repeat("-", 1000)}1\n  x.to_i32\nend\n"
+  expect_check_err(hlc, "#{ws}/unary.hln", unary, "nesting depth exceeded", "unary_1000")
+
+  ifs = "def main() -> I32\n  #{str.repeat("if true\n", 1000)}0\n#{str.repeat("end\n", 1000)}0\nend\n"
+  expect_check_err(hlc, "#{ws}/ifs.hln", ifs, "nesting depth exceeded", "if_1000")
+end
+
+def test_static_array_max_size_and_const_div_zero() -> Void
+  hlc = locate_hlc_bin()
+  ws = "#{fs.temp_dir()}/hl_const_checks_#{time.now_ns()}"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create workspace")
+  defer fs.remove_all(ws)
+
+  big_i32 = "def main() -> I32\n  a = StaticArray[I32, 999999999999].zero()\n  0\nend\n"
+  expect_check_err(hlc, "#{ws}/big_i32.hln", big_i32, "StaticArray size exceeds maximum supported size", "static_array_i32_overflow")
+
+  big_u8 = "def main() -> I32\n  a = StaticArray[U8, 2000000000].zero()\n  0\nend\n"
+  expect_check_err(hlc, "#{ws}/big_u8.hln", big_u8, "StaticArray size exceeds maximum supported size", "static_array_u8_overflow")
+
+  div0 = "const x = 1 / 0\ndef main() -> I32\n  x.to_i32\nend\n"
+  expect_check_err(hlc, "#{ws}/div0.hln", div0, "division by zero in constant expression", "const_div_zero")
+
+  mod0 = "const y = 1 % 0\ndef main() -> I32\n  y.to_i32\nend\n"
+  expect_check_err(hlc, "#{ws}/mod0.hln", mod0, "modulo by zero in constant expression", "const_mod_zero")
+
+  short_ok = "const a: Bool = false and (1 / 0 == 0)\nconst b: Bool = true or (1 % 0 == 0)\ndef main() -> I32\n  0\nend\n"
+  expect_check_ok(hlc, "#{ws}/short_ok.hln", short_ok, "short_circuit_const_ok")
+end
