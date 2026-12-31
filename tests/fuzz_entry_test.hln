@@ -1,0 +1,26 @@
+import "std/test" as t
+import "fuzz/hlc_fuzz" as fuzz
+import "../compiler/lexer" as lexer
+
+# The fuzz entry point takes the input as (data, len) so that embedded NUL
+# bytes reach the lexer instead of truncating the input at the first NUL.
+def test_fuzz_entry_passes_embedded_nul_to_lexer() -> Void
+  buf: StaticArray[U8, 8] = StaticArray[U8, 8].zero()
+  buf[0] = 102
+  buf[1] = 110
+  buf[2] = 0
+  buf[3] = 32
+  buf[4] = 120
+  p: Ptr[U8] = &buf[0]
+
+  # Input bytes are "fn", NUL, " x": the full 5 bytes must reach the lexer.
+  src = String.from_bytes(p, 5)
+  t.assert_eq(src.len, 5, "embedded NUL is kept in the source buffer")
+  lex = Lexer.new(src)
+  lex.tokenize_all()
+  # A truncating implementation would lex just "fn" with no error.
+  t.assert(lex.err_msg != nil, "lexer sees the NUL byte after 'fn'")
+
+  rc = fuzz.hlc_fuzz_run(p, 5)
+  t.assert(rc == 0, "hlc_fuzz_run accepts (data, len) with an embedded NUL byte")
+end

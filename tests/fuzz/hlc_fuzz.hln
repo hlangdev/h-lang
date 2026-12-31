@@ -7,11 +7,11 @@ import "../../compiler/parser" as parser
 import "../../compiler/typecheck" as typecheck
 
 @[export("hlc_fuzz_run")]
-def hlc_fuzz_run(src_cstr: Ptr[U8]) -> I32
-  src = String.from_cstr(src_cstr)
-  if src.len == 0 or src.len > 65536
+def hlc_fuzz_run(data: Ptr[U8], len: Usize) -> I32
+  if len == 0 or len > 65536
     return 0
   end
+  src = String.from_bytes(data, len)
   lex = Lexer.new(src)
   tokens = lex.tokenize_all()
   if lex.err_msg != nil
