@@ -4764,6 +4764,15 @@ class CEmitter
       if e.args.len == 0 and e.text == "to_u64"
         return CVal.new("((uint64_t)(uintptr_t)(#{recv.expr}))", ast.type_simple(TypeKind.u64_t), false)
       end
+      if e.args.len == 0 and e.text == "volatile_load"
+        val_ty = recv.ty.inner ?? ast.type_simple(TypeKind.u8_t)
+        return CVal.new("(*(const volatile #{self.c_type(val_ty)} *)(#{recv.expr}))", val_ty, false)
+      end
+      if e.args.len == 1 and e.text == "volatile_store"
+        val_ty = recv.ty.inner ?? ast.type_simple(TypeKind.u8_t)
+        sv = self.emit_expr_expected(e.args[0], val_ty)
+        return CVal.new("(*(volatile #{self.c_type(val_ty)} *)(#{recv.expr}) = (#{self.c_type(val_ty)})(#{sv.expr}))", ast.type_simple(TypeKind.void_t), false)
+      end
     end
 
     # Integer.as_ptr[T]() and bit intrinsics

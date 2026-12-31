@@ -5038,4 +5038,7 @@ PY
 fi
 echo "  SBOM generation checks passed"
 
+echo "=== 17. PQC & P-384 OpenSSL interoperability checks ==="
+sh "$REPO_ROOT/tests/pqc_openssl_interop.sh" "$HLC" "$REPO_ROOT"
+
 echo "All verification suites passed (zero libgc)."

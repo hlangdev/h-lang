@@ -120,36 +120,60 @@ priv def u384_to_be(a: U384, out: Slice[U8]) -> Void
 end
 
 @[nogc]
+priv def add_carry_u64(a: U64, b: U64, s: U64) -> U64
+  ((a & b) | ((a | b) & (~s))) >> 63
+end
+
+@[nogc]
+priv def sub_borrow_u64(a: U64, b: U64, d: U64) -> U64
+  (((~a) & b) | (((~a) | b) & d)) >> 63
+end
+
+@[nogc]
+priv def u384_is_zero_u64(a: U384) -> U64
+  x = a.w[0] | a.w[1] | a.w[2] | a.w[3] | a.w[4] | a.w[5]
+  ((x | (0.to_u64 - x)) >> 63) ^ 1
+end
+
+@[nogc]
 priv def u384_is_zero(a: U384) -> Bool
-  (a.w[0] | a.w[1] | a.w[2] | a.w[3] | a.w[4] | a.w[5]) == 0
+  u384_is_zero_u64(a) != 0
+end
+
+@[nogc]
+priv def u384_eq_u64(a: U384, b: U384) -> U64
+  d0 = (a.w[0] ^ b.w[0]) | (a.w[1] ^ b.w[1]) | (a.w[2] ^ b.w[2])
+  d1 = (a.w[3] ^ b.w[3]) | (a.w[4] ^ b.w[4]) | (a.w[5] ^ b.w[5])
+  d = d0 | d1
+  ((d | (0.to_u64 - d)) >> 63) ^ 1
 end
 
 @[nogc]
 priv def u384_eq(a: U384, b: U384) -> Bool
-  d0 = (a.w[0] ^ b.w[0]) | (a.w[1] ^ b.w[1]) | (a.w[2] ^ b.w[2])
-  d1 = (a.w[3] ^ b.w[3]) | (a.w[4] ^ b.w[4]) | (a.w[5] ^ b.w[5])
-  (d0 | d1) == 0
+  u384_eq_u64(a, b) != 0
 end
 
-# Returns -1 if a < b, 0 if a == b, 1 if a > b.
 @[nogc]
-priv def u384_cmp(a: U384, b: U384) -> I32
-  i: I32 = 5
-  while i >= 0
-    idx = i.to_usize
-    if a.w[idx] < b.w[idx]
-      return -1
-    elsif a.w[idx] > b.w[idx]
-      return 1
-    end
-    i -= 1
+priv def u384_select(cond_01: U64, a: U384, b: U384) -> U384
+  mask = 0.to_u64 - cond_01
+  nmask = ~mask
+  r = u384_zero()
+  i: Usize = 0
+  while i < 6
+    r.w[i] = (a.w[i] & mask) | (b.w[i] & nmask)
+    i += 1
   end
-  0
+  r
 end
 
 @[nogc]
-priv def u384_bit(a: U384, bit: Usize) -> U64
-  (a.w[bit / 64] >> (bit % 64).to_u64) & 1
+priv def u384_zeroize(a: Ptr[U384]) -> Void
+  wp = a.w.as_slice.ptr
+  i: Usize = 0
+  while i < 6
+    (&wp[i]).volatile_store(0)
+    i += 1
+  end
 end
 
 @[nogc]
@@ -158,15 +182,9 @@ priv def u384_add_raw(a: U384, b: U384, out: Ptr[U384]) -> U64
   i: Usize = 0
   while i < 6
     s1 = a.w[i] + b.w[i]
-    c1: U64 = 0
-    if s1 < a.w[i]
-      c1 = 1
-    end
+    c1 = add_carry_u64(a.w[i], b.w[i], s1)
     s2 = s1 + carry
-    c2: U64 = 0
-    if s2 < s1
-      c2 = 1
-    end
+    c2 = add_carry_u64(s1, carry, s2)
     out.w[i] = s2
     carry = c1 + c2
     i += 1
@@ -180,15 +198,9 @@ priv def u384_sub_raw(a: U384, b: U384, out: Ptr[U384]) -> U64
   i: Usize = 0
   while i < 6
     d1 = a.w[i] - b.w[i]
-    b1: U64 = 0
-    if a.w[i] < b.w[i]
-      b1 = 1
-    end
+    b1 = sub_borrow_u64(a.w[i], b.w[i], d1)
     d2 = d1 - borrow
-    b2: U64 = 0
-    if d1 < borrow
-      b2 = 1
-    end
+    b2 = sub_borrow_u64(d1, borrow, d2)
     out.w[i] = d2
     borrow = b1 + b2
     i += 1
@@ -196,28 +208,38 @@ priv def u384_sub_raw(a: U384, b: U384, out: Ptr[U384]) -> U64
   borrow
 end
 
+# Returns -1 if a < b, 0 if a == b, 1 if a > b (branchless via borrow and equality mask).
+@[nogc]
+priv def u384_cmp(a: U384, b: U384) -> I32
+  tmp = u384_zero()
+  lt = u384_sub_raw(a, b, &tmp)
+  eq = u384_eq_u64(a, b)
+  gt = (lt | eq) ^ 1
+  gt.to_i32 - lt.to_i32
+end
+
+@[nogc]
+priv def u384_bit(a: U384, bit: Usize) -> U64
+  (a.w[bit / 64] >> (bit % 64).to_u64) & 1
+end
+
 @[nogc]
 priv def mod_add(a: U384, b: U384, m: U384) -> U384
   res = u384_zero()
   c = u384_add_raw(a, b, &res)
-  if c != 0 or u384_cmp(res, m) >= 0
-    tmp = u384_zero()
-    _ = u384_sub_raw(res, m, &tmp)
-    return tmp
-  end
-  res
+  sub = u384_zero()
+  br = u384_sub_raw(res, m, &sub)
+  use_sub = c | (br ^ 1)
+  u384_select(use_sub, sub, res)
 end
 
 @[nogc]
 priv def mod_sub(a: U384, b: U384, m: U384) -> U384
   res = u384_zero()
   br = u384_sub_raw(a, b, &res)
-  if br != 0
-    tmp = u384_zero()
-    _ = u384_add_raw(res, m, &tmp)
-    return tmp
-  end
-  res
+  added = u384_zero()
+  _ = u384_add_raw(res, m, &added)
+  u384_select(br, added, res)
 end
 
 # 64x64 -> (hi, lo) portable helper (32-bit split, zero 128-bit intrinsic dependency).
@@ -254,24 +276,15 @@ priv def mont_mul(a: U384, b: U384, m: U384, m0inv: U64) -> U384
     while j < 6
       p = mul64_wide(a.w[i], b.w[j])
       s1 = t[j] + p.lo
-      c1: U64 = 0
-      if s1 < t[j]
-        c1 = 1
-      end
+      c1 = add_carry_u64(t[j], p.lo, s1)
       s2 = s1 + c
-      c2: U64 = 0
-      if s2 < s1
-        c2 = 1
-      end
+      c2 = add_carry_u64(s1, c, s2)
       t[j] = s2
       c = p.hi + c1 + c2
       j += 1
     end
     s3 = t[6] + c
-    c3: U64 = 0
-    if s3 < t[6]
-      c3 = 1
-    end
+    c3 = add_carry_u64(t[6], c, s3)
     t[6] = s3
     t[7] = c3
 
@@ -279,33 +292,21 @@ priv def mont_mul(a: U384, b: U384, m: U384, m0inv: U64) -> U384
     u = t[0] * m0inv
     p0 = mul64_wide(u, m.w[0])
     s0 = t[0] + p0.lo
-    c0: U64 = 0
-    if s0 < t[0]
-      c0 = 1
-    end
+    c0 = add_carry_u64(t[0], p0.lo, s0)
     c = p0.hi + c0
     j = 1
     while j < 6
       p = mul64_wide(u, m.w[j])
       s1 = t[j] + p.lo
-      c1: U64 = 0
-      if s1 < t[j]
-        c1 = 1
-      end
+      c1 = add_carry_u64(t[j], p.lo, s1)
       s2 = s1 + c
-      c2: U64 = 0
-      if s2 < s1
-        c2 = 1
-      end
+      c2 = add_carry_u64(s1, c, s2)
       t[j - 1] = s2
       c = p.hi + c1 + c2
       j += 1
     end
     s6 = t[6] + c
-    c6: U64 = 0
-    if s6 < t[6]
-      c6 = 1
-    end
+    c6 = add_carry_u64(t[6], c, s6)
     t[5] = s6
     t[6] = t[7] + c6
     t[7] = 0
@@ -313,12 +314,11 @@ priv def mont_mul(a: U384, b: U384, m: U384, m0inv: U64) -> U384
   end
 
   res = u384_from_limbs(t[0], t[1], t[2], t[3], t[4], t[5])
-  if t[6] != 0 or u384_cmp(res, m) >= 0
-    out = u384_zero()
-    _ = u384_sub_raw(res, m, &out)
-    return out
-  end
-  res
+  sub = u384_zero()
+  br = u384_sub_raw(res, m, &sub)
+  t6_nz = (t[6] | (0.to_u64 - t[6])) >> 63
+  use_sub = t6_nz | (br ^ 1)
+  u384_select(use_sub, sub, res)
 end
 
 # Compute -m[0]^-1 mod 2^64 via Newton-Raphson (exact for any odd modulus m).
@@ -353,16 +353,15 @@ priv def mod_mul(a: U384, b: U384, m: U384, m0inv: U64, r2: U384) -> U384
   mont_mul(pm, u384_one(), m, m0inv)
 end
 
-# Modular exponentiation in Montgomery domain: base^exp mod m.
+# Constant-time modular exponentiation in Montgomery domain: base^exp mod m.
 @[nogc]
 priv def mont_pow(base_m: U384, exp: U384, m: U384, m0inv: U64, one_m: U384) -> U384
   acc = one_m
   bit: I32 = 383
   while bit >= 0
-    acc = mont_mul(acc, acc, m, m0inv)
-    if u384_bit(exp, bit.to_usize) != 0
-      acc = mont_mul(acc, base_m, m, m0inv)
-    end
+    sq = mont_mul(acc, acc, m, m0inv)
+    sq_mul = mont_mul(sq, base_m, m, m0inv)
+    acc = u384_select(u384_bit(exp, bit.to_usize), sq_mul, sq)
     bit -= 1
   end
   acc
@@ -394,12 +393,20 @@ priv def jac_inf() -> JacPoint
   JacPoint.new(u384_zero(), u384_zero(), u384_zero(), 1)
 end
 
-# Point doubling in Jacobian coordinates for a = -3 (Montgomery domain mod p).
+@[nogc]
+priv def jac_select(cond_01: U64, a: JacPoint, b: JacPoint) -> JacPoint
+  x = u384_select(cond_01, a.x, b.x)
+  y = u384_select(cond_01, a.y, b.y)
+  z = u384_select(cond_01, a.z, b.z)
+  mask = 0.to_u8 - cond_01.to_u8
+  inf = (a.inf & mask) | (b.inf & (~mask))
+  JacPoint.new(x, y, z, inf)
+end
+
+# Constant-time point doubling in Jacobian coordinates for a = -3 (Montgomery domain mod p).
 @[nogc]
 priv def jac_double(pt: JacPoint, p: U384, p0inv: U64) -> JacPoint
-  if pt.inf != 0 or u384_is_zero(pt.y)
-    return jac_inf()
-  end
+  is_inf = (pt.inf.to_u64 & 1) | u384_is_zero_u64(pt.y)
   zz = mont_mul(pt.z, pt.z, p, p0inv)
   # m = 3 * (X - Z^2) * (X + Z^2)
   x_minus_zz = mod_sub(pt.x, zz, p)
@@ -423,17 +430,12 @@ priv def jac_double(pt: JacPoint, p: U384, p0inv: U64) -> JacPoint
 
   yz = mont_mul(pt.y, pt.z, p, p0inv)
   z3 = mod_add(yz, yz, p)
-  JacPoint.new(x3, y3, z3, 0)
+  jac_select(is_inf, jac_inf(), JacPoint.new(x3, y3, z3, 0))
 end
 
+# Constant-time Jacobian addition handling infinity, doubling, and inverse pairs without branching.
 @[nogc]
 priv def jac_add(p1: JacPoint, p2: JacPoint, p: U384, p0inv: U64) -> JacPoint
-  if p1.inf != 0
-    return p2
-  end
-  if p2.inf != 0
-    return p1
-  end
   z1z1 = mont_mul(p1.z, p1.z, p, p0inv)
   z2z2 = mont_mul(p2.z, p2.z, p, p0inv)
   u1 = mont_mul(p1.x, z2z2, p, p0inv)
@@ -443,12 +445,9 @@ priv def jac_add(p1: JacPoint, p2: JacPoint, p: U384, p0inv: U64) -> JacPoint
   s1 = mont_mul(p1.y, z2_3, p, p0inv)
   s2 = mont_mul(p2.y, z1_3, p, p0inv)
 
-  if u384_eq(u1, u2)
-    if u384_eq(s1, s2)
-      return jac_double(p1, p, p0inv)
-    end
-    return jac_inf()
-  end
+  dbl = jac_double(p1, p, p0inv)
+  u_eq = u384_eq_u64(u1, u2)
+  s_eq = u384_eq_u64(s1, s2)
 
   h = mod_sub(u2, u1, p)
   r = mod_sub(s2, s1, p)
@@ -460,21 +459,31 @@ priv def jac_add(p1: JacPoint, p2: JacPoint, p: U384, p0inv: U64) -> JacPoint
   x3 = mod_sub(mod_sub(rr, hhh, p), mod_add(v, v, p), p)
   y3 = mod_sub(mont_mul(r, mod_sub(v, x3, p), p, p0inv), mont_mul(s1, hhh, p, p0inv), p)
   z3 = mont_mul(mont_mul(p1.z, p2.z, p, p0inv), h, p, p0inv)
-  JacPoint.new(x3, y3, z3, 0)
+  sum = JacPoint.new(x3, y3, z3, 0)
+
+  same_x = jac_select(s_eq, dbl, jac_inf())
+  res = jac_select(u_eq, same_x, sum)
+  res = jac_select(p1.inf.to_u64 & 1, p2, res)
+  jac_select(p2.inf.to_u64 & 1, p1, res)
 end
 
+# Constant-time Montgomery ladder scalar multiplication (1 jac_add + 1 jac_double per bit).
 @[nogc]
 priv def jac_scalar_mul(pt: JacPoint, k: U384, p: U384, p0inv: U64) -> JacPoint
-  acc = jac_inf()
+  r0 = jac_inf()
+  r1 = pt
   bit: I32 = 383
   while bit >= 0
-    acc = jac_double(acc, p, p0inv)
-    if u384_bit(k, bit.to_usize) != 0
-      acc = jac_add(acc, pt, p, p0inv)
-    end
+    b = u384_bit(k, bit.to_usize)
+    t0 = jac_select(b, r1, r0)
+    t1 = jac_select(b, r0, r1)
+    s = jac_add(t0, t1, p, p0inv)
+    d = jac_double(t0, p, p0inv)
+    r0 = jac_select(b, s, d)
+    r1 = jac_select(b, d, s)
     bit -= 1
   end
-  acc
+  r0
 end
 
 # Validate uncompressed point (X[48] || Y[48]) lies on NIST P-384: Y^2 = X^3 - 3X + b mod p.
@@ -531,6 +540,7 @@ def public_key(priv48: Slice[U8], out_pk96: Slice[U8]) -> Bool
   qy = mont_mul(mont_mul(q_pt.y, z_inv3, p, p0inv), u384_one(), p, p0inv)
   u384_to_be(qx, out_pk96.slice(0, 48))
   u384_to_be(qy, out_pk96.slice(48, 96))
+  u384_zeroize(&d)
   true
 end
 
@@ -724,9 +734,19 @@ def sign_digest_with_k(priv48: Slice[U8], digest48: Slice[U8], k48: Slice[U8], o
   z_rd = mod_add(z, rd, n)
   s = mod_mul(k_inv, z_rd, n, n0inv, r2n)
   if u384_is_zero(s)
+    u384_zeroize(&d)
+    u384_zeroize(&k)
+    u384_zeroize(&k_inv)
+    u384_zeroize(&rd)
+    u384_zeroize(&z_rd)
     return false
   end
   u384_to_be(rx, out_sig96.slice(0, 48))
   u384_to_be(s, out_sig96.slice(48, 96))
+  u384_zeroize(&d)
+  u384_zeroize(&k)
+  u384_zeroize(&k_inv)
+  u384_zeroize(&rd)
+  u384_zeroize(&z_rd)
   true
 end

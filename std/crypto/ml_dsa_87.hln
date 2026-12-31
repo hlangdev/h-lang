@@ -63,38 +63,83 @@ const dsa_zetas: StaticArray[I32, 256] = [
 ]
 
 @[nogc]
-priv def mod_q(x: I32) -> I32
-  r = x % dsa_q
-  if r < 0
-    r += dsa_q
+priv def zero_bytes(buf: Slice[U8]) -> Void
+  p = buf.ptr
+  i: Usize = 0
+  while i < buf.len
+    (&p[i]).volatile_store(0)
+    i += 1
   end
-  r
+end
+
+@[nogc]
+priv def zero_i32(buf: Slice[I32]) -> Void
+  p = buf.ptr
+  i: Usize = 0
+  while i < buf.len
+    (&p[i]).volatile_store(0)
+    i += 1
+  end
+end
+
+@[nogc]
+priv def ct_sub_q(r: U64) -> U64
+  diff = r - 8380417.to_u64
+  borrow = diff >> 63
+  mask = 0.to_u64 - borrow
+  (diff & (~mask)) | (r & mask)
+end
+
+@[nogc]
+priv def ct_eq_u64(a: U64, b: U64) -> U64
+  d = a ^ b
+  ((d | (0.to_u64 - d)) >> 63) ^ 1
+end
+
+# Constant-time Barrett reduction mod 8380417 for u < 2^30 (m = floor(2^40 / 8380417) = 131200).
+@[nogc]
+priv def barrett_mod_q_u64(u: U64) -> U64
+  t = (u * 131200.to_u64) >> 40
+  ct_sub_q(u - t * 8380417.to_u64)
+end
+
+# Constant-time Montgomery reduction mod 8380417 (R = 2^32, -q^-1 mod 2^32 = 4236238847).
+@[nogc]
+priv def mont_reduce_q(a: U64) -> U64
+  m = (a * 4236238847.to_u64) & 0xFFFFFFFF.to_u64
+  t = (a + m * 8380417.to_u64) >> 32
+  ct_sub_q(t)
+end
+
+@[nogc]
+priv def mod_q(x: I32) -> I32
+  # Shift by 16*8380417 = 134086672 so u >= 0 for all |x| <= 134,000,000.
+  u = (x.to_i64 + 134086672.to_i64).to_u64
+  barrett_mod_q_u64(u).to_i32
 end
 
 @[nogc]
 priv def center_q(x: I32) -> I32
-  r = mod_q(x)
-  if r > (dsa_q - 1) / 2
-    r -= dsa_q
-  end
-  r
+  r = mod_q(x).to_u64
+  gt = (4190208.to_u64 - r) >> 63
+  r.to_i32 - (dsa_q & (0 - gt.to_i32))
 end
 
 @[nogc]
 priv def abs_i32(x: I32) -> I32
-  if x < 0
-    return -x
-  end
-  x
+  u = x.to_u32
+  neg = (u >> 31)
+  mask = 0.to_u32 - neg
+  ((0.to_u32 - u) & mask | (u & (~mask))).to_i32
 end
 
 @[nogc]
 priv def mul_q(a: I32, b: I32) -> I32
-  r = ((a.to_i64 * b.to_i64) % 8380417).to_i32
-  if r < 0
-    r += dsa_q
-  end
-  r
+  au = mod_q(a).to_u64
+  bu = mod_q(b).to_u64
+  r1 = mont_reduce_q(au * bu)
+  # R^2 mod 8380417 = 2365951.
+  mont_reduce_q(r1 * 2365951.to_u64).to_i32
 end
 
 @[nogc]
@@ -169,56 +214,57 @@ priv def power2round_r0(r_in: I32) -> I32
   r - (r1 << 13)
 end
 
-# FIPS 204 Algorithm 36: Decompose(r) for gamma2 = (q-1)/32 = 261888, 2*gamma2 = 523776.
+# FIPS 204 Algorithm 36: constant-time Decompose(r) for gamma2 = (q-1)/32 = 261888, 2*gamma2 = 523776.
+# m = floor(2^40 / 523776) = 2099202.
 @[nogc]
 priv def decompose_r1(r_in: I32) -> I32
-  r = mod_q(r_in)
-  r0 = r % 523776
-  if r0 > 261888
-    r0 -= 523776
-  end
-  if r - r0 == dsa_q - 1
-    return 0
-  end
-  (r - r0) / 523776
+  r = mod_q(r_in).to_u64
+  q0 = (r * 2099202.to_u64) >> 40
+  rem = r - q0 * 523776.to_u64
+  over = ((rem - 523776.to_u64) >> 63) ^ 1
+  r0_u = rem - (523776.to_u64 & (0.to_u64 - over))
+  gt = (261888.to_u64 - r0_u) >> 63
+  r0 = r0_u.to_i32 - (523776 & (0 - gt.to_i32))
+  diff_q = (r.to_i32 - r0).to_u64
+  is_qm1 = ct_eq_u64(diff_q, 8380416.to_u64)
+  raw_r1 = q0.to_i32 + over.to_i32 + gt.to_i32
+  raw_r1 & (0 - (1 - is_qm1.to_i32))
 end
 
 @[nogc]
 priv def decompose_r0(r_in: I32) -> I32
-  r = mod_q(r_in)
-  r0 = r % 523776
-  if r0 > 261888
-    r0 -= 523776
-  end
-  if r - r0 == dsa_q - 1
-    return r0 - 1
-  end
-  r0
+  r = mod_q(r_in).to_u64
+  q0 = (r * 2099202.to_u64) >> 40
+  rem = r - q0 * 523776.to_u64
+  over = ((rem - 523776.to_u64) >> 63) ^ 1
+  r0_u = rem - (523776.to_u64 & (0.to_u64 - over))
+  gt = (261888.to_u64 - r0_u) >> 63
+  r0 = r0_u.to_i32 - (523776 & (0 - gt.to_i32))
+  diff_q = (r.to_i32 - r0).to_u64
+  is_qm1 = ct_eq_u64(diff_q, 8380416.to_u64)
+  r0 - is_qm1.to_i32
 end
 
-# FIPS 204 Algorithm 39: MakeHint(z, r).
+# FIPS 204 Algorithm 39: constant-time MakeHint(z, r).
 @[nogc]
 priv def make_hint(z: I32, r: I32) -> U8
   r1 = decompose_r1(r)
   v1 = decompose_r1(r + z)
-  if r1 != v1
-    return 1
-  end
-  0
+  d = (r1 ^ v1).to_u32
+  ((d | (0.to_u32 - d)) >> 31).to_u8
 end
 
-# FIPS 204 Algorithm 40: UseHint(h, r) with m = (q-1)/(2*gamma2) = 16.
+# FIPS 204 Algorithm 40: constant-time UseHint(h, r) with m = (q-1)/(2*gamma2) = 16.
 @[nogc]
 priv def use_hint(h: U8, r: I32) -> I32
   r1 = decompose_r1(r)
-  if h == 0
-    return r1
-  end
   r0 = decompose_r0(r)
-  if r0 > 0
-    return (r1 + 1) & 15
-  end
-  (r1 + 15) & 15
+  h_nz = ((h.to_u32 | (0.to_u32 - h.to_u32)) >> 31)
+  r0_pos = (((r0 - 1).to_u32 >> 31) ^ 1)
+  step = 15 - (r0_pos.to_i32 * 14)
+  adj = (r1 + step) & 15
+  hm = 0 - h_nz.to_i32
+  (adj & hm) | (r1 & (~hm))
 end
 
 # FIPS 204 Algorithm 30: RejNTTPoly(rho || byte(s) || byte(r)).
@@ -577,7 +623,12 @@ def keygen_internal(xi: Slice[U8], out_pk: Slice[U8], out_sk: Slice[U8]) -> Bool
       pack_t0(t0_poly.ptr, out_sk.slice(1568 + r * 416, 1568 + (r + 1) * 416))
       r += 1
     end
+    zero_i32(s1)
+    zero_i32(s1_hat)
+    zero_i32(s2)
+    zero_i32(t0_poly)
   end
+  zero_bytes(seed_buf.as_slice)
 
   # tr = SHAKE256(pk, 64) at sk[64..128)
   tr_st = sha3.shake256_new()
@@ -730,10 +781,11 @@ def sign_internal(sk: Slice[U8], msg: Slice[U8], ctx: Slice[U8], rnd: Slice[U8],
       end
       poly_ntt(c_poly.ptr)
 
-      # z = y + NTT^-1(c_hat * s1_hat), check ||z||_inf < gamma1 - beta
-      rejected = false
+      # z = y + NTT^-1(c_hat * s1_hat), check ||z||_inf < gamma1 - beta without secret-index early exit
+      bad_z: U32 = 0
+      z_lim = dsa_gamma1 - dsa_beta
       s = 0
-      while s < 7 and !rejected
+      while s < 7
         c: Usize = 0
         while c < 256
           z[s * 256 + c] = mul_q(c_poly[c], s1_hat[s * 256 + c])
@@ -743,22 +795,22 @@ def sign_internal(sk: Slice[U8], msg: Slice[U8], ctx: Slice[U8], rnd: Slice[U8],
         c = 0
         while c < 256
           zv = y[s * 256 + c] + center_q(z[s * 256 + c])
-          if abs_i32(zv) >= dsa_gamma1 - dsa_beta
-            rejected = true
-            break
-          end
+          # Bit 31 == 1 iff abs_i32(zv) >= z_lim (i.e. z_lim - 1 - abs_i32(zv) < 0).
+          bad_z = bad_z | ((z_lim - 1 - abs_i32(zv)).to_u32 >> 31)
           z[s * 256 + c] = zv
           c += 1
         end
         s += 1
       end
-      if rejected
+      if bad_z != 0
         next
       end
 
-      # Check ||LowBits(w - cs2)||_inf < gamma2 - beta
+      # Check ||LowBits(w - cs2)||_inf < gamma2 - beta without secret-index early exit
+      bad_r0: U32 = 0
+      r0_lim = dsa_gamma2 - dsa_beta
       r = 0
-      while r < 8 and !rejected
+      while r < 8
         c: Usize = 0
         while c < 256
           cs2[r * 256 + c] = mul_q(c_poly[c], s2_hat[r * 256 + c])
@@ -768,22 +820,20 @@ def sign_internal(sk: Slice[U8], msg: Slice[U8], ctx: Slice[U8], rnd: Slice[U8],
         c = 0
         while c < 256
           r0 = decompose_r0(w[r * 256 + c] - cs2[r * 256 + c])
-          if abs_i32(r0) >= dsa_gamma2 - dsa_beta
-            rejected = true
-            break
-          end
+          bad_r0 = bad_r0 | ((r0_lim - 1 - abs_i32(r0)).to_u32 >> 31)
           c += 1
         end
         r += 1
       end
-      if rejected
+      if bad_r0 != 0
         next
       end
 
-      # Check ||ct0||_inf < gamma2 and count hints <= omega
+      # Check ||ct0||_inf < gamma2 and count hints <= omega without secret-index early exit
+      bad_ct0: U32 = 0
       hint_total: Usize = 0
       r = 0
-      while r < 8 and !rejected
+      while r < 8
         c: Usize = 0
         while c < 256
           ct0[r * 256 + c] = mul_q(c_poly[c], t0_hat[r * 256 + c])
@@ -793,23 +843,15 @@ def sign_internal(sk: Slice[U8], msg: Slice[U8], ctx: Slice[U8], rnd: Slice[U8],
         c = 0
         while c < 256
           ct0_c = center_q(ct0[r * 256 + c])
-          if abs_i32(ct0_c) >= dsa_gamma2
-            rejected = true
-            break
-          end
+          bad_ct0 = bad_ct0 | ((dsa_gamma2 - 1 - abs_i32(ct0_c)).to_u32 >> 31)
           hv = make_hint(-ct0_c, mod_q(w[r * 256 + c] - cs2[r * 256 + c] + ct0_c))
           hints[r * 256 + c] = hv
-          if hv != 0
-            hint_total += 1
-          end
+          hint_total += hv.to_usize
           c += 1
-        end
-        if hint_total > dsa_omega
-          rejected = true
         end
         r += 1
       end
-      if rejected
+      if bad_ct0 != 0 or hint_total > dsa_omega
         next
       end
 
@@ -845,7 +887,15 @@ def sign_internal(sk: Slice[U8], msg: Slice[U8], ctx: Slice[U8], rnd: Slice[U8],
       end
       signed_ok = true
     end
+    zero_i32(s1_hat)
+    zero_i32(s2_hat)
+    zero_i32(t0_hat)
+    zero_i32(y)
+    zero_i32(y_hat)
+    zero_i32(cs2)
+    zero_i32(ct0)
   end
+  zero_bytes(rhopp.as_slice)
   signed_ok
 end
 

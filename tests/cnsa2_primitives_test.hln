@@ -144,6 +144,14 @@ def test_aes256_gcm_nist_vector() -> Void
   ok_bad = aes_gcm.open(key.as_slice, iv.as_slice, aad.as_slice, ct.as_slice, tag.as_slice, dec.as_slice)
   t.assert(!ok_bad, "aes256-gcm rejects tampered tag")
   t.assert_eq_i64(dec[0].to_i64, 0, "aes256-gcm zeroes output on auth failure")
+
+  # FIPS 197 Appendix C.3 AES-256 single-block vector (verifies constant-time algebraic S-box)
+  k197 = must_hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+  p197 = must_hex("00112233445566778899aabbccddeeff")
+  ks197 = aes_gcm.aes256_expand_key(k197.as_slice)
+  c197 = StaticArray[U8, 16].zero()
+  aes_gcm.aes256_encrypt_block(&ks197, p197.as_slice, c197.as_slice)
+  t.assert_eq_str(hex.encode(c197.as_slice), "8ea2b7ca516745bfeafc49904b496089", "aes256 FIPS 197 C.3 block")
 end
 
 def test_ml_kem_1024_roundtrip() -> Void

@@ -67,17 +67,62 @@ const kem_gammas: StaticArray[I32, 128] = [
 ]
 
 @[nogc]
-priv def mod_q(x: I32) -> I32
-  r = x % kem_q
-  if r < 0
-    r += kem_q
+priv def zero_bytes(buf: Slice[U8]) -> Void
+  p = buf.ptr
+  i: Usize = 0
+  while i < buf.len
+    (&p[i]).volatile_store(0)
+    i += 1
   end
-  r
+end
+
+@[nogc]
+priv def zero_i32(buf: Slice[I32]) -> Void
+  p = buf.ptr
+  i: Usize = 0
+  while i < buf.len
+    (&p[i]).volatile_store(0)
+    i += 1
+  end
+end
+
+# Constant-time conditional subtract of q = 3329 for r in [0, 2*q).
+@[nogc]
+priv def ct_sub_q(r: U64) -> U64
+  diff = r - 3329.to_u64
+  borrow = diff >> 63
+  mask = 0.to_u64 - borrow
+  (diff & (~mask)) | (r & mask)
+end
+
+# Constant-time Barrett reduction mod 3329 for u < 2^32 (m = floor(2^36 / 3329) = 20642678).
+@[nogc]
+priv def barrett_mod_q_u64(u: U64) -> U64
+  t = (u * 20642678.to_u64) >> 36
+  ct_sub_q(u - t * 3329.to_u64)
+end
+
+# Constant-time exact unsigned division by 3329 for u < 2^32.
+@[nogc]
+priv def barrett_div_q_u64(u: U64) -> U64
+  t = (u * 20642678.to_u64) >> 36
+  rem = u - t * 3329.to_u64
+  add = ((rem - 3329.to_u64) >> 63) ^ 1
+  t + add
+end
+
+@[nogc]
+priv def mod_q(x: I32) -> I32
+  # Shift by 65536*3329 = 218169344 so u >= 0 for all |x| <= 218,000,000.
+  u = (x.to_i64 + 218169344.to_i64).to_u64
+  barrett_mod_q_u64(u).to_i32
 end
 
 @[nogc]
 priv def mul_q(a: I32, b: I32) -> I32
-  ((a.to_i64 * b.to_i64) % 3329).to_i32
+  au = mod_q(a).to_u64
+  bu = mod_q(b).to_u64
+  barrett_mod_q_u64(au * bu).to_i32
 end
 
 @[nogc]
@@ -193,8 +238,8 @@ end
 
 @[nogc]
 priv def compress_d(x: I32, d: U32) -> U32
-  num = (x.to_u64 << d.to_u64) + 1664
-  q_div = num / 3329
+  num = (mod_q(x).to_u64 << d.to_u64) + 1664
+  q_div = barrett_div_q_u64(num)
   mask = (1.to_u64 << d.to_u64) - 1
   (q_div & mask).to_u32
 end
@@ -409,6 +454,11 @@ priv def kpke_encrypt(ek: Slice[U8], m: Slice[U8], r_seed: Slice[U8], out_ct: Sl
       c += 1
     end
     encode_5_compressed(v.ptr, out_ct.slice(1408, 1568))
+    zero_i32(y)
+    zero_i32(e1)
+    zero_i32(e2)
+    zero_i32(u)
+    zero_i32(v)
   end
   true
 end
@@ -443,6 +493,10 @@ priv def kpke_decrypt(dk_pke: Slice[U8], ct: Slice[U8], out_m: Slice[U8]) -> Voi
       out_m[c / 8] = out_m[c / 8] | (bit << (c % 8).to_u8)
       c += 1
     end
+    zero_i32(s_hat)
+    zero_i32(u)
+    zero_i32(v)
+    zero_i32(acc)
   end
 end
 
@@ -502,13 +556,17 @@ def keygen_internal(d: Slice[U8], z: Slice[U8], out_ek: Slice[U8], out_dk: Slice
       encode_12(&s_hat[i * 256], out_dk.slice(i * 384, (i + 1) * 384))
       i += 1
     end
+    zero_i32(s_hat)
+    zero_i32(e_hat)
   end
+  zero_bytes(d_k.as_slice)
 
   i = 0
   while i < 32
     out_ek[1536 + i] = rho[i]
     i += 1
   end
+  zero_bytes(g.as_slice)
 
   # dk = dk_pke[1536] || ek[1568] || H(ek)[32] || z[32]
   i = 0
@@ -634,5 +692,9 @@ def decaps(dk: Slice[U8], ct: Slice[U8], out_ss: Slice[U8]) -> Bool
     out_ss[i] = (kr[i] & (~mask)) | (k_bar[i] & mask)
     i += 1
   end
+  zero_bytes(m_prime.as_slice)
+  zero_bytes(mh.as_slice)
+  zero_bytes(kr.as_slice)
+  zero_bytes(k_bar.as_slice)
   true
 end
