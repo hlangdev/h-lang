@@ -1,0 +1,65 @@
+# FIPS 180-4 SHA-384 cryptographic hash (CNSA 2.0 approved).
+
+import "std/hash/sha512" as sha512
+import "std/hex" as hex
+
+@[nogc]
+def state() -> sha512.Sha512State
+  sha512.state_sha384()
+end
+
+@[nogc]
+def digest(data: Slice[U8]) -> StaticArray[U8, 48]
+  sha512.digest384(data)
+end
+
+@[nogc]
+def hmac(key: Slice[U8], data: Slice[U8]) -> StaticArray[U8, 48]
+  sha512.hmac_sha384(key, data)
+end
+
+class Sha384
+  st: sha512.Sha512State
+
+  def initialize()
+    @st = sha512.state_sha384()
+  end
+
+  @[nogc]
+  def reset() -> Void
+    @st.init_sha384()
+  end
+
+  @[nogc]
+  def update(data: Slice[U8]) -> Void
+    @st.update(data)
+  end
+
+  @[nogc]
+  def update_str(s: String) -> Void
+    @st.update(s.slice(0, s.len))
+  end
+
+  @[nogc]
+  def finish() -> StaticArray[U8, 48]
+    @st.finish_sha384()
+  end
+
+  def finish_hex() -> String
+    d = self.finish()
+    hex.encode(d.as_slice)
+  end
+end
+
+def sum(data: Slice[U8]) -> StaticArray[U8, 48]
+  sha512.digest384(data)
+end
+
+def sum_hex(data: Slice[U8]) -> String
+  d = sha512.digest384(data)
+  hex.encode(d.as_slice)
+end
+
+def sum_str_hex(s: String) -> String
+  sum_hex(s.slice(0, s.len))
+end

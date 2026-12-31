@@ -259,5 +259,39 @@ def test_proof_certificate_end_to_end_and_tamper_rejection() -> Void
     t.assert(false, "verify-cert spawn error")
   end
 
+  # 8. CNSA 2.0 ML-DSA-87 proof certificate generation, verification, and --require-cnsa2 enforcement
+  pq_pfx = "#{ws}/pqc_signer"
+  pq_cert = "#{ws}/pqc.hlcert.json"
+  kg_pq = process.capture(hlc, ["cert-keygen", "--cert-alg", "ml-dsa-87", "-o", pq_pfx])
+  match kg_pq
+  when .ok(ko)
+    t.assert_eq_i64(ko.status.to_i64, 0, "cert-keygen --cert-alg ml-dsa-87 status 0")
+  when .err(_)
+    t.assert(false, "cert-keygen ml-dsa-87 spawn error")
+  end
+  em_pq = process.capture(hlc, ["check", entry_path, "--emit-cert", pq_cert, "--cert-key", "#{pq_pfx}.key"])
+  match em_pq
+  when .ok(eo)
+    t.assert_eq_i64(eo.status.to_i64, 0, "hlc check --emit-cert with ML-DSA-87 key status 0")
+  when .err(_)
+    t.assert(false, "emit-cert ml-dsa-87 spawn error")
+  end
+  pq_txt = fs.read_file(pq_cert) ?? ""
+  t.assert(str.contains(pq_txt, "\"algorithm\": \"ml-dsa-87-sha384\""), "ML-DSA-87 + SHA-384 cert algorithm")
+  v_pq = process.capture(hlc, ["verify-cert", pq_cert, "--pubkey", "#{pq_pfx}.pub", "--require-cnsa2"])
+  match v_pq
+  when .ok(vo)
+    t.assert_eq_i64(vo.status.to_i64, 0, "verify-cert --require-cnsa2 passes on ML-DSA-87 cert")
+  when .err(_)
+    t.assert(false, "verify-cert ml-dsa-87 spawn error")
+  end
+  v_ed_c2 = process.capture(hlc, ["verify-cert", cert_path, "--pubkey", "#{key1_pfx}.pub", "--require-cnsa2"])
+  match v_ed_c2
+  when .ok(vec)
+    t.assert(vec.status != 0, "verify-cert --require-cnsa2 rejects legacy Ed25519 cert")
+  when .err(_)
+    t.assert(false, "verify-cert --require-cnsa2 Ed25519 spawn error")
+  end
+
   _ = fs.remove_all(ws)
 end

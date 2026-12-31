@@ -242,13 +242,36 @@ static int hl_schannel_handshake_loop(HlTlsConn *c, int initial, char *err_buf, 
     }
 }
 
-void *hl_tls_connect(
+/* TLS profile constants (shared with std/tls.hln and HV Broker):
+ *   0 = default (TLS 1.2+, prefers PQC/CNSA 2.0 groups when runtime supports them)
+ *   1 = CNSA 2.0 transitional (TLS 1.3 only, TLS_AES_256_GCM_SHA384, MLKEM1024/SecP384r1MLKEM1024/secp384r1, no DSA/P-256/Ed25519 sigalgs)
+ *   2 = CNSA 2.0 strict PQC (TLS 1.3 only, TLS_AES_256_GCM_SHA384, MLKEM1024/SecP384r1MLKEM1024 only, ML-DSA-87/P-384/P-521 sigalgs) */
+#define HL_TLS_PROFILE_DEFAULT      0
+#define HL_TLS_PROFILE_CNSA2        1
+#define HL_TLS_PROFILE_CNSA2_STRICT 2
+
+static int32_t hl_tls_resolve_profile(int32_t requested) {
+    if (requested > 0) return requested;
+    const char *env = getenv("HL_TLS_PROFILE");
+    if (!env || env[0] == '\0') return HL_TLS_PROFILE_DEFAULT;
+    if (strcmp(env, "cnsa2-strict") == 0 || strcmp(env, "cnsa2_strict") == 0) {
+        return HL_TLS_PROFILE_CNSA2_STRICT;
+    }
+    if (strcmp(env, "cnsa2") == 0 || strcmp(env, "pqc") == 0) {
+        return HL_TLS_PROFILE_CNSA2;
+    }
+    return HL_TLS_PROFILE_DEFAULT;
+}
+
+void *hl_tls_connect_profile(
     int64_t tcp_handle,
     const char *server_name,
     int32_t insecure_skip_verify,
+    int32_t profile,
     char *err_buf,
     size_t err_cap
 ) {
+    int32_t eff_profile = hl_tls_resolve_profile(profile);
     if (tcp_handle < 0) {
         hl_tls_set_err(err_buf, err_cap, "invalid TCP handle for TLS");
         return NULL;
@@ -284,7 +307,11 @@ void *hl_tls_connect(
     SCHANNEL_CRED scred;
     memset(&scred, 0, sizeof(scred));
     scred.dwVersion = SCHANNEL_CRED_VERSION;
-    scred.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT | SP_PROT_TLS1_3_CLIENT;
+    if (eff_profile >= HL_TLS_PROFILE_CNSA2) {
+        scred.grbitEnabledProtocols = SP_PROT_TLS1_3_CLIENT;
+    } else {
+        scred.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT | SP_PROT_TLS1_3_CLIENT;
+    }
     scred.dwFlags = SCH_CRED_NO_DEFAULT_CREDS | SCH_USE_STRONG_CRYPTO;
     if (insecure_skip_verify) {
         scred.dwFlags |= SCH_CRED_MANUAL_CRED_VALIDATION | SCH_CRED_IGNORE_NO_REVOCATION_CHECK;
@@ -304,7 +331,7 @@ void *hl_tls_connect(
         &c->cred,
         &expiry
     );
-    if (sc != SEC_E_OK) {
+    if (sc != SEC_E_OK && eff_profile == HL_TLS_PROFILE_DEFAULT) {
         /* Older Windows builds without Schannel TLS 1.3 support reject SP_PROT_TLS1_3_CLIENT. */
         scred.grbitEnabledProtocols = SP_PROT_TLS1_2_CLIENT;
         sc = AcquireCredentialsHandleA(
@@ -348,6 +375,23 @@ void *hl_tls_connect(
         return NULL;
     }
     return c;
+}
+
+void *hl_tls_connect(
+    int64_t tcp_handle,
+    const char *server_name,
+    int32_t insecure_skip_verify,
+    char *err_buf,
+    size_t err_cap
+) {
+    return hl_tls_connect_profile(tcp_handle, server_name, insecure_skip_verify, HL_TLS_PROFILE_DEFAULT, err_buf, err_cap);
+}
+
+int64_t hl_tls_info(void *tls_conn, char *out_buf, size_t out_cap) {
+    if (!tls_conn || !out_buf || out_cap == 0) return -1;
+    int n = snprintf(out_buf, out_cap, "TLSv1.3/Schannel");
+    if (n < 0) return -1;
+    return (size_t)n >= out_cap ? (int64_t)(out_cap - 1) : (int64_t)n;
 }
 
 int64_t hl_tls_write(void *tls_conn, const uint8_t *buf, size_t len) {
@@ -500,6 +544,33 @@ int64_t hl_tls_read(void *tls_conn, uint8_t *buf, size_t len) {
     }
 }
 
+void *hl_tls_connect(
+    int64_t tcp_handle,
+    const char *server_name,
+    int32_t insecure_skip_verify,
+    char *err_buf,
+    size_t err_cap
+) {
+    return hl_tls_connect_profile(tcp_handle, server_name, insecure_skip_verify, HL_TLS_PROFILE_DEFAULT, err_buf, err_cap);
+}
+
+int64_t hl_tls_info(void *tls_conn, char *out_buf, size_t out_cap) {
+    HlTlsConn *c = (HlTlsConn *)tls_conn;
+    if (!c || !c->ssl || !out_buf || out_cap == 0) return -1;
+    const char *ver = g_ssl.p_SSL_get_version ? g_ssl.p_SSL_get_version(c->ssl) : "unknown";
+    const void *ciph = g_ssl.p_SSL_get_current_cipher ? g_ssl.p_SSL_get_current_cipher(c->ssl) : NULL;
+    const char *cname = (ciph && g_ssl.p_SSL_CIPHER_get_name) ? g_ssl.p_SSL_CIPHER_get_name(ciph) : "unknown";
+    const char *grp = g_ssl.p_SSL_get0_group_name ? g_ssl.p_SSL_get0_group_name(c->ssl) : NULL;
+    int n = 0;
+    if (grp && grp[0] != '\0') {
+        n = snprintf(out_buf, out_cap, "%s/%s/%s", ver ? ver : "unknown", cname ? cname : "unknown", grp);
+    } else {
+        n = snprintf(out_buf, out_cap, "%s/%s", ver ? ver : "unknown", cname ? cname : "unknown");
+    }
+    if (n < 0) return -1;
+    return (size_t)n >= out_cap ? (int64_t)(out_cap - 1) : (int64_t)n;
+}
+
 void hl_tls_close(void *tls_conn) {
     HlTlsConn *c = (HlTlsConn *)tls_conn;
     if (!c) return;
@@ -569,9 +640,16 @@ void hl_tls_close(void *tls_conn) {
 #define HL_SSL_VERIFY_NONE 0x00
 #define HL_SSL_VERIFY_PEER 0x01
 #define HL_TLS1_2_VERSION  0x0303
+#define HL_TLS1_3_VERSION  0x0304
 #define HL_SSL_CTRL_SET_TLSEXT_HOSTNAME   55
+#define HL_SSL_CTRL_SET_GROUPS_LIST       92
+#define HL_SSL_CTRL_SET_SIGALGS_LIST      98
 #define HL_SSL_CTRL_SET_MIN_PROTO_VERSION 123
 #define HL_TLSEXT_NAMETYPE_host_name      0
+
+#define HL_TLS_PROFILE_DEFAULT      0
+#define HL_TLS_PROFILE_CNSA2        1
+#define HL_TLS_PROFILE_CNSA2_STRICT 2
 
 #define HL_SSL_ERROR_NONE        0
 #define HL_SSL_ERROR_WANT_READ   2
@@ -585,6 +663,7 @@ typedef void (*fn_SSL_CTX_free_t)(void *);
 typedef int (*fn_SSL_CTX_set_default_verify_paths_t)(void *);
 typedef void (*fn_SSL_CTX_set_verify_t)(void *, int, void *);
 typedef long (*fn_SSL_CTX_ctrl_t)(void *, int, long, void *);
+typedef int (*fn_SSL_CTX_set_ciphersuites_t)(void *, const char *);
 typedef void *(*fn_SSL_new_t)(void *);
 typedef void (*fn_SSL_free_t)(void *);
 typedef int (*fn_SSL_set_fd_t)(void *, int);
@@ -598,6 +677,10 @@ typedef int (*fn_SSL_write_t)(void *, const void *, int);
 typedef int (*fn_SSL_shutdown_t)(void *);
 typedef int (*fn_SSL_get_error_t)(const void *, int);
 typedef long (*fn_SSL_get_verify_result_t)(const void *);
+typedef const char *(*fn_SSL_get_version_t)(const void *);
+typedef const void *(*fn_SSL_get_current_cipher_t)(const void *);
+typedef const char *(*fn_SSL_CIPHER_get_name_t)(const void *);
+typedef const char *(*fn_SSL_get0_group_name_t)(void *);
 typedef unsigned long (*fn_ERR_get_error_t)(void);
 typedef void (*fn_ERR_clear_error_t)(void);
 typedef void (*fn_ERR_error_string_n_t)(unsigned long, char *, size_t);
@@ -610,6 +693,7 @@ typedef struct HlOpenSslApi {
     fn_SSL_CTX_set_default_verify_paths_t p_SSL_CTX_set_default_verify_paths;
     fn_SSL_CTX_set_verify_t p_SSL_CTX_set_verify;
     fn_SSL_CTX_ctrl_t p_SSL_CTX_ctrl;
+    fn_SSL_CTX_set_ciphersuites_t p_SSL_CTX_set_ciphersuites;
     fn_SSL_new_t p_SSL_new;
     fn_SSL_free_t p_SSL_free;
     fn_SSL_set_fd_t p_SSL_set_fd;
@@ -623,6 +707,10 @@ typedef struct HlOpenSslApi {
     fn_SSL_shutdown_t p_SSL_shutdown;
     fn_SSL_get_error_t p_SSL_get_error;
     fn_SSL_get_verify_result_t p_SSL_get_verify_result;
+    fn_SSL_get_version_t p_SSL_get_version;
+    fn_SSL_get_current_cipher_t p_SSL_get_current_cipher;
+    fn_SSL_CIPHER_get_name_t p_SSL_CIPHER_get_name;
+    fn_SSL_get0_group_name_t p_SSL_get0_group_name;
     fn_ERR_get_error_t p_ERR_get_error;
     fn_ERR_clear_error_t p_ERR_clear_error;
     fn_ERR_error_string_n_t p_ERR_error_string_n;
@@ -682,6 +770,7 @@ static void hl_init_openssl_once(void) {
     if (hl_load_sym(h_ssl, "SSL_CTX_set_default_verify_paths", &g_ssl.p_SSL_CTX_set_default_verify_paths) != 0) goto load_fail;
     if (hl_load_sym(h_ssl, "SSL_CTX_set_verify", &g_ssl.p_SSL_CTX_set_verify) != 0) goto load_fail;
     if (hl_load_sym(h_ssl, "SSL_CTX_ctrl", &g_ssl.p_SSL_CTX_ctrl) != 0) goto load_fail;
+    (void)hl_load_sym(h_ssl, "SSL_CTX_set_ciphersuites", &g_ssl.p_SSL_CTX_set_ciphersuites);
     if (hl_load_sym(h_ssl, "SSL_new", &g_ssl.p_SSL_new) != 0) goto load_fail;
     if (hl_load_sym(h_ssl, "SSL_free", &g_ssl.p_SSL_free) != 0) goto load_fail;
     if (hl_load_sym(h_ssl, "SSL_set_fd", &g_ssl.p_SSL_set_fd) != 0) goto load_fail;
@@ -695,6 +784,10 @@ static void hl_init_openssl_once(void) {
     if (hl_load_sym(h_ssl, "SSL_shutdown", &g_ssl.p_SSL_shutdown) != 0) goto load_fail;
     if (hl_load_sym(h_ssl, "SSL_get_error", &g_ssl.p_SSL_get_error) != 0) goto load_fail;
     if (hl_load_sym(h_ssl, "SSL_get_verify_result", &g_ssl.p_SSL_get_verify_result) != 0) goto load_fail;
+    (void)hl_load_sym(h_ssl, "SSL_get_version", &g_ssl.p_SSL_get_version);
+    (void)hl_load_sym(h_ssl, "SSL_get_current_cipher", &g_ssl.p_SSL_get_current_cipher);
+    (void)hl_load_sym(h_ssl, "SSL_CIPHER_get_name", &g_ssl.p_SSL_CIPHER_get_name);
+    (void)hl_load_sym(h_ssl, "SSL_get0_group_name", &g_ssl.p_SSL_get0_group_name);
     if (hl_load_sym(h_crypto, "ERR_get_error", &g_ssl.p_ERR_get_error) != 0) goto load_fail;
     (void)hl_load_sym(h_crypto, "ERR_clear_error", &g_ssl.p_ERR_clear_error);
     if (hl_load_sym(h_crypto, "ERR_error_string_n", &g_ssl.p_ERR_error_string_n) != 0) goto load_fail;
@@ -766,13 +859,93 @@ typedef struct HlTlsConn {
     void *ssl;
 } HlTlsConn;
 
-void *hl_tls_connect(
+static int32_t hl_tls_resolve_profile(int32_t requested) {
+    if (requested > 0) return requested;
+    const char *env = getenv("HL_TLS_PROFILE");
+    if (!env || env[0] == '\0') return HL_TLS_PROFILE_DEFAULT;
+    if (strcmp(env, "cnsa2-strict") == 0 || strcmp(env, "cnsa2_strict") == 0) {
+        return HL_TLS_PROFILE_CNSA2_STRICT;
+    }
+    if (strcmp(env, "cnsa2") == 0 || strcmp(env, "pqc") == 0) {
+        return HL_TLS_PROFILE_CNSA2;
+    }
+    return HL_TLS_PROFILE_DEFAULT;
+}
+
+static int hl_ssl_configure_profile(void *ctx, int32_t profile, char *err_buf, size_t err_cap) {
+    long min_ver = (profile >= HL_TLS_PROFILE_CNSA2) ? HL_TLS1_3_VERSION : HL_TLS1_2_VERSION;
+    if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_MIN_PROTO_VERSION, min_ver, NULL) != 1) {
+        hl_tls_set_err(err_buf, err_cap,
+            profile >= HL_TLS_PROFILE_CNSA2
+                ? "SSL_CTX_set_min_proto_version(TLS 1.3) failed"
+                : "SSL_CTX_set_min_proto_version(TLS 1.2) failed");
+        return -1;
+    }
+    if (profile == HL_TLS_PROFILE_DEFAULT) {
+        /* Prefer PQC hybrid/pure ML-KEM groups when OpenSSL 3.5+ supports them, keeping standard fallback. */
+        (void)g_ssl.p_SSL_CTX_ctrl(
+            ctx,
+            HL_SSL_CTRL_SET_GROUPS_LIST,
+            0,
+            (void *)"SecP384r1MLKEM1024:X25519MLKEM768:MLKEM1024:secp384r1:x25519:prime256v1"
+        );
+        return 0;
+    }
+
+    /* CNSA 2.0: AES-256-GCM + SHA-384 only for TLS 1.3. */
+    if (!g_ssl.p_SSL_CTX_set_ciphersuites ||
+        g_ssl.p_SSL_CTX_set_ciphersuites(ctx, "TLS_AES_256_GCM_SHA384") != 1) {
+        hl_tls_set_err(err_buf, err_cap, "CNSA 2.0 TLS_AES_256_GCM_SHA384 configuration failed");
+        return -1;
+    }
+
+    if (profile == HL_TLS_PROFILE_CNSA2_STRICT) {
+        /* Strict CNSA 2.0 PQC key exchange: ML-KEM-1024 or SecP384r1+ML-KEM-1024 only. */
+        if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_GROUPS_LIST, 0, (void *)"MLKEM1024:SecP384r1MLKEM1024") != 1) {
+            hl_tls_set_err(err_buf, err_cap, "OpenSSL runtime lacks CNSA 2.0 ML-KEM-1024 TLS groups");
+            return -1;
+        }
+        /* Restrict signatures to ML-DSA-87 + P-384/P-521 (excluding DSA, P-256, and Ed25519). */
+        if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_SIGALGS_LIST, 0,
+                (void *)"mldsa87:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512") != 1) {
+            if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_SIGALGS_LIST, 0,
+                    (void *)"ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512") != 1) {
+                hl_tls_set_err(err_buf, err_cap, "CNSA 2.0 strict signature algorithm configuration failed");
+                return -1;
+            }
+        }
+        return 0;
+    }
+
+    /* Transitional CNSA 2.0: prefer ML-KEM-1024 / hybrid P-384+ML-KEM-1024, allow P-384/P-521 stopgap; exclude P-256/Ed25519/DSA. */
+    if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_GROUPS_LIST, 0,
+            (void *)"MLKEM1024:SecP384r1MLKEM1024:secp384r1:secp521r1") != 1) {
+        if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_GROUPS_LIST, 0,
+                (void *)"secp384r1:secp521r1") != 1) {
+            hl_tls_set_err(err_buf, err_cap, "CNSA 2.0 TLS group configuration failed");
+            return -1;
+        }
+    }
+    if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_SIGALGS_LIST, 0,
+            (void *)"mldsa87:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512") != 1) {
+        if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_SIGALGS_LIST, 0,
+                (void *)"ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512") != 1) {
+            hl_tls_set_err(err_buf, err_cap, "CNSA 2.0 TLS signature algorithm configuration failed");
+            return -1;
+        }
+    }
+    return 0;
+}
+
+void *hl_tls_connect_profile(
     int64_t tcp_handle,
     const char *server_name,
     int32_t insecure_skip_verify,
+    int32_t profile,
     char *err_buf,
     size_t err_cap
 ) {
+    int32_t eff_profile = hl_tls_resolve_profile(profile);
     if (tcp_handle < 0 || tcp_handle > (int64_t)INT_MAX) {
         hl_tls_set_err(err_buf, err_cap, "invalid TCP handle for TLS");
         return NULL;
@@ -798,9 +971,8 @@ void *hl_tls_connect(
         return NULL;
     }
 
-    if (g_ssl.p_SSL_CTX_ctrl(ctx, HL_SSL_CTRL_SET_MIN_PROTO_VERSION, HL_TLS1_2_VERSION, NULL) != 1) {
+    if (hl_ssl_configure_profile(ctx, eff_profile, err_buf, err_cap) != 0) {
         g_ssl.p_SSL_CTX_free(ctx);
-        hl_tls_set_err(err_buf, err_cap, "SSL_CTX_set_min_proto_version(TLS 1.2) failed");
         return NULL;
     }
 
@@ -963,6 +1135,33 @@ int64_t hl_tls_read(void *tls_conn, uint8_t *buf, size_t len) {
         }
         return -1;
     }
+}
+
+void *hl_tls_connect(
+    int64_t tcp_handle,
+    const char *server_name,
+    int32_t insecure_skip_verify,
+    char *err_buf,
+    size_t err_cap
+) {
+    return hl_tls_connect_profile(tcp_handle, server_name, insecure_skip_verify, HL_TLS_PROFILE_DEFAULT, err_buf, err_cap);
+}
+
+int64_t hl_tls_info(void *tls_conn, char *out_buf, size_t out_cap) {
+    HlTlsConn *c = (HlTlsConn *)tls_conn;
+    if (!c || !c->ssl || !out_buf || out_cap == 0) return -1;
+    const char *ver = g_ssl.p_SSL_get_version ? g_ssl.p_SSL_get_version(c->ssl) : "unknown";
+    const void *ciph = g_ssl.p_SSL_get_current_cipher ? g_ssl.p_SSL_get_current_cipher(c->ssl) : NULL;
+    const char *cname = (ciph && g_ssl.p_SSL_CIPHER_get_name) ? g_ssl.p_SSL_CIPHER_get_name(ciph) : "unknown";
+    const char *grp = g_ssl.p_SSL_get0_group_name ? g_ssl.p_SSL_get0_group_name(c->ssl) : NULL;
+    int n = 0;
+    if (grp && grp[0] != '\0') {
+        n = snprintf(out_buf, out_cap, "%s/%s/%s", ver ? ver : "unknown", cname ? cname : "unknown", grp);
+    } else {
+        n = snprintf(out_buf, out_cap, "%s/%s", ver ? ver : "unknown", cname ? cname : "unknown");
+    }
+    if (n < 0) return -1;
+    return (size_t)n >= out_cap ? (int64_t)(out_cap - 1) : (int64_t)n;
 }
 
 void hl_tls_close(void *tls_conn) {

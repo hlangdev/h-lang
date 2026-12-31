@@ -1,0 +1,350 @@
+# FIPS 197 AES-256 and NIST SP 800-38D AES-256-GCM AEAD (CNSA 2.0 approved).
+# Pure-H @[nogc] implementation with constant-time tag verification.
+
+import "std/binary" as binary
+
+const aes_sbox: StaticArray[U8, 256] = [
+  0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+  0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+  0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+  0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+  0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+  0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+  0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+  0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+  0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+  0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+  0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+  0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+  0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+  0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+  0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+  0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16
+]
+
+const aes_rcon: StaticArray[U8, 8] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80]
+
+struct Aes256Key
+  rk: StaticArray[U8, 240]
+end
+
+@[nogc]
+priv def xtime(a: U8) -> U8
+  hi = (a >> 7) & 1
+  ((a << 1) ^ (0x1b.to_u8 * hi))
+end
+
+@[nogc]
+def aes256_expand_key(key: Slice[U8]) -> Aes256Key
+  out = Aes256Key.new(StaticArray[U8, 240].zero())
+  if key.len < 32
+    return out
+  end
+  i: Usize = 0
+  while i < 32
+    out.rk[i] = key[i]
+    i += 1
+  end
+  rcon_i: Usize = 0
+  pos: Usize = 32
+  while pos < 240
+    t0 = out.rk[pos - 4]
+    t1 = out.rk[pos - 3]
+    t2 = out.rk[pos - 2]
+    t3 = out.rk[pos - 1]
+    if (pos % 32) == 0
+      nt0 = aes_sbox[t1.to_usize] ^ aes_rcon[rcon_i]
+      nt1 = aes_sbox[t2.to_usize]
+      nt2 = aes_sbox[t3.to_usize]
+      nt3 = aes_sbox[t0.to_usize]
+      t0 = nt0
+      t1 = nt1
+      t2 = nt2
+      t3 = nt3
+      rcon_i += 1
+    elsif (pos % 32) == 16
+      t0 = aes_sbox[t0.to_usize]
+      t1 = aes_sbox[t1.to_usize]
+      t2 = aes_sbox[t2.to_usize]
+      t3 = aes_sbox[t3.to_usize]
+    end
+    out.rk[pos] = out.rk[pos - 32] ^ t0
+    out.rk[pos + 1] = out.rk[pos - 31] ^ t1
+    out.rk[pos + 2] = out.rk[pos - 30] ^ t2
+    out.rk[pos + 3] = out.rk[pos - 29] ^ t3
+    pos += 4
+  end
+  out
+end
+
+@[nogc]
+def aes256_encrypt_block(ks: Ptr[Aes256Key], input: Slice[U8], out: Slice[U8]) -> Void
+  s = StaticArray[U8, 16].zero()
+  i: Usize = 0
+  while i < 16
+    s[i] = input[i] ^ ks.rk[i]
+    i += 1
+  end
+
+  r: Usize = 1
+  while r <= 14
+    # SubBytes
+    i = 0
+    while i < 16
+      s[i] = aes_sbox[s[i].to_usize]
+      i += 1
+    end
+
+    # ShiftRows (column-major layout: col*4 + row)
+    t = s[1]
+    s[1] = s[5]
+    s[5] = s[9]
+    s[9] = s[13]
+    s[13] = t
+
+    t = s[2]
+    s[2] = s[10]
+    s[10] = t
+    t = s[6]
+    s[6] = s[14]
+    s[14] = t
+
+    t = s[15]
+    s[15] = s[11]
+    s[11] = s[7]
+    s[7] = s[3]
+    s[3] = t
+
+    # MixColumns (all rounds except final round 14)
+    if r < 14
+      c: Usize = 0
+      while c < 16
+        a0 = s[c]
+        a1 = s[c + 1]
+        a2 = s[c + 2]
+        a3 = s[c + 3]
+        xr = a0 ^ a1 ^ a2 ^ a3
+        s[c] = a0 ^ xr ^ xtime(a0 ^ a1)
+        s[c + 1] = a1 ^ xr ^ xtime(a1 ^ a2)
+        s[c + 2] = a2 ^ xr ^ xtime(a2 ^ a3)
+        s[c + 3] = a3 ^ xr ^ xtime(a3 ^ a0)
+        c += 4
+      end
+    end
+
+    # AddRoundKey
+    rk_off = r * 16
+    i = 0
+    while i < 16
+      s[i] = s[i] ^ ks.rk[rk_off + i]
+      i += 1
+    end
+    r += 1
+  end
+
+  i = 0
+  while i < 16
+    out[i] = s[i]
+    i += 1
+  end
+end
+
+# Multiply two 128-bit elements in GF(2^128) for GHASH (bit-reflected representation).
+@[nogc]
+priv def gf128_mul(x: Ptr[U64], h: Ptr[U64]) -> Void
+  z0: U64 = 0
+  z1: U64 = 0
+  v0 = h[0]
+  v1 = h[1]
+  x0 = x[0]
+  x1 = x[1]
+
+  bit: Usize = 0
+  while bit < 128
+    bval: U64 = 0
+    if bit < 64
+      bval = (x0 >> (63 - bit).to_u64) & 1
+    else
+      bval = (x1 >> (127 - bit).to_u64) & 1
+    end
+    mask = 0.to_u64 - bval
+    z0 = z0 ^ (v0 & mask)
+    z1 = z1 ^ (v1 & mask)
+
+    lsb = v1 & 1
+    rmask = 0.to_u64 - lsb
+    v1 = (v1 >> 1) | ((v0 & 1) << 63)
+    v0 = (v0 >> 1) ^ (0xe100000000000000 & rmask)
+    bit += 1
+  end
+  x[0] = z0
+  x[1] = z1
+end
+
+@[nogc]
+priv def ghash_update(y: Ptr[U64], h: Ptr[U64], data: Slice[U8]) -> Void
+  off: Usize = 0
+  while off + 16 <= data.len
+    y[0] = y[0] ^ binary.get_u64_be(data, off)
+    y[1] = y[1] ^ binary.get_u64_be(data, off + 8)
+    gf128_mul(y, h)
+    off += 16
+  end
+  if off < data.len
+    blk = StaticArray[U8, 16].zero()
+    i: Usize = 0
+    while off + i < data.len
+      blk[i] = data[off + i]
+      i += 1
+    end
+    y[0] = y[0] ^ binary.get_u64_be(blk.as_slice, 0)
+    y[1] = y[1] ^ binary.get_u64_be(blk.as_slice, 8)
+    gf128_mul(y, h)
+  end
+end
+
+@[nogc]
+priv def gctr(ks: Ptr[Aes256Key], icb: Slice[U8], input: Slice[U8], out: Slice[U8]) -> Void
+  cb = StaticArray[U8, 16].zero()
+  i: Usize = 0
+  while i < 16
+    cb[i] = icb[i]
+    i += 1
+  end
+  stream = StaticArray[U8, 16].zero()
+  off: Usize = 0
+  while off < input.len
+    aes256_encrypt_block(ks, cb.as_slice, stream.as_slice)
+    ctr = binary.get_u32_be(cb.as_slice, 12) + 1
+    binary.put_u32_be(cb.as_slice, 12, ctr)
+    n = input.len - off
+    if n > 16
+      n = 16
+    end
+    j: Usize = 0
+    while j < n
+      out[off + j] = input[off + j] ^ stream[j]
+      j += 1
+    end
+    off += n
+  end
+end
+
+# AES-256-GCM authenticated encryption (32-byte key, 12-byte nonce, 16-byte tag).
+@[nogc]
+def seal(
+  key: Slice[U8],
+  nonce: Slice[U8],
+  aad: Slice[U8],
+  pt: Slice[U8],
+  out_ct: Slice[U8],
+  out_tag: Slice[U8]
+) -> Bool
+  if key.len != 32 or nonce.len != 12 or out_ct.len < pt.len or out_tag.len < 16
+    return false
+  end
+  ks = aes256_expand_key(key)
+  zero_blk = StaticArray[U8, 16].zero()
+  h_bytes = StaticArray[U8, 16].zero()
+  aes256_encrypt_block(&ks, zero_blk.as_slice, h_bytes.as_slice)
+  h_u64 = StaticArray[U64, 2].zero()
+  h_u64[0] = binary.get_u64_be(h_bytes.as_slice, 0)
+  h_u64[1] = binary.get_u64_be(h_bytes.as_slice, 8)
+
+  j0 = StaticArray[U8, 16].zero()
+  i: Usize = 0
+  while i < 12
+    j0[i] = nonce[i]
+    i += 1
+  end
+  j0[15] = 1
+
+  icb = j0
+  icb[15] = 2
+  ct_slice = out_ct.slice(0, pt.len)
+  gctr(&ks, icb.as_slice, pt, ct_slice)
+
+  y = StaticArray[U64, 2].zero()
+  ghash_update(&y[0], &h_u64[0], aad)
+  ghash_update(&y[0], &h_u64[0], ct_slice)
+  len_blk = StaticArray[U8, 16].zero()
+  binary.put_u64_be(len_blk.as_slice, 0, aad.len.to_u64 * 8)
+  binary.put_u64_be(len_blk.as_slice, 8, pt.len.to_u64 * 8)
+  ghash_update(&y[0], &h_u64[0], len_blk.as_slice)
+
+  s_bytes = StaticArray[U8, 16].zero()
+  binary.put_u64_be(s_bytes.as_slice, 0, y[0])
+  binary.put_u64_be(s_bytes.as_slice, 8, y[1])
+  mask_j0 = StaticArray[U8, 16].zero()
+  aes256_encrypt_block(&ks, j0.as_slice, mask_j0.as_slice)
+  i = 0
+  while i < 16
+    out_tag[i] = s_bytes[i] ^ mask_j0[i]
+    i += 1
+  end
+  true
+end
+
+# AES-256-GCM authenticated decryption (constant-time tag check; zeros out_pt on failure).
+@[nogc]
+def open(
+  key: Slice[U8],
+  nonce: Slice[U8],
+  aad: Slice[U8],
+  ct: Slice[U8],
+  tag: Slice[U8],
+  out_pt: Slice[U8]
+) -> Bool
+  if key.len != 32 or nonce.len != 12 or tag.len != 16 or out_pt.len < ct.len
+    return false
+  end
+  ks = aes256_expand_key(key)
+  zero_blk = StaticArray[U8, 16].zero()
+  h_bytes = StaticArray[U8, 16].zero()
+  aes256_encrypt_block(&ks, zero_blk.as_slice, h_bytes.as_slice)
+  h_u64 = StaticArray[U64, 2].zero()
+  h_u64[0] = binary.get_u64_be(h_bytes.as_slice, 0)
+  h_u64[1] = binary.get_u64_be(h_bytes.as_slice, 8)
+
+  j0 = StaticArray[U8, 16].zero()
+  i: Usize = 0
+  while i < 12
+    j0[i] = nonce[i]
+    i += 1
+  end
+  j0[15] = 1
+
+  y = StaticArray[U64, 2].zero()
+  ghash_update(&y[0], &h_u64[0], aad)
+  ghash_update(&y[0], &h_u64[0], ct)
+  len_blk = StaticArray[U8, 16].zero()
+  binary.put_u64_be(len_blk.as_slice, 0, aad.len.to_u64 * 8)
+  binary.put_u64_be(len_blk.as_slice, 8, ct.len.to_u64 * 8)
+  ghash_update(&y[0], &h_u64[0], len_blk.as_slice)
+
+  s_bytes = StaticArray[U8, 16].zero()
+  binary.put_u64_be(s_bytes.as_slice, 0, y[0])
+  binary.put_u64_be(s_bytes.as_slice, 8, y[1])
+  mask_j0 = StaticArray[U8, 16].zero()
+  aes256_encrypt_block(&ks, j0.as_slice, mask_j0.as_slice)
+
+  diff: U8 = 0
+  i = 0
+  while i < 16
+    diff = diff | ((s_bytes[i] ^ mask_j0[i]) ^ tag[i])
+    i += 1
+  end
+  if diff != 0
+    zi: Usize = 0
+    while zi < ct.len
+      out_pt[zi] = 0
+      zi += 1
+    end
+    return false
+  end
+
+  icb = j0
+  icb[15] = 2
+  gctr(&ks, icb.as_slice, ct, out_pt.slice(0, ct.len))
+  true
+end

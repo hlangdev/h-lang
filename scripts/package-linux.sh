@@ -152,6 +152,14 @@ fi
 
 (cd "$OUT_DIR" && sha256sum "${PKG_NAME}.tar.gz" > "SHA256SUMS-linux-${ARCH}.txt")
 cp "$OUT_DIR/SHA256SUMS-linux-${ARCH}.txt" "$OUT_DIR/SHA256SUMS.txt"
+if command -v sha384sum >/dev/null 2>&1; then
+  (cd "$OUT_DIR" && sha384sum "${PKG_NAME}.tar.gz" > "SHA384SUMS-linux-${ARCH}.txt")
+  cp "$OUT_DIR/SHA384SUMS-linux-${ARCH}.txt" "$OUT_DIR/SHA384SUMS.txt"
+fi
+if command -v sha512sum >/dev/null 2>&1; then
+  (cd "$OUT_DIR" && sha512sum "${PKG_NAME}.tar.gz" > "SHA512SUMS-linux-${ARCH}.txt")
+  cp "$OUT_DIR/SHA512SUMS-linux-${ARCH}.txt" "$OUT_DIR/SHA512SUMS.txt"
+fi
 echo "Packaged and verified: $TARBALL"
 ls -lh "$TARBALL"
 ldd "$TEST_ROOT/$PKG_NAME/bin/hlc"

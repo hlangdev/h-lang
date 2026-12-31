@@ -186,6 +186,8 @@ fi
 "$TEST_ROOT/$PKG_NAME/bin/hlproj" check "$TEST_ROOT/smoke.hln" >/dev/null
 
 (cd "$OUT_DIR" && sha256 -r "${PKG_NAME}.tar.gz" > "SHA256SUMS-freebsd-${ARCH}.txt")
+(cd "$OUT_DIR" && sha384 -r "${PKG_NAME}.tar.gz" > "SHA384SUMS-freebsd-${ARCH}.txt")
+(cd "$OUT_DIR" && sha512 -r "${PKG_NAME}.tar.gz" > "SHA512SUMS-freebsd-${ARCH}.txt")
 echo "Packaged and verified: $TARBALL"
 ls -lh "$TARBALL"
 ldd "$TEST_ROOT/$PKG_NAME/bin/hlc"

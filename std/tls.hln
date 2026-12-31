@@ -1,6 +1,13 @@
 import net
 import result
 
+@[repr(I32)]
+enum TlsProfile
+  default = 0
+  cnsa2 = 1
+  cnsa2_strict = 2
+end
+
 extern "C" def c_tls_connect(
   tcp_handle: I64,
   server_name: Ptr[U8],
@@ -8,6 +15,15 @@ extern "C" def c_tls_connect(
   err_buf: Ptr[U8],
   err_cap: Usize
 ) -> Ptr[Void]? = "hl_tls_connect"
+extern "C" def c_tls_connect_profile(
+  tcp_handle: I64,
+  server_name: Ptr[U8],
+  insecure_skip_verify: I32,
+  profile: I32,
+  err_buf: Ptr[U8],
+  err_cap: Usize
+) -> Ptr[Void]? = "hl_tls_connect_profile"
+extern "C" def c_tls_info(conn: Ptr[Void], out_buf: Ptr[U8], out_cap: Usize) -> I64 = "hl_tls_info"
 extern "C" def c_tls_read(conn: Ptr[Void], buf: Ptr[U8], len: Usize) -> I64 = "hl_tls_read"
 extern "C" def c_tls_write(conn: Ptr[Void], buf: Ptr[U8], len: Usize) -> I64 = "hl_tls_write"
 extern "C" def c_tls_close(conn: Ptr[Void]) -> Void = "hl_tls_close"
@@ -109,6 +125,21 @@ class TlsStream
     Result[String, String].ok("")
   end
 
+  def info() -> String
+    r = @raw
+    if r == nil
+      return ""
+    end
+    with_arena(512) do |a|
+      buf = a.alloc_slice[U8](256)
+      n = c_tls_info(r, buf.ptr, buf.len)
+      if n > 0
+        return String.from_bytes(buf.ptr, n.to_usize)
+      end
+    end
+    ""
+  end
+
   def close() -> Void
     r = @raw
     if r != nil
@@ -119,7 +150,12 @@ class TlsStream
   end
 end
 
-def wrap_client(tcp: TcpStream, server_name: String, insecure_skip_verify: Bool = false) -> Result[TlsStream, String]
+def wrap_client_with_profile(
+  tcp: TcpStream,
+  server_name: String,
+  profile: TlsProfile,
+  insecure_skip_verify: Bool = false
+) -> Result[TlsStream, String]
   if !insecure_skip_verify and server_name.len == 0
     tcp.close()
     return Result[TlsStream, String].err("TLS hostname verification requires non-empty server_name")
@@ -134,7 +170,7 @@ def wrap_client(tcp: TcpStream, server_name: String, insecure_skip_verify: Bool 
   end
   with_arena(1024) do |a|
     ebuf = a.alloc_slice[U8](512)
-    conn = c_tls_connect(fd, server_name.cstr, skip, ebuf.ptr, ebuf.len)
+    conn = c_tls_connect_profile(fd, server_name.cstr, skip, profile.to_i32, ebuf.ptr, ebuf.len)
     if conn != nil
       return Result[TlsStream, String].ok(TlsStream.new(conn, fd))
     end
@@ -147,6 +183,23 @@ def wrap_client(tcp: TcpStream, server_name: String, insecure_skip_verify: Bool 
     return Result[TlsStream, String].err(msg)
   end
   Result[TlsStream, String].err("TLS handshake failed")
+end
+
+def wrap_client(tcp: TcpStream, server_name: String, insecure_skip_verify: Bool = false) -> Result[TlsStream, String]
+  wrap_client_with_profile(tcp, server_name, TlsProfile.default, insecure_skip_verify)
+end
+
+def connect_with_profile(
+  host: String,
+  port: U16 = 443,
+  profile: TlsProfile = TlsProfile.cnsa2,
+  timeout_ms: I64 = 15000
+) -> Result[TlsStream, String]
+  tcp = net.tcp_connect_timeout(host, port, timeout_ms)?
+  if timeout_ms > 0
+    _ = tcp.set_timeout_ms(timeout_ms)
+  end
+  wrap_client_with_profile(tcp, host, profile, false)
 end
 
 def connect(host: String, port: U16 = 443, timeout_ms: I64 = 15000) -> Result[TlsStream, String]

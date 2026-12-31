@@ -1,0 +1,1004 @@
+# FIPS 204 ML-DSA-87 (CNSA 2.0 approved post-quantum digital signature scheme).
+# Pure-H @[nogc] implementation: k=8, l=7, eta=2, tau=60, beta=120, gamma1=2^19,
+# gamma2=(q-1)/32=261888, omega=75, lambda=256.
+# Sizes: pk=2592 B, sk=4896 B, sig=4627 B.
+
+import "std/hash/sha3" as sha3
+
+@[nogc]
+def mldsa87_pk_bytes() -> Usize
+  2592
+end
+
+@[nogc]
+def mldsa87_sk_bytes() -> Usize
+  4896
+end
+
+@[nogc]
+def mldsa87_sig_bytes() -> Usize
+  4627
+end
+
+const dsa_q: I32 = 8380417
+const dsa_gamma1: I32 = 524288
+const dsa_gamma2: I32 = 261888
+const dsa_beta: I32 = 120
+const dsa_omega: Usize = 75
+
+# Precomputed 1753^(BitRev8(i)) mod 8380417 for i = 0..255 (FIPS 204 Appendix B).
+const dsa_zetas: StaticArray[I32, 256] = [
+        1, 4808194, 3765607, 3761513, 5178923, 5496691, 5234739, 5178987,
+  7778734, 3542485, 2682288, 2129892, 3764867, 7375178,  557458, 7159240,
+  5010068, 4317364, 2663378, 6705802, 4855975, 7946292,  676590, 7044481,
+  5152541, 1714295, 2453983, 1460718, 7737789, 4795319, 2815639, 2283733,
+  3602218, 3182878, 2740543, 4793971, 5269599, 2101410, 3704823, 1159875,
+   394148,  928749, 1095468, 4874037, 2071829, 4361428, 3241972, 2156050,
+  3415069, 1759347, 7562881, 4805951, 3756790, 6444618, 6663429, 4430364,
+  5483103, 3192354,  556856, 3870317, 2917338, 1853806, 3345963, 1858416,
+  3073009, 1277625, 5744944, 3852015, 4183372, 5157610, 5258977, 8106357,
+  2508980, 2028118, 1937570, 4564692, 2811291, 5396636, 7270901, 4158088,
+  1528066,  482649, 1148858, 5418153, 7814814,  169688, 2462444, 5046034,
+  4213992, 4892034, 1987814, 5183169, 1736313,  235407, 5130263, 3258457,
+  5801164, 1787943, 5989328, 6125690, 3482206, 4197502, 7080401, 6018354,
+  7062739, 2461387, 3035980,  621164, 3901472, 7153756, 2925816, 3374250,
+  1356448, 5604662, 2683270, 5601629, 4912752, 2312838, 7727142, 7921254,
+   348812, 8052569, 1011223, 6026202, 4561790, 6458164, 6143691, 1744507,
+     1753, 6444997, 5720892, 6924527, 2660408, 6600190, 8321269, 2772600,
+  1182243,   87208,  636927, 4415111, 4423672, 6084020, 5095502, 4663471,
+  8352605,  822541, 1009365, 5926272, 6400920, 1596822, 4423473, 4620952,
+  6695264, 4969849, 2678278, 4611469, 4829411,  635956, 8129971, 5925040,
+  4234153, 6607829, 2192938, 6653329, 2387513, 4768667, 8111961, 5199961,
+  3747250, 2296099, 1239911, 4541938, 3195676, 2642980, 1254190, 8368000,
+  2998219,  141835, 8291116, 2513018, 7025525,  613238, 7070156, 6161950,
+  7921677, 6458423, 4040196, 4908348, 2039144, 6500539, 7561656, 6201452,
+  6757063, 2105286, 6006015, 6346610,  586241, 7200804,  527981, 5637006,
+  6903432, 1994046, 2491325, 6987258,  507927, 7192532, 7655613, 6545891,
+  5346675, 8041997, 2647994, 3009748, 5767564, 4148469,  749577, 4357667,
+  3980599, 2569011, 6764887, 1723229, 1665318, 2028038, 1163598, 5011144,
+  3994671, 8368538, 7009900, 3020393, 3363542,  214880,  545376, 7609976,
+  3105558, 7277073,  508145, 7826699,  860144, 3430436,  140244, 6866265,
+  6195333, 3123762, 2358373, 6187330, 5365997, 6663603, 2926054, 7987710,
+  8077412, 3531229, 4405932, 4606686, 1900052, 7598542, 1054478, 7648983
+]
+
+@[nogc]
+priv def mod_q(x: I32) -> I32
+  r = x % dsa_q
+  if r < 0
+    r += dsa_q
+  end
+  r
+end
+
+@[nogc]
+priv def center_q(x: I32) -> I32
+  r = mod_q(x)
+  if r > (dsa_q - 1) / 2
+    r -= dsa_q
+  end
+  r
+end
+
+@[nogc]
+priv def abs_i32(x: I32) -> I32
+  if x < 0
+    return -x
+  end
+  x
+end
+
+@[nogc]
+priv def mul_q(a: I32, b: I32) -> I32
+  r = ((a.to_i64 * b.to_i64) % 8380417).to_i32
+  if r < 0
+    r += dsa_q
+  end
+  r
+end
+
+@[nogc]
+priv def poly_ntt(w: Ptr[I32]) -> Void
+  m: Usize = 0
+  step: Usize = 128
+  while step >= 1
+    start: Usize = 0
+    while start < 256
+      m += 1
+      z = dsa_zetas[m]
+      j = start
+      while j < start + step
+        t = mul_q(z, w[j + step])
+        w[j + step] = mod_q(w[j] - t)
+        w[j] = mod_q(w[j] + t)
+        j += 1
+      end
+      start += 2 * step
+    end
+    step = step >> 1
+  end
+end
+
+@[nogc]
+priv def poly_inv_ntt(w: Ptr[I32]) -> Void
+  m: Usize = 256
+  step: Usize = 1
+  while step < 256
+    start: Usize = 0
+    while start < 256
+      m -= 1
+      z = dsa_q - dsa_zetas[m]
+      j = start
+      while j < start + step
+        t = w[j]
+        w[j] = mod_q(t + w[j + step])
+        w[j + step] = mul_q(z, mod_q(t - w[j + step]))
+        j += 1
+      end
+      start += 2 * step
+    end
+    step = step << 1
+  end
+  j: Usize = 0
+  while j < 256
+    w[j] = mul_q(w[j], 8347681)
+    j += 1
+  end
+end
+
+@[nogc]
+priv def poly_pointwise_acc(acc: Ptr[I32], a: Ptr[I32], b: Ptr[I32]) -> Void
+  i: Usize = 0
+  while i < 256
+    acc[i] = mod_q(acc[i] + mul_q(a[i], b[i]))
+    i += 1
+  end
+end
+
+# FIPS 204 Algorithm 35: Power2Round(r) -> (r1, r0) with r = r1*2^13 + r0, -2^12 < r0 <= 2^12.
+@[nogc]
+priv def power2round_r1(r_in: I32) -> I32
+  r = mod_q(r_in)
+  (r + 4095) >> 13
+end
+
+@[nogc]
+priv def power2round_r0(r_in: I32) -> I32
+  r = mod_q(r_in)
+  r1 = (r + 4095) >> 13
+  r - (r1 << 13)
+end
+
+# FIPS 204 Algorithm 36: Decompose(r) for gamma2 = (q-1)/32 = 261888, 2*gamma2 = 523776.
+@[nogc]
+priv def decompose_r1(r_in: I32) -> I32
+  r = mod_q(r_in)
+  r0 = r % 523776
+  if r0 > 261888
+    r0 -= 523776
+  end
+  if r - r0 == dsa_q - 1
+    return 0
+  end
+  (r - r0) / 523776
+end
+
+@[nogc]
+priv def decompose_r0(r_in: I32) -> I32
+  r = mod_q(r_in)
+  r0 = r % 523776
+  if r0 > 261888
+    r0 -= 523776
+  end
+  if r - r0 == dsa_q - 1
+    return r0 - 1
+  end
+  r0
+end
+
+# FIPS 204 Algorithm 39: MakeHint(z, r).
+@[nogc]
+priv def make_hint(z: I32, r: I32) -> U8
+  r1 = decompose_r1(r)
+  v1 = decompose_r1(r + z)
+  if r1 != v1
+    return 1
+  end
+  0
+end
+
+# FIPS 204 Algorithm 40: UseHint(h, r) with m = (q-1)/(2*gamma2) = 16.
+@[nogc]
+priv def use_hint(h: U8, r: I32) -> I32
+  r1 = decompose_r1(r)
+  if h == 0
+    return r1
+  end
+  r0 = decompose_r0(r)
+  if r0 > 0
+    return (r1 + 1) & 15
+  end
+  (r1 + 15) & 15
+end
+
+# FIPS 204 Algorithm 30: RejNTTPoly(rho || byte(s) || byte(r)).
+@[nogc]
+priv def sample_a_poly(rho: Slice[U8], col: U8, row: U8, out: Ptr[I32]) -> Void
+  st = sha3.shake128_new()
+  st.absorb(rho)
+  st.absorb_byte(col)
+  st.absorb_byte(row)
+  st.finalize(0x1f)
+  blk = StaticArray[U8, 3].zero()
+  j: Usize = 0
+  while j < 256
+    st.squeeze(blk.as_slice)
+    val = blk[0].to_i32 | (blk[1].to_i32 << 8) | ((blk[2].to_i32 & 0x7F) << 16)
+    if val < dsa_q
+      out[j] = val
+      j += 1
+    end
+  end
+end
+
+# FIPS 204 Algorithm 31: RejBoundedPoly(rho' || u16_le(nonce)) for eta = 2.
+@[nogc]
+priv def sample_eta2(rhop: Slice[U8], nonce: U16, out: Ptr[I32]) -> Void
+  st = sha3.shake256_new()
+  st.absorb(rhop)
+  st.absorb_byte((nonce & 0xFF).to_u8)
+  st.absorb_byte(((nonce >> 8) & 0xFF).to_u8)
+  st.finalize(0x1f)
+  b = StaticArray[U8, 1].zero()
+  j: Usize = 0
+  while j < 256
+    st.squeeze(b.as_slice)
+    z0 = (b[0] & 0x0F).to_i32
+    z1 = (b[0] >> 4).to_i32
+    if z0 < 15
+      out[j] = 2 - (z0 % 5)
+      j += 1
+    end
+    if z1 < 15 and j < 256
+      out[j] = 2 - (z1 % 5)
+      j += 1
+    end
+  end
+end
+
+# FIPS 204 Algorithm 29: SampleInBall(c_tilde[64]) for tau = 60.
+@[nogc]
+priv def sample_in_ball(c_tilde: Slice[U8], out: Ptr[I32]) -> Void
+  i: Usize = 0
+  while i < 256
+    out[i] = 0
+    i += 1
+  end
+  st = sha3.shake256_new()
+  st.absorb(c_tilde)
+  st.finalize(0x1f)
+  signs = StaticArray[U8, 8].zero()
+  st.squeeze(signs.as_slice)
+  sign_bits: U64 = 0
+  i = 0
+  while i < 8
+    sign_bits = sign_bits | (signs[i].to_u64 << (i * 8).to_u64)
+    i += 1
+  end
+  b = StaticArray[U8, 1].zero()
+  idx: Usize = 196
+  while idx < 256
+    j: Usize = 256
+    while j > idx
+      st.squeeze(b.as_slice)
+      j = b[0].to_usize
+    end
+    out[idx] = out[j]
+    if (sign_bits & 1) != 0
+      out[j] = -1
+    else
+      out[j] = 1
+    end
+    sign_bits = sign_bits >> 1
+    idx += 1
+  end
+end
+
+# Pack / unpack t1 (10 bits/coeff -> 320 bytes/poly).
+@[nogc]
+priv def pack_t1(p: Ptr[I32], out: Slice[U8]) -> Void
+  g: Usize = 0
+  while g < 64
+    a0 = p[g * 4 + 0].to_u32
+    a1 = p[g * 4 + 1].to_u32
+    a2 = p[g * 4 + 2].to_u32
+    a3 = p[g * 4 + 3].to_u32
+    o = g * 5
+    out[o + 0] = (a0 & 0xFF).to_u8
+    out[o + 1] = ((a0 >> 8) | ((a1 & 0x3F) << 2)).to_u8
+    out[o + 2] = ((a1 >> 6) | ((a2 & 0x0F) << 4)).to_u8
+    out[o + 3] = ((a2 >> 4) | ((a3 & 0x03) << 6)).to_u8
+    out[o + 4] = (a3 >> 2).to_u8
+    g += 1
+  end
+end
+
+@[nogc]
+priv def unpack_t1(inp: Slice[U8], out: Ptr[I32]) -> Void
+  g: Usize = 0
+  while g < 64
+    o = g * 5
+    b0 = inp[o + 0].to_u32
+    b1 = inp[o + 1].to_u32
+    b2 = inp[o + 2].to_u32
+    b3 = inp[o + 3].to_u32
+    b4 = inp[o + 4].to_u32
+    out[g * 4 + 0] = (b0 | ((b1 & 0x03) << 8)).to_i32
+    out[g * 4 + 1] = ((b1 >> 2) | ((b2 & 0x0F) << 6)).to_i32
+    out[g * 4 + 2] = ((b2 >> 4) | ((b3 & 0x3F) << 4)).to_i32
+    out[g * 4 + 3] = ((b3 >> 6) | (b4 << 2)).to_i32
+    g += 1
+  end
+end
+
+# Pack / unpack t0 (13 bits/coeff: encoded as 2^12 - t0 -> 416 bytes/poly).
+@[nogc]
+priv def pack_t0(p: Ptr[I32], out: Slice[U8]) -> Void
+  g: Usize = 0
+  while g < 32
+    a0 = (4096 - p[g * 8 + 0]).to_u32
+    a1 = (4096 - p[g * 8 + 1]).to_u32
+    a2 = (4096 - p[g * 8 + 2]).to_u32
+    a3 = (4096 - p[g * 8 + 3]).to_u32
+    a4 = (4096 - p[g * 8 + 4]).to_u32
+    a5 = (4096 - p[g * 8 + 5]).to_u32
+    a6 = (4096 - p[g * 8 + 6]).to_u32
+    a7 = (4096 - p[g * 8 + 7]).to_u32
+    o = g * 13
+    out[o + 0] = (a0 & 0xFF).to_u8
+    out[o + 1] = ((a0 >> 8) | (a1 << 5)).to_u8
+    out[o + 2] = ((a1 >> 3) & 0xFF).to_u8
+    out[o + 3] = ((a1 >> 11) | (a2 << 2)).to_u8
+    out[o + 4] = ((a2 >> 6) | (a3 << 7)).to_u8
+    out[o + 5] = ((a3 >> 1) & 0xFF).to_u8
+    out[o + 6] = ((a3 >> 9) | (a4 << 4)).to_u8
+    out[o + 7] = ((a4 >> 4) & 0xFF).to_u8
+    out[o + 8] = ((a4 >> 12) | (a5 << 1)).to_u8
+    out[o + 9] = ((a5 >> 7) | (a6 << 6)).to_u8
+    out[o + 10] = ((a6 >> 2) & 0xFF).to_u8
+    out[o + 11] = ((a6 >> 10) | (a7 << 3)).to_u8
+    out[o + 12] = ((a7 >> 5) & 0xFF).to_u8
+    g += 1
+  end
+end
+
+@[nogc]
+priv def unpack_t0(inp: Slice[U8], out: Ptr[I32]) -> Void
+  g: Usize = 0
+  while g < 32
+    o = g * 13
+    b0 = inp[o + 0].to_u32
+    b1 = inp[o + 1].to_u32
+    b2 = inp[o + 2].to_u32
+    b3 = inp[o + 3].to_u32
+    b4 = inp[o + 4].to_u32
+    b5 = inp[o + 5].to_u32
+    b6 = inp[o + 6].to_u32
+    b7 = inp[o + 7].to_u32
+    b8 = inp[o + 8].to_u32
+    b9 = inp[o + 9].to_u32
+    b10 = inp[o + 10].to_u32
+    b11 = inp[o + 11].to_u32
+    b12 = inp[o + 12].to_u32
+    out[g * 8 + 0] = 4096 - (b0 | ((b1 & 0x1F) << 8)).to_i32
+    out[g * 8 + 1] = 4096 - ((b1 >> 5) | (b2 << 3) | ((b3 & 0x03) << 11)).to_i32
+    out[g * 8 + 2] = 4096 - ((b3 >> 2) | ((b4 & 0x7F) << 6)).to_i32
+    out[g * 8 + 3] = 4096 - ((b4 >> 7) | (b5 << 1) | ((b6 & 0x0F) << 9)).to_i32
+    out[g * 8 + 4] = 4096 - ((b6 >> 4) | (b7 << 4) | ((b8 & 0x01) << 12)).to_i32
+    out[g * 8 + 5] = 4096 - ((b8 >> 1) | ((b9 & 0x3F) << 7)).to_i32
+    out[g * 8 + 6] = 4096 - ((b9 >> 6) | (b10 << 2) | ((b11 & 0x07) << 10)).to_i32
+    out[g * 8 + 7] = 4096 - ((b11 >> 3) | (b12 << 5)).to_i32
+    g += 1
+  end
+end
+
+# Pack / unpack eta=2 (3 bits/coeff: encoded as 2 - c -> 96 bytes/poly).
+@[nogc]
+priv def pack_eta2(p: Ptr[I32], out: Slice[U8]) -> Void
+  g: Usize = 0
+  while g < 32
+    a0 = (2 - p[g * 8 + 0]).to_u32
+    a1 = (2 - p[g * 8 + 1]).to_u32
+    a2 = (2 - p[g * 8 + 2]).to_u32
+    a3 = (2 - p[g * 8 + 3]).to_u32
+    a4 = (2 - p[g * 8 + 4]).to_u32
+    a5 = (2 - p[g * 8 + 5]).to_u32
+    a6 = (2 - p[g * 8 + 6]).to_u32
+    a7 = (2 - p[g * 8 + 7]).to_u32
+    o = g * 3
+    out[o + 0] = (a0 | (a1 << 3) | ((a2 & 0x03) << 6)).to_u8
+    out[o + 1] = ((a2 >> 2) | (a3 << 1) | (a4 << 4) | ((a5 & 0x01) << 7)).to_u8
+    out[o + 2] = ((a5 >> 1) | (a6 << 2) | (a7 << 5)).to_u8
+    g += 1
+  end
+end
+
+@[nogc]
+priv def unpack_eta2(inp: Slice[U8], out: Ptr[I32]) -> Void
+  g: Usize = 0
+  while g < 32
+    o = g * 3
+    b0 = inp[o + 0].to_u32
+    b1 = inp[o + 1].to_u32
+    b2 = inp[o + 2].to_u32
+    out[g * 8 + 0] = 2 - (b0 & 0x07).to_i32
+    out[g * 8 + 1] = 2 - ((b0 >> 3) & 0x07).to_i32
+    out[g * 8 + 2] = 2 - ((b0 >> 6) | ((b1 & 0x01) << 2)).to_i32
+    out[g * 8 + 3] = 2 - ((b1 >> 1) & 0x07).to_i32
+    out[g * 8 + 4] = 2 - ((b1 >> 4) & 0x07).to_i32
+    out[g * 8 + 5] = 2 - ((b1 >> 7) | ((b2 & 0x03) << 1)).to_i32
+    out[g * 8 + 6] = 2 - ((b2 >> 2) & 0x07).to_i32
+    out[g * 8 + 7] = 2 - (b2 >> 5).to_i32
+    g += 1
+  end
+end
+
+# Pack / unpack z (20 bits/coeff: encoded as gamma1 - z -> 640 bytes/poly).
+@[nogc]
+priv def pack_z(p: Ptr[I32], out: Slice[U8]) -> Void
+  g: Usize = 0
+  while g < 128
+    a0 = (dsa_gamma1 - p[g * 2 + 0]).to_u32
+    a1 = (dsa_gamma1 - p[g * 2 + 1]).to_u32
+    o = g * 5
+    out[o + 0] = (a0 & 0xFF).to_u8
+    out[o + 1] = ((a0 >> 8) & 0xFF).to_u8
+    out[o + 2] = ((a0 >> 16) | ((a1 & 0x0F) << 4)).to_u8
+    out[o + 3] = ((a1 >> 4) & 0xFF).to_u8
+    out[o + 4] = ((a1 >> 12) & 0xFF).to_u8
+    g += 1
+  end
+end
+
+@[nogc]
+priv def unpack_z(inp: Slice[U8], out: Ptr[I32]) -> Void
+  g: Usize = 0
+  while g < 128
+    o = g * 5
+    b0 = inp[o + 0].to_u32
+    b1 = inp[o + 1].to_u32
+    b2 = inp[o + 2].to_u32
+    b3 = inp[o + 3].to_u32
+    b4 = inp[o + 4].to_u32
+    a0 = b0 | (b1 << 8) | ((b2 & 0x0F) << 16)
+    a1 = (b2 >> 4) | (b3 << 4) | (b4 << 12)
+    out[g * 2 + 0] = dsa_gamma1 - a0.to_i32
+    out[g * 2 + 1] = dsa_gamma1 - a1.to_i32
+    g += 1
+  end
+end
+
+# Pack w1 (4 bits/coeff -> 128 bytes/poly for gamma2 = (q-1)/32).
+@[nogc]
+priv def pack_w1(p: Ptr[I32], out: Slice[U8]) -> Void
+  i: Usize = 0
+  while i < 128
+    out[i] = ((p[2 * i] & 0x0F) | ((p[2 * i + 1] & 0x0F) << 4)).to_u8
+    i += 1
+  end
+end
+
+# FIPS 204 Algorithm 34: ExpandMask(rho''[64], mu) -> 640 bytes -> unpack_z.
+@[nogc]
+priv def expand_mask_poly(rhopp: Slice[U8], nonce: U16, out: Ptr[I32]) -> Void
+  st = sha3.shake256_new()
+  st.absorb(rhopp)
+  st.absorb_byte((nonce & 0xFF).to_u8)
+  st.absorb_byte(((nonce >> 8) & 0xFF).to_u8)
+  st.finalize(0x1f)
+  buf = StaticArray[U8, 640].zero()
+  st.squeeze(buf.as_slice)
+  unpack_z(buf.as_slice, out)
+end
+
+# FIPS 204 Algorithm 6: ML-DSA.KeyGen_internal(xi[32]) -> pk[2592], sk[4896].
+@[nogc]
+def keygen_internal(xi: Slice[U8], out_pk: Slice[U8], out_sk: Slice[U8]) -> Bool
+  if xi.len != 32 or out_pk.len < 2592 or out_sk.len < 4896
+    return false
+  end
+  # H(xi || byte(8) || byte(7), 128) -> rho[32] || rho'[64] || K[32]
+  st = sha3.shake256_new()
+  st.absorb(xi)
+  st.absorb_byte(8)
+  st.absorb_byte(7)
+  st.finalize(0x1f)
+  seed_buf = StaticArray[U8, 128].zero()
+  st.squeeze(seed_buf.as_slice)
+  rho = seed_buf.as_slice.slice(0, 32)
+  rhop = seed_buf.as_slice.slice(32, 96)
+  k_seed = seed_buf.as_slice.slice(96, 128)
+
+  i: Usize = 0
+  while i < 32
+    out_pk[i] = rho[i]
+    out_sk[i] = rho[i]
+    out_sk[32 + i] = k_seed[i]
+    i += 1
+  end
+
+  with_arena(262144) do |a|
+    s1 = a.alloc_slice[I32](7 * 256)
+    s1_hat = a.alloc_slice[I32](7 * 256)
+    s2 = a.alloc_slice[I32](8 * 256)
+    t_poly = a.alloc_slice[I32](256)
+    t1_poly = a.alloc_slice[I32](256)
+    t0_poly = a.alloc_slice[I32](256)
+    a_rs = a.alloc_slice[I32](256)
+
+    s: Usize = 0
+    while s < 7
+      sample_eta2(rhop, s.to_u16, &s1[s * 256])
+      pack_eta2(&s1[s * 256], out_sk.slice(128 + s * 96, 128 + (s + 1) * 96))
+      c: Usize = 0
+      while c < 256
+        s1_hat[s * 256 + c] = mod_q(s1[s * 256 + c])
+        c += 1
+      end
+      poly_ntt(&s1_hat[s * 256])
+      s += 1
+    end
+
+    r: Usize = 0
+    while r < 8
+      sample_eta2(rhop, (7 + r).to_u16, &s2[r * 256])
+      pack_eta2(&s2[r * 256], out_sk.slice(800 + r * 96, 800 + (r + 1) * 96))
+
+      c: Usize = 0
+      while c < 256
+        t_poly[c] = 0
+        c += 1
+      end
+      s = 0
+      while s < 7
+        sample_a_poly(rho, s.to_u8, r.to_u8, a_rs.ptr)
+        poly_pointwise_acc(t_poly.ptr, a_rs.ptr, &s1_hat[s * 256])
+        s += 1
+      end
+      poly_inv_ntt(t_poly.ptr)
+      c = 0
+      while c < 256
+        tv = mod_q(t_poly[c] + s2[r * 256 + c])
+        t1_poly[c] = power2round_r1(tv)
+        t0_poly[c] = power2round_r0(tv)
+        c += 1
+      end
+      pack_t1(t1_poly.ptr, out_pk.slice(32 + r * 320, 32 + (r + 1) * 320))
+      pack_t0(t0_poly.ptr, out_sk.slice(1568 + r * 416, 1568 + (r + 1) * 416))
+      r += 1
+    end
+  end
+
+  # tr = SHAKE256(pk, 64) at sk[64..128)
+  tr_st = sha3.shake256_new()
+  tr_st.absorb(out_pk.slice(0, 2592))
+  tr_st.finalize(0x1f)
+  tr_st.squeeze(out_sk.slice(64, 128))
+  true
+end
+
+# Compute mu = SHAKE256(tr[64] || 0x00 || len(ctx) || ctx || msg, 64) for Pure ML-DSA (FIPS 204 Alg 2/3).
+@[nogc]
+priv def compute_mu_pure(tr: Slice[U8], msg: Slice[U8], ctx: Slice[U8], out_mu: Slice[U8]) -> Void
+  st = sha3.shake256_new()
+  st.absorb(tr)
+  st.absorb_byte(0)
+  st.absorb_byte(ctx.len.to_u8)
+  if ctx.len > 0
+    st.absorb(ctx)
+  end
+  if msg.len > 0
+    st.absorb(msg)
+  end
+  st.finalize(0x1f)
+  st.squeeze(out_mu)
+end
+
+# FIPS 204 Algorithm 7: ML-DSA.Sign_internal with Pure ML-DSA domain separation (M' = 0x00 || len(ctx) || ctx || msg).
+# Pass rnd[32] = all zeros for deterministic signing, or 32 CSPRNG bytes for hedged signing.
+@[nogc]
+def sign_internal(sk: Slice[U8], msg: Slice[U8], ctx: Slice[U8], rnd: Slice[U8], out_sig: Slice[U8]) -> Bool
+  if sk.len != 4896 or ctx.len > 255 or rnd.len != 32 or out_sig.len < 4627
+    return false
+  end
+  rho = sk.slice(0, 32)
+  k_seed = sk.slice(32, 64)
+  tr = sk.slice(64, 128)
+
+  mu = StaticArray[U8, 64].zero()
+  compute_mu_pure(tr, msg, ctx, mu.as_slice)
+
+  rhopp = StaticArray[U8, 64].zero()
+  rp_st = sha3.shake256_new()
+  rp_st.absorb(k_seed)
+  rp_st.absorb(rnd)
+  rp_st.absorb(mu.as_slice)
+  rp_st.finalize(0x1f)
+  rp_st.squeeze(rhopp.as_slice)
+
+  signed_ok = false
+  with_arena(524288) do |a|
+    # Pre-expand A_hat (8*7*256), s1_hat (7*256), s2_hat (8*256), t0_hat (8*256).
+    a_hat = a.alloc_slice[I32](8 * 7 * 256)
+    s1_hat = a.alloc_slice[I32](7 * 256)
+    s2_hat = a.alloc_slice[I32](8 * 256)
+    t0_hat = a.alloc_slice[I32](8 * 256)
+
+    s: Usize = 0
+    while s < 7
+      unpack_eta2(sk.slice(128 + s * 96, 128 + (s + 1) * 96), &s1_hat[s * 256])
+      c: Usize = 0
+      while c < 256
+        s1_hat[s * 256 + c] = mod_q(s1_hat[s * 256 + c])
+        c += 1
+      end
+      poly_ntt(&s1_hat[s * 256])
+      s += 1
+    end
+    r: Usize = 0
+    while r < 8
+      unpack_eta2(sk.slice(800 + r * 96, 800 + (r + 1) * 96), &s2_hat[r * 256])
+      unpack_t0(sk.slice(1568 + r * 416, 1568 + (r + 1) * 416), &t0_hat[r * 256])
+      c: Usize = 0
+      while c < 256
+        s2_hat[r * 256 + c] = mod_q(s2_hat[r * 256 + c])
+        t0_hat[r * 256 + c] = mod_q(t0_hat[r * 256 + c])
+        c += 1
+      end
+      poly_ntt(&s2_hat[r * 256])
+      poly_ntt(&t0_hat[r * 256])
+      s = 0
+      while s < 7
+        sample_a_poly(rho, s.to_u8, r.to_u8, &a_hat[(r * 7 + s) * 256])
+        s += 1
+      end
+      r += 1
+    end
+
+    y = a.alloc_slice[I32](7 * 256)
+    y_hat = a.alloc_slice[I32](7 * 256)
+    w = a.alloc_slice[I32](8 * 256)
+    w1_poly = a.alloc_slice[I32](256)
+    w1_bytes = a.alloc_slice[U8](8 * 128)
+    c_poly = a.alloc_slice[I32](256)
+    z = a.alloc_slice[I32](7 * 256)
+    cs2 = a.alloc_slice[I32](8 * 256)
+    ct0 = a.alloc_slice[I32](8 * 256)
+    hints = a.alloc_slice[U8](8 * 256)
+    c_tilde = StaticArray[U8, 64].zero()
+
+    kappa: U32 = 0
+    while kappa < 65520 and !signed_ok
+      s = 0
+      while s < 7
+        expand_mask_poly(rhopp.as_slice, (kappa + s.to_u32).to_u16, &y[s * 256])
+        c: Usize = 0
+        while c < 256
+          y_hat[s * 256 + c] = mod_q(y[s * 256 + c])
+          c += 1
+        end
+        poly_ntt(&y_hat[s * 256])
+        s += 1
+      end
+      kappa += 7
+
+      # w = NTT^-1(A_hat * y_hat), pack w1 = HighBits(w)
+      r = 0
+      while r < 8
+        c: Usize = 0
+        while c < 256
+          w[r * 256 + c] = 0
+          c += 1
+        end
+        s = 0
+        while s < 7
+          poly_pointwise_acc(&w[r * 256], &a_hat[(r * 7 + s) * 256], &y_hat[s * 256])
+          s += 1
+        end
+        poly_inv_ntt(&w[r * 256])
+        c = 0
+        while c < 256
+          w1_poly[c] = decompose_r1(w[r * 256 + c])
+          c += 1
+        end
+        pack_w1(w1_poly.ptr, w1_bytes.slice(r * 128, (r + 1) * 128))
+        r += 1
+      end
+
+      # c_tilde = SHAKE256(mu || w1_bytes, 64)
+      ct_st = sha3.shake256_new()
+      ct_st.absorb(mu.as_slice)
+      ct_st.absorb(w1_bytes)
+      ct_st.finalize(0x1f)
+      ct_st.squeeze(c_tilde.as_slice)
+
+      sample_in_ball(c_tilde.as_slice, c_poly.ptr)
+      c_idx: Usize = 0
+      while c_idx < 256
+        c_poly[c_idx] = mod_q(c_poly[c_idx])
+        c_idx += 1
+      end
+      poly_ntt(c_poly.ptr)
+
+      # z = y + NTT^-1(c_hat * s1_hat), check ||z||_inf < gamma1 - beta
+      rejected = false
+      s = 0
+      while s < 7 and !rejected
+        c: Usize = 0
+        while c < 256
+          z[s * 256 + c] = mul_q(c_poly[c], s1_hat[s * 256 + c])
+          c += 1
+        end
+        poly_inv_ntt(&z[s * 256])
+        c = 0
+        while c < 256
+          zv = y[s * 256 + c] + center_q(z[s * 256 + c])
+          if abs_i32(zv) >= dsa_gamma1 - dsa_beta
+            rejected = true
+            break
+          end
+          z[s * 256 + c] = zv
+          c += 1
+        end
+        s += 1
+      end
+      if rejected
+        next
+      end
+
+      # Check ||LowBits(w - cs2)||_inf < gamma2 - beta
+      r = 0
+      while r < 8 and !rejected
+        c: Usize = 0
+        while c < 256
+          cs2[r * 256 + c] = mul_q(c_poly[c], s2_hat[r * 256 + c])
+          c += 1
+        end
+        poly_inv_ntt(&cs2[r * 256])
+        c = 0
+        while c < 256
+          r0 = decompose_r0(w[r * 256 + c] - cs2[r * 256 + c])
+          if abs_i32(r0) >= dsa_gamma2 - dsa_beta
+            rejected = true
+            break
+          end
+          c += 1
+        end
+        r += 1
+      end
+      if rejected
+        next
+      end
+
+      # Check ||ct0||_inf < gamma2 and count hints <= omega
+      hint_total: Usize = 0
+      r = 0
+      while r < 8 and !rejected
+        c: Usize = 0
+        while c < 256
+          ct0[r * 256 + c] = mul_q(c_poly[c], t0_hat[r * 256 + c])
+          c += 1
+        end
+        poly_inv_ntt(&ct0[r * 256])
+        c = 0
+        while c < 256
+          ct0_c = center_q(ct0[r * 256 + c])
+          if abs_i32(ct0_c) >= dsa_gamma2
+            rejected = true
+            break
+          end
+          hv = make_hint(-ct0_c, mod_q(w[r * 256 + c] - cs2[r * 256 + c] + ct0_c))
+          hints[r * 256 + c] = hv
+          if hv != 0
+            hint_total += 1
+          end
+          c += 1
+        end
+        if hint_total > dsa_omega
+          rejected = true
+        end
+        r += 1
+      end
+      if rejected
+        next
+      end
+
+      # Encode sig = c_tilde[64] || pack_z(z)[4480] || pack_h(h)[83]
+      i: Usize = 0
+      while i < 64
+        out_sig[i] = c_tilde[i]
+        i += 1
+      end
+      s = 0
+      while s < 7
+        pack_z(&z[s * 256], out_sig.slice(64 + s * 640, 64 + (s + 1) * 640))
+        s += 1
+      end
+      i = 4544
+      while i < 4627
+        out_sig[i] = 0
+        i += 1
+      end
+      hpos: Usize = 0
+      r = 0
+      while r < 8
+        c: Usize = 0
+        while c < 256
+          if hints[r * 256 + c] != 0
+            out_sig[4544 + hpos] = c.to_u8
+            hpos += 1
+          end
+          c += 1
+        end
+        out_sig[4544 + dsa_omega + r] = hpos.to_u8
+        r += 1
+      end
+      signed_ok = true
+    end
+  end
+  signed_ok
+end
+
+# Convenience deterministic Pure ML-DSA-87 sign (empty context, zero rnd).
+@[nogc]
+def sign_deterministic(sk: Slice[U8], msg: Slice[U8], out_sig: Slice[U8]) -> Bool
+  empty_ctx = StaticArray[U8, 1].zero()
+  zero_rnd = StaticArray[U8, 32].zero()
+  sign_internal(sk, msg, empty_ctx.as_slice.slice(0, 0), zero_rnd.as_slice, out_sig)
+end
+
+# FIPS 204 Algorithm 8: Pure ML-DSA-87 verification (with context ctx, len <= 255).
+@[nogc]
+def verify_ctx(pk: Slice[U8], msg: Slice[U8], ctx: Slice[U8], sig: Slice[U8]) -> Bool
+  if pk.len != 2592 or sig.len != 4627 or ctx.len > 255
+    return false
+  end
+  rho = pk.slice(0, 32)
+  c_tilde = sig.slice(0, 64)
+
+  # Unpack & validate canonical hint encoding first (fail fast on malformed sig).
+  ok = false
+  with_arena(262144) do |a|
+    hints = a.alloc_slice[U8](8 * 256)
+    hi: Usize = 0
+    while hi < 8 * 256
+      hints[hi] = 0
+      hi += 1
+    end
+    h_idx: Usize = 0
+    r: Usize = 0
+    while r < 8
+      limit = sig[4544 + dsa_omega + r].to_usize
+      if limit < h_idx or limit > dsa_omega
+        return false
+      end
+      first = h_idx
+      while h_idx < limit
+        pos = sig[4544 + h_idx].to_usize
+        if h_idx > first and pos <= sig[4544 + h_idx - 1].to_usize
+          return false
+        end
+        hints[r * 256 + pos] = 1
+        h_idx += 1
+      end
+      r += 1
+    end
+    while h_idx < dsa_omega
+      if sig[4544 + h_idx] != 0
+        return false
+      end
+      h_idx += 1
+    end
+
+    # Unpack z and verify ||z||_inf < gamma1 - beta.
+    z_hat = a.alloc_slice[I32](7 * 256)
+    s: Usize = 0
+    while s < 7
+      unpack_z(sig.slice(64 + s * 640, 64 + (s + 1) * 640), &z_hat[s * 256])
+      c: Usize = 0
+      while c < 256
+        if abs_i32(z_hat[s * 256 + c]) >= dsa_gamma1 - dsa_beta
+          return false
+        end
+        z_hat[s * 256 + c] = mod_q(z_hat[s * 256 + c])
+        c += 1
+      end
+      poly_ntt(&z_hat[s * 256])
+      s += 1
+    end
+
+    # tr = SHAKE256(pk, 64); mu = SHAKE256(tr || M', 64)
+    tr = StaticArray[U8, 64].zero()
+    tr_st = sha3.shake256_new()
+    tr_st.absorb(pk)
+    tr_st.finalize(0x1f)
+    tr_st.squeeze(tr.as_slice)
+
+    mu = StaticArray[U8, 64].zero()
+    compute_mu_pure(tr.as_slice, msg, ctx, mu.as_slice)
+
+    c_hat = a.alloc_slice[I32](256)
+    sample_in_ball(c_tilde, c_hat.ptr)
+    ci: Usize = 0
+    while ci < 256
+      c_hat[ci] = mod_q(c_hat[ci])
+      ci += 1
+    end
+    poly_ntt(c_hat.ptr)
+
+    a_rs = a.alloc_slice[I32](256)
+    w_row = a.alloc_slice[I32](256)
+    t1_row = a.alloc_slice[I32](256)
+    w1_row = a.alloc_slice[I32](256)
+    w1_bytes = a.alloc_slice[U8](8 * 128)
+
+    r = 0
+    while r < 8
+      ci = 0
+      while ci < 256
+        w_row[ci] = 0
+        ci += 1
+      end
+      s = 0
+      while s < 7
+        sample_a_poly(rho, s.to_u8, r.to_u8, a_rs.ptr)
+        poly_pointwise_acc(w_row.ptr, a_rs.ptr, &z_hat[s * 256])
+        s += 1
+      end
+
+      unpack_t1(pk.slice(32 + r * 320, 32 + (r + 1) * 320), t1_row.ptr)
+      ci = 0
+      while ci < 256
+        t1_row[ci] = mod_q(t1_row[ci] << 13)
+        ci += 1
+      end
+      poly_ntt(t1_row.ptr)
+      ci = 0
+      while ci < 256
+        w_row[ci] = mod_q(w_row[ci] - mul_q(c_hat[ci], t1_row[ci]))
+        ci += 1
+      end
+      poly_inv_ntt(w_row.ptr)
+
+      ci = 0
+      while ci < 256
+        w1_row[ci] = use_hint(hints[r * 256 + ci], w_row[ci])
+        ci += 1
+      end
+      pack_w1(w1_row.ptr, w1_bytes.slice(r * 128, (r + 1) * 128))
+      r += 1
+    end
+
+    c_check = StaticArray[U8, 64].zero()
+    chk_st = sha3.shake256_new()
+    chk_st.absorb(mu.as_slice)
+    chk_st.absorb(w1_bytes)
+    chk_st.finalize(0x1f)
+    chk_st.squeeze(c_check.as_slice)
+
+    diff: U8 = 0
+    ci = 0
+    while ci < 64
+      diff = diff | (c_tilde[ci] ^ c_check[ci])
+      ci += 1
+    end
+    ok = diff == 0
+  end
+  ok
+end
+
+@[nogc]
+def verify(pk: Slice[U8], msg: Slice[U8], sig: Slice[U8]) -> Bool
+  empty_ctx = StaticArray[U8, 1].zero()
+  verify_ctx(pk, msg, empty_ctx.as_slice.slice(0, 0), sig)
+end

@@ -5,6 +5,18 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 ## [Unreleased]
 
 ### Added
+- **Post-Quantum Cryptography & CNSA 2.0 Compliance Suite (`std/hash/{sha384,sha512,sha3}.hln`, `std/crypto/{aes256_gcm,ml_kem_1024,ml_dsa_87,lms,p384}.hln`, `runtime/hl_tls.c`, `std/tls.hln`, `compiler/{cert,main}.hln`, `scripts/{release_sign.hln,sign-release.sh,package-*.sh,install.sh}`, `tests/{cnsa2_primitives_test,cert_test}.hln`):**
+  - *Guidance Note:* Implemented in response to the December 2026 NSA/CISA/ODNI/ONCD/NIST post-quantum cryptography joint statement and NSA CNSA 2.0 transition guidance.
+  - Added clean-room pure-H `@[nogc]` CNSA 2.0 cryptographic primitives (cross-verified byte-for-byte against OpenSSL 3.5.10 and NIST test vectors):
+    - `std/hash/sha384` and `std/hash/sha512` (FIPS 180-4 SHA-384, SHA-512, HMAC-SHA-384, HMAC-SHA-512) and `std/hash/sha3` (FIPS 202 Keccak-f[1600], SHA3-256/384/512, streaming SHAKE128/SHAKE256).
+    - `std/crypto/aes256_gcm` (FIPS 197 AES-256 + NIST SP 800-38D GCM AEAD with constant-time tag verification and output zeroing on failure).
+    - `std/crypto/ml_kem_1024` (FIPS 203 ML-KEM-1024 key encapsulation with §7.2 encapsulation key validation and §7.3 implicit rejection).
+    - `std/crypto/ml_dsa_87` (FIPS 204 ML-DSA-87 digital signatures, 2592B public key / 4627B signature).
+    - `std/crypto/lms` (NIST SP 800-208 / RFC 8554 stateful hash-based LMS SHA-256/192 `LMS_SHA256_M24_H5..H25` + `LMOTS_SHA256_N24_W8` and M32 variants).
+    - `std/crypto/p384` (FIPS 186-5 ECDSA P-384 / `secp384r1` with SHA-384 `ES384`, supporting ASN.1 DER and raw 96-byte signatures).
+  - Added CNSA 2.0 TLS 1.3 profiles (`TlsProfile.default`, `TlsProfile.cnsa2`, `TlsProfile.cnsa2_strict`, `tls.connect_with_profile`, `tls.wrap_client_with_profile`, `TlsStream.info()`, and `HL_TLS_PROFILE` env support) in `runtime/hl_tls.c` and `std/tls.hln`, negotiating TLS 1.3 with `TLS_AES_256_GCM_SHA384`, `MLKEM1024:SecP384r1MLKEM1024`, and `mldsa87:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512` on OpenSSL 3.5+ (and `SP_PROT_TLS1_3_CLIENT` on Windows Schannel) while rejecting TLS 1.2 and legacy suites under strict mode.
+  - Extended `hlc` proof certificates (`compiler/cert.hln`, `compiler/main.hln`) with FIPS 204 ML-DSA-87 + SHA-384 signing (`hlc cert-keygen --cert-alg ml-dsa-87`, automatic `mldsa87:` key detection in `hlc --emit-cert`, and `hlc verify-cert --require-cnsa2` / `HLC_REQUIRE_CNSA2=1` rejecting unsigned and legacy Ed25519 certificates).
+  - Added pure-H CNSA 2.0 release signing and verification tooling (`scripts/release_sign.hln`, `scripts/sign-release.sh`) supporting SHA-384/SHA-512 digests and detached ML-DSA-87 / LMS signatures, updated Unix packaging scripts to emit `SHA384SUMS` and `SHA512SUMS` alongside `SHA256SUMS`, updated `scripts/install.sh` to install `std/crypto/`, marked `std/hash/sha1.hln` as legacy/non-cryptographic in its header comment, and regenerated bootstrap seeds (`bootstrap/hlc_seed*.c.gz`).
 - Added a compact TTY-only crimson H banner (`#E62429`) to `scripts/install.sh` (suppressed when stdout is not a terminal or when `NO_COLOR` is set).
 
 ## [0.5.5] - 2026-12-30

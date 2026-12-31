@@ -1,4 +1,6 @@
 # FIPS 180-4 SHA-1 hash (streaming and one-shot).
+# LEGACY / NON-CRYPTOGRAPHIC USE ONLY: SHA-1 is deprecated by NIST and NSA/CNSA 2.0
+# for collision resistance and digital signatures. Use std/hash/sha384 or std/hash/sha512.
 
 import "std/binary" as binary
 import "std/hex" as hex

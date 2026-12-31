@@ -1,0 +1,240 @@
+# Tests for CNSA 2.0 cryptographic primitives (FIPS 180-4 SHA-384/512, FIPS 202 SHA-3/SHAKE,
+# FIPS 197 + SP 800-38D AES-256-GCM).
+
+import "std/test" as t
+import "std/hex" as hex
+import "std/hash/sha512" as sha512
+import "std/hash/sha384" as sha384
+import "std/hash/sha3" as sha3
+import "std/crypto/aes256_gcm" as aes_gcm
+import "std/crypto/ml_kem_1024" as mlkem
+import "std/crypto/ml_dsa_87" as mldsa
+import "std/crypto/lms" as lms
+import "std/crypto/p384" as p384
+
+def test_sha384_sha512_vectors() -> Void
+  t.assert_eq_str(
+    sha384.sum_str_hex(""),
+    "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b",
+    "sha384 empty"
+  )
+  t.assert_eq_str(
+    sha384.sum_str_hex("abc"),
+    "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
+    "sha384 abc"
+  )
+  t.assert_eq_str(
+    sha512.sum_str_hex(""),
+    "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e",
+    "sha512 empty"
+  )
+  t.assert_eq_str(
+    sha512.sum_str_hex("abc"),
+    "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+    "sha512 abc"
+  )
+
+  # Streaming update check
+  st = sha384.Sha384.new()
+  st.update_str("a")
+  st.update_str("b")
+  st.update_str("c")
+  t.assert_eq_str(
+    st.finish_hex(),
+    "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
+    "sha384 streaming"
+  )
+
+  # HMAC-SHA-384 and HMAC-SHA-512
+  k = "key"
+  m = "The quick brown fox jumps over the lazy dog"
+  h384 = sha384.hmac(k.slice(0, k.len), m.slice(0, m.len))
+  t.assert_eq_str(
+    hex.encode(h384.as_slice),
+    "d7f4727e2c0b39ae0f1e40cc96f60242d5b7801841cea6fc592c5d3e1ae50700582a96cf35e1e554995fe4e03381c237",
+    "hmac_sha384"
+  )
+  h512 = sha512.hmac_sha512(k.slice(0, k.len), m.slice(0, m.len))
+  t.assert_eq_str(
+    hex.encode(h512.as_slice),
+    "b42af09057bac1e2d41708e48a902e09b5ff7f12ab428a4fe86653c73dd248fb82f948a549f7b791a5b41915ee4d1ec3935357e4e2317250d0372afa2ebeeb3a",
+    "hmac_sha512"
+  )
+end
+
+def test_sha3_shake_vectors() -> Void
+  empty_s = ""
+  abc_s = "abc"
+  d256_e = sha3.sha3_256(empty_s.slice(0, 0))
+  t.assert_eq_str(hex.encode(d256_e.as_slice), "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a", "sha3_256 empty")
+  d256_a = sha3.sha3_256(abc_s.slice(0, 3))
+  t.assert_eq_str(hex.encode(d256_a.as_slice), "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532", "sha3_256 abc")
+
+  d384_a = sha3.sha3_384(abc_s.slice(0, 3))
+  t.assert_eq_str(
+    hex.encode(d384_a.as_slice),
+    "ec01498288516fc926459f58e2c6ad8df9b473cb0fc08c2596da7cf0e49be4b298d88cea927ac7f539f1edf228376d25",
+    "sha3_384 abc"
+  )
+
+  d512_a = sha3.sha3_512(abc_s.slice(0, 3))
+  t.assert_eq_str(
+    hex.encode(d512_a.as_slice),
+    "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0",
+    "sha3_512 abc"
+  )
+
+  s128 = StaticArray[U8, 32].zero()
+  sha3.shake128(abc_s.slice(0, 3), s128.as_slice)
+  t.assert_eq_str(hex.encode(s128.as_slice), "5881092dd818bf5cf8a3ddb793fbcba74097d5c526a6d35f97b83351940f2cc8", "shake128 abc")
+
+  # Multi-call streaming squeeze check on SHAKE256
+  xof = sha3.shake256_new()
+  xof.absorb(abc_s.slice(0, 1))
+  xof.absorb(abc_s.slice(1, 3))
+  xof.finalize(0x1f)
+  s256 = StaticArray[U8, 64].zero()
+  xof.squeeze(s256.as_slice.slice(0, 17))
+  xof.squeeze(s256.as_slice.slice(17, 64))
+  t.assert_eq_str(
+    hex.encode(s256.as_slice),
+    "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739d5a15bef186a5386c75744c0527e1faa9f8726e462a12a4feb06bd8801e751e4",
+    "shake256 streaming abc"
+  )
+end
+
+def must_hex(s: String) -> Array[U8]
+  match hex.decode(s)
+  when .ok(v)
+    return v
+  when .err(e)
+    t.assert(false, e)
+  end
+  Array[U8].new()
+end
+
+def test_aes256_gcm_nist_vector() -> Void
+  key = must_hex("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308")
+  iv = must_hex("cafebabefacedbaddecaf888")
+  pt = must_hex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39")
+  aad = must_hex("feedfacedeadbeeffeedfacedeadbeefabaddad2")
+
+  ct = StaticArray[U8, 60].zero()
+  tag = StaticArray[U8, 16].zero()
+  ok_seal = aes_gcm.seal(key.as_slice, iv.as_slice, aad.as_slice, pt.as_slice, ct.as_slice, tag.as_slice)
+  t.assert(ok_seal, "aes256-gcm seal ok")
+  t.assert_eq_str(
+    hex.encode(ct.as_slice),
+    "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662",
+    "aes256-gcm NIST TC16 ciphertext"
+  )
+  t.assert_eq_str(
+    hex.encode(tag.as_slice),
+    "76fc6ece0f4e1768cddf8853bb2d551b",
+    "aes256-gcm NIST TC16 tag"
+  )
+
+  dec = StaticArray[U8, 60].zero()
+  ok_open = aes_gcm.open(key.as_slice, iv.as_slice, aad.as_slice, ct.as_slice, tag.as_slice, dec.as_slice)
+  t.assert(ok_open, "aes256-gcm open ok")
+  t.assert_eq_str(hex.encode(dec.as_slice), hex.encode(pt.as_slice), "aes256-gcm roundtrip plaintext")
+
+  # Tampered tag must fail and zero output buffer
+  tag[0] = tag[0] ^ 0x01
+  ok_bad = aes_gcm.open(key.as_slice, iv.as_slice, aad.as_slice, ct.as_slice, tag.as_slice, dec.as_slice)
+  t.assert(!ok_bad, "aes256-gcm rejects tampered tag")
+  t.assert_eq_i64(dec[0].to_i64, 0, "aes256-gcm zeroes output on auth failure")
+end
+
+def test_ml_kem_1024_roundtrip() -> Void
+  d = StaticArray[U8, 32].zero()
+  z = StaticArray[U8, 32].zero()
+  m = StaticArray[U8, 32].zero()
+  i: Usize = 0
+  while i < 32
+    d[i] = (i + 1).to_u8
+    z[i] = (i + 65).to_u8
+    m[i] = (i + 129).to_u8
+    i += 1
+  end
+  ek = StaticArray[U8, 1568].zero()
+  dk = StaticArray[U8, 3168].zero()
+  ct = StaticArray[U8, 1568].zero()
+  ss1 = StaticArray[U8, 32].zero()
+  ss2 = StaticArray[U8, 32].zero()
+  ss_bad = StaticArray[U8, 32].zero()
+  t.assert(mlkem.keygen_internal(d.as_slice, z.as_slice, ek.as_slice, dk.as_slice), "ml-kem-1024 keygen")
+  t.assert(mlkem.validate_ek(ek.as_slice), "ml-kem-1024 ek valid")
+  t.assert(mlkem.encaps_internal(ek.as_slice, m.as_slice, ct.as_slice, ss1.as_slice), "ml-kem-1024 encaps")
+  t.assert(mlkem.decaps(dk.as_slice, ct.as_slice, ss2.as_slice), "ml-kem-1024 decaps")
+  t.assert_eq_str(hex.encode(ss1.as_slice), hex.encode(ss2.as_slice), "ml-kem-1024 shared secret parity")
+
+  ct[0] = ct[0] ^ 0xFF
+  t.assert(mlkem.decaps(dk.as_slice, ct.as_slice, ss_bad.as_slice), "ml-kem-1024 implicit reject returns ok")
+  t.assert(hex.encode(ss_bad.as_slice) != hex.encode(ss1.as_slice), "ml-kem-1024 tampered ct produces implicit reject secret")
+end
+
+def test_ml_dsa_87_roundtrip() -> Void
+  xi = StaticArray[U8, 32].zero()
+  i: Usize = 0
+  while i < 32
+    xi[i] = (0x30 + i).to_u8
+    i += 1
+  end
+  pk = StaticArray[U8, 2592].zero()
+  sk = StaticArray[U8, 4896].zero()
+  sig = StaticArray[U8, 4627].zero()
+  msg = "CNSA 2.0 FIPS 204 ML-DSA-87 test message"
+  t.assert(mldsa.keygen_internal(xi.as_slice, pk.as_slice, sk.as_slice), "ml-dsa-87 keygen")
+  t.assert(mldsa.sign_deterministic(sk.as_slice, msg.slice(0, msg.len), sig.as_slice), "ml-dsa-87 sign")
+  t.assert(mldsa.verify(pk.as_slice, msg.slice(0, msg.len), sig.as_slice), "ml-dsa-87 verify")
+  sig[512] = sig[512] ^ 0x01
+  t.assert(!mldsa.verify(pk.as_slice, msg.slice(0, msg.len), sig.as_slice), "ml-dsa-87 rejects tampered sig")
+end
+
+def test_lms_and_p384_roundtrip() -> Void
+  seed = StaticArray[U8, 32].zero()
+  ident = StaticArray[U8, 16].zero()
+  crand = StaticArray[U8, 24].zero()
+  i: Usize = 0
+  while i < 32
+    seed[i] = (0x90 + i).to_u8
+    i += 1
+  end
+  i = 0
+  while i < 16
+    ident[i] = (0x20 + i).to_u8
+    i += 1
+  end
+  i = 0
+  while i < 24
+    crand[i] = (0x40 + i).to_u8
+    i += 1
+  end
+  lpk = StaticArray[U8, 48].zero()
+  lsig = StaticArray[U8, 780].zero()
+  msg = "CNSA 2.0 SP 800-208 LMS + FIPS 186-5 P-384"
+  t.assert(lms.keygen_m24_h5_w8(seed.as_slice, ident.as_slice, lpk.as_slice), "lms keygen")
+  t.assert(lms.sign_m24_h5_w8(seed.as_slice, ident.as_slice, 3, crand.as_slice, msg.slice(0, msg.len), lsig.as_slice), "lms sign")
+  t.assert(lms.verify(lpk.as_slice, msg.slice(0, msg.len), lsig.as_slice), "lms verify")
+  lsig[40] = lsig[40] ^ 0x01
+  t.assert(!lms.verify(lpk.as_slice, msg.slice(0, msg.len), lsig.as_slice), "lms rejects tampered sig")
+
+  priv = StaticArray[U8, 48].zero()
+  k = StaticArray[U8, 48].zero()
+  i = 0
+  while i < 48
+    priv[i] = (0x11 + i).to_u8
+    k[i] = (0x55 + i).to_u8
+    i += 1
+  end
+  epk = StaticArray[U8, 96].zero()
+  esig = StaticArray[U8, 96].zero()
+  dig = sha384.digest(msg.slice(0, msg.len))
+  t.assert(p384.public_key(priv.as_slice, epk.as_slice), "p384 public_key")
+  t.assert(p384.validate_pubkey(epk.as_slice), "p384 validate_pubkey")
+  t.assert(p384.sign_digest_with_k(priv.as_slice, dig.as_slice, k.as_slice, esig.as_slice), "p384 sign")
+  t.assert(p384.verify_sha384(epk.as_slice, msg.slice(0, msg.len), esig.as_slice), "p384 verify_sha384")
+  esig[95] = esig[95] ^ 0x01
+  t.assert(!p384.verify_sha384(epk.as_slice, msg.slice(0, msg.len), esig.as_slice), "p384 rejects tampered sig")
+end

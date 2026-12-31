@@ -1,0 +1,732 @@
+# FIPS 186-5 ECDSA over NIST P-384 (secp384r1) with SHA-384 (ES384 / COSE alg -35).
+# Pure-H @[nogc] implementation for CNSA 1.0/2.0 transitional FIDO2 CTAP2 and certificate checks.
+
+import "std/binary" as binary
+import "std/hash/sha384" as sha384
+
+# 384-bit unsigned integer represented as 6 little-endian 64-bit limbs.
+struct U384
+  w: StaticArray[U64, 6]
+end
+
+@[nogc]
+priv def u384_zero() -> U384
+  U384.new(StaticArray[U64, 6].zero())
+end
+
+@[nogc]
+priv def u384_one() -> U384
+  r = u384_zero()
+  r.w[0] = 1
+  r
+end
+
+@[nogc]
+priv def u384_from_limbs(w0: U64, w1: U64, w2: U64, w3: U64, w4: U64, w5: U64) -> U384
+  r = u384_zero()
+  r.w[0] = w0
+  r.w[1] = w1
+  r.w[2] = w2
+  r.w[3] = w3
+  r.w[4] = w4
+  r.w[5] = w5
+  r
+end
+
+# P-384 prime p = 2^384 - 2^128 - 2^96 + 2^32 - 1
+@[nogc]
+priv def p384_p() -> U384
+  u384_from_limbs(
+    0x00000000ffffffff,
+    0xffffffff00000000,
+    0xfffffffffffffffe,
+    0xffffffffffffffff,
+    0xffffffffffffffff,
+    0xffffffffffffffff
+  )
+end
+
+# P-384 curve parameter b
+@[nogc]
+priv def p384_b() -> U384
+  u384_from_limbs(
+    0x2a85c8edd3ec2aef,
+    0xc656398d8a2ed19d,
+    0x0314088f5013875a,
+    0x181d9c6efe814112,
+    0x988e056be3f82d19,
+    0xb3312fa7e23ee7e4
+  )
+end
+
+# P-384 group order n
+@[nogc]
+priv def p384_n() -> U384
+  u384_from_limbs(
+    0xecec196accc52973,
+    0x581a0db248b0a77a,
+    0xc7634d81f4372ddf,
+    0xffffffffffffffff,
+    0xffffffffffffffff,
+    0xffffffffffffffff
+  )
+end
+
+# P-384 generator G = (Gx, Gy)
+@[nogc]
+priv def p384_gx() -> U384
+  u384_from_limbs(
+    0x3a545e3872760ab7,
+    0x5502f25dbf55296c,
+    0x59f741e082542a38,
+    0x6e1d3b628ba79b98,
+    0x8eb1c71ef320ad74,
+    0xaa87ca22be8b0537
+  )
+end
+
+@[nogc]
+priv def p384_gy() -> U384
+  u384_from_limbs(
+    0x7a431d7c90ea0e5f,
+    0x0a60b1ce1d7e819d,
+    0xe9da3113b5f0b8c0,
+    0xf8f41dbd289a147c,
+    0x5d9e98bf9292dc29,
+    0x3617de4a96262c6f
+  )
+end
+
+@[nogc]
+priv def u384_from_be(b: Slice[U8]) -> U384
+  r = u384_zero()
+  r.w[5] = binary.get_u64_be(b, 0)
+  r.w[4] = binary.get_u64_be(b, 8)
+  r.w[3] = binary.get_u64_be(b, 16)
+  r.w[2] = binary.get_u64_be(b, 24)
+  r.w[1] = binary.get_u64_be(b, 32)
+  r.w[0] = binary.get_u64_be(b, 40)
+  r
+end
+
+@[nogc]
+priv def u384_to_be(a: U384, out: Slice[U8]) -> Void
+  binary.put_u64_be(out, 0, a.w[5])
+  binary.put_u64_be(out, 8, a.w[4])
+  binary.put_u64_be(out, 16, a.w[3])
+  binary.put_u64_be(out, 24, a.w[2])
+  binary.put_u64_be(out, 32, a.w[1])
+  binary.put_u64_be(out, 40, a.w[0])
+end
+
+@[nogc]
+priv def u384_is_zero(a: U384) -> Bool
+  (a.w[0] | a.w[1] | a.w[2] | a.w[3] | a.w[4] | a.w[5]) == 0
+end
+
+@[nogc]
+priv def u384_eq(a: U384, b: U384) -> Bool
+  d0 = (a.w[0] ^ b.w[0]) | (a.w[1] ^ b.w[1]) | (a.w[2] ^ b.w[2])
+  d1 = (a.w[3] ^ b.w[3]) | (a.w[4] ^ b.w[4]) | (a.w[5] ^ b.w[5])
+  (d0 | d1) == 0
+end
+
+# Returns -1 if a < b, 0 if a == b, 1 if a > b.
+@[nogc]
+priv def u384_cmp(a: U384, b: U384) -> I32
+  i: I32 = 5
+  while i >= 0
+    idx = i.to_usize
+    if a.w[idx] < b.w[idx]
+      return -1
+    elsif a.w[idx] > b.w[idx]
+      return 1
+    end
+    i -= 1
+  end
+  0
+end
+
+@[nogc]
+priv def u384_bit(a: U384, bit: Usize) -> U64
+  (a.w[bit / 64] >> (bit % 64).to_u64) & 1
+end
+
+@[nogc]
+priv def u384_add_raw(a: U384, b: U384, out: Ptr[U384]) -> U64
+  carry: U64 = 0
+  i: Usize = 0
+  while i < 6
+    s1 = a.w[i] + b.w[i]
+    c1: U64 = 0
+    if s1 < a.w[i]
+      c1 = 1
+    end
+    s2 = s1 + carry
+    c2: U64 = 0
+    if s2 < s1
+      c2 = 1
+    end
+    out.w[i] = s2
+    carry = c1 + c2
+    i += 1
+  end
+  carry
+end
+
+@[nogc]
+priv def u384_sub_raw(a: U384, b: U384, out: Ptr[U384]) -> U64
+  borrow: U64 = 0
+  i: Usize = 0
+  while i < 6
+    d1 = a.w[i] - b.w[i]
+    b1: U64 = 0
+    if a.w[i] < b.w[i]
+      b1 = 1
+    end
+    d2 = d1 - borrow
+    b2: U64 = 0
+    if d1 < borrow
+      b2 = 1
+    end
+    out.w[i] = d2
+    borrow = b1 + b2
+    i += 1
+  end
+  borrow
+end
+
+@[nogc]
+priv def mod_add(a: U384, b: U384, m: U384) -> U384
+  res = u384_zero()
+  c = u384_add_raw(a, b, &res)
+  if c != 0 or u384_cmp(res, m) >= 0
+    tmp = u384_zero()
+    _ = u384_sub_raw(res, m, &tmp)
+    return tmp
+  end
+  res
+end
+
+@[nogc]
+priv def mod_sub(a: U384, b: U384, m: U384) -> U384
+  res = u384_zero()
+  br = u384_sub_raw(a, b, &res)
+  if br != 0
+    tmp = u384_zero()
+    _ = u384_add_raw(res, m, &tmp)
+    return tmp
+  end
+  res
+end
+
+# 64x64 -> (hi, lo) portable helper (32-bit split, zero 128-bit intrinsic dependency).
+struct U128Parts
+  lo: U64
+  hi: U64
+end
+
+@[nogc]
+priv def mul64_wide(a: U64, b: U64) -> U128Parts
+  a0 = a & 0xFFFFFFFF
+  a1 = a >> 32
+  b0 = b & 0xFFFFFFFF
+  b1 = b >> 32
+  p00 = a0 * b0
+  p01 = a0 * b1
+  p10 = a1 * b0
+  p11 = a1 * b1
+  mid = (p00 >> 32) + (p01 & 0xFFFFFFFF) + (p10 & 0xFFFFFFFF)
+  lo = (p00 & 0xFFFFFFFF) | (mid << 32)
+  hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32)
+  U128Parts.new(lo, hi)
+end
+
+# CIOS Montgomery multiplication: returns (a * b * R^-1) mod m, where R = 2^384 and m0inv = -m^-1 mod 2^64.
+@[nogc]
+priv def mont_mul(a: U384, b: U384, m: U384, m0inv: U64) -> U384
+  t = StaticArray[U64, 8].zero()
+  i: Usize = 0
+  while i < 6
+    # t += a[i] * b
+    c: U64 = 0
+    j: Usize = 0
+    while j < 6
+      p = mul64_wide(a.w[i], b.w[j])
+      s1 = t[j] + p.lo
+      c1: U64 = 0
+      if s1 < t[j]
+        c1 = 1
+      end
+      s2 = s1 + c
+      c2: U64 = 0
+      if s2 < s1
+        c2 = 1
+      end
+      t[j] = s2
+      c = p.hi + c1 + c2
+      j += 1
+    end
+    s3 = t[6] + c
+    c3: U64 = 0
+    if s3 < t[6]
+      c3 = 1
+    end
+    t[6] = s3
+    t[7] = c3
+
+    # Reduction step: u = t[0] * m0inv mod 2^64; t = (t + u * m) >> 64
+    u = t[0] * m0inv
+    p0 = mul64_wide(u, m.w[0])
+    s0 = t[0] + p0.lo
+    c0: U64 = 0
+    if s0 < t[0]
+      c0 = 1
+    end
+    c = p0.hi + c0
+    j = 1
+    while j < 6
+      p = mul64_wide(u, m.w[j])
+      s1 = t[j] + p.lo
+      c1: U64 = 0
+      if s1 < t[j]
+        c1 = 1
+      end
+      s2 = s1 + c
+      c2: U64 = 0
+      if s2 < s1
+        c2 = 1
+      end
+      t[j - 1] = s2
+      c = p.hi + c1 + c2
+      j += 1
+    end
+    s6 = t[6] + c
+    c6: U64 = 0
+    if s6 < t[6]
+      c6 = 1
+    end
+    t[5] = s6
+    t[6] = t[7] + c6
+    t[7] = 0
+    i += 1
+  end
+
+  res = u384_from_limbs(t[0], t[1], t[2], t[3], t[4], t[5])
+  if t[6] != 0 or u384_cmp(res, m) >= 0
+    out = u384_zero()
+    _ = u384_sub_raw(res, m, &out)
+    return out
+  end
+  res
+end
+
+# Compute -m[0]^-1 mod 2^64 via Newton-Raphson (exact for any odd modulus m).
+@[nogc]
+priv def compute_m0inv(m0: U64) -> U64
+  inv: U64 = 1
+  i: Usize = 0
+  while i < 6
+    inv = inv * (2.to_u64 - m0 * inv)
+    i += 1
+  end
+  0.to_u64 - inv
+end
+
+# Compute R^2 mod m via 768 doublings of 1 mod m.
+@[nogc]
+priv def compute_r2(m: U384) -> U384
+  r = u384_one()
+  i: Usize = 0
+  while i < 768
+    r = mod_add(r, r, m)
+    i += 1
+  end
+  r
+end
+
+@[nogc]
+priv def mod_mul(a: U384, b: U384, m: U384, m0inv: U64, r2: U384) -> U384
+  am = mont_mul(a, r2, m, m0inv)
+  bm = mont_mul(b, r2, m, m0inv)
+  pm = mont_mul(am, bm, m, m0inv)
+  mont_mul(pm, u384_one(), m, m0inv)
+end
+
+# Modular exponentiation in Montgomery domain: base^exp mod m.
+@[nogc]
+priv def mont_pow(base_m: U384, exp: U384, m: U384, m0inv: U64, one_m: U384) -> U384
+  acc = one_m
+  bit: I32 = 383
+  while bit >= 0
+    acc = mont_mul(acc, acc, m, m0inv)
+    if u384_bit(exp, bit.to_usize) != 0
+      acc = mont_mul(acc, base_m, m, m0inv)
+    end
+    bit -= 1
+  end
+  acc
+end
+
+# Modular inverse a^-1 mod m (for prime m) via Fermat: a^(m - 2) mod m.
+@[nogc]
+priv def mod_inv_prime(a: U384, m: U384, m0inv: U64, r2: U384) -> U384
+  two = u384_zero()
+  two.w[0] = 2
+  exp = u384_zero()
+  _ = u384_sub_raw(m, two, &exp)
+  one_m = mont_mul(u384_one(), r2, m, m0inv)
+  am = mont_mul(a, r2, m, m0inv)
+  invm = mont_pow(am, exp, m, m0inv, one_m)
+  mont_mul(invm, u384_one(), m, m0inv)
+end
+
+# Jacobian projective point (X, Y, Z) in Montgomery domain mod p.
+struct JacPoint
+  x: U384
+  y: U384
+  z: U384
+  inf: U8
+end
+
+@[nogc]
+priv def jac_inf() -> JacPoint
+  JacPoint.new(u384_zero(), u384_zero(), u384_zero(), 1)
+end
+
+# Point doubling in Jacobian coordinates for a = -3 (Montgomery domain mod p).
+@[nogc]
+priv def jac_double(pt: JacPoint, p: U384, p0inv: U64) -> JacPoint
+  if pt.inf != 0 or u384_is_zero(pt.y)
+    return jac_inf()
+  end
+  zz = mont_mul(pt.z, pt.z, p, p0inv)
+  # m = 3 * (X - Z^2) * (X + Z^2)
+  x_minus_zz = mod_sub(pt.x, zz, p)
+  x_plus_zz = mod_add(pt.x, zz, p)
+  t = mont_mul(x_minus_zz, x_plus_zz, p, p0inv)
+  m = mod_add(mod_add(t, t, p), t, p)
+
+  yy = mont_mul(pt.y, pt.y, p, p0inv)
+  xyy = mont_mul(pt.x, yy, p, p0inv)
+  s2 = mod_add(xyy, xyy, p)
+  s = mod_add(s2, s2, p) # 4*X*Y^2
+
+  mm = mont_mul(m, m, p, p0inv)
+  x3 = mod_sub(mm, mod_add(s, s, p), p)
+
+  yyyy = mont_mul(yy, yy, p, p0inv)
+  y4_2 = mod_add(yyyy, yyyy, p)
+  y4_4 = mod_add(y4_2, y4_2, p)
+  y4_8 = mod_add(y4_4, y4_4, p)
+  y3 = mod_sub(mont_mul(m, mod_sub(s, x3, p), p, p0inv), y4_8, p)
+
+  yz = mont_mul(pt.y, pt.z, p, p0inv)
+  z3 = mod_add(yz, yz, p)
+  JacPoint.new(x3, y3, z3, 0)
+end
+
+@[nogc]
+priv def jac_add(p1: JacPoint, p2: JacPoint, p: U384, p0inv: U64) -> JacPoint
+  if p1.inf != 0
+    return p2
+  end
+  if p2.inf != 0
+    return p1
+  end
+  z1z1 = mont_mul(p1.z, p1.z, p, p0inv)
+  z2z2 = mont_mul(p2.z, p2.z, p, p0inv)
+  u1 = mont_mul(p1.x, z2z2, p, p0inv)
+  u2 = mont_mul(p2.x, z1z1, p, p0inv)
+  z2_3 = mont_mul(z2z2, p2.z, p, p0inv)
+  z1_3 = mont_mul(z1z1, p1.z, p, p0inv)
+  s1 = mont_mul(p1.y, z2_3, p, p0inv)
+  s2 = mont_mul(p2.y, z1_3, p, p0inv)
+
+  if u384_eq(u1, u2)
+    if u384_eq(s1, s2)
+      return jac_double(p1, p, p0inv)
+    end
+    return jac_inf()
+  end
+
+  h = mod_sub(u2, u1, p)
+  r = mod_sub(s2, s1, p)
+  hh = mont_mul(h, h, p, p0inv)
+  hhh = mont_mul(hh, h, p, p0inv)
+  v = mont_mul(u1, hh, p, p0inv)
+
+  rr = mont_mul(r, r, p, p0inv)
+  x3 = mod_sub(mod_sub(rr, hhh, p), mod_add(v, v, p), p)
+  y3 = mod_sub(mont_mul(r, mod_sub(v, x3, p), p, p0inv), mont_mul(s1, hhh, p, p0inv), p)
+  z3 = mont_mul(mont_mul(p1.z, p2.z, p, p0inv), h, p, p0inv)
+  JacPoint.new(x3, y3, z3, 0)
+end
+
+@[nogc]
+priv def jac_scalar_mul(pt: JacPoint, k: U384, p: U384, p0inv: U64) -> JacPoint
+  acc = jac_inf()
+  bit: I32 = 383
+  while bit >= 0
+    acc = jac_double(acc, p, p0inv)
+    if u384_bit(k, bit.to_usize) != 0
+      acc = jac_add(acc, pt, p, p0inv)
+    end
+    bit -= 1
+  end
+  acc
+end
+
+# Validate uncompressed point (X[48] || Y[48]) lies on NIST P-384: Y^2 = X^3 - 3X + b mod p.
+@[nogc]
+def validate_pubkey(pk96: Slice[U8]) -> Bool
+  if pk96.len != 96
+    return false
+  end
+  p = p384_p()
+  x = u384_from_be(pk96.slice(0, 48))
+  y = u384_from_be(pk96.slice(48, 96))
+  if u384_cmp(x, p) >= 0 or u384_cmp(y, p) >= 0
+    return false
+  end
+  p0inv = compute_m0inv(p.w[0])
+  r2p = compute_r2(p)
+  xm = mont_mul(x, r2p, p, p0inv)
+  ym = mont_mul(y, r2p, p, p0inv)
+  bm = mont_mul(p384_b(), r2p, p, p0inv)
+  lhs = mont_mul(ym, ym, p, p0inv)
+  x2 = mont_mul(xm, xm, p, p0inv)
+  x3 = mont_mul(x2, xm, p, p0inv)
+  three_x = mod_add(mod_add(xm, xm, p), xm, p)
+  rhs = mod_add(mod_sub(x3, three_x, p), bm, p)
+  u384_eq(lhs, rhs)
+end
+
+# Derive 96-byte uncompressed P-384 public key (X || Y) from 48-byte private scalar d.
+@[nogc]
+def public_key(priv48: Slice[U8], out_pk96: Slice[U8]) -> Bool
+  if priv48.len != 48 or out_pk96.len < 96
+    return false
+  end
+  n = p384_n()
+  d = u384_from_be(priv48)
+  if u384_is_zero(d) or u384_cmp(d, n) >= 0
+    return false
+  end
+  p = p384_p()
+  p0inv = compute_m0inv(p.w[0])
+  r2p = compute_r2(p)
+  one_m = mont_mul(u384_one(), r2p, p, p0inv)
+  g_pt = JacPoint.new(mont_mul(p384_gx(), r2p, p, p0inv), mont_mul(p384_gy(), r2p, p, p0inv), one_m, 0)
+  q_pt = jac_scalar_mul(g_pt, d, p, p0inv)
+  if q_pt.inf != 0
+    return false
+  end
+  z_std = mont_mul(q_pt.z, u384_one(), p, p0inv)
+  z_inv = mod_inv_prime(z_std, p, p0inv, r2p)
+  z_inv_m = mont_mul(z_inv, r2p, p, p0inv)
+  z_inv2 = mont_mul(z_inv_m, z_inv_m, p, p0inv)
+  z_inv3 = mont_mul(z_inv2, z_inv_m, p, p0inv)
+  qx = mont_mul(mont_mul(q_pt.x, z_inv2, p, p0inv), u384_one(), p, p0inv)
+  qy = mont_mul(mont_mul(q_pt.y, z_inv3, p, p0inv), u384_one(), p, p0inv)
+  u384_to_be(qx, out_pk96.slice(0, 48))
+  u384_to_be(qy, out_pk96.slice(48, 96))
+  true
+end
+
+# Verify raw 96-byte (r[48] || s[48]) ECDSA P-384 signature against 48-byte SHA-384 digest.
+@[nogc]
+def verify_digest(pk96: Slice[U8], digest48: Slice[U8], sig96: Slice[U8]) -> Bool
+  if pk96.len != 96 or digest48.len != 48 or sig96.len != 96
+    return false
+  end
+  if !validate_pubkey(pk96)
+    return false
+  end
+  n = p384_n()
+  r = u384_from_be(sig96.slice(0, 48))
+  s = u384_from_be(sig96.slice(48, 96))
+  if u384_is_zero(r) or u384_cmp(r, n) >= 0 or u384_is_zero(s) or u384_cmp(s, n) >= 0
+    return false
+  end
+  z = u384_from_be(digest48)
+  if u384_cmp(z, n) >= 0
+    tmp = u384_zero()
+    _ = u384_sub_raw(z, n, &tmp)
+    z = tmp
+  end
+
+  n0inv = compute_m0inv(n.w[0])
+  r2n = compute_r2(n)
+  w = mod_inv_prime(s, n, n0inv, r2n)
+  u1 = mod_mul(z, w, n, n0inv, r2n)
+  u2 = mod_mul(r, w, n, n0inv, r2n)
+
+  p = p384_p()
+  p0inv = compute_m0inv(p.w[0])
+  r2p = compute_r2(p)
+  one_m = mont_mul(u384_one(), r2p, p, p0inv)
+  g_pt = JacPoint.new(mont_mul(p384_gx(), r2p, p, p0inv), mont_mul(p384_gy(), r2p, p, p0inv), one_m, 0)
+  qx = u384_from_be(pk96.slice(0, 48))
+  qy = u384_from_be(pk96.slice(48, 96))
+  q_pt = JacPoint.new(mont_mul(qx, r2p, p, p0inv), mont_mul(qy, r2p, p, p0inv), one_m, 0)
+
+  p1 = jac_scalar_mul(g_pt, u1, p, p0inv)
+  p2 = jac_scalar_mul(q_pt, u2, p, p0inv)
+  sum = jac_add(p1, p2, p, p0inv)
+  if sum.inf != 0 or u384_is_zero(sum.z)
+    return false
+  end
+
+  # Check affine X == r (mod n): convert X_jac / Z^2 mod p, then reduce mod n.
+  z_std = mont_mul(sum.z, u384_one(), p, p0inv)
+  z_inv = mod_inv_prime(z_std, p, p0inv, r2p)
+  z_inv_m = mont_mul(z_inv, r2p, p, p0inv)
+  z_inv2 = mont_mul(z_inv_m, z_inv_m, p, p0inv)
+  x_aff = mont_mul(mont_mul(sum.x, z_inv2, p, p0inv), u384_one(), p, p0inv)
+  if u384_cmp(x_aff, n) >= 0
+    xr = u384_zero()
+    _ = u384_sub_raw(x_aff, n, &xr)
+    x_aff = xr
+  end
+  u384_eq(x_aff, r)
+end
+
+# Verify raw 96-byte (r || s) ES384 signature over message bytes.
+@[nogc]
+def verify_sha384(pk96: Slice[U8], msg: Slice[U8], sig96: Slice[U8]) -> Bool
+  dig = sha384.digest(msg)
+  verify_digest(pk96, dig.as_slice, sig96)
+end
+
+# Parse ASN.1 DER ECDSA signature SEQUENCE { INTEGER r, INTEGER s } into raw 96-byte (r[48] || s[48]).
+@[nogc]
+def parse_der_sig(der: Slice[U8], out_sig96: Slice[U8]) -> Bool
+  if der.len < 8 or out_sig96.len < 96 or der[0] != 0x30
+    return false
+  end
+  pos: Usize = 1
+  seq_len: Usize = 0
+  if der[pos] < 0x80
+    seq_len = der[pos].to_usize
+    pos += 1
+  elsif der[pos] == 0x81 and pos + 1 < der.len
+    seq_len = der[pos + 1].to_usize
+    pos += 2
+  else
+    return false
+  end
+  if pos + seq_len != der.len
+    return false
+  end
+
+  i: Usize = 0
+  while i < 96
+    out_sig96[i] = 0
+    i += 1
+  end
+
+  comp: Usize = 0
+  while comp < 2
+    if pos + 2 > der.len or der[pos] != 0x02
+      return false
+    end
+    pos += 1
+    ilen = der[pos].to_usize
+    pos += 1
+    if ilen == 0 or pos + ilen > der.len
+      return false
+    end
+    start = pos
+    actual_len = ilen
+    if der[start] == 0x00 and actual_len > 1
+      start += 1
+      actual_len -= 1
+    end
+    if actual_len > 48
+      return false
+    end
+    dst_off = comp * 48 + (48 - actual_len)
+    bi: Usize = 0
+    while bi < actual_len
+      out_sig96[dst_off + bi] = der[start + bi]
+      bi += 1
+    end
+    pos += ilen
+    comp += 1
+  end
+  pos == der.len
+end
+
+# Verify DER-encoded ES384 signature (FIDO2 CTAP2 / X.509 format) over message bytes.
+# Accepts either 96-byte raw (X || Y) or 97-byte SEC1 uncompressed (0x04 || X || Y) public key.
+@[nogc]
+def verify_der_sha384(pk: Slice[U8], msg: Slice[U8], der_sig: Slice[U8]) -> Bool
+  raw_pk = pk
+  if pk.len == 97 and pk[0] == 0x04
+    raw_pk = pk.slice(1, 97)
+  elsif pk.len != 96
+    return false
+  end
+  sig96 = StaticArray[U8, 96].zero()
+  if !parse_der_sig(der_sig, sig96.as_slice)
+    return false
+  end
+  verify_sha384(raw_pk, msg, sig96.as_slice)
+end
+
+# Sign 48-byte digest with P-384 private scalar d[48] and explicit nonce k[48] -> raw sig96 (r || s).
+@[nogc]
+def sign_digest_with_k(priv48: Slice[U8], digest48: Slice[U8], k48: Slice[U8], out_sig96: Slice[U8]) -> Bool
+  if priv48.len != 48 or digest48.len != 48 or k48.len != 48 or out_sig96.len < 96
+    return false
+  end
+  n = p384_n()
+  d = u384_from_be(priv48)
+  k = u384_from_be(k48)
+  if u384_is_zero(d) or u384_cmp(d, n) >= 0 or u384_is_zero(k) or u384_cmp(k, n) >= 0
+    return false
+  end
+  z = u384_from_be(digest48)
+  if u384_cmp(z, n) >= 0
+    zr = u384_zero()
+    _ = u384_sub_raw(z, n, &zr)
+    z = zr
+  end
+
+  p = p384_p()
+  p0inv = compute_m0inv(p.w[0])
+  r2p = compute_r2(p)
+  one_m = mont_mul(u384_one(), r2p, p, p0inv)
+  g_pt = JacPoint.new(mont_mul(p384_gx(), r2p, p, p0inv), mont_mul(p384_gy(), r2p, p, p0inv), one_m, 0)
+  r_pt = jac_scalar_mul(g_pt, k, p, p0inv)
+  if r_pt.inf != 0 or u384_is_zero(r_pt.z)
+    return false
+  end
+  z_std = mont_mul(r_pt.z, u384_one(), p, p0inv)
+  z_inv = mod_inv_prime(z_std, p, p0inv, r2p)
+  z_inv_m = mont_mul(z_inv, r2p, p, p0inv)
+  z_inv2 = mont_mul(z_inv_m, z_inv_m, p, p0inv)
+  rx = mont_mul(mont_mul(r_pt.x, z_inv2, p, p0inv), u384_one(), p, p0inv)
+  if u384_cmp(rx, n) >= 0
+    xr = u384_zero()
+    _ = u384_sub_raw(rx, n, &xr)
+    rx = xr
+  end
+  if u384_is_zero(rx)
+    return false
+  end
+
+  n0inv = compute_m0inv(n.w[0])
+  r2n = compute_r2(n)
+  k_inv = mod_inv_prime(k, n, n0inv, r2n)
+  rd = mod_mul(rx, d, n, n0inv, r2n)
+  z_rd = mod_add(z, rd, n)
+  s = mod_mul(k_inv, z_rd, n, n0inv, r2n)
+  if u384_is_zero(s)
+    return false
+  end
+  u384_to_be(rx, out_sig96.slice(0, 48))
+  u384_to_be(s, out_sig96.slice(48, 96))
+  true
+end

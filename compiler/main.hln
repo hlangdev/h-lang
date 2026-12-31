@@ -362,8 +362,10 @@ def suggest_cli_flag(arg: String) -> String
     "--mcp-allow-exec",
     "--emit-cert",
     "--cert-key",
+    "--cert-alg",
     "--pubkey",
     "--require-sig",
+    "--require-cnsa2",
     "--artifact",
     "--check",
     "--cert-keygen",
@@ -2466,10 +2468,12 @@ def main() -> I32
   mcp_allow_exec = false
   emit_cert_path = ""
   cert_key_arg = ""
+  cert_alg_arg = "ed25519"
   cert_keygen_mode = false
   verify_cert_mode = false
   verify_pubkey_arg = ""
   verify_require_sig = false
+  verify_require_cnsa2 = false
   verify_artifact_arg = ""
 
   i: I32 = 1
@@ -2505,19 +2509,29 @@ def main() -> I32
       emit_cert_path = os.argv(i)
     elsif arg == "--cert-key"
       if i + 1 >= n
-        os.eputs("hlc: expected Ed25519 private key path or 64-char hex seed after '--cert-key'")
+        os.eputs("hlc: expected ML-DSA-87 or Ed25519 private key path/hex after '--cert-key'")
         return 1
       end
       i += 1
       cert_key_arg = os.argv(i)
+    elsif arg == "--cert-alg"
+      if i + 1 >= n
+        os.eputs("hlc: expected 'ml-dsa-87' or 'ed25519' after '--cert-alg'")
+        return 1
+      end
+      i += 1
+      cert_alg_arg = os.argv(i)
     elsif arg == "--pubkey"
       if i + 1 >= n
-        os.eputs("hlc: expected Ed25519 public key path or 64-char hex key after '--pubkey'")
+        os.eputs("hlc: expected ML-DSA-87 or Ed25519 public key path/hex after '--pubkey'")
         return 1
       end
       i += 1
       verify_pubkey_arg = os.argv(i)
     elsif arg == "--require-sig"
+      verify_require_sig = true
+    elsif arg == "--require-cnsa2"
+      verify_require_cnsa2 = true
       verify_require_sig = true
     elsif arg == "--artifact"
       if i + 1 >= n
@@ -2761,7 +2775,7 @@ def main() -> I32
       kprefix = input_path
     end
     kerrs = Array[String].new()
-    if !cert.cert_keygen(kprefix, kerrs)
+    if !cert.cert_keygen_alg(kprefix, cert_alg_arg, kerrs)
       kmsg = "key generation failed"
       if kerrs.len > 0
         kmsg = kerrs[0]
@@ -2769,11 +2783,15 @@ def main() -> I32
       os.eputs("hlc: #{kmsg}")
       return 1
     end
-    pub_txt = os.read_file("#{kprefix}.pub") ?? ""
-    if pub_txt.len > 0 and pub_txt[pub_txt.len - 1] == '\n'
-      pub_txt = pub_txt.slice(0, pub_txt.len - 1).to_string
+    if cert_alg_arg == "ml-dsa-87" or cert_alg_arg == "mldsa87" or cert_alg_arg == "cnsa2"
+      puts("generated ML-DSA-87 (CNSA 2.0) certificate keypair: #{kprefix}.key (private seed), #{kprefix}.pub (2592B public key)")
+    else
+      pub_txt = os.read_file("#{kprefix}.pub") ?? ""
+      if pub_txt.len > 0 and pub_txt[pub_txt.len - 1] == '\n'
+        pub_txt = pub_txt.slice(0, pub_txt.len - 1).to_string
+      end
+      puts("generated Ed25519 certificate keypair: #{kprefix}.key (private seed), #{kprefix}.pub (public=#{pub_txt})")
     end
-    puts("generated Ed25519 certificate keypair: #{kprefix}.key (private seed), #{kprefix}.pub (public=#{pub_txt})")
     return 0
   end
 
@@ -2782,14 +2800,20 @@ def main() -> I32
       os.eputs("hlc verify-cert: missing certificate file path (.hlcert.json)")
       return 1
     end
-    vr = cert.verify_proof_certificate(input_path, verify_pubkey_arg, verify_require_sig, verify_artifact_arg)
+    env_c2 = os.getenv("HLC_REQUIRE_CNSA2")
+    req_c2 = verify_require_cnsa2 or (env_c2 != nil and (env_c2 == "1" or env_c2 == "true"))
+    vr = cert.verify_proof_certificate_ex(input_path, verify_pubkey_arg, verify_require_sig, req_c2, verify_artifact_arg)
     if !vr.ok
       os.eputs("hlc: #{vr.err_msg}")
       return 1
     end
     sig_status = "unsigned"
     if vr.signed
-      sig_status = "ed25519:#{vr.signer_pub_hex}"
+      if vr.sig_algorithm == "ml-dsa-87"
+        sig_status = "ml-dsa-87"
+      else
+        sig_status = "ed25519:#{vr.signer_pub_hex}"
+      end
     end
     puts("verified #{input_path} (sha256=#{vr.cert_sha256}, merkle=#{vr.merkle_root}, modules=#{vr.modules_verified}, nogc_fns=#{vr.nogc_verified}, abi_types=#{vr.abi_types_verified}, sig=#{sig_status})")
     return 0

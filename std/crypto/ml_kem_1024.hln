@@ -1,0 +1,638 @@
+# FIPS 203 ML-KEM-1024 (CNSA 2.0 approved key encapsulation mechanism).
+# Pure-H @[nogc] implementation: k=4, eta1=2, eta2=2, du=11, dv=5.
+# Sizes: ek=1568 B, dk=3168 B, ct=1568 B, ss=32 B.
+
+import "std/hash/sha3" as sha3
+
+@[nogc]
+def mlkem1024_ek_bytes() -> Usize
+  1568
+end
+
+@[nogc]
+def mlkem1024_dk_bytes() -> Usize
+  3168
+end
+
+@[nogc]
+def mlkem1024_ct_bytes() -> Usize
+  1568
+end
+
+@[nogc]
+def mlkem1024_ss_bytes() -> Usize
+  32
+end
+
+const kem_q: I32 = 3329
+
+# Precomputed 17^(BitRev7(i)) mod 3329 for i = 0..127 (FIPS 203 Section 4.3).
+const kem_zetas: StaticArray[I32, 128] = [
+     1, 1729, 2580, 3289, 2642,  630, 1897,  848,
+  1062, 1919,  193,  797, 2786, 3260,  569, 1746,
+   296, 2447, 1339, 1476, 3046,   56, 2240, 1333,
+  1426, 2094,  535, 2882, 2393, 2879, 1974,  821,
+   289,  331, 3253, 1756, 1197, 2304, 2277, 2055,
+   650, 1977, 2513,  632, 2865,   33, 1320, 1915,
+  2319, 1435,  807,  452, 1438, 2868, 1534, 2402,
+  2647, 2617, 1481,  648, 2474, 3110, 1227,  910,
+    17, 2761,  583, 2649, 1637,  723, 2288, 1100,
+  1409, 2662, 3281,  233,  756, 2156, 3015, 3050,
+  1703, 1651, 2789, 1789, 1847,  952, 1461, 2687,
+   939, 2308, 2437, 2388,  733, 2337,  268,  641,
+  1584, 2298, 2037, 3220,  375, 2549, 2090, 1645,
+  1063,  319, 2773,  757, 2099,  561, 2466, 2594,
+  2804, 1092,  403, 1026, 1143, 2150, 2775,  886,
+  1722, 1212, 1874, 1029, 2110, 2935,  885, 2154
+]
+
+# Precomputed 17^(2*BitRev7(i)+1) mod 3329 for base-case multiplication (i = 0..127).
+const kem_gammas: StaticArray[I32, 128] = [
+    17, 3312, 2761,  568,  583, 2746, 2649,  680,
+  1637, 1692,  723, 2606, 2288, 1041, 1100, 2229,
+  1409, 1920, 2662,  667, 3281,   48,  233, 3096,
+   756, 2573, 2156, 1173, 3015,  314, 3050,  279,
+  1703, 1626, 1651, 1678, 2789,  540, 1789, 1540,
+  1847, 1482,  952, 2377, 1461, 1868, 2687,  642,
+   939, 2390, 2308, 1021, 2437,  892, 2388,  941,
+   733, 2596, 2337,  992,  268, 3061,  641, 2688,
+  1584, 1745, 2298, 1031, 2037, 1292, 3220,  109,
+   375, 2954, 2549,  780, 2090, 1239, 1645, 1684,
+  1063, 2266,  319, 3010, 2773,  556,  757, 2572,
+  2099, 1230,  561, 2768, 2466,  863, 2594,  735,
+  2804,  525, 1092, 2237,  403, 2926, 1026, 2303,
+  1143, 2186, 2150, 1179, 2775,  554,  886, 2443,
+  1722, 1607, 1212, 2117, 1874, 1455, 1029, 2300,
+  2110, 1219, 2935,  394,  885, 2444, 2154, 1175
+]
+
+@[nogc]
+priv def mod_q(x: I32) -> I32
+  r = x % kem_q
+  if r < 0
+    r += kem_q
+  end
+  r
+end
+
+@[nogc]
+priv def mul_q(a: I32, b: I32) -> I32
+  ((a.to_i64 * b.to_i64) % 3329).to_i32
+end
+
+@[nogc]
+priv def poly_ntt(f: Ptr[I32]) -> Void
+  i: Usize = 1
+  step: Usize = 128
+  while step >= 2
+    start: Usize = 0
+    while start < 256
+      z = kem_zetas[i]
+      i += 1
+      j = start
+      while j < start + step
+        t = mul_q(z, f[j + step])
+        f[j + step] = mod_q(f[j] - t)
+        f[j] = mod_q(f[j] + t)
+        j += 1
+      end
+      start += 2 * step
+    end
+    step = step >> 1
+  end
+end
+
+@[nogc]
+priv def poly_inv_ntt(f: Ptr[I32]) -> Void
+  i: Usize = 127
+  step: Usize = 2
+  while step <= 128
+    start: Usize = 0
+    while start < 256
+      z = kem_zetas[i]
+      i -= 1
+      j = start
+      while j < start + step
+        t = f[j]
+        f[j] = mod_q(t + f[j + step])
+        f[j + step] = mul_q(z, mod_q(f[j + step] - t))
+        j += 1
+      end
+      start += 2 * step
+    end
+    step = step << 1
+  end
+  j: Usize = 0
+  while j < 256
+    f[j] = mul_q(f[j], 3303)
+    j += 1
+  end
+end
+
+@[nogc]
+priv def poly_basemul_acc(acc: Ptr[I32], a: Ptr[I32], b: Ptr[I32]) -> Void
+  i: Usize = 0
+  while i < 128
+    g = kem_gammas[i]
+    a0 = a[2 * i]
+    a1 = a[2 * i + 1]
+    b0 = b[2 * i]
+    b1 = b[2 * i + 1]
+    c0 = mod_q(mul_q(a0, b0) + mul_q(mul_q(a1, b1), g))
+    c1 = mod_q(mul_q(a0, b1) + mul_q(a1, b0))
+    acc[2 * i] = mod_q(acc[2 * i] + c0)
+    acc[2 * i + 1] = mod_q(acc[2 * i + 1] + c1)
+    i += 1
+  end
+end
+
+@[nogc]
+priv def sample_ntt(rho: Slice[U8], col: U8, row: U8, out: Ptr[I32]) -> Void
+  st = sha3.shake128_new()
+  st.absorb(rho)
+  st.absorb_byte(col)
+  st.absorb_byte(row)
+  st.finalize(0x1f)
+  blk = StaticArray[U8, 3].zero()
+  j: Usize = 0
+  while j < 256
+    st.squeeze(blk.as_slice)
+    d1 = blk[0].to_i32 | ((blk[1].to_i32 & 0x0F) << 8)
+    d2 = (blk[1].to_i32 >> 4) | (blk[2].to_i32 << 4)
+    if d1 < kem_q
+      out[j] = d1
+      j += 1
+    end
+    if d2 < kem_q and j < 256
+      out[j] = d2
+      j += 1
+    end
+  end
+end
+
+@[nogc]
+priv def sample_cbd2(sigma: Slice[U8], nonce: U8, out: Ptr[I32]) -> Void
+  st = sha3.shake256_new()
+  st.absorb(sigma)
+  st.absorb_byte(nonce)
+  st.finalize(0x1f)
+  buf = StaticArray[U8, 128].zero()
+  st.squeeze(buf.as_slice)
+  i: Usize = 0
+  while i < 128
+    b = buf[i].to_i32
+    x0 = (b & 1) + ((b >> 1) & 1)
+    y0 = ((b >> 2) & 1) + ((b >> 3) & 1)
+    x1 = ((b >> 4) & 1) + ((b >> 5) & 1)
+    y1 = ((b >> 6) & 1) + ((b >> 7) & 1)
+    out[2 * i] = mod_q(x0 - y0)
+    out[2 * i + 1] = mod_q(x1 - y1)
+    i += 1
+  end
+end
+
+@[nogc]
+priv def compress_d(x: I32, d: U32) -> U32
+  num = (x.to_u64 << d.to_u64) + 1664
+  q_div = num / 3329
+  mask = (1.to_u64 << d.to_u64) - 1
+  (q_div & mask).to_u32
+end
+
+@[nogc]
+priv def decompress_d(y: U32, d: U32) -> I32
+  half = 1.to_u64 << (d - 1).to_u64
+  (((y.to_u64 * 3329) + half) >> d.to_u64).to_i32
+end
+
+@[nogc]
+priv def encode_12(poly: Ptr[I32], out: Slice[U8]) -> Void
+  i: Usize = 0
+  while i < 128
+    a = poly[2 * i].to_u32
+    b = poly[2 * i + 1].to_u32
+    out[3 * i] = (a & 0xFF).to_u8
+    out[3 * i + 1] = (((a >> 8) & 0x0F) | ((b & 0x0F) << 4)).to_u8
+    out[3 * i + 2] = ((b >> 4) & 0xFF).to_u8
+    i += 1
+  end
+end
+
+@[nogc]
+priv def decode_12_checked(inp: Slice[U8], out: Ptr[I32]) -> Bool
+  i: Usize = 0
+  while i < 128
+    b0 = inp[3 * i].to_i32
+    b1 = inp[3 * i + 1].to_i32
+    b2 = inp[3 * i + 2].to_i32
+    a = b0 | ((b1 & 0x0F) << 8)
+    b = (b1 >> 4) | (b2 << 4)
+    if a >= kem_q or b >= kem_q
+      return false
+    end
+    out[2 * i] = a
+    out[2 * i + 1] = b
+    i += 1
+  end
+  true
+end
+
+@[nogc]
+priv def encode_11_compressed(poly: Ptr[I32], out: Slice[U8]) -> Void
+  # 8 coefficients * 11 bits = 88 bits = 11 bytes per group (32 groups = 352 bytes).
+  g: Usize = 0
+  while g < 32
+    c0 = compress_d(poly[g * 8 + 0], 11)
+    c1 = compress_d(poly[g * 8 + 1], 11)
+    c2 = compress_d(poly[g * 8 + 2], 11)
+    c3 = compress_d(poly[g * 8 + 3], 11)
+    c4 = compress_d(poly[g * 8 + 4], 11)
+    c5 = compress_d(poly[g * 8 + 5], 11)
+    c6 = compress_d(poly[g * 8 + 6], 11)
+    c7 = compress_d(poly[g * 8 + 7], 11)
+    o = g * 11
+    out[o + 0] = (c0 & 0xFF).to_u8
+    out[o + 1] = (((c0 >> 8) & 0x07) | ((c1 & 0x1F) << 3)).to_u8
+    out[o + 2] = (((c1 >> 5) & 0x3F) | ((c2 & 0x03) << 6)).to_u8
+    out[o + 3] = ((c2 >> 2) & 0xFF).to_u8
+    out[o + 4] = (((c2 >> 10) & 0x01) | ((c3 & 0x7F) << 1)).to_u8
+    out[o + 5] = (((c3 >> 7) & 0x0F) | ((c4 & 0x0F) << 4)).to_u8
+    out[o + 6] = (((c4 >> 4) & 0x7F) | ((c5 & 0x01) << 7)).to_u8
+    out[o + 7] = ((c5 >> 1) & 0xFF).to_u8
+    out[o + 8] = (((c5 >> 9) & 0x03) | ((c6 & 0x3F) << 2)).to_u8
+    out[o + 9] = (((c6 >> 6) & 0x1F) | ((c7 & 0x07) << 5)).to_u8
+    out[o + 10] = ((c7 >> 3) & 0xFF).to_u8
+    g += 1
+  end
+end
+
+@[nogc]
+priv def decode_11_decompressed(inp: Slice[U8], out: Ptr[I32]) -> Void
+  g: Usize = 0
+  while g < 32
+    o = g * 11
+    b0 = inp[o + 0].to_u32
+    b1 = inp[o + 1].to_u32
+    b2 = inp[o + 2].to_u32
+    b3 = inp[o + 3].to_u32
+    b4 = inp[o + 4].to_u32
+    b5 = inp[o + 5].to_u32
+    b6 = inp[o + 6].to_u32
+    b7 = inp[o + 7].to_u32
+    b8 = inp[o + 8].to_u32
+    b9 = inp[o + 9].to_u32
+    b10 = inp[o + 10].to_u32
+    out[g * 8 + 0] = decompress_d(b0 | ((b1 & 0x07) << 8), 11)
+    out[g * 8 + 1] = decompress_d((b1 >> 3) | ((b2 & 0x3F) << 5), 11)
+    out[g * 8 + 2] = decompress_d((b2 >> 6) | (b3 << 2) | ((b4 & 0x01) << 10), 11)
+    out[g * 8 + 3] = decompress_d((b4 >> 1) | ((b5 & 0x0F) << 7), 11)
+    out[g * 8 + 4] = decompress_d((b5 >> 4) | ((b6 & 0x7F) << 4), 11)
+    out[g * 8 + 5] = decompress_d((b6 >> 7) | (b7 << 1) | ((b8 & 0x03) << 9), 11)
+    out[g * 8 + 6] = decompress_d((b8 >> 2) | ((b9 & 0x1F) << 6), 11)
+    out[g * 8 + 7] = decompress_d((b9 >> 5) | (b10 << 3), 11)
+    g += 1
+  end
+end
+
+@[nogc]
+priv def encode_5_compressed(poly: Ptr[I32], out: Slice[U8]) -> Void
+  # 8 coefficients * 5 bits = 40 bits = 5 bytes per group (32 groups = 160 bytes).
+  g: Usize = 0
+  while g < 32
+    c0 = compress_d(poly[g * 8 + 0], 5)
+    c1 = compress_d(poly[g * 8 + 1], 5)
+    c2 = compress_d(poly[g * 8 + 2], 5)
+    c3 = compress_d(poly[g * 8 + 3], 5)
+    c4 = compress_d(poly[g * 8 + 4], 5)
+    c5 = compress_d(poly[g * 8 + 5], 5)
+    c6 = compress_d(poly[g * 8 + 6], 5)
+    c7 = compress_d(poly[g * 8 + 7], 5)
+    o = g * 5
+    out[o + 0] = (c0 | ((c1 & 0x07) << 5)).to_u8
+    out[o + 1] = ((c1 >> 3) | (c2 << 2) | ((c3 & 0x01) << 7)).to_u8
+    out[o + 2] = ((c3 >> 1) | ((c4 & 0x0F) << 4)).to_u8
+    out[o + 3] = ((c4 >> 4) | (c5 << 1) | ((c6 & 0x03) << 6)).to_u8
+    out[o + 4] = ((c6 >> 2) | (c7 << 3)).to_u8
+    g += 1
+  end
+end
+
+@[nogc]
+priv def decode_5_decompressed(inp: Slice[U8], out: Ptr[I32]) -> Void
+  g: Usize = 0
+  while g < 32
+    o = g * 5
+    b0 = inp[o + 0].to_u32
+    b1 = inp[o + 1].to_u32
+    b2 = inp[o + 2].to_u32
+    b3 = inp[o + 3].to_u32
+    b4 = inp[o + 4].to_u32
+    out[g * 8 + 0] = decompress_d(b0 & 0x1F, 5)
+    out[g * 8 + 1] = decompress_d((b0 >> 5) | ((b1 & 0x03) << 3), 5)
+    out[g * 8 + 2] = decompress_d((b1 >> 2) & 0x1F, 5)
+    out[g * 8 + 3] = decompress_d((b1 >> 7) | ((b2 & 0x0F) << 1), 5)
+    out[g * 8 + 4] = decompress_d((b2 >> 4) | ((b3 & 0x01) << 4), 5)
+    out[g * 8 + 5] = decompress_d((b3 >> 1) & 0x1F, 5)
+    out[g * 8 + 6] = decompress_d((b3 >> 6) | ((b4 & 0x07) << 2), 5)
+    out[g * 8 + 7] = decompress_d(b4 >> 3, 5)
+    g += 1
+  end
+end
+
+@[nogc]
+priv def kpke_encrypt(ek: Slice[U8], m: Slice[U8], r_seed: Slice[U8], out_ct: Slice[U8]) -> Bool
+  with_arena(65536) do |a|
+    t_hat = a.alloc_slice[I32](4 * 256)
+    i: Usize = 0
+    while i < 4
+      if !decode_12_checked(ek.slice(i * 384, (i + 1) * 384), &t_hat[i * 256])
+        return false
+      end
+      i += 1
+    end
+    rho = ek.slice(1536, 1568)
+
+    y = a.alloc_slice[I32](4 * 256)
+    e1 = a.alloc_slice[I32](4 * 256)
+    e2 = a.alloc_slice[I32](256)
+    n_ctr: U8 = 0
+    i = 0
+    while i < 4
+      sample_cbd2(r_seed, n_ctr, &y[i * 256])
+      poly_ntt(&y[i * 256])
+      n_ctr += 1
+      i += 1
+    end
+    i = 0
+    while i < 4
+      sample_cbd2(r_seed, n_ctr, &e1[i * 256])
+      n_ctr += 1
+      i += 1
+    end
+    sample_cbd2(r_seed, n_ctr, e2.ptr)
+
+    # u = NTT^-1(A^T * y) + e1
+    a_ij = a.alloc_slice[I32](256)
+    u = a.alloc_slice[I32](4 * 256)
+    i = 0
+    while i < 4
+      j: Usize = 0
+      while j < 4
+        # A^T[i][j] = A[j][i] = SampleNTT(rho || byte(i) || byte(j))
+        sample_ntt(rho, i.to_u8, j.to_u8, a_ij.ptr)
+        poly_basemul_acc(&u[i * 256], a_ij.ptr, &y[j * 256])
+        j += 1
+      end
+      poly_inv_ntt(&u[i * 256])
+      c: Usize = 0
+      while c < 256
+        u[i * 256 + c] = mod_q(u[i * 256 + c] + e1[i * 256 + c])
+        c += 1
+      end
+      encode_11_compressed(&u[i * 256], out_ct.slice(i * 352, (i + 1) * 352))
+      i += 1
+    end
+
+    # v = NTT^-1(t_hat^T * y) + e2 + Decompress_1(m)
+    v = a.alloc_slice[I32](256)
+    i = 0
+    while i < 4
+      poly_basemul_acc(v.ptr, &t_hat[i * 256], &y[i * 256])
+      i += 1
+    end
+    poly_inv_ntt(v.ptr)
+    c: Usize = 0
+    while c < 256
+      bit = ((m[c / 8] >> (c % 8).to_u8) & 1).to_u32
+      mu = decompress_d(bit, 1)
+      v[c] = mod_q(v[c] + e2[c] + mu)
+      c += 1
+    end
+    encode_5_compressed(v.ptr, out_ct.slice(1408, 1568))
+  end
+  true
+end
+
+@[nogc]
+priv def kpke_decrypt(dk_pke: Slice[U8], ct: Slice[U8], out_m: Slice[U8]) -> Void
+  with_arena(65536) do |a|
+    s_hat = a.alloc_slice[I32](4 * 256)
+    u = a.alloc_slice[I32](4 * 256)
+    v = a.alloc_slice[I32](256)
+    acc = a.alloc_slice[I32](256)
+    i: Usize = 0
+    while i < 4
+      _ = decode_12_checked(dk_pke.slice(i * 384, (i + 1) * 384), &s_hat[i * 256])
+      decode_11_decompressed(ct.slice(i * 352, (i + 1) * 352), &u[i * 256])
+      poly_ntt(&u[i * 256])
+      poly_basemul_acc(acc.ptr, &s_hat[i * 256], &u[i * 256])
+      i += 1
+    end
+    poly_inv_ntt(acc.ptr)
+    decode_5_decompressed(ct.slice(1408, 1568), v.ptr)
+
+    mi: Usize = 0
+    while mi < 32
+      out_m[mi] = 0
+      mi += 1
+    end
+    c: Usize = 0
+    while c < 256
+      w = mod_q(v[c] - acc[c])
+      bit = compress_d(w, 1).to_u8
+      out_m[c / 8] = out_m[c / 8] | (bit << (c % 8).to_u8)
+      c += 1
+    end
+  end
+end
+
+# FIPS 203 ML-KEM.KeyGen_internal(d[32], z[32]) -> ek[1568], dk[3168].
+@[nogc]
+def keygen_internal(d: Slice[U8], z: Slice[U8], out_ek: Slice[U8], out_dk: Slice[U8]) -> Bool
+  if d.len != 32 or z.len != 32 or out_ek.len < 1568 or out_dk.len < 3168
+    return false
+  end
+  # (rho, sigma) = SHA3-512(d || byte(4))
+  d_k = StaticArray[U8, 33].zero()
+  i: Usize = 0
+  while i < 32
+    d_k[i] = d[i]
+    i += 1
+  end
+  d_k[32] = 4
+  g = sha3.sha3_512(d_k.as_slice)
+  rho = g.as_slice.slice(0, 32)
+  sigma = g.as_slice.slice(32, 64)
+
+  with_arena(65536) do |a|
+    s_hat = a.alloc_slice[I32](4 * 256)
+    e_hat = a.alloc_slice[I32](4 * 256)
+    t_hat = a.alloc_slice[I32](4 * 256)
+    a_ij = a.alloc_slice[I32](256)
+    n_ctr: U8 = 0
+    i = 0
+    while i < 4
+      sample_cbd2(sigma, n_ctr, &s_hat[i * 256])
+      poly_ntt(&s_hat[i * 256])
+      n_ctr += 1
+      i += 1
+    end
+    i = 0
+    while i < 4
+      sample_cbd2(sigma, n_ctr, &e_hat[i * 256])
+      poly_ntt(&e_hat[i * 256])
+      n_ctr += 1
+      i += 1
+    end
+    i = 0
+    while i < 4
+      j: Usize = 0
+      while j < 4
+        # A[i][j] = SampleNTT(rho || byte(j) || byte(i))
+        sample_ntt(rho, j.to_u8, i.to_u8, a_ij.ptr)
+        poly_basemul_acc(&t_hat[i * 256], a_ij.ptr, &s_hat[j * 256])
+        j += 1
+      end
+      c: Usize = 0
+      while c < 256
+        t_hat[i * 256 + c] = mod_q(t_hat[i * 256 + c] + e_hat[i * 256 + c])
+        c += 1
+      end
+      encode_12(&t_hat[i * 256], out_ek.slice(i * 384, (i + 1) * 384))
+      encode_12(&s_hat[i * 256], out_dk.slice(i * 384, (i + 1) * 384))
+      i += 1
+    end
+  end
+
+  i = 0
+  while i < 32
+    out_ek[1536 + i] = rho[i]
+    i += 1
+  end
+
+  # dk = dk_pke[1536] || ek[1568] || H(ek)[32] || z[32]
+  i = 0
+  while i < 1568
+    out_dk[1536 + i] = out_ek[i]
+    i += 1
+  end
+  h_ek = sha3.sha3_256(out_ek.slice(0, 1568))
+  i = 0
+  while i < 32
+    out_dk[3104 + i] = h_ek[i]
+    out_dk[3136 + i] = z[i]
+    i += 1
+  end
+  true
+end
+
+# FIPS 203 Section 7.2 encapsulation key validation.
+@[nogc]
+def validate_ek(ek: Slice[U8]) -> Bool
+  if ek.len != 1568
+    return false
+  end
+  tmp = StaticArray[I32, 256].zero()
+  i: Usize = 0
+  while i < 4
+    if !decode_12_checked(ek.slice(i * 384, (i + 1) * 384), tmp.as_slice.ptr)
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+# FIPS 203 ML-KEM.Encaps_internal(ek[1568], m[32]) -> ct[1568], ss[32].
+@[nogc]
+def encaps_internal(ek: Slice[U8], m: Slice[U8], out_ct: Slice[U8], out_ss: Slice[U8]) -> Bool
+  if ek.len != 1568 or m.len != 32 or out_ct.len < 1568 or out_ss.len < 32
+    return false
+  end
+  if !validate_ek(ek)
+    return false
+  end
+  h_ek = sha3.sha3_256(ek)
+  mh = StaticArray[U8, 64].zero()
+  i: Usize = 0
+  while i < 32
+    mh[i] = m[i]
+    mh[32 + i] = h_ek[i]
+    i += 1
+  end
+  kr = sha3.sha3_512(mh.as_slice)
+  if !kpke_encrypt(ek, m, kr.as_slice.slice(32, 64), out_ct.slice(0, 1568))
+    return false
+  end
+  i = 0
+  while i < 32
+    out_ss[i] = kr[i]
+    i += 1
+  end
+  true
+end
+
+# FIPS 203 ML-KEM.Decaps_internal(dk[3168], ct[1568]) -> ss[32] with implicit rejection.
+@[nogc]
+def decaps(dk: Slice[U8], ct: Slice[U8], out_ss: Slice[U8]) -> Bool
+  if dk.len != 3168 or ct.len != 1568 or out_ss.len < 32
+    return false
+  end
+  dk_pke = dk.slice(0, 1536)
+  ek_pke = dk.slice(1536, 3104)
+  h_ek = dk.slice(3104, 3136)
+  z = dk.slice(3136, 3168)
+
+  # FIPS 203 Section 7.3 decapsulation key hash check: H(ek_pke) == h_ek
+  h_check = sha3.sha3_256(ek_pke)
+  hdiff: U8 = 0
+  i: Usize = 0
+  while i < 32
+    hdiff = hdiff | (h_check[i] ^ h_ek[i])
+    i += 1
+  end
+  if hdiff != 0
+    return false
+  end
+
+  m_prime = StaticArray[U8, 32].zero()
+  kpke_decrypt(dk_pke, ct, m_prime.as_slice)
+
+  mh = StaticArray[U8, 64].zero()
+  i = 0
+  while i < 32
+    mh[i] = m_prime[i]
+    mh[32 + i] = h_ek[i]
+    i += 1
+  end
+  kr = sha3.sha3_512(mh.as_slice)
+
+  k_bar = StaticArray[U8, 32].zero()
+  jst = sha3.shake256_new()
+  jst.absorb(z)
+  jst.absorb(ct)
+  jst.finalize(0x1f)
+  jst.squeeze(k_bar.as_slice)
+
+  ct_prime = StaticArray[U8, 1568].zero()
+  if !kpke_encrypt(ek_pke, m_prime.as_slice, kr.as_slice.slice(32, 64), ct_prime.as_slice)
+    return false
+  end
+
+  # Constant-time ciphertext equality check -> select K' or K_bar.
+  diff: U32 = 0
+  i = 0
+  while i < 1568
+    diff = diff | (ct[i] ^ ct_prime[i]).to_u32
+    i += 1
+  end
+  # mask = 0xFF if diff != 0 else 0x00
+  is_bad = ((diff | (0.to_u32 - diff)) >> 31).to_u8
+  mask = 0.to_u8 - is_bad
+  i = 0
+  while i < 32
+    out_ss[i] = (kr[i] & (~mask)) | (k_bar[i] & mask)
+    i += 1
+  end
+  true
+end

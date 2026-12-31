@@ -9,10 +9,13 @@ import typecheck
 import pkg_archive
 import ed25519
 import mcp_json
+import "std/crypto/ml_dsa_87" as mldsa87
+import "std/hash/sha384" as sha384
 
 class CertVerifyResult
   ok: Bool
   signed: Bool
+  sig_algorithm: String
   signer_pub_hex: String
   merkle_root: String
   cert_sha256: String
@@ -24,6 +27,7 @@ class CertVerifyResult
   def initialize()
     @ok = false
     @signed = false
+    @sig_algorithm = ""
     @signer_pub_hex = ""
     @merkle_root = ""
     @cert_sha256 = ""
@@ -40,7 +44,7 @@ def hlc_version() -> String
 end
 
 def cert_scope_statement() -> String
-  "Certifies static type soundness, non-null T? flow-narrowing, transitive @[nogc] allocation freedom, lexical with_arena region non-escape, match exhaustiveness, acyclic value types, compile-time static_assert witnesses, and target C-ABI layouts discharged by the hlc frontend verifier, bound via FIPS 180-4 SHA-256 and optional RFC 8032 Ed25519 signatures to the transitive .hln source graph and emitted artifact; does not prove arbitrary functional postconditions or formal verification of backend machine-code generation."
+  "Certifies static type soundness, non-null T? flow-narrowing, transitive @[nogc] allocation freedom, lexical with_arena region non-escape, match exhaustiveness, acyclic value types, compile-time static_assert witnesses, and target C-ABI layouts discharged by the hlc frontend verifier, bound via FIPS 180-4 SHA-256/SHA-384 and optional FIPS 204 ML-DSA-87 (CNSA 2.0) or legacy RFC 8032 Ed25519 signatures to the transitive .hln source graph and emitted artifact; does not prove arbitrary functional postconditions or formal verification of backend machine-code generation."
 end
 
 def cert_str_bytes(s: String) -> Slice[U8]
@@ -226,25 +230,76 @@ end
 
 # ---------- Ed25519 Key Management ----------
 
-def cert_keygen(out_prefix: String, err_out: Array[String]) -> Bool
+def cert_trim_ws(s: String) -> String
+  a: Usize = 0
+  while a < s.len and (s[a] == ' ' or s[a] == '\t' or s[a] == '\n' or s[a] == '\r')
+    a += 1
+  end
+  b = s.len
+  while b > a and (s[b - 1] == ' ' or s[b - 1] == '\t' or s[b - 1] == '\n' or s[b - 1] == '\r')
+    b -= 1
+  end
+  s.slice(a, b).to_string
+end
+
+def cert_starts_with(s: String, pfx: String) -> Bool
+  if s.len < pfx.len
+    return false
+  end
+  i: Usize = 0
+  while i < pfx.len
+    if s[i] != pfx[i]
+      return false
+    end
+    i += 1
+  end
+  true
+end
+
+def cert_keygen_alg(out_prefix: String, alg: String, err_out: Array[String]) -> Bool
   if out_prefix.len == 0
     err_out.push("cert-keygen: missing output key prefix (use 'hlc cert-keygen -o <prefix>')")
     return false
   end
   kp = ed25519.ed25519_keygen_random()
   if kp == nil
-    err_out.push("cert-keygen: OS CSPRNG failed to generate 32-byte Ed25519 seed")
+    err_out.push("cert-keygen: OS CSPRNG failed to generate 32-byte key seed")
     return false
   end
-  seed_hex = ed25519.ed_hex_encode(kp.seed.as_slice)
-  pub_hex = ed25519.ed_hex_encode(kp.public_key.as_slice)
-
   key_path = "#{out_prefix}.key"
   pub_path = "#{out_prefix}.pub"
   parent = os.parent_dir_os(key_path)
   if parent.len > 0 and parent != "." and !os.is_dir(parent)
     _ = os.mkdir_all(parent)
   end
+
+  if alg == "ml-dsa-87" or alg == "mldsa87" or alg == "cnsa2"
+    pk = StaticArray[U8, 2592].zero()
+    sk = StaticArray[U8, 4896].zero()
+    if !mldsa87.keygen_internal(kp.seed.as_slice, pk.as_slice, sk.as_slice)
+      err_out.push("cert-keygen: ML-DSA-87 key derivation failed")
+      return false
+    end
+    seed_hex = ed25519.ed_hex_encode(kp.seed.as_slice)
+    pub_hex = ed25519.ed_hex_encode(pk.as_slice)
+    if os.write_file(key_path, "mldsa87:#{seed_hex}\n") != 0
+      err_out.push("cert-keygen: failed to write private key '#{key_path}'")
+      return false
+    end
+    os.chmod_private(key_path)
+    if os.write_file(pub_path, "#{pub_hex}\n") != 0
+      err_out.push("cert-keygen: failed to write public key '#{pub_path}'")
+      return false
+    end
+    return true
+  elsif alg != "ed25519"
+    err_out.push("cert-keygen: unsupported algorithm '#{alg}' (expected 'ml-dsa-87' or 'ed25519')")
+    return false
+  end
+
+  seed_hex = ed25519.ed_hex_encode(kp.seed.as_slice)
+  pub_hex = ed25519.ed_hex_encode(kp.public_key.as_slice)
+
   if os.write_file(key_path, "#{seed_hex}\n") != 0
     err_out.push("cert-keygen: failed to write private key '#{key_path}'")
     return false
@@ -255,6 +310,76 @@ def cert_keygen(out_prefix: String, err_out: Array[String]) -> Bool
     return false
   end
   true
+end
+
+def cert_keygen(out_prefix: String, err_out: Array[String]) -> Bool
+  cert_keygen_alg(out_prefix, "ed25519", err_out)
+end
+
+class CertLoadedKey
+  alg: String
+  bytes: Array[U8]
+
+  def initialize(@alg: String, @bytes: Array[U8])
+  end
+end
+
+def cert_load_signing_key(arg: String, err_out: Array[String]) -> CertLoadedKey?
+  raw_txt = arg
+  if os.file_exists(arg)
+    txt = os.read_file(arg)
+    if txt == nil
+      err_out.push("cannot read signing key file '#{arg}'")
+      return nil
+    end
+    raw_txt = txt
+  end
+  trimmed = cert_trim_ws(raw_txt)
+  if cert_starts_with(trimmed, "mldsa87:")
+    hex_part = trimmed.slice(8, trimmed.len).to_string
+    dec = ed25519.ed_hex_decode(hex_part)
+    if dec != nil and (dec.len == 32 or dec.len == 4896)
+      return CertLoadedKey.new("ml-dsa-87", dec)
+    end
+    err_out.push("invalid ML-DSA-87 signing key '#{arg}' (expected mldsa87:<64-hex seed or 9792-hex sk>)")
+    return nil
+  end
+  dec = ed25519.ed_hex_decode(trimmed)
+  if dec != nil
+    if dec.len == 4896
+      return CertLoadedKey.new("ml-dsa-87", dec)
+    elsif dec.len == 32
+      return CertLoadedKey.new("ed25519", dec)
+    end
+  end
+  err_out.push("invalid signing key '#{arg}' (expected mldsa87:<hex> or 64-hex Ed25519 seed)")
+  nil
+end
+
+def cert_load_pubkey_any(arg: String, err_out: Array[String]) -> CertLoadedKey?
+  raw_txt = arg
+  if os.file_exists(arg)
+    txt = os.read_file(arg)
+    if txt == nil
+      err_out.push("cannot read public key file '#{arg}'")
+      return nil
+    end
+    raw_txt = txt
+  end
+  trimmed = cert_trim_ws(raw_txt)
+  if cert_starts_with(trimmed, "mldsa87:")
+    trimmed = trimmed.slice(8, trimmed.len).to_string
+  end
+  dec = ed25519.ed_hex_decode(trimmed)
+  if dec != nil
+    if dec.len == 2592
+      return CertLoadedKey.new("ml-dsa-87", dec)
+    elsif dec.len == 32
+      return CertLoadedKey.new("ed25519", dec)
+    end
+  end
+  err_out.push("invalid public key '#{arg}' (expected 5184-hex ML-DSA-87 or 64-hex Ed25519 key)")
+  nil
 end
 
 def cert_load_key32(arg: String, label: String, err_out: Array[String]) -> Array[U8]?
@@ -585,7 +710,7 @@ def cert_emit_json_obj(
   cert_key_arg: String,
   err_out: Array[String]
 ) -> McpJson?
-  seed_opt: Array[U8]? = nil
+  sign_key_opt: CertLoadedKey? = nil
   key_src = cert_key_arg
   if key_src.len == 0
     env_k = os.getenv("HLC_CERT_KEY")
@@ -596,8 +721,8 @@ def cert_emit_json_obj(
     end
   end
   if key_src.len > 0
-    seed_opt = cert_load_key32(key_src, "signing seed", err_out)
-    if seed_opt == nil
+    sign_key_opt = cert_load_signing_key(key_src, err_out)
+    if sign_key_opt == nil
       return nil
     end
   end
@@ -673,24 +798,52 @@ def cert_emit_json_obj(
   cert_sha = cert_sha256_str(canon_payload)
   root.put("certificate_sha256", mcp_json.mj_str(cert_sha))
 
-  if seed_opt != nil
-    pub = ed25519.ed25519_public_from_seed(seed_opt.as_slice)
-    if pub == nil
-      err_out.push("emit-cert: Ed25519 public key derivation failed")
-      return nil
+  if sign_key_opt != nil
+    if sign_key_opt.alg == "ml-dsa-87"
+      cert_sha384 = sha384.sum_str_hex(canon_payload)
+      pk = StaticArray[U8, 2592].zero()
+      sk = StaticArray[U8, 4896].zero()
+      if sign_key_opt.bytes.len == 32
+        if !mldsa87.keygen_internal(sign_key_opt.bytes.as_slice, pk.as_slice, sk.as_slice)
+          err_out.push("emit-cert: ML-DSA-87 key derivation failed")
+          return nil
+        end
+      else
+        err_out.push("emit-cert: ML-DSA-87 signing requires mldsa87:<32-byte seed> key")
+        return nil
+      end
+      sig_payload = "hlc.proof_certificate.v1:#{cert_sha384}"
+      sig_arr = StaticArray[U8, 4627].zero()
+      if !mldsa87.sign_deterministic(sk.as_slice, cert_str_bytes(sig_payload), sig_arr.as_slice)
+        err_out.push("emit-cert: ML-DSA-87 signature generation failed")
+        return nil
+      end
+      sig_obj = mcp_json.mj_obj()
+      sig_obj.put("algorithm", mcp_json.mj_str("ml-dsa-87-sha384"))
+      sig_obj.put("domain", mcp_json.mj_str("hlc.proof_certificate.v1"))
+      sig_obj.put("certificate_sha384", mcp_json.mj_str(cert_sha384))
+      sig_obj.put("public_key_hex", mcp_json.mj_str(ed25519.ed_hex_encode(pk.as_slice)))
+      sig_obj.put("signature_hex", mcp_json.mj_str(ed25519.ed_hex_encode(sig_arr.as_slice)))
+      root.put("signature", sig_obj)
+    else
+      pub = ed25519.ed25519_public_from_seed(sign_key_opt.bytes.as_slice)
+      if pub == nil
+        err_out.push("emit-cert: Ed25519 public key derivation failed")
+        return nil
+      end
+      sig_payload = "hlc.proof_certificate.v1:#{cert_sha}"
+      sig_bytes = ed25519.ed25519_sign_msg(sign_key_opt.bytes.as_slice, cert_str_bytes(sig_payload))
+      if sig_bytes == nil
+        err_out.push("emit-cert: Ed25519 signature generation failed")
+        return nil
+      end
+      sig_obj = mcp_json.mj_obj()
+      sig_obj.put("algorithm", mcp_json.mj_str("ed25519-sha256"))
+      sig_obj.put("domain", mcp_json.mj_str("hlc.proof_certificate.v1"))
+      sig_obj.put("public_key_hex", mcp_json.mj_str(ed25519.ed_hex_encode(pub.as_slice)))
+      sig_obj.put("signature_hex", mcp_json.mj_str(ed25519.ed_hex_encode(sig_bytes.as_slice)))
+      root.put("signature", sig_obj)
     end
-    sig_payload = "hlc.proof_certificate.v1:#{cert_sha}"
-    sig_bytes = ed25519.ed25519_sign_msg(seed_opt.as_slice, cert_str_bytes(sig_payload))
-    if sig_bytes == nil
-      err_out.push("emit-cert: Ed25519 signature generation failed")
-      return nil
-    end
-    sig_obj = mcp_json.mj_obj()
-    sig_obj.put("algorithm", mcp_json.mj_str("ed25519-sha256"))
-    sig_obj.put("domain", mcp_json.mj_str("hlc.proof_certificate.v1"))
-    sig_obj.put("public_key_hex", mcp_json.mj_str(ed25519.ed_hex_encode(pub.as_slice)))
-    sig_obj.put("signature_hex", mcp_json.mj_str(ed25519.ed_hex_encode(sig_bytes.as_slice)))
-    root.put("signature", sig_obj)
   end
 
   root
@@ -735,10 +888,11 @@ end
 
 # ---------- Independent Proof Certificate Replay & Verification ----------
 
-def verify_proof_certificate(
+def verify_proof_certificate_ex(
   cert_path: String,
   pubkey_arg: String,
   require_sig: Bool,
+  require_cnsa2: Bool,
   artifact_override: String
 ) -> CertVerifyResult
   res = CertVerifyResult.new()
@@ -776,16 +930,17 @@ def verify_proof_certificate(
   end
   res.cert_sha256 = recorded_sha
 
-  # 1. Verify canonical SHA-256 over unsigned certificate body
+  # 1. Verify canonical SHA-256 (and SHA-384 when ML-DSA-87 signed) over unsigned certificate body
   unsigned_obj = mcp_json.mj_clone_without_keys(root, "certificate_sha256", "signature")
-  recomputed_sha = cert_sha256_str(mcp_json.mcp_json_canonical(unsigned_obj))
+  canon_unsigned = mcp_json.mcp_json_canonical(unsigned_obj)
+  recomputed_sha = cert_sha256_str(canon_unsigned)
   if recomputed_sha != recorded_sha
     res.err_msg = "verify-cert: certificate_sha256 mismatch (recorded #{recorded_sha}, recomputed #{recomputed_sha} — certificate contents were modified)"
     return res
   end
 
-  # 2. Verify RFC 8032 Ed25519 signature (if present or required)
-  pinned_pub: Array[U8]? = nil
+  # 2. Verify FIPS 204 ML-DSA-87 (CNSA 2.0) or legacy RFC 8032 Ed25519 signature (if present or required)
+  pinned_pub: CertLoadedKey? = nil
   key_src = pubkey_arg
   if key_src.len == 0
     env_pk = os.getenv("HLC_CERT_PUBKEY")
@@ -797,7 +952,7 @@ def verify_proof_certificate(
   end
   if key_src.len > 0
     kerrs = Array[String].new()
-    pinned_pub = cert_load_key32(key_src, "public key", kerrs)
+    pinned_pub = cert_load_pubkey_any(key_src, kerrs)
     if pinned_pub == nil
       res.err_msg = "verify-cert: #{kerrs[0]}"
       return res
@@ -806,12 +961,12 @@ def verify_proof_certificate(
 
   sig_node = root.get("signature")
   if sig_node == nil
-    if require_sig or pinned_pub != nil
+    if require_sig or require_cnsa2 or pinned_pub != nil
       res.err_msg = "verify-cert: certificate is unsigned, but signature verification was requested"
       return res
     end
   else
-    if require_sig and pinned_pub == nil
+    if (require_sig or require_cnsa2) and pinned_pub == nil
       res.err_msg = "verify-cert: --require-sig requires a trusted public key via --pubkey <file|hex> or HLC_CERT_PUBKEY"
       return res
     end
@@ -821,43 +976,78 @@ def verify_proof_certificate(
     end
     alg = sig_node.get_str("algorithm", "")
     dom = sig_node.get_str("domain", "")
-    if alg != "ed25519-sha256" or dom != "hlc.proof_certificate.v1"
-      res.err_msg = "verify-cert: unsupported signature algorithm '#{alg}' or domain '#{dom}'"
+    if dom != "hlc.proof_certificate.v1"
+      res.err_msg = "verify-cert: unsupported signature domain '#{dom}'"
       return res
     end
-    pub_hex = sig_node.get_str("public_key_hex", "")
-    sig_hex = sig_node.get_str("signature_hex", "")
-    pub_bytes = ed25519.ed_hex_decode(pub_hex)
-    sig_bytes = ed25519.ed_hex_decode(sig_hex)
-    if pub_bytes == nil
-      res.err_msg = "verify-cert: invalid 32-byte Ed25519 public_key_hex in signature"
-      return res
-    end
-    if pub_bytes.len != 32
-      res.err_msg = "verify-cert: invalid 32-byte Ed25519 public_key_hex in signature"
-      return res
-    end
-    if sig_bytes == nil
-      res.err_msg = "verify-cert: invalid 64-byte Ed25519 signature_hex in signature"
-      return res
-    end
-    if sig_bytes.len != 64
-      res.err_msg = "verify-cert: invalid 64-byte Ed25519 signature_hex in signature"
-      return res
-    end
-    if pinned_pub != nil
-      if !ed25519.ed_ct_eq(pub_bytes.as_slice, pinned_pub.as_slice)
-        res.err_msg = "verify-cert: certificate signer public key (#{pub_hex}) does not match expected --pubkey"
+    if alg == "ml-dsa-87-sha384"
+      rec_sha384 = sig_node.get_str("certificate_sha384", "")
+      comp_sha384 = sha384.sum_str_hex(canon_unsigned)
+      if rec_sha384 != comp_sha384
+        res.err_msg = "verify-cert: certificate_sha384 mismatch"
         return res
       end
-    end
-    sig_msg = "hlc.proof_certificate.v1:#{recorded_sha}"
-    if !ed25519.ed25519_verify_msg(pub_bytes.as_slice, cert_str_bytes(sig_msg), sig_bytes.as_slice)
-      res.err_msg = "verify-cert: Ed25519 signature verification failed"
+      pub_hex = sig_node.get_str("public_key_hex", "")
+      sig_hex = sig_node.get_str("signature_hex", "")
+      pub_bytes = ed25519.ed_hex_decode(pub_hex)
+      sig_bytes = ed25519.ed_hex_decode(sig_hex)
+      if pub_bytes == nil or pub_bytes.len != 2592
+        res.err_msg = "verify-cert: invalid 2592-byte ML-DSA-87 public_key_hex in signature"
+        return res
+      end
+      if sig_bytes == nil or sig_bytes.len != 4627
+        res.err_msg = "verify-cert: invalid 4627-byte ML-DSA-87 signature_hex in signature"
+        return res
+      end
+      if pinned_pub != nil
+        if pinned_pub.alg != "ml-dsa-87" or !ed25519.ed_ct_eq(pub_bytes.as_slice, pinned_pub.bytes.as_slice)
+          res.err_msg = "verify-cert: certificate ML-DSA-87 signer public key does not match expected --pubkey"
+          return res
+        end
+      end
+      sig_msg = "hlc.proof_certificate.v1:#{rec_sha384}"
+      if !mldsa87.verify(pub_bytes.as_slice, cert_str_bytes(sig_msg), sig_bytes.as_slice)
+        res.err_msg = "verify-cert: ML-DSA-87 signature verification failed"
+        return res
+      end
+      res.signed = true
+      res.sig_algorithm = "ml-dsa-87"
+      res.signer_pub_hex = pub_hex
+    elsif alg == "ed25519-sha256"
+      if require_cnsa2
+        res.err_msg = "verify-cert: Ed25519 signature rejected under --require-cnsa2 (ML-DSA-87 required)"
+        return res
+      end
+      pub_hex = sig_node.get_str("public_key_hex", "")
+      sig_hex = sig_node.get_str("signature_hex", "")
+      pub_bytes = ed25519.ed_hex_decode(pub_hex)
+      sig_bytes = ed25519.ed_hex_decode(sig_hex)
+      if pub_bytes == nil or pub_bytes.len != 32
+        res.err_msg = "verify-cert: invalid 32-byte Ed25519 public_key_hex in signature"
+        return res
+      end
+      if sig_bytes == nil or sig_bytes.len != 64
+        res.err_msg = "verify-cert: invalid 64-byte Ed25519 signature_hex in signature"
+        return res
+      end
+      if pinned_pub != nil
+        if pinned_pub.alg != "ed25519" or !ed25519.ed_ct_eq(pub_bytes.as_slice, pinned_pub.bytes.as_slice)
+          res.err_msg = "verify-cert: certificate signer public key (#{pub_hex}) does not match expected --pubkey"
+          return res
+        end
+      end
+      sig_msg = "hlc.proof_certificate.v1:#{recorded_sha}"
+      if !ed25519.ed25519_verify_msg(pub_bytes.as_slice, cert_str_bytes(sig_msg), sig_bytes.as_slice)
+        res.err_msg = "verify-cert: Ed25519 signature verification failed"
+        return res
+      end
+      res.signed = true
+      res.sig_algorithm = "ed25519"
+      res.signer_pub_hex = pub_hex
+    else
+      res.err_msg = "verify-cert: unsupported signature algorithm '#{alg}'"
       return res
     end
-    res.signed = true
-    res.signer_pub_hex = pub_hex
   end
 
   # 3. Verify transitive source Merkle tree against files on disk
@@ -1112,4 +1302,15 @@ def verify_proof_certificate(
 
   res.ok = true
   res
+end
+
+def verify_proof_certificate(
+  cert_path: String,
+  pubkey_arg: String,
+  require_sig: Bool,
+  artifact_override: String
+) -> CertVerifyResult
+  env_c2 = os.getenv("HLC_REQUIRE_CNSA2")
+  req_c2 = env_c2 != nil and (env_c2 == "1" or env_c2 == "true")
+  verify_proof_certificate_ex(cert_path, pubkey_arg, require_sig, req_c2, artifact_override)
 end

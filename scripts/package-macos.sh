@@ -190,6 +190,8 @@ fi
 "$TEST_ROOT/$PKG_NAME/bin/hlproj" check "$TEST_ROOT/smoke.hln" >/dev/null
 
 (cd "$OUT_DIR" && shasum -a 256 "${PKG_NAME}.tar.gz" > "SHA256SUMS-macos-${ARCH}.txt")
+(cd "$OUT_DIR" && shasum -a 384 "${PKG_NAME}.tar.gz" > "SHA384SUMS-macos-${ARCH}.txt")
+(cd "$OUT_DIR" && shasum -a 512 "${PKG_NAME}.tar.gz" > "SHA512SUMS-macos-${ARCH}.txt")
 echo "Packaged and verified: $TARBALL"
 ls -lh "$TARBALL"
 otool -L "$TEST_ROOT/$PKG_NAME/bin/hlc"

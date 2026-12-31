@@ -1,0 +1,596 @@
+# NIST SP 800-208 / RFC 8554 Single-Tree LMS (Leighton-Micali Signatures).
+# CNSA 2.0 approved software/firmware signing scheme (single-tree only; HSS rejected).
+# Supports SHA-256/192 (m=24, NSA CNSA 2.0 recommended) and SHA-256 (m=32) parameter sets.
+
+import "std/binary" as binary
+import "std/hash/sha256" as sha256
+
+# RFC 8554 / SP 800-208 LM-OTS typecodes
+@[nogc]
+def lmots_sha256_n32_w4() -> U32
+  0x00000003
+end
+
+@[nogc]
+def lmots_sha256_n32_w8() -> U32
+  0x00000004
+end
+
+@[nogc]
+def lmots_sha256_n24_w4() -> U32
+  0x00000007
+end
+
+@[nogc]
+def lmots_sha256_n24_w8() -> U32
+  0x00000008
+end
+
+# RFC 8554 / SP 800-208 LMS typecodes
+@[nogc]
+def lms_sha256_m32_h5() -> U32
+  0x00000005
+end
+
+@[nogc]
+def lms_sha256_m32_h10() -> U32
+  0x00000006
+end
+
+@[nogc]
+def lms_sha256_m32_h15() -> U32
+  0x00000007
+end
+
+@[nogc]
+def lms_sha256_m32_h20() -> U32
+  0x00000008
+end
+
+@[nogc]
+def lms_sha256_m32_h25() -> U32
+  0x00000009
+end
+
+@[nogc]
+def lms_sha256_m24_h5() -> U32
+  0x0000000A
+end
+
+@[nogc]
+def lms_sha256_m24_h10() -> U32
+  0x0000000B
+end
+
+@[nogc]
+def lms_sha256_m24_h15() -> U32
+  0x0000000C
+end
+
+@[nogc]
+def lms_sha256_m24_h20() -> U32
+  0x0000000D
+end
+
+@[nogc]
+def lms_sha256_m24_h25() -> U32
+  0x0000000E
+end
+
+# Sizes for CNSA 2.0 default SHA-256/192 H5 W8 tree (32 signatures).
+@[nogc]
+def lms_m24_h5_pk_bytes() -> Usize
+  48
+end
+
+@[nogc]
+def lms_m24_h5_w8_sig_bytes() -> Usize
+  780
+end
+
+struct LmsParams
+  valid: U8
+  m: Usize
+  h: Usize
+end
+
+struct LmotsParams
+  valid: U8
+  n: Usize
+  w: U32
+  p: Usize
+  ls: U32
+end
+
+@[nogc]
+priv def parse_lms_type(tc: U32) -> LmsParams
+  if tc == 0x05
+    return LmsParams.new(1, 32, 5)
+  elsif tc == 0x06
+    return LmsParams.new(1, 32, 10)
+  elsif tc == 0x07
+    return LmsParams.new(1, 32, 15)
+  elsif tc == 0x08
+    return LmsParams.new(1, 32, 20)
+  elsif tc == 0x09
+    return LmsParams.new(1, 32, 25)
+  elsif tc == 0x0A
+    return LmsParams.new(1, 24, 5)
+  elsif tc == 0x0B
+    return LmsParams.new(1, 24, 10)
+  elsif tc == 0x0C
+    return LmsParams.new(1, 24, 15)
+  elsif tc == 0x0D
+    return LmsParams.new(1, 24, 20)
+  elsif tc == 0x0E
+    return LmsParams.new(1, 24, 25)
+  end
+  LmsParams.new(0, 0, 0)
+end
+
+@[nogc]
+priv def parse_lmots_type(tc: U32) -> LmotsParams
+  if tc == 0x03
+    return LmotsParams.new(1, 32, 4, 67, 4)
+  elsif tc == 0x04
+    return LmotsParams.new(1, 32, 8, 34, 0)
+  elsif tc == 0x07
+    return LmotsParams.new(1, 24, 4, 51, 4)
+  elsif tc == 0x08
+    return LmotsParams.new(1, 24, 8, 26, 0)
+  end
+  LmotsParams.new(0, 0, 0, 0, 0)
+end
+
+@[nogc]
+priv def sha256_streaming_init(h: Ptr[U32]) -> Void
+  h[0] = 0x6a09e667
+  h[1] = 0xbb67ae85
+  h[2] = 0x3c6ef372
+  h[3] = 0xa54ff53a
+  h[4] = 0x510e527f
+  h[5] = 0x9b05688c
+  h[6] = 0x1f83d9ab
+  h[7] = 0x5be0cd19
+end
+
+struct Sha256Nogc
+  h: StaticArray[U32, 8]
+  buf: StaticArray[U8, 64]
+  blen: Usize
+  total: U64
+
+  @[nogc]
+  mut def init() -> Void
+    sha256_streaming_init(@h.as_slice.ptr)
+    @buf = StaticArray[U8, 64].zero()
+    @blen = 0
+    @total = 0
+  end
+
+  @[nogc]
+  mut def update(data: Slice[U8]) -> Void
+    @total += data.len.to_u64
+    hp = @h.as_slice.ptr
+    off: Usize = 0
+    if @blen > 0
+      while off < data.len and @blen < 64
+        @buf[@blen] = data[off]
+        @blen += 1
+        off += 1
+      end
+      if @blen == 64
+        sha256.sha256_block_nogc(hp, @buf.as_slice)
+        @blen = 0
+      end
+    end
+    while off + 64 <= data.len
+      sha256.sha256_block_nogc(hp, data.slice(off, off + 64))
+      off += 64
+    end
+    while off < data.len
+      @buf[@blen] = data[off]
+      @blen += 1
+      off += 1
+    end
+  end
+
+  @[nogc]
+  mut def update_u32_be(v: U32) -> Void
+    tmp = StaticArray[U8, 4].zero()
+    binary.put_u32_be(tmp.as_slice, 0, v)
+    self.update(tmp.as_slice)
+  end
+
+  @[nogc]
+  mut def update_u16_be(v: U16) -> Void
+    tmp = StaticArray[U8, 2].zero()
+    binary.put_u16_be(tmp.as_slice, 0, v)
+    self.update(tmp.as_slice)
+  end
+
+  @[nogc]
+  mut def update_u8(v: U8) -> Void
+    tmp = StaticArray[U8, 1].zero()
+    tmp[0] = v
+    self.update(tmp.as_slice)
+  end
+
+  @[nogc]
+  mut def finish_trunc(out: Slice[U8], n: Usize) -> Void
+    hp = @h.as_slice.ptr
+    @buf[@blen] = 0x80
+    @blen += 1
+    if @blen > 56
+      while @blen < 64
+        @buf[@blen] = 0
+        @blen += 1
+      end
+      sha256.sha256_block_nogc(hp, @buf.as_slice)
+      @blen = 0
+    end
+    while @blen < 56
+      @buf[@blen] = 0
+      @blen += 1
+    end
+    binary.put_u64_be(@buf.as_slice, 56, @total * 8)
+    sha256.sha256_block_nogc(hp, @buf.as_slice)
+    full = StaticArray[U8, 32].zero()
+    i: Usize = 0
+    while i < 8
+      binary.put_u32_be(full.as_slice, i * 4, @h[i])
+      i += 1
+    end
+    i = 0
+    while i < n and i < 32
+      out[i] = full[i]
+      i += 1
+    end
+  end
+end
+
+@[nogc]
+priv def sha256_nogc_new() -> Sha256Nogc
+  st = Sha256Nogc.new(StaticArray[U32, 8].zero(), StaticArray[U8, 64].zero(), 0, 0)
+  st.init()
+  st
+end
+
+# Extract w-bit coefficient i (w = 4 or 8) from byte string S (RFC 8554 Section 3.1.3).
+@[nogc]
+priv def coef_w(s: Slice[U8], i: Usize, w: U32) -> U32
+  if w == 8
+    return s[i].to_u32
+  end
+  # w == 4
+  b = s[i / 2].to_u32
+  if (i & 1) == 0
+    return (b >> 4) & 0x0F
+  end
+  b & 0x0F
+end
+
+@[nogc]
+priv def lmots_checksum(q_dig: Slice[U8], n: Usize, w: U32, ls: U32) -> U16
+  u: Usize = (n * 8) / w.to_usize
+  max_v: U32 = (1.to_u32 << w) - 1
+  sum: U32 = 0
+  i: Usize = 0
+  while i < u
+    sum += max_v - coef_w(q_dig, i, w)
+    i += 1
+  end
+  (sum << ls).to_u16
+end
+
+# Derive deterministic LM-OTS private chain element x[i] (RFC 8554 Appendix A).
+@[nogc]
+priv def derive_ots_x(seed: Slice[U8], ident: Slice[U8], q: U32, i: U16, n: Usize, out: Slice[U8]) -> Void
+  st = sha256_nogc_new()
+  st.update(ident)
+  st.update_u32_be(q)
+  st.update_u16_be(i)
+  st.update_u8(0xFF)
+  st.update(seed)
+  st.finish_trunc(out, n)
+end
+
+# Compute LM-OTS public key K for leaf q (24-byte or 32-byte output).
+@[nogc]
+priv def lmots_compute_k(
+  seed: Slice[U8],
+  ident: Slice[U8],
+  q: U32,
+  op: LmotsParams,
+  out_k: Slice[U8]
+) -> Void
+  pk_st = sha256_nogc_new()
+  pk_st.update(ident)
+  pk_st.update_u32_be(q)
+  pk_st.update_u16_be(0x8080) # D_PBLC
+  steps: U32 = (1.to_u32 << op.w) - 1
+  tmp = StaticArray[U8, 32].zero()
+  i: Usize = 0
+  while i < op.p
+    derive_ots_x(seed, ident, q, i.to_u16, op.n, tmp.as_slice)
+    j: U32 = 0
+    while j < steps
+      hs = sha256_nogc_new()
+      hs.update(ident)
+      hs.update_u32_be(q)
+      hs.update_u16_be(i.to_u16)
+      hs.update_u8(j.to_u8)
+      hs.update(tmp.as_slice.slice(0, op.n))
+      hs.finish_trunc(tmp.as_slice, op.n)
+      j += 1
+    end
+    pk_st.update(tmp.as_slice.slice(0, op.n))
+    i += 1
+  end
+  pk_st.finish_trunc(out_k, op.n)
+end
+
+# Compute Merkle tree nodes for height H=5 (64 nodes, 1-indexed [1..63]) for SHA-256/192 W8.
+@[nogc]
+priv def build_tree_m24_h5_w8(seed: Slice[U8], ident: Slice[U8], nodes: Slice[U8]) -> Void
+  op = parse_lmots_type(lmots_sha256_n24_w8())
+  k_leaf = StaticArray[U8, 24].zero()
+  q: U32 = 0
+  while q < 32
+    lmots_compute_k(seed, ident, q, op, k_leaf.as_slice)
+    node_idx: Usize = 32 + q.to_usize
+    hs = sha256_nogc_new()
+    hs.update(ident)
+    hs.update_u32_be(node_idx.to_u32)
+    hs.update_u16_be(0x8282) # D_LEAF
+    hs.update(k_leaf.as_slice)
+    hs.finish_trunc(nodes.slice(node_idx * 24, (node_idx + 1) * 24), 24)
+    q += 1
+  end
+  r: Usize = 31
+  while r >= 1
+    hs = sha256_nogc_new()
+    hs.update(ident)
+    hs.update_u32_be(r.to_u32)
+    hs.update_u16_be(0x8383) # D_INTR
+    hs.update(nodes.slice((2 * r) * 24, (2 * r + 1) * 24))
+    hs.update(nodes.slice((2 * r + 1) * 24, (2 * r + 2) * 24))
+    hs.finish_trunc(nodes.slice(r * 24, (r + 1) * 24), 24)
+    r -= 1
+  end
+end
+
+# Generate single-tree LMS SHA-256/192 H5 W8 public key (48 bytes) from seed[32] and I[16].
+@[nogc]
+def keygen_m24_h5_w8(seed: Slice[U8], ident: Slice[U8], out_pk: Slice[U8]) -> Bool
+  if seed.len != 32 or ident.len != 16 or out_pk.len < 48
+    return false
+  end
+  nodes = StaticArray[U8, 1536].zero() # 64 * 24 bytes
+  build_tree_m24_h5_w8(seed, ident, nodes.as_slice)
+  binary.put_u32_be(out_pk, 0, lms_sha256_m24_h5())
+  binary.put_u32_be(out_pk, 4, lmots_sha256_n24_w8())
+  i: Usize = 0
+  while i < 16
+    out_pk[8 + i] = ident[i]
+    i += 1
+  end
+  i = 0
+  while i < 24
+    out_pk[24 + i] = nodes[24 + i] # T[1]
+    i += 1
+  end
+  true
+end
+
+# Sign message with LMS SHA-256/192 H5 W8 at leaf index q (0 <= q < 32), caller MUST ensure q is never reused.
+# c_rand[24]: per-signature randomizer C (must be unique/random or derived uniquely per (seed, q)).
+# Output signature: 780 bytes exact.
+@[nogc]
+def sign_m24_h5_w8(
+  seed: Slice[U8],
+  ident: Slice[U8],
+  q: U32,
+  c_rand: Slice[U8],
+  msg: Slice[U8],
+  out_sig: Slice[U8]
+) -> Bool
+  if seed.len != 32 or ident.len != 16 or q >= 32 or c_rand.len != 24 or out_sig.len < 780
+    return false
+  end
+  op = parse_lmots_type(lmots_sha256_n24_w8())
+  nodes = StaticArray[U8, 1536].zero()
+  build_tree_m24_h5_w8(seed, ident, nodes.as_slice)
+
+  # Q = H_24(I || u32be(q) || D_MESG || C || msg)
+  q_dig = StaticArray[U8, 26].zero()
+  mst = sha256_nogc_new()
+  mst.update(ident)
+  mst.update_u32_be(q)
+  mst.update_u16_be(0x8181) # D_MESG
+  mst.update(c_rand)
+  if msg.len > 0
+    mst.update(msg)
+  end
+  mst.finish_trunc(q_dig.as_slice, 24)
+  cksm = lmots_checksum(q_dig.as_slice, 24, op.w, op.ls)
+  binary.put_u16_be(q_dig.as_slice, 24, cksm)
+
+  binary.put_u32_be(out_sig, 0, q)
+  binary.put_u32_be(out_sig, 4, lmots_sha256_n24_w8())
+  ci: Usize = 0
+  while ci < 24
+    out_sig[8 + ci] = c_rand[ci]
+    ci += 1
+  end
+
+  # y[0..25] each 24 bytes starting at offset 32 (total 624 bytes -> offset 656)
+  tmp = StaticArray[U8, 24].zero()
+  i: Usize = 0
+  while i < op.p
+    a = coef_w(q_dig.as_slice, i, op.w)
+    derive_ots_x(seed, ident, q, i.to_u16, 24, tmp.as_slice)
+    j: U32 = 0
+    while j < a
+      hs = sha256_nogc_new()
+      hs.update(ident)
+      hs.update_u32_be(q)
+      hs.update_u16_be(i.to_u16)
+      hs.update_u8(j.to_u8)
+      hs.update(tmp.as_slice)
+      hs.finish_trunc(tmp.as_slice, 24)
+      j += 1
+    end
+    k: Usize = 0
+    while k < 24
+      out_sig[32 + i * 24 + k] = tmp[k]
+      k += 1
+    end
+    i += 1
+  end
+
+  # lms_type at 656, 5-node authentication path (5*24 = 120 bytes) at 660..780 -> total 788?
+  # Wait: 4 (q) + 4 (ots_type) + 24 (C) + 26*24 (624) = 656; + 4 (lms_type) = 660; + 5*24 (120) = 780!
+  # Let's check: exact RFC 8554 size = 4 + 4 + 24 + 624 + 4 + 120 = 780 bytes!
+  binary.put_u32_be(out_sig, 656, lms_sha256_m24_h5())
+  node_idx: Usize = 32 + q.to_usize
+  lv: Usize = 0
+  while lv < 5
+    sib = node_idx ^ 1
+    k: Usize = 0
+    while k < 24
+      out_sig[660 + lv * 24 + k] = nodes[sib * 24 + k]
+      k += 1
+    end
+    node_idx = node_idx >> 1
+    lv += 1
+  end
+  true
+end
+
+# Exact RFC 8554 / SP 800-208 Single-Tree LMS Verification (all supported SHA-256/192 & SHA-256 heights H5..H25).
+@[nogc]
+def verify(pk: Slice[U8], msg: Slice[U8], sig: Slice[U8]) -> Bool
+  if pk.len < 24 or sig.len < 16
+    return false
+  end
+  pk_lms_tc = binary.get_u32_be(pk, 0)
+  pk_ots_tc = binary.get_u32_be(pk, 4)
+  lp = parse_lms_type(pk_lms_tc)
+  op = parse_lmots_type(pk_ots_tc)
+  if lp.valid == 0 or op.valid == 0 or lp.m != op.n
+    return false
+  end
+  expected_pk_len = 24 + lp.m
+  if pk.len != expected_pk_len
+    return false
+  end
+  ots_sig_len = 4 + op.n + op.p * op.n
+  expected_sig_len = 4 + ots_sig_len + 4 + lp.h * lp.m
+  if sig.len != expected_sig_len
+    return false
+  end
+
+  q = binary.get_u32_be(sig, 0)
+  max_leaves: U64 = 1.to_u64 << lp.h.to_u64
+  if q.to_u64 >= max_leaves
+    return false
+  end
+  sig_ots_tc = binary.get_u32_be(sig, 4)
+  if sig_ots_tc != pk_ots_tc
+    return false
+  end
+  sig_lms_tc = binary.get_u32_be(sig, 4 + ots_sig_len)
+  if sig_lms_tc != pk_lms_tc
+    return false
+  end
+
+  ident = pk.slice(8, 24)
+  t1 = pk.slice(24, 24 + lp.m)
+  c_rand = sig.slice(8, 8 + op.n)
+
+  # Q = H_n(I || u32be(q) || D_MESG || C || msg)
+  q_dig = StaticArray[U8, 34].zero()
+  mst = sha256_nogc_new()
+  mst.update(ident)
+  mst.update_u32_be(q)
+  mst.update_u16_be(0x8181) # D_MESG
+  mst.update(c_rand)
+  if msg.len > 0
+    mst.update(msg)
+  end
+  mst.finish_trunc(q_dig.as_slice, op.n)
+  cksm = lmots_checksum(q_dig.as_slice, op.n, op.w, op.ls)
+  binary.put_u16_be(q_dig.as_slice, op.n, cksm)
+
+  # Recompute Kc = H_n(I || u32be(q) || D_PBLC || z[0..p-1])
+  kc_st = sha256_nogc_new()
+  kc_st.update(ident)
+  kc_st.update_u32_be(q)
+  kc_st.update_u16_be(0x8080) # D_PBLC
+  max_j: U32 = (1.to_u32 << op.w) - 1
+  tmp = StaticArray[U8, 32].zero()
+  i: Usize = 0
+  while i < op.p
+    a = coef_w(q_dig.as_slice, i, op.w)
+    y_off = 8 + op.n + i * op.n
+    bi: Usize = 0
+    while bi < op.n
+      tmp[bi] = sig[y_off + bi]
+      bi += 1
+    end
+    j = a
+    while j < max_j
+      hs = sha256_nogc_new()
+      hs.update(ident)
+      hs.update_u32_be(q)
+      hs.update_u16_be(i.to_u16)
+      hs.update_u8(j.to_u8)
+      hs.update(tmp.as_slice.slice(0, op.n))
+      hs.finish_trunc(tmp.as_slice, op.n)
+      j += 1
+    end
+    kc_st.update(tmp.as_slice.slice(0, op.n))
+    i += 1
+  end
+  kc = StaticArray[U8, 32].zero()
+  kc_st.finish_trunc(kc.as_slice, op.n)
+
+  # Walk authentication path up to root T[1]
+  node_num: U64 = max_leaves + q.to_u64
+  leaf_st = sha256_nogc_new()
+  leaf_st.update(ident)
+  leaf_st.update_u32_be(node_num.to_u32)
+  leaf_st.update_u16_be(0x8282) # D_LEAF
+  leaf_st.update(kc.as_slice.slice(0, op.n))
+  leaf_st.finish_trunc(tmp.as_slice, lp.m)
+
+  path_base = 8 + ots_sig_len
+  lv: Usize = 0
+  while lv < lp.h
+    sib = sig.slice(path_base + lv * lp.m, path_base + (lv + 1) * lp.m)
+    parent = node_num >> 1
+    pst = sha256_nogc_new()
+    pst.update(ident)
+    pst.update_u32_be(parent.to_u32)
+    pst.update_u16_be(0x8383) # D_INTR
+    if (node_num & 1) == 1
+      pst.update(sib)
+      pst.update(tmp.as_slice.slice(0, lp.m))
+    else
+      pst.update(tmp.as_slice.slice(0, lp.m))
+      pst.update(sib)
+    end
+    pst.finish_trunc(tmp.as_slice, lp.m)
+    node_num = parent
+    lv += 1
+  end
+
+  diff: U8 = 0
+  i = 0
+  while i < lp.m
+    diff = diff | (tmp[i] ^ t1[i])
+    i += 1
+  end
+  diff == 0
+end

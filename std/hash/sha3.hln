@@ -1,0 +1,246 @@
+# FIPS 202 Keccak-f[1600], SHA3-256, SHA3-384, SHA3-512, SHAKE128, and SHAKE256.
+# Pure-H @[nogc] implementation supporting incremental absorb and multi-call squeeze.
+
+import "std/binary" as binary
+
+const keccak_rc: StaticArray[U64, 24] = [
+  0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
+  0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+  0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+  0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+  0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
+  0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008
+]
+
+const keccak_rho: StaticArray[U64, 24] = [
+  1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14,
+  27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44
+]
+
+const keccak_piln: StaticArray[Usize, 24] = [
+  10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4,
+  15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1
+]
+
+@[nogc]
+def rotl64(x: U64, n: U64) -> U64
+  (x << n) | (x >> (64 - n))
+end
+
+@[nogc]
+def keccak_f1600(st: Ptr[U64]) -> Void
+  bc = StaticArray[U64, 5].zero()
+  r: Usize = 0
+  while r < 24
+    # Theta
+    i: Usize = 0
+    while i < 5
+      bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20]
+      i += 1
+    end
+    i = 0
+    while i < 5
+      t = bc[(i + 4) % 5] ^ rotl64(bc[(i + 1) % 5], 1)
+      j: Usize = 0
+      while j < 25
+        st[j + i] = st[j + i] ^ t
+        j += 5
+      end
+      i += 1
+    end
+
+    # Rho and Pi
+    t2 = st[1]
+    i = 0
+    while i < 24
+      j2 = keccak_piln[i]
+      bc[0] = st[j2]
+      st[j2] = rotl64(t2, keccak_rho[i])
+      t2 = bc[0]
+      i += 1
+    end
+
+    # Chi
+    j3: Usize = 0
+    while j3 < 25
+      i = 0
+      while i < 5
+        bc[i] = st[j3 + i]
+        i += 1
+      end
+      i = 0
+      while i < 5
+        st[j3 + i] = bc[i] ^ ((~bc[(i + 1) % 5]) & bc[(i + 2) % 5])
+        i += 1
+      end
+      j3 += 5
+    end
+
+    # Iota
+    st[0] = st[0] ^ keccak_rc[r]
+    r += 1
+  end
+end
+
+struct KeccakState
+  lanes: StaticArray[U64, 25]
+  rate: Usize
+  pos: Usize
+  finalized: U8
+
+  @[nogc]
+  mut def init(rate_bytes: Usize) -> Void
+    @lanes = StaticArray[U64, 25].zero()
+    @rate = rate_bytes
+    @pos = 0
+    @finalized = 0
+  end
+
+  @[nogc]
+  mut def xor_byte(idx: Usize, b: U8) -> Void
+    w = idx / 8
+    sh = ((idx % 8) * 8).to_u64
+    @lanes[w] = @lanes[w] ^ (b.to_u64 << sh)
+  end
+
+  @[nogc]
+  def get_byte(idx: Usize) -> U8
+    w = idx / 8
+    sh = ((idx % 8) * 8).to_u64
+    ((@lanes[w] >> sh) & 0xFF).to_u8
+  end
+
+  @[nogc]
+  mut def absorb(data: Slice[U8]) -> Void
+    lp = @lanes.as_slice.ptr
+    i: Usize = 0
+    while i < data.len
+      if @pos == 0 and i + @rate <= data.len
+        w: Usize = 0
+        words = @rate / 8
+        while w < words
+          @lanes[w] = @lanes[w] ^ binary.get_u64_le(data, i + w * 8)
+          w += 1
+        end
+        keccak_f1600(lp)
+        i += @rate
+      else
+        self.xor_byte(@pos, data[i])
+        @pos += 1
+        if @pos == @rate
+          keccak_f1600(lp)
+          @pos = 0
+        end
+        i += 1
+      end
+    end
+  end
+
+  @[nogc]
+  mut def absorb_byte(b: U8) -> Void
+    self.xor_byte(@pos, b)
+    @pos += 1
+    if @pos == @rate
+      keccak_f1600(@lanes.as_slice.ptr)
+      @pos = 0
+    end
+  end
+
+  @[nogc]
+  mut def finalize(domain_sep: U8) -> Void
+    if @finalized != 0
+      return
+    end
+    self.xor_byte(@pos, domain_sep)
+    self.xor_byte(@rate - 1, 0x80)
+    keccak_f1600(@lanes.as_slice.ptr)
+    @pos = 0
+    @finalized = 1
+  end
+
+  @[nogc]
+  mut def squeeze(out: Slice[U8]) -> Void
+    lp = @lanes.as_slice.ptr
+    i: Usize = 0
+    while i < out.len
+      if @pos == @rate
+        keccak_f1600(lp)
+        @pos = 0
+      end
+      out[i] = self.get_byte(@pos)
+      @pos += 1
+      i += 1
+    end
+  end
+end
+
+@[nogc]
+def shake128_new() -> KeccakState
+  KeccakState.new(StaticArray[U64, 25].zero(), 168, 0, 0)
+end
+
+@[nogc]
+def shake256_new() -> KeccakState
+  KeccakState.new(StaticArray[U64, 25].zero(), 136, 0, 0)
+end
+
+@[nogc]
+def sha3_256_new() -> KeccakState
+  KeccakState.new(StaticArray[U64, 25].zero(), 136, 0, 0)
+end
+
+@[nogc]
+def sha3_384_new() -> KeccakState
+  KeccakState.new(StaticArray[U64, 25].zero(), 104, 0, 0)
+end
+
+@[nogc]
+def sha3_512_new() -> KeccakState
+  KeccakState.new(StaticArray[U64, 25].zero(), 72, 0, 0)
+end
+
+@[nogc]
+def sha3_256(data: Slice[U8]) -> StaticArray[U8, 32]
+  st = sha3_256_new()
+  st.absorb(data)
+  st.finalize(0x06)
+  out = StaticArray[U8, 32].zero()
+  st.squeeze(out.as_slice)
+  out
+end
+
+@[nogc]
+def sha3_384(data: Slice[U8]) -> StaticArray[U8, 48]
+  st = sha3_384_new()
+  st.absorb(data)
+  st.finalize(0x06)
+  out = StaticArray[U8, 48].zero()
+  st.squeeze(out.as_slice)
+  out
+end
+
+@[nogc]
+def sha3_512(data: Slice[U8]) -> StaticArray[U8, 64]
+  st = sha3_512_new()
+  st.absorb(data)
+  st.finalize(0x06)
+  out = StaticArray[U8, 64].zero()
+  st.squeeze(out.as_slice)
+  out
+end
+
+@[nogc]
+def shake128(data: Slice[U8], out: Slice[U8]) -> Void
+  st = shake128_new()
+  st.absorb(data)
+  st.finalize(0x1f)
+  st.squeeze(out)
+end
+
+@[nogc]
+def shake256(data: Slice[U8], out: Slice[U8]) -> Void
+  st = shake256_new()
+  st.absorb(data)
+  st.finalize(0x1f)
+  st.squeeze(out)
+end

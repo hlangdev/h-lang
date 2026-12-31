@@ -1,0 +1,383 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Pure-H CNSA 2.0 release signing and verification utility.
+# Supports SHA-384 / SHA-512 digests and detached ML-DSA-87 (FIPS 204) or
+# LMS SHA-256/192 (SP 800-208) signatures aligned with NSA/CISA CNSA 2.0 guidance.
+
+import "std/fs" as fs
+import "std/hex" as hex
+import "std/str" as str
+import "std/process" as proc
+import "std/rand" as rand
+import "std/hash/sha384" as sha384
+import "std/hash/sha512" as sha512
+import "std/crypto/ml_dsa_87" as mldsa87
+import "std/crypto/lms" as lms
+
+def usage() -> Void
+  puts("release_sign (CNSA 2.0) — SHA-384/SHA-512 + ML-DSA-87 / LMS Release Tool")
+  puts("Usage:")
+  puts("  release_sign keygen --alg ml-dsa-87|lms -o <prefix>")
+  puts("  release_sign digest <file> [file...]")
+  puts("  release_sign sign --key <keyfile> <file> [-o <file.sig>]")
+  puts("  release_sign verify --pubkey <pubfile> --sig <file.sig> <file>")
+end
+
+def starts_with(s: String, pfx: String) -> Bool
+  if s.len < pfx.len
+    return false
+  end
+  s.slice(0, pfx.len).to_string == pfx
+end
+
+def decode_fixed32(s: String, out: Ptr[StaticArray[U8, 32]]) -> Bool
+  t = str.trim(s)
+  if t.len != 64
+    return false
+  end
+  match hex.decode(t)
+  when .ok(bs)
+    if bs.len != 32
+      return false
+    end
+    i: Usize = 0
+    while i < 32
+      out.*[i] = bs[i]
+      i += 1
+    end
+    true
+  when .err(_)
+    false
+  end
+end
+
+def decode_fixed16(s: String, out: Ptr[StaticArray[U8, 16]]) -> Bool
+  t = str.trim(s)
+  if t.len != 32
+    return false
+  end
+  match hex.decode(t)
+  when .ok(bs)
+    if bs.len != 16
+      return false
+    end
+    i: Usize = 0
+    while i < 16
+      out.*[i] = bs[i]
+      i += 1
+    end
+    true
+  when .err(_)
+    false
+  end
+end
+
+def make_domain_msg(file_bytes: Slice[U8]) -> Array[U8]
+  # Domain-separated payload: "H-CNSA2-REL-V1\0" || SHA-384(file) || SHA-512(file)
+  h384 = sha384.digest(file_bytes)
+  h512 = sha512.digest(file_bytes)
+  out = Array[U8].new()
+  dom = "H-CNSA2-REL-V1"
+  i: Usize = 0
+  while i < dom.len
+    out.push(dom.cstr[i])
+    i += 1
+  end
+  out.push(0)
+  i = 0
+  while i < 48
+    out.push(h384[i])
+    i += 1
+  end
+  i = 0
+  while i < 64
+    out.push(h512[i])
+    i += 1
+  end
+  out
+end
+
+def cmd_keygen(alg: String, prefix: String) -> I32
+  seed = StaticArray[U8, 32].zero()
+  if !rand.fill_bytes(seed.as_slice)
+    proc.eputs("release_sign: CSPRNG failure")
+    return 1
+  end
+  s_hex = hex.encode(seed.as_slice)
+  if alg == "ml-dsa-87" or alg == "mldsa87"
+    pk = StaticArray[U8, 2592].zero()
+    sk = StaticArray[U8, 4896].zero()
+    if !mldsa87.keygen_internal(seed.as_slice, pk.as_slice, sk.as_slice)
+      proc.eputs("release_sign: ML-DSA-87 keygen failed")
+      return 1
+    end
+    pk_hex = hex.encode(pk.as_slice)
+    if !fs.write_file("#{prefix}.key", "mldsa87:#{s_hex}\n")
+      proc.eputs("release_sign: failed to write #{prefix}.key")
+      return 1
+    end
+    if !fs.write_file("#{prefix}.pub", "mldsa87:#{pk_hex}\n")
+      proc.eputs("release_sign: failed to write #{prefix}.pub")
+      return 1
+    end
+    puts("wrote #{prefix}.key and #{prefix}.pub (ML-DSA-87)")
+    return 0
+  elsif alg == "lms"
+    ident = StaticArray[U8, 16].zero()
+    if !rand.fill_bytes(ident.as_slice)
+      proc.eputs("release_sign: CSPRNG failure")
+      return 1
+    end
+    pk = StaticArray[U8, 48].zero()
+    if !lms.keygen_m24_h5_w8(seed.as_slice, ident.as_slice, pk.as_slice)
+      proc.eputs("release_sign: LMS keygen failed")
+      return 1
+    end
+    id_hex = hex.encode(ident.as_slice)
+    pk_hex = hex.encode(pk.as_slice)
+    if !fs.write_file("#{prefix}.key", "lms:#{s_hex}:#{id_hex}\n")
+      proc.eputs("release_sign: failed to write #{prefix}.key")
+      return 1
+    end
+    if !fs.write_file("#{prefix}.pub", "lms:#{pk_hex}\n")
+      proc.eputs("release_sign: failed to write #{prefix}.pub")
+      return 1
+    end
+    puts("wrote #{prefix}.key and #{prefix}.pub (LMS SHA-256/192 H5 W8)")
+    return 0
+  end
+  proc.eputs("release_sign: unsupported algorithm '#{alg}' (expected ml-dsa-87 or lms)")
+  1
+end
+
+def cmd_sign(key_path: String, target: String, out_sig: String, lms_q: U32) -> I32
+  k_opt = fs.read_file(key_path)
+  if k_opt == nil
+    proc.eputs("release_sign: cannot read key '#{key_path}'")
+    return 1
+  end
+  ktxt = str.trim(k_opt)
+  raw_res = fs.read_bytes(target)
+  raw = Array[U8].new()
+  match raw_res
+  when .ok(bs)
+    raw = bs
+  when .err(msg)
+    proc.eputs("release_sign: cannot read '#{target}': #{msg}")
+    return 1
+  end
+  msg = make_domain_msg(raw.as_slice)
+  sig_path = out_sig
+  if starts_with(ktxt, "mldsa87:")
+    seed = StaticArray[U8, 32].zero()
+    if !decode_fixed32(ktxt.slice(8, ktxt.len).to_string, &seed)
+      proc.eputs("release_sign: invalid mldsa87 key format")
+      return 1
+    end
+    pk = StaticArray[U8, 2592].zero()
+    sk = StaticArray[U8, 4896].zero()
+    sig = StaticArray[U8, 4627].zero()
+    if !mldsa87.keygen_internal(seed.as_slice, pk.as_slice, sk.as_slice)
+      return 1
+    end
+    if !mldsa87.sign_deterministic(sk.as_slice, msg.as_slice, sig.as_slice)
+      return 1
+    end
+    if sig_path.len == 0
+      sig_path = "#{target}.mldsa87.sig"
+    end
+    content = "mldsa87-sha384-v1:#{hex.encode(sig.as_slice)}\n"
+    if !fs.write_file(sig_path, content)
+      proc.eputs("release_sign: failed to write '#{sig_path}'")
+      return 1
+    end
+    puts("signed #{target} -> #{sig_path} (ML-DSA-87)")
+    return 0
+  elsif starts_with(ktxt, "lms:")
+    if ktxt.len != 101 or ktxt.cstr[68] != 58
+      proc.eputs("release_sign: invalid lms key format")
+      return 1
+    end
+    seed = StaticArray[U8, 32].zero()
+    ident = StaticArray[U8, 16].zero()
+    if !decode_fixed32(ktxt.slice(4, 68).to_string, &seed) or !decode_fixed16(ktxt.slice(69, 101).to_string, &ident)
+      proc.eputs("release_sign: invalid hex in lms key")
+      return 1
+    end
+    crand = StaticArray[U8, 24].zero()
+    if !rand.fill_bytes(crand.as_slice)
+      return 1
+    end
+    sig = StaticArray[U8, 780].zero()
+    if !lms.sign_m24_h5_w8(seed.as_slice, ident.as_slice, lms_q, crand.as_slice, msg.as_slice, sig.as_slice)
+      proc.eputs("release_sign: LMS signing failed")
+      return 1
+    end
+    if sig_path.len == 0
+      sig_path = "#{target}.lms.sig"
+    end
+    content = "lms-sha256-192-v1:#{hex.encode(sig.as_slice)}\n"
+    if !fs.write_file(sig_path, content)
+      proc.eputs("release_sign: failed to write '#{sig_path}'")
+      return 1
+    end
+    puts("signed #{target} -> #{sig_path} (LMS SHA-256/192 q=#{lms_q})")
+    return 0
+  end
+  proc.eputs("release_sign: unrecognized key format in '#{key_path}'")
+  1
+end
+
+def cmd_verify(pub_path: String, sig_path: String, target: String) -> I32
+  p_opt = fs.read_file(pub_path)
+  s_opt = fs.read_file(sig_path)
+  if p_opt == nil or s_opt == nil
+    proc.eputs("release_sign: cannot read pubkey or signature file")
+    return 1
+  end
+  ptxt = str.trim(p_opt)
+  stxt = str.trim(s_opt)
+  raw_res = fs.read_bytes(target)
+  raw = Array[U8].new()
+  match raw_res
+  when .ok(bs)
+    raw = bs
+  when .err(msg)
+    proc.eputs("release_sign: cannot read '#{target}': #{msg}")
+    return 1
+  end
+  msg = make_domain_msg(raw.as_slice)
+  if starts_with(ptxt, "mldsa87:") and starts_with(stxt, "mldsa87-sha384-v1:")
+    pk_r = hex.decode(ptxt.slice(8, ptxt.len).to_string)
+    sg_r = hex.decode(stxt.slice(18, stxt.len).to_string)
+    match pk_r
+    when .ok(pk_bs)
+      match sg_r
+      when .ok(sg_bs)
+        if mldsa87.verify(pk_bs.as_slice, msg.as_slice, sg_bs.as_slice)
+          puts("VERIFIED OK (ML-DSA-87 + SHA-384/SHA-512): #{target}")
+          return 0
+        end
+      when .err(_)
+      end
+    when .err(_)
+    end
+    proc.eputs("release_sign: ML-DSA-87 signature verification FAILED for '#{target}'")
+    return 126
+  elsif starts_with(ptxt, "lms:") and starts_with(stxt, "lms-sha256-192-v1:")
+    pk_r = hex.decode(ptxt.slice(4, ptxt.len).to_string)
+    sg_r = hex.decode(stxt.slice(18, stxt.len).to_string)
+    match pk_r
+    when .ok(pk_bs)
+      match sg_r
+      when .ok(sg_bs)
+        if lms.verify(pk_bs.as_slice, msg.as_slice, sg_bs.as_slice)
+          puts("VERIFIED OK (LMS SHA-256/192 + SHA-384/SHA-512): #{target}")
+          return 0
+        end
+      when .err(_)
+      end
+    when .err(_)
+    end
+    proc.eputs("release_sign: LMS signature verification FAILED for '#{target}'")
+    return 126
+  end
+  proc.eputs("release_sign: pubkey/signature algorithm mismatch or unsupported format")
+  126
+end
+
+def main() -> I32
+  argv = proc.args()
+  if argv.len < 2
+    usage()
+    return 1
+  end
+  cmd = argv[1]
+  if cmd == "keygen"
+    alg = "ml-dsa-87"
+    out_pfx = "cnsa2_release"
+    i: Usize = 2
+    while i < argv.len
+      if argv[i] == "--alg" and i + 1 < argv.len
+        alg = argv[i + 1]
+        i += 2
+      elsif argv[i] == "-o" and i + 1 < argv.len
+        out_pfx = argv[i + 1]
+        i += 2
+      else
+        i += 1
+      end
+    end
+    return cmd_keygen(alg, out_pfx)
+  elsif cmd == "digest"
+    i: Usize = 2
+    while i < argv.len
+      f = argv[i]
+      match fs.read_bytes(f)
+      when .ok(bs)
+        h384 = sha384.digest(bs.as_slice)
+        h512 = sha512.digest(bs.as_slice)
+        puts("SHA384 #{hex.encode(h384.as_slice)}  #{f}")
+        puts("SHA512 #{hex.encode(h512.as_slice)}  #{f}")
+      when .err(msg)
+        proc.eputs("release_sign: cannot read '#{f}': #{msg}")
+        return 1
+      end
+      i += 1
+    end
+    return 0
+  elsif cmd == "sign"
+    key_path = ""
+    out_sig = ""
+    target = ""
+    lms_q: U32 = 0
+    i: Usize = 2
+    while i < argv.len
+      if argv[i] == "--key" and i + 1 < argv.len
+        key_path = argv[i + 1]
+        i += 2
+      elsif argv[i] == "-o" and i + 1 < argv.len
+        out_sig = argv[i + 1]
+        i += 2
+      elsif argv[i] == "--lms-q" and i + 1 < argv.len
+        q_opt = str.parse_i64(argv[i + 1])
+        if q_opt != nil and q_opt >= 0
+          lms_q = q_opt.to_u32
+        end
+        i += 2
+      else
+        target = argv[i]
+        i += 1
+      end
+    end
+    if key_path.len == 0 or target.len == 0
+      usage()
+      return 1
+    end
+    return cmd_sign(key_path, target, out_sig, lms_q)
+  elsif cmd == "verify"
+    pub_path = ""
+    sig_path = ""
+    target = ""
+    i: Usize = 2
+    while i < argv.len
+      if argv[i] == "--pubkey" and i + 1 < argv.len
+        pub_path = argv[i + 1]
+        i += 2
+      elsif argv[i] == "--sig" and i + 1 < argv.len
+        sig_path = argv[i + 1]
+        i += 2
+      else
+        target = argv[i]
+        i += 1
+      end
+    end
+    if pub_path.len == 0 or sig_path.len == 0 or target.len == 0
+      usage()
+      return 1
+    end
+    return cmd_verify(pub_path, sig_path, target)
+  end
+  usage()
+  1
+end
