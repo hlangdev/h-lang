@@ -11,6 +11,8 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Added short-circuit-aware compile-time checks rejecting division or modulo by zero in top-level `const` initializers while preserving `false and (1 / 0 == 0)` and `true or (1 % 0 == 0)`.
 
 ### Added
+- **TTY-Aware Compilation Progress Bar (`runtime/hl_runtime.h`, `runtime/hl_os.c`, `runtime/hl_os_win32.c`, `compiler/{os,codegen,main}.hln`, `bootstrap/hlc_seed*.c.gz`):**
+  - Added `hl_os_is_tty` in the POSIX and Win32 OS shims and a single-line ASCII progress bar on `stderr` across `parse`, `check`, `codegen`, `verify`, `opt`, `emit obj`, `emit c`/`cc`, `cached`, `interop`, `archive`, and `link` stages for builds and `hlc test` (rate-limited, cleared cleanly before diagnostics or program execution, and automatically disabled on non-TTY stderr, `CI`, or `TERM=dumb`; override with `HL_NO_PROGRESS=1` or `HL_PROGRESS=1`).
 - **Post-Quantum Cryptography & CNSA 2.0 Compliance Suite (`std/hash/{sha384,sha512,sha3}.hln`, `std/crypto/{aes256_gcm,ml_kem_1024,ml_dsa_87,lms,p384}.hln`, `runtime/hl_tls.c`, `std/tls.hln`, `compiler/{cert,main}.hln`, `scripts/{release_sign.hln,sign-release.sh,package-*.sh,install.sh}`, `tests/{cnsa2_primitives_test,cert_test}.hln`):**
   - *Guidance Note:* Implemented in response to the December 2026 NSA/CISA/ODNI/ONCD/NIST post-quantum cryptography joint statement and NSA CNSA 2.0 transition guidance.
   - Added clean-room pure-H `@[nogc]` CNSA 2.0 cryptographic primitives (cross-verified byte-for-byte against OpenSSL 3.5.10 and NIST test vectors):

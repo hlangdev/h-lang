@@ -615,6 +615,11 @@ void hl_os_write_stderr(const char *data, size_t len) {
     }
 }
 
+int32_t hl_os_is_tty(int32_t which) {
+    int fd = (which == 0) ? STDIN_FILENO : ((which == 1) ? STDOUT_FILENO : STDERR_FILENO);
+    return isatty(fd) ? 1 : 0;
+}
+
 int32_t hl_getpid(void) {
     return (int32_t)getpid();
 }

@@ -69,6 +69,7 @@ int32_t hl_capture_argv(
     int32_t *out_status
 );
 void hl_os_write_stderr(const char *data, size_t len);
+int32_t hl_os_is_tty(int32_t which);
 void hl_os_print_stack_trace(int32_t skip_frames);
 void hl_os_prepare_abort(void);
 void hl_os_install_crash_handler(void);

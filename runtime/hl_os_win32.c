@@ -897,6 +897,14 @@ void hl_os_write_stderr(const char *data, size_t len) {
     (void)fflush(stderr);
 }
 
+int32_t hl_os_is_tty(int32_t which) {
+    DWORD std_id = (which == 0) ? STD_INPUT_HANDLE : ((which == 1) ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
+    HANDLE h = GetStdHandle(std_id);
+    if (h == NULL || h == INVALID_HANDLE_VALUE) return 0;
+    DWORD mode = 0;
+    return GetConsoleMode(h, &mode) ? 1 : 0;
+}
+
 void hl_os_write_stdout_line(const char *data, size_t len) {
     if (data && len > 0) {
         (void)fwrite(data, 1, len, stdout);

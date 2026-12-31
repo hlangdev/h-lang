@@ -330,6 +330,216 @@ extern "C" def c_os_random_bytes(buf: Ptr[U8], len: Usize) -> I32 = "hl_os_rando
 extern "C" def c_std_handle(which: I32) -> I64 = "hl_file_std_handle"
 extern "C" def c_fd_read(fd: I64, buf: Ptr[U8], count: Usize) -> I64 = "hl_file_read"
 extern "C" def c_fd_write(fd: I64, buf: Ptr[U8], count: Usize) -> I64 = "hl_file_write"
+extern "C" def c_write_stderr(data: Ptr[U8], len: Usize) -> Void = "hl_os_write_stderr"
+extern "C" def c_is_tty(which: I32) -> I32 = "hl_os_is_tty"
+extern "C" def c_mono_ns() -> I64 = "hl_time_monotonic_ns"
+
+g_prog_enabled: Bool = false
+g_prog_active: Bool = false
+g_prog_label: String = ""
+g_prog_last_stage: String = ""
+g_prog_last_pct: I32 = -1
+g_prog_last_len: Usize = 0
+g_prog_start_ns: I64 = 0
+g_prog_last_ns: I64 = 0
+
+def progress_base_name(path: String) -> String
+  last_sep: I64 = -1
+  i: Usize = 0
+  while i < path.len
+    b = path[i]
+    if b == '/' or b == '\\'
+      last_sep = i.to_i64
+    end
+    i += 1
+  end
+  start: Usize = 0
+  if last_sep >= 0
+    start = (last_sep + 1).to_usize
+  end
+  if start >= path.len
+    return path
+  end
+  out = Array[U8].new()
+  j = start
+  while j < path.len
+    out.push(path[j])
+    j += 1
+  end
+  out.as_slice.to_string
+end
+
+def progress_should_enable() -> Bool
+  no_p = getenv("HL_NO_PROGRESS")
+  if no_p != nil
+    if no_p.len > 0 and no_p != "0"
+      return false
+    end
+  end
+  force_p = getenv("HL_PROGRESS")
+  if force_p != nil
+    if force_p == "1"
+      return true
+    end
+  end
+  ci_v = getenv("CI")
+  if ci_v != nil
+    if ci_v.len > 0 and ci_v != "0" and ci_v != "false"
+      return false
+    end
+  end
+  term_v = getenv("TERM")
+  if term_v != nil
+    if term_v == "dumb"
+      return false
+    end
+  end
+  c_is_tty(2) != 0
+end
+
+def progress_pad_stage(stage: String) -> String
+  out = Array[U8].new()
+  i: Usize = 0
+  while i < stage.len
+    out.push(stage[i])
+    i += 1
+  end
+  while i < 8
+    out.push(' ')
+    i += 1
+  end
+  out.as_slice.to_string
+end
+
+def progress_bar_str(pct: I32) -> String
+  filled = (pct * 20) / 100
+  out = Array[U8].new()
+  i: I32 = 0
+  while i < 20
+    if i < filled
+      out.push('#')
+    else
+      out.push('-')
+    end
+    i += 1
+  end
+  out.as_slice.to_string
+end
+
+def progress_write_line(body: String, add_newline: Bool) -> Void
+  out = Array[U8].new()
+  out.push('\r')
+  i: Usize = 0
+  while i < body.len
+    out.push(body[i])
+    i += 1
+  end
+  if body.len < g_prog_last_len
+    pad = g_prog_last_len - body.len
+    pi: Usize = 0
+    while pi < pad
+      out.push(' ')
+      pi += 1
+    end
+  end
+  if add_newline
+    out.push('\n')
+    g_prog_last_len = 0
+    g_prog_active = false
+  else
+    g_prog_last_len = body.len
+    g_prog_active = true
+  end
+  s = out.as_slice.to_string
+  c_write_stderr(s.cstr, s.len)
+end
+
+def progress_begin(label: String) -> Void
+  if !progress_should_enable()
+    g_prog_enabled = false
+    g_prog_active = false
+    return
+  end
+  g_prog_enabled = true
+  g_prog_active = false
+  g_prog_label = progress_base_name(label)
+  g_prog_last_stage = ""
+  g_prog_last_pct = -1
+  g_prog_last_len = 0
+  g_prog_start_ns = c_mono_ns()
+  g_prog_last_ns = 0
+end
+
+def progress_update(pct: I32, stage: String) -> Void
+  if !g_prog_enabled
+    return
+  end
+  p = pct
+  if p < 0
+    p = 0
+  end
+  if p > 100
+    p = 100
+  end
+  now_ns = c_mono_ns()
+  if stage == g_prog_last_stage and p < 100
+    if p == g_prog_last_pct
+      return
+    end
+    if g_prog_last_ns != 0 and now_ns - g_prog_last_ns < 50000000
+      return
+    end
+  end
+  pct_pad = ""
+  if p < 10
+    pct_pad = "  "
+  elsif p < 100
+    pct_pad = " "
+  end
+  body = "[#{progress_bar_str(p)}] #{pct_pad}#{p}% #{progress_pad_stage(stage)} #{g_prog_label}"
+  progress_write_line(body, false)
+  g_prog_last_stage = stage
+  g_prog_last_pct = p
+  g_prog_last_ns = now_ns
+end
+
+def progress_clear() -> Void
+  if !g_prog_enabled or !g_prog_active
+    return
+  end
+  out = Array[U8].new()
+  out.push('\r')
+  i: Usize = 0
+  while i < g_prog_last_len
+    out.push(' ')
+    i += 1
+  end
+  out.push('\r')
+  s = out.as_slice.to_string
+  c_write_stderr(s.cstr, s.len)
+  g_prog_active = false
+  g_prog_last_len = 0
+end
+
+def progress_finish(status: String) -> Void
+  if !g_prog_enabled
+    return
+  end
+  elapsed_ms = (c_mono_ns() - g_prog_start_ns) / 1000000
+  if elapsed_ms < 0
+    elapsed_ms = 0
+  end
+  secs = elapsed_ms / 1000
+  tenths = (elapsed_ms % 1000) / 100
+  body = "[#{progress_bar_str(100)}] 100% #{progress_pad_stage(status)} #{g_prog_label} (#{secs}.#{tenths}s)"
+  progress_write_line(body, true)
+  g_prog_enabled = false
+end
+
+def progress_abort() -> Void
+  progress_clear()
+  g_prog_enabled = false
+end
 
 def read_file_bytes(path: String) -> Array[U8]?
   with_arena(64) do |a|

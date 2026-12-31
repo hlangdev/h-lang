@@ -6587,8 +6587,13 @@ class Codegen
     end
 
     # Pass 2: Emit all non-extern, non-yield bodies
+    total_fns = @fns.len
     fi = 0
-    while fi < @fns.len and !self.has_err()
+    while fi < total_fns and !self.has_err()
+      if total_fns > 0 and (fi == 0 or (fi & 31) == 0 or fi + 1 == total_fns)
+        pct = 30 + ((fi * 40) / total_fns).to_i32
+        os.progress_update(pct, "codegen")
+      end
       fe = @fns[fi]
       if !fe.is_extern and !fe.uses_yield
         fd = fe.ast_decl
@@ -16063,6 +16068,7 @@ class Codegen
         llvm_c.set_target(@mod, triple)
         llvm_c.set_data_layout(@mod, layout_str)
 
+        os.progress_update(72, "verify")
         err_slot.* = nil
         if llvm_c.verify_module(@mod, 2, err_slot) != 0
           em = err_slot.*
@@ -16076,6 +16082,7 @@ class Codegen
         end
 
         if opt_level > 0
+          os.progress_update(76, "opt")
           pass_str = "default<O2>"
           if opt_level == 1
             pass_str = "default<O1>"
@@ -16090,6 +16097,7 @@ class Codegen
           end
         end
 
+        os.progress_update(86, "emit obj")
         err_slot.* = nil
         if llvm_c.emit_to_file(tm, @mod, obj_path.cstr, 1, err_slot) != 0
           em = err_slot.*

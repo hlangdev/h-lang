@@ -1883,6 +1883,7 @@ def emit_llvm_or_obj(
   cg.compile_checked(tc, mods)
   cerr = cg.err_msg
   if cerr != nil
+    os.progress_abort()
     os.eputs(cerr)
     return false
   end
@@ -1891,6 +1892,7 @@ def emit_llvm_or_obj(
     if ir != nil
       if obj_out.len > 0
         if os.write_file(obj_out, ir) != 0
+          os.progress_abort()
           os.eputs("hlc: failed to write LLVM IR to '#{obj_out}'")
           return false
         end
@@ -1901,6 +1903,7 @@ def emit_llvm_or_obj(
     end
     verr = cg.err_msg
     if verr != nil
+      os.progress_abort()
       os.eputs(verr)
     end
     return false
@@ -1909,6 +1912,7 @@ def emit_llvm_or_obj(
   if !ok
     oerr = cg.err_msg
     if oerr != nil
+      os.progress_abort()
       os.eputs(oerr)
     end
     return false
@@ -1984,11 +1988,13 @@ def compile_checked_to_obj(
             tmp_out = "#{obj_out}.tmp.#{os.getpid()}"
             if os.write_file(tmp_out, hit_bytes) == 0
               if os.rename_file(tmp_out, obj_out)
+                os.progress_update(85, "cached")
                 return true
               end
               _ = os.remove_file(tmp_out)
             end
             if os.write_file(obj_out, hit_bytes) == 0
+              os.progress_update(85, "cached")
               return true
             end
           end
@@ -1999,6 +2005,7 @@ def compile_checked_to_obj(
 
   ok = false
   if backend == "c"
+    os.progress_update(35, "emit c")
     ce = CEmitter.new()
     ce.set_target_info(tc.target_info)
     if freestanding_mode
@@ -2015,6 +2022,7 @@ def compile_checked_to_obj(
     c_src = ce.emit_checked(tc, mods)
     ce_err = ce.err_msg
     if c_src == nil or ce_err != nil
+      os.progress_abort()
       if ce_err != nil
         os.eputs(ce_err)
       else
@@ -2023,6 +2031,7 @@ def compile_checked_to_obj(
       return false
     end
     if c_src != nil
+      os.progress_update(65, "cc")
       ok = compile_c_to_obj(c_src, obj_out, opt_level, debug_info, target_triple, cpu_name, reloc_mode, default_visibility, freestanding_mode, cc_opt, sysroot_opt)
     end
   else
@@ -2238,9 +2247,12 @@ def run_test_file(
     loader.add_dep(dep_names[di_t], dep_dirs[di_t])
     di_t += 1
   end
+  os.progress_begin(tfile)
+  os.progress_update(10, "parse")
   entry_id = loader.load_file(harness_path, true)
   lerr = loader.err_msg
   if entry_id < 0 or lerr != nil
+    os.progress_abort()
     if lerr != nil
       os.eputs(lerr)
     end
@@ -2248,6 +2260,7 @@ def run_test_file(
     return false
   end
 
+  os.progress_update(20, "check")
   tc = TypeChecker.new()
   tc.set_target_triple(target_triple)
   cfi_t2: Usize = 0
@@ -2262,6 +2275,7 @@ def run_test_file(
   end
   tc.check_modules(loader.mods)
   if tc.has_err()
+    os.progress_abort()
     di: Usize = 0
     while di < tc.diags.len
       os.eputs(tc.diags[di].formatted)
@@ -2274,6 +2288,7 @@ def run_test_file(
   ok = compile_checked_to_obj(backend, tfile, tc, loader.mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, false, mem_profile_mode, mem_trace_mode, debug_info, cfg_flags, obj_path, opt_level, cc_opt, sysroot_opt, "")
   _ = os.remove_file(harness_path)
   if !ok
+    os.progress_abort()
     return false
   end
 
@@ -2284,11 +2299,16 @@ def run_test_file(
     tli += 1
   end
   test_temp_objs = Array[String].new()
+  if loader.foreign_glues.len > 0
+    os.progress_update(90, "interop")
+  end
   if !interop_build.compile_foreign_glues(loader.foreign_glues, interop_cfg, target_triple, opt_level, freestanding_mode, linker_opt, cc_opt, cache_dir, no_cache, test_link, test_temp_objs)
+    os.progress_abort()
     _ = os.remove_file(obj_path)
     return false
   end
 
+  os.progress_update(93, "link")
   link_rc = link_executable(obj_path, runtime_path, test_link, exe_path, debug_info, target_triple, linker_opt, freestanding_mode, cc_opt, sysroot_opt)
   _ = os.remove_file(obj_path)
   toi_t: Usize = 0
@@ -2297,10 +2317,12 @@ def run_test_file(
     toi_t += 1
   end
   if link_rc != 0
+    os.progress_abort()
     os.eputs("hlc test: link failed for '#{tfile}'")
     return false
   end
 
+  os.progress_clear()
   run_rc = run_executable(exe_path)
   cleanup_temp_exe(exe_path)
   run_rc == 0
@@ -3087,9 +3109,15 @@ def main() -> I32
     loader.add_dep(dep_names[di2], dep_dirs[di2])
     di2 += 1
   end
+  show_build_prog = !check_only_mode and !emit_c and !emit_llvm
+  if show_build_prog
+    os.progress_begin(entry_path)
+    os.progress_update(10, "parse")
+  end
   entry_id = loader.load_file(entry_path, true)
   lerr = loader.err_msg
   if entry_id < 0 or lerr != nil
+    os.progress_abort()
     if lerr != nil
       os.eputs(lerr)
     end
@@ -3124,10 +3152,12 @@ def main() -> I32
   end
 
   if run_after and (emit_static_lib or emit_obj_only)
+    os.progress_abort()
     os.eputs("hlc: '--run' cannot be combined with '-c' or '--static-lib'")
     return 1
   end
 
+  os.progress_update(20, "check")
   tc = TypeChecker.new()
   tc.set_target_triple(target_triple)
   cfi_tc: Usize = 0
@@ -3142,6 +3172,7 @@ def main() -> I32
   end
   tc.check_modules(loader.mods)
   if tc.has_err()
+    os.progress_abort()
     di: Usize = 0
     while di < tc.diags.len
       os.eputs(tc.diags[di].formatted)
@@ -3270,8 +3301,10 @@ def main() -> I32
     end
     ok_c = compile_checked_to_obj(backend, entry_path, tc, loader.mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, emit_shared or emit_static_lib, mem_profile_mode, mem_trace_mode, debug_info, cfg_flags, obj_out, opt_level, cc_opt, sysroot_opt, active_cache_dir)
     if !ok_c
+      os.progress_abort()
       return 1
     end
+    os.progress_finish("built")
     if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "object", obj_out, cert_key_arg)
       return 1
     end
@@ -3284,6 +3317,7 @@ def main() -> I32
   end
   ok = compile_checked_to_obj(backend, entry_path, tc, loader.mods, target_triple, cpu_name, reloc_mode, default_visibility, symbol_prefix, no_gc_mode, freestanding_mode, emit_shared or emit_static_lib, mem_profile_mode, mem_trace_mode, debug_info, cfg_flags, obj_path, opt_level, cc_opt, sysroot_opt, active_cache_dir)
   if !ok
+    os.progress_abort()
     return 1
   end
 
@@ -3324,12 +3358,17 @@ def main() -> I32
   end
 
   glue_temp_objs = Array[String].new()
+  if loader.foreign_glues.len > 0
+    os.progress_update(90, "interop")
+  end
   if !interop_build.compile_foreign_glues(loader.foreign_glues, active_interop_cfg, target_triple, opt_level, freestanding_mode, linker_opt, cc_opt, active_cache_dir, no_cache_mode, extra_link, glue_temp_objs)
+    os.progress_abort()
     _ = os.remove_file(obj_path)
     return 1
   end
 
   if emit_static_lib
+    os.progress_update(93, "archive")
     ar_rc = build_static_archive(obj_path, extra_link, final_out, target_triple, linker_opt, cc_opt)
     _ = os.remove_file(obj_path)
     gti_s: Usize = 0
@@ -3338,15 +3377,18 @@ def main() -> I32
       gti_s += 1
     end
     if ar_rc != 0
+      os.progress_abort()
       os.eputs("hlc: static library archive failed for '#{final_out}'")
       return 1
     end
+    os.progress_finish("built")
     if !emit_cert_if_requested(emit_cert_path, tc, loader.mods, entry_path, resolved_proj_dir, backend, target_triple, cpu_name, opt_level, no_gc_mode, freestanding_mode, cfg_flags, inc_dirs, dep_names, dep_dirs, "static_lib", final_out, cert_key_arg)
       return 1
     end
     return 0
   end
 
+  os.progress_update(93, "link")
   link_rc = link_binary(obj_path, runtime_path, extra_link, final_out, debug_info, target_triple, linker_opt, emit_shared, def_file, freestanding_mode, cc_opt, sysroot_opt)
   _ = os.remove_file(obj_path)
   gti: Usize = 0
@@ -3355,8 +3397,15 @@ def main() -> I32
     gti += 1
   end
   if link_rc != 0
+    os.progress_abort()
     os.eputs("hlc: link failed for '#{final_out}'")
     return 1
+  end
+
+  if run_after
+    os.progress_clear()
+  else
+    os.progress_finish("built")
   end
 
   bin_kind = "executable"
