@@ -134,23 +134,135 @@ def scan_code_tokens_ml(line: String, start_in_str: Bool) -> ScanLineRes
   ScanLineRes.new(toks, in_str)
 end
 
-def count_paren_delta(toks: Array[String]) -> I64
-  d: I64 = 0
+struct LeadingClosersRes
+  count: I64
+  end_i: Usize
+  last_ch: U8
+end
+
+def scan_leading_closers(line: String) -> LeadingClosersRes
+  count: I64 = 0
+  end_i: Usize = 0
+  last_ch: U8 = 0
   i: Usize = 0
-  while i < toks.len
-    t = toks[i]
-    if t == "(" or t == "[" or t == "{"
-      d += 1
-    elsif t == ")" or t == "]" or t == "}"
-      d -= 1
+  while i < line.len
+    c = line[i]
+    if c == ')' or c == ']' or c == '}'
+      count += 1
+      end_i = i + 1
+      last_ch = c
+    elsif c == ' ' or c == '\t'
+      # Allow whitespace between consecutive leading closers (e.g. `) ]`)
+    else
+      break
     end
     i += 1
   end
-  d
+  LeadingClosersRes.new(count, end_i, last_ch)
 end
 
-def starts_with_close_paren(line: String) -> Bool
-  line.len > 0 and (line[0] == ')' or line[0] == ']' or line[0] == '}')
+def skip_attrs_and_mods_word(raw: String, start_i: Usize) -> String
+  ap_i = start_i
+  while ap_i < raw.len and (raw[ap_i] == ' ' or raw[ap_i] == '\t')
+    ap_i += 1
+  end
+  fw = ""
+  if ap_i < raw.len
+    fw = first_word(raw.slice(ap_i, raw.len).to_string)
+  end
+  if fw.len == 0 and ap_i + 1 < raw.len and raw[ap_i] == '@' and raw[ap_i + 1] == '['
+    # Same-line attribute prefix (e.g. `@[nogc] def foo()`)
+    while ap_i < raw.len and raw[ap_i] == '@' and ap_i + 1 < raw.len and raw[ap_i + 1] == '['
+      ap_i += 2
+      ab_d: I64 = 1
+      ab_sq = false
+      ab_dq = false
+      while ap_i < raw.len and ab_d > 0
+        ach = raw[ap_i]
+        if (ab_sq or ab_dq) and ach == '\\' and ap_i + 1 < raw.len
+          ap_i += 2
+          next
+        end
+        if ach == '\'' and !ab_dq
+          ab_sq = !ab_sq
+        elsif ach == '"' and !ab_sq
+          ab_dq = !ab_dq
+        elsif !ab_sq and !ab_dq
+          if ach == '['
+            ab_d += 1
+          elsif ach == ']'
+            ab_d -= 1
+          end
+        end
+        ap_i += 1
+      end
+      while ap_i < raw.len and (raw[ap_i] == ' ' or raw[ap_i] == '\t')
+        ap_i += 1
+      end
+    end
+    if ap_i < raw.len
+      fw = first_word(raw.slice(ap_i, raw.len).to_string)
+    end
+  end
+  while fw == "mut" or fw == "pub" or fw == "priv"
+    ap_i += fw.len
+    while ap_i < raw.len and (raw[ap_i] == ' ' or raw[ap_i] == '\t')
+      ap_i += 1
+    end
+    if ap_i < raw.len
+      fw = first_word(raw.slice(ap_i, raw.len).to_string)
+    else
+      break
+    end
+  end
+  fw
+end
+
+struct IndentFrame
+  is_delim: Bool
+  base: I64
+  is_match: Bool
+  is_iface: Bool
+end
+
+def cur_indent(frames: Array[IndentFrame]) -> I64
+  if frames.len == 0
+    return 0
+  end
+  frames[frames.len - 1].base + 1
+end
+
+def top_block_idx(frames: Array[IndentFrame]) -> I64
+  i = frames.len
+  while i > 0
+    i -= 1
+    if !frames[i].is_delim
+      return i.to_i64
+    end
+  end
+  -1
+end
+
+def pop_block(frames: Array[IndentFrame]) -> I64
+  idx = top_block_idx(frames)
+  if idx < 0
+    return -1
+  end
+  target = idx.to_usize
+  base = frames[target].base
+  while frames.len > target
+    _ = frames.pop
+  end
+  base
+end
+
+def pop_delim(frames: Array[IndentFrame]) -> I64
+  if frames.len > 0 and frames[frames.len - 1].is_delim
+    base = frames[frames.len - 1].base
+    _ = frames.pop
+    return base
+  end
+  -1
 end
 
 def has_trailing_backslash_ex(line: String, start_in_str: Bool) -> Bool
@@ -276,12 +388,10 @@ def format_source(src: String) -> String
   lines = str.split(src, '\n')
   out = Array[String].new()
 
-  indent: I64 = 0
-  paren_depth: I64 = 0
-  match_stack = Array[Bool].new()
-  iface_stack = Array[Bool].new()
+  frames = Array[IndentFrame].new()
   prev_blank = true
   in_multiline_str = false
+  ml_line_indent: I64 = 0
   prev_bs_cont = false
 
   li: Usize = 0
@@ -292,11 +402,6 @@ def format_source(src: String) -> String
       prev_blank = false
       scan_ml = scan_code_tokens_ml(raw_ml, true)
       in_multiline_str = scan_ml.in_str
-      pdelta_ml = count_paren_delta(scan_ml.toks)
-      paren_depth += pdelta_ml
-      if paren_depth < 0
-        paren_depth = 0
-      end
       if !in_multiline_str
         prev_bs_cont = has_trailing_backslash_ex(raw_ml, true)
       else
@@ -304,25 +409,23 @@ def format_source(src: String) -> String
       end
       ti_ml: Usize = 0
       while ti_ml < scan_ml.toks.len
-        if !(ti_ml > 0 and scan_ml.toks[ti_ml - 1] == ".")
-          if scan_ml.toks[ti_ml] == "do"
-            match_stack.push(false)
-            iface_stack.push(false)
-            indent += 1
-          elsif scan_ml.toks[ti_ml] == "match"
-            match_stack.push(true)
-            iface_stack.push(false)
-            indent += 1
-          elsif scan_ml.toks[ti_ml] == "end"
-            if indent > 0
-              indent -= 1
-            end
-            if match_stack.len > 0
-              _ = match_stack.pop
-            end
-            if iface_stack.len > 0
-              _ = iface_stack.pop
-            end
+        t_ml = scan_ml.toks[ti_ml]
+        is_member_ml = (ti_ml > 0 and scan_ml.toks[ti_ml - 1] == ".")
+        if t_ml == "(" or t_ml == "[" or t_ml == "{"
+          frames.push(IndentFrame.new(true, ml_line_indent, false, false))
+        elsif t_ml == ")" or t_ml == "]" or t_ml == "}"
+          pb_ml = pop_delim(frames)
+          if pb_ml >= 0 and pb_ml < ml_line_indent
+            ml_line_indent = pb_ml
+          end
+        elsif !is_member_ml and t_ml == "do"
+          frames.push(IndentFrame.new(false, ml_line_indent, false, false))
+        elsif !is_member_ml and t_ml == "match"
+          frames.push(IndentFrame.new(false, ml_line_indent, true, false))
+        elsif !is_member_ml and t_ml == "end"
+          pb_ml = pop_block(frames)
+          if pb_ml >= 0 and pb_ml < ml_line_indent
+            ml_line_indent = pb_ml
           end
         end
         ti_ml += 1
@@ -350,98 +453,49 @@ def format_source(src: String) -> String
     if in_multiline_str
       raw = trim_left_ws(lines[li])
     end
-    fw = first_word(raw)
-    ap_i: Usize = 0
-    if fw.len == 0 and str.starts_with(raw, "@[")
-      # Same-line attribute prefix (e.g. `@[nogc] def foo()`)
-      while ap_i < raw.len and raw[ap_i] == '@' and ap_i + 1 < raw.len and raw[ap_i + 1] == '['
-        ap_i += 2
-        ab_d: I64 = 1
-        ab_sq = false
-        ab_dq = false
-        while ap_i < raw.len and ab_d > 0
-          ach = raw[ap_i]
-          if (ab_sq or ab_dq) and ach == '\\' and ap_i + 1 < raw.len
-            ap_i += 2
-            next
-          end
-          if ach == '\'' and !ab_dq
-            ab_sq = !ab_sq
-          elsif ach == '"' and !ab_sq
-            ab_dq = !ab_dq
-          elsif !ab_sq and !ab_dq
-            if ach == '['
-              ab_d += 1
-            elsif ach == ']'
-              ab_d -= 1
-            end
-          end
-          ap_i += 1
-        end
-        while ap_i < raw.len and (raw[ap_i] == ' ' or raw[ap_i] == '\t')
-          ap_i += 1
-        end
-      end
-      if ap_i < raw.len
-        fw = first_word(raw.slice(ap_i, raw.len).to_string)
-      end
-    end
-    while fw == "mut" or fw == "pub" or fw == "priv"
-      ap_i += fw.len
-      while ap_i < raw.len and (raw[ap_i] == ' ' or raw[ap_i] == '\t')
-        ap_i += 1
-      end
-      if ap_i < raw.len
-        fw = first_word(raw.slice(ap_i, raw.len).to_string)
-      else
-        break
-      end
-    end
+    fw = skip_attrs_and_mods_word(raw, 0)
 
-    # Check whether this line closes a block
+    # Check whether this line closes or continues a block
     is_dedent_end = (fw == "end")
     is_dedent_mid = (fw == "else" or fw == "elsif")
     is_when = (fw == "when")
+    lc = scan_leading_closers(raw)
 
+    line_indent = cur_indent(frames)
     if is_dedent_end
-      if match_stack.len > 0 and match_stack[match_stack.len - 1]
-        # Closing a match block: if we were inside a `when`/`else` arm, drop back to match level
-        if indent > 0
-          indent -= 1
-        end
-        _ = match_stack.pop
-      else
-        if indent > 0
-          indent -= 1
-        end
-        if match_stack.len > 0
-          _ = match_stack.pop
-        end
-      end
-      if iface_stack.len > 0
-        _ = iface_stack.pop
+      b = pop_block(frames)
+      if b >= 0
+        line_indent = b
       end
     elsif is_dedent_mid
-      if indent > 0
-        indent -= 1
+      bi = top_block_idx(frames)
+      if bi >= 0
+        line_indent = frames[bi.to_usize].base
       end
     elsif is_when
-      if match_stack.len > 0 and match_stack[match_stack.len - 1]
-        if indent > 0
-          indent -= 1
+      bi = top_block_idx(frames)
+      if bi >= 0 and frames[bi.to_usize].is_match
+        line_indent = frames[bi.to_usize].base
+      end
+    else
+      if lc.count > 0
+        matched: I64 = 0
+        peek_idx = frames.len
+        while matched < lc.count and peek_idx > 0 and frames[peek_idx - 1].is_delim
+          peek_idx -= 1
+          matched += 1
+        end
+        if matched > 0
+          line_indent = frames[peek_idx].base
+        end
+      else
+        if prev_bs_cont
+          line_indent += 1
+        end
+        if starts_with_chain(raw)
+          line_indent += 1
         end
       end
-    end
-
-    line_indent = indent + paren_depth
-    if prev_bs_cont
-      line_indent += 1
-    end
-    if starts_with_close_paren(raw) and paren_depth > 0
-      line_indent -= 1
-    end
-    if starts_with_chain(raw)
-      line_indent += 1
     end
     if line_indent < 0
       line_indent = 0
@@ -449,25 +503,26 @@ def format_source(src: String) -> String
 
     out.push(make_indent(line_indent) + raw)
 
-    # Update paren continuation depth
-    pdelta = count_paren_delta(toks)
-    paren_depth += pdelta
-    if paren_depth < 0
-      paren_depth = 0
-    end
     prev_bs_cont = (!in_multiline_str and has_trailing_backslash(raw))
 
-    # Count `do` and `end` tokens on this line (ignoring member access `.do`/`.end`)
+    # Count `do` tokens on this line (needed for HV `on ...` without `do`)
     do_count: I64 = 0
-    end_count: I64 = 0
     ti: Usize = 0
     while ti < toks.len
-      if !(ti > 0 and toks[ti - 1] == ".")
-        if toks[ti] == "do"
-          do_count += 1
-        elsif toks[ti] == "end"
-          end_count += 1
-        end
+      if toks[ti] == "do" and !(ti > 0 and toks[ti - 1] == ".")
+        do_count += 1
+      end
+      ti += 1
+    end
+
+    push_base = line_indent
+    ti = 0
+    # Pop leading closing delimiters first so a post-closer declaration (e.g. `)] def bar()`)
+    # opens its block on top of the enclosing scope rather than on top of the closed attribute.
+    while ti < toks.len and ti < lc.count.to_usize
+      pb_lc = pop_delim(frames)
+      if pb_lc >= 0 and pb_lc < push_base
+        push_base = pb_lc
       end
       ti += 1
     end
@@ -476,70 +531,61 @@ def format_source(src: String) -> String
     if fw == "priv" and toks.len > 1
       eff_fw = toks[1]
     end
-    in_iface = (iface_stack.len > 0 and iface_stack[iface_stack.len - 1])
+    bi_cur = top_block_idx(frames)
+    in_iface = (bi_cur >= 0 and frames[bi_cur.to_usize].is_iface)
     opens_block = false
-    opens_match = false
-    if (eff_fw == "def" and !in_iface) or eff_fw == "struct" or eff_fw == "union" or eff_fw == "class" or eff_fw == "enum" or eff_fw == "interface" or eff_fw == "unsafe" or eff_fw == "meta"
+    if lc.count > 0 and lc.last_ch == ']'
+      post_decl = skip_attrs_and_mods_word(raw, lc.end_i)
+      if (post_decl == "def" and !in_iface) or post_decl == "struct" or post_decl == "union" or post_decl == "class" or post_decl == "enum" or post_decl == "interface" or post_decl == "meta"
+        opens_block = true
+        eff_fw = post_decl
+      end
+    elsif (eff_fw == "def" and !in_iface) or eff_fw == "struct" or eff_fw == "union" or eff_fw == "class" or eff_fw == "enum" or eff_fw == "interface" or eff_fw == "unsafe" or eff_fw == "meta"
       opens_block = true
-    elsif eff_fw == "if" or eff_fw == "elsif" or eff_fw == "else" or eff_fw == "unless" or eff_fw == "while" or eff_fw == "for" or eff_fw == "when"
+    elsif eff_fw == "if" or eff_fw == "unless" or eff_fw == "while" or eff_fw == "for"
       opens_block = true
     elsif eff_fw == "on" and do_count == 0
       opens_block = true
-    elsif eff_fw == "match"
-      opens_match = true
     elsif toks.len >= 2 and eff_fw == "extern"
       opens_block = false
     elsif toks.len >= 3 and fw == "priv" and eff_fw == "extern"
       opens_block = false
     end
 
-    # Check if `match` appears on RHS (e.g. `x = match y`), skipping `.match` member calls
-    if !opens_match
-      ti = 0
-      while ti < toks.len
-        if toks[ti] == "match" and !(ti > 0 and toks[ti - 1] == ".")
-          opens_match = true
-          break
+    if opens_block
+      frames.push(IndentFrame.new(false, push_base, false, eff_fw == "interface"))
+    end
+
+    skipped_leading_end = false
+    while ti < toks.len
+      t = toks[ti]
+      is_member = (ti > 0 and toks[ti - 1] == ".")
+      if t == "(" or t == "[" or t == "{"
+        frames.push(IndentFrame.new(true, push_base, false, false))
+      elsif t == ")" or t == "]" or t == "}"
+        pb = pop_delim(frames)
+        if pb >= 0 and pb < push_base
+          push_base = pb
         end
-        ti += 1
+      elsif !is_member and t == "do"
+        frames.push(IndentFrame.new(false, push_base, false, false))
+      elsif !is_member and t == "match"
+        frames.push(IndentFrame.new(false, push_base, true, false))
+      elsif !is_member and t == "end"
+        if is_dedent_end and !skipped_leading_end
+          skipped_leading_end = true
+        else
+          pb = pop_block(frames)
+          if pb >= 0 and pb < push_base
+            push_base = pb
+          end
+        end
       end
+      ti += 1
     end
 
-    if opens_match
-      match_stack.push(true)
-      iface_stack.push(false)
-      indent += 1
-    elsif opens_block
-      if eff_fw != "elsif" and eff_fw != "else" and eff_fw != "when"
-        match_stack.push(false)
-        iface_stack.push(eff_fw == "interface")
-      end
-      indent += 1
-    end
-
-    di: I64 = 0
-    while di < do_count
-      match_stack.push(false)
-      iface_stack.push(false)
-      indent += 1
-      di += 1
-    end
-
-    rem_ends = end_count
-    if is_dedent_end and rem_ends > 0
-      rem_ends -= 1
-    end
-    while rem_ends > 0
-      if indent > 0
-        indent -= 1
-      end
-      if match_stack.len > 0
-        _ = match_stack.pop
-      end
-      if iface_stack.len > 0
-        _ = iface_stack.pop
-      end
-      rem_ends -= 1
+    if in_multiline_str
+      ml_line_indent = push_base
     end
 
     li += 1
