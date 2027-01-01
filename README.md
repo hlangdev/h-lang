@@ -85,9 +85,9 @@ Run it with `hlc run sample.hln` (output: `player: pos=(4, 3) len2=25 sum=15`).
 curl -fsSL https://h-lang.dev/install.sh | sh
 ```
 
-**Windows (`x86_64`):**
+**Windows (`x86_64`) via WinGet:**
 ```powershell
-irm https://h-lang.dev/install.ps1 | iex
+winget install buntatoes.h-lang
 ```
 A per-user `.msi` installer is also available on [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
 
