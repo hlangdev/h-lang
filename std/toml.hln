@@ -130,37 +130,15 @@ def split_dotted_path(path: String) -> Array[String]?
     end
     c = path[i]
     if c == '"' or c == 39
-      q = c
-      i += 1
-      buf = Array[U8].new()
-      closed = false
-      while i < path.len
-        ch = path[i]
-        i += 1
-        if ch == q
-          closed = true
-          break
-        end
-        if q == '"' and ch == '\\' and i < path.len
-          esc = path[i]
-          i += 1
-          if esc == 'n'
-            buf.push('\n')
-          elsif esc == 'r'
-            buf.push('\r')
-          elsif esc == 't'
-            buf.push('\t')
-          else
-            buf.push(esc)
-          end
-        else
-          buf.push(ch)
-        end
-      end
-      if !closed
+      parser = TomlParser.new(path)
+      parser.pos = i
+      match parser.parse_simple_key()
+      when .ok(key)
+        parts.push(key)
+        i = parser.pos
+      when .err(_)
         return nil
       end
-      parts.push(buf.as_slice.to_string)
       if i == path.len
         break
       end
