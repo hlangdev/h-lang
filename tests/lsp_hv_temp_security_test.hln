@@ -1,0 +1,519 @@
+# Regression tests for private HV temp directory and symlink-safe file creation in hl-lsp.
+
+import "std/test" as t
+import "std/json" as json
+import "std/str" as str
+import "std/fs" as fs
+import "std/env" as env
+import "std/path" as path
+import "std/process" as process
+import "std/result" as result
+import "std/time" as time
+import "../tools/hl_lsp" as lsp
+
+def frame_hv_lsp_msg(payload: JsonValue) -> String
+  body = json.stringify(payload)
+  "Content-Length: #{body.len}\r\n\r\n#{body}"
+end
+
+class HvPipeLspReader
+  f: File
+  buf: Array[U8]
+  pos: Usize
+
+  def initialize(@f: File)
+    @buf = Array[U8].new()
+    @pos = 0
+  end
+
+  def fill() -> Bool
+    @buf = Array[U8].new()
+    @pos = 0
+    chunk = Array[U8].new()
+    i: Usize = 0
+    while i < 4096
+      chunk.push(0)
+      i += 1
+    end
+    res = @f.read(chunk.as_slice)
+    match res
+    when .ok(n)
+      if n == 0
+        return false
+      end
+      ri: Usize = 0
+      while ri < n
+        @buf.push(chunk[ri])
+        ri += 1
+      end
+      return true
+    when .err(_)
+      return false
+    end
+  end
+
+  def read_byte() -> I32
+    if @pos >= @buf.len
+      if !self.fill()
+        return -1
+      end
+    end
+    b = @buf[@pos].to_i32
+    @pos += 1
+    b
+  end
+
+  def read_line() -> String?
+    bytes = Array[U8].new()
+    while true
+      ch = self.read_byte()
+      if ch < 0
+        if bytes.len == 0
+          return nil
+        end
+        break
+      end
+      if ch == 10
+        break
+      end
+      if ch != 13
+        bytes.push(ch.to_u8)
+      end
+    end
+    bytes.as_slice.to_string
+  end
+
+  def read_exact(len: Usize) -> String?
+    if len == 0
+      return ""
+    end
+    out = Array[U8].new()
+    while out.len < len
+      if @pos < @buf.len
+        avail = @buf.len - @pos
+        need = len - out.len
+        take = avail
+        if need < take
+          take = need
+        end
+        ti: Usize = 0
+        while ti < take
+          out.push(@buf[@pos + ti])
+          ti += 1
+        end
+        @pos += take
+      else
+        if !self.fill()
+          return nil
+        end
+      end
+    end
+    out.as_slice.to_string
+  end
+
+  def read_json_msg() -> JsonValue?
+    content_len: I64 = -1
+    while true
+      ln = self.read_line()
+      if ln == nil
+        return nil
+      end
+      if ln.len == 0
+        if content_len >= 0
+          break
+        end
+        next
+      end
+      if str.starts_with(ln, "Content-Length:") or str.starts_with(ln, "content-length:")
+        rest = str.trim(ln.slice(15, ln.len).to_string)
+        parsed_len = str.parse_i64(rest)
+        if parsed_len != nil and parsed_len >= 0
+          content_len = parsed_len
+        end
+      end
+    end
+    if content_len < 0
+      return nil
+    end
+    body = self.read_exact(content_len.to_usize)
+    if body == nil
+      return nil
+    end
+    match json.parse(body)
+    when .ok(v)
+      return v
+    when .err(_)
+      return nil
+    end
+  end
+end
+
+def restore_env_opt(name: String, prev: String?) -> Void
+  if prev != nil
+    _ = env.set(name, prev)
+  else
+    _ = env.unset(name)
+  end
+end
+
+def cleanup_ws(p: String) -> Void
+  _ = fs.remove_all(p)
+end
+
+def posix_mode_perm3(raw: String) -> String
+  s = str.trim(raw)
+  if s.len > 3
+    return s.slice(s.len - 3, s.len).to_string
+  end
+  s
+end
+
+def posix_mode_octal(p: String) -> String
+  osn = env.os_name()
+  args = Array[String].new()
+  if osn == "macos" or osn == "freebsd"
+    args.push("-f")
+    args.push("%Lp")
+    args.push(p)
+  else
+    args.push("-c")
+    args.push("%a")
+    args.push(p)
+  end
+  match process.capture("stat", args)
+  when .ok(out)
+    if out.status == 0
+      return posix_mode_perm3(out.stdout)
+    end
+  when .err(_)
+  end
+  ""
+end
+
+def locate_hl_lsp_for_hv_test() -> String
+  bin_name = "hl-lsp"
+  if env.os_name() == "windows"
+    bin_name = "hl-lsp.exe"
+  end
+  override = env.get("HL_LSP_BIN")
+  if override != nil and override.len > 0 and fs.is_executable(override)
+    return override
+  end
+  out_dir = env.get("OUT_DIR")
+  if out_dir != nil and out_dir.len > 0
+    cand_out = path.join(path.join(out_dir, "bin"), bin_name)
+    if fs.is_executable(cand_out)
+      return cand_out
+    end
+  end
+  build_dir = env.get("BUILD_DIR")
+  if build_dir != nil and build_dir.len > 0
+    cand_bd = path.join(path.join(build_dir, "bin"), bin_name)
+    if fs.is_executable(cand_bd)
+      return cand_bd
+    end
+  end
+  cand_self = path.join(path.join("build-self", "bin"), bin_name)
+  if fs.is_executable(cand_self)
+    return cand_self
+  end
+  cand_build = path.join(path.join("build", "bin"), bin_name)
+  if fs.is_executable(cand_build)
+    return cand_build
+  end
+  ""
+end
+
+def has_explicit_lsp_env() -> Bool
+  o1 = env.get("HL_LSP_BIN") ?? ""
+  o2 = env.get("OUT_DIR") ?? ""
+  o3 = env.get("BUILD_DIR") ?? ""
+  o1.len > 0 or o2.len > 0 or o3.len > 0
+end
+
+def test_fs_write_file_new_and_mkdir_mode_refuse_symlinks() -> Void
+  ws = path.join(fs.temp_dir(), "hl_fs_excl_test_#{process.pid()}_#{time.now_ns()}")
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create test workspace")
+  defer cleanup_ws(ws)
+
+  f1 = path.join(ws, "fresh.txt")
+  w1 = fs.write_file_new(f1, "hello", 384)
+  t.assert(result.is_ok(w1), "write_file_new creates new file")
+  t.assert_eq_str(fs.read_file(f1) ?? "", "hello", "write_file_new writes exact content")
+
+  w2 = fs.write_file_new(f1, "overwrite", 384)
+  t.assert(result.is_err(w2), "write_file_new rejects existing regular file")
+  t.assert_eq_str(fs.read_file(f1) ?? "", "hello", "existing regular file remains intact")
+
+  priv_d = path.join(ws, "priv_dir")
+  t.assert(fs.mkdir_mode(priv_d, 448), "mkdir_mode creates new private directory")
+  t.assert(fs.is_dir(priv_d), "mkdir_mode target is a directory")
+  t.assert(!fs.mkdir_mode(priv_d, 448), "mkdir_mode fails when directory already exists")
+
+  if env.os_name() != "windows"
+    t.assert_eq_str(posix_mode_octal(f1), "600", "write_file_new sets 0600 permissions")
+    t.assert_eq_str(posix_mode_octal(priv_d), "700", "mkdir_mode(448) sets 0700 permissions")
+
+    victim = path.join(ws, "victim.txt")
+    t.assert(fs.write_file(victim, "VICTIM_OK"), "seed victim file")
+    sym_live = path.join(ws, "sym_live.hlv")
+    t.assert(fs.symlink(victim, sym_live), "create symlink to existing victim")
+    w_sym = fs.write_file_new(sym_live, "PWNED", 384)
+    t.assert(result.is_err(w_sym), "write_file_new refuses to follow existing symlink")
+    t.assert_eq_str(fs.read_file(victim) ?? "", "VICTIM_OK", "symlink target is untouched")
+
+    dangling_target = path.join(ws, "dangling_target.txt")
+    sym_dangling = path.join(ws, "sym_dangling.hlv")
+    t.assert(fs.symlink(dangling_target, sym_dangling), "create dangling symlink")
+    w_dang = fs.write_file_new(sym_dangling, "PWNED", 384)
+    t.assert(result.is_err(w_dang), "write_file_new refuses dangling symlink")
+    t.assert(!fs.exists(dangling_target), "dangling symlink target is not created")
+
+    t.assert(!fs.mkdir_mode(sym_live, 448), "mkdir_mode refuses existing symlink")
+    t.assert(!fs.mkdir_mode(sym_dangling, 448), "mkdir_mode refuses dangling symlink")
+    t.assert(!fs.exists(dangling_target), "mkdir_mode does not create dangling symlink target")
+  end
+end
+
+def test_lsp_make_hv_temp_dir_and_unwritable_tmpdir_diagnostic() -> Void
+  ws = path.join(fs.temp_dir(), "hl_lsp_hv_tmp_unit_#{process.pid()}_#{time.now_ns()}")
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create unit workspace")
+  defer cleanup_ws(ws)
+
+  d1_res = lsp.make_hv_temp_dir_in_lsp(ws)
+  d2_res = lsp.make_hv_temp_dir_in_lsp(ws)
+  t.assert(result.is_ok(d1_res), "first private HV temp dir created")
+  t.assert(result.is_ok(d2_res), "second private HV temp dir created")
+  match d1_res
+  when .ok(d1)
+    match d2_res
+    when .ok(d2)
+      defer lsp.cleanup_hv_temp_lsp("", d1)
+      defer lsp.cleanup_hv_temp_lsp("", d2)
+      t.assert(d1 != d2, "consecutive HV temp dirs have distinct unpredictable names")
+      t.assert(fs.is_dir(d1) and fs.is_dir(d2), "both private HV temp dirs exist")
+      if env.os_name() != "windows"
+        t.assert_eq_str(posix_mode_octal(d1), "700", "first HV temp dir has 0700 mode")
+        t.assert_eq_str(posix_mode_octal(d2), "700", "second HV temp dir has 0700 mode")
+      end
+    when .err(_)
+    end
+  when .err(_)
+  end
+
+  bad_base = path.join(ws, "missing_parent_dir")
+  t.assert(result.is_err(lsp.make_hv_temp_dir_in_lsp(bad_base)), "nonexistent base dir returns error")
+
+  if env.os_name() != "windows"
+    # Verify failed temp-dir creation reports a diagnostic and never invokes hvc.
+    marker = path.join(ws, "hvc_was_invoked")
+    mock_hvc = path.join(ws, "mock_hvc_fail.sh")
+    t.assert(fs.write_file(mock_hvc, "#!/bin/sh\necho invoked > '#{marker}'\nexit 0\n"), "write mock hvc")
+    t.assert(fs.chmod(mock_hvc, 493), "chmod +x mock hvc")
+
+    prev_tmp = env.get("TMPDIR")
+    prev_hvc = env.get("HVC")
+    defer restore_env_opt("TMPDIR", prev_tmp)
+    defer restore_env_opt("HVC", prev_hvc)
+
+    t.assert(env.set("TMPDIR", bad_base), "set TMPDIR to nonexistent directory")
+    t.assert(env.set("HVC", mock_hvc), "set HVC to mock script")
+
+    diags = lsp.collect_hv_diagnostics_lsp(path.join(ws, "sample.hlv"), "def main() -> I32\n  0\nend\n")
+    t.assert(diags.len == 1, "failed temp setup reports warning diagnostic instead of silent empty list")
+    if diags.len == 1
+      dstr = json.stringify(diags[0])
+      t.assert(str.contains(dstr, "HV diagnostics unavailable"), "diagnostic explains HV diagnostics unavailable")
+      t.assert(str.contains(dstr, "\"severity\":2"), "diagnostic uses warning severity")
+    end
+    t.assert(!fs.exists(marker), "hvc is not invoked when temp dir or file creation fails")
+  end
+end
+
+def test_lsp_hv_diagnostics_e2e_symlink_safe_and_cleanup() -> Void
+  if env.os_name() == "windows"
+    return
+  end
+  lsp_bin = locate_hl_lsp_for_hv_test()
+  if lsp_bin.len == 0
+    if has_explicit_lsp_env()
+      t.assert(false, "hl-lsp binary not found despite explicit HL_LSP_BIN/OUT_DIR/BUILD_DIR")
+    end
+    return
+  end
+
+  ws = path.join(fs.temp_dir(), "hl_lsp_hv_e2e_#{process.pid()}_#{time.now_ns()}")
+  _ = fs.remove_all(ws)
+  tmp_root = path.join(ws, "tmp")
+  doc_dir = path.join(ws, "proj")
+  t.assert(fs.mkdir_all(tmp_root), "create isolated TMPDIR")
+  t.assert(fs.mkdir_all(doc_dir), "create project dir")
+  defer cleanup_ws(ws)
+
+  obs_log = path.join(ws, "hvc_observed.log")
+  stat_cmd = "stat -c %a"
+  if env.os_name() == "macos" or env.os_name() == "freebsd"
+    stat_cmd = "stat -f %Lp"
+  end
+  mock_hvc = path.join(ws, "mock_hvc.sh")
+  mock_script = "#!/bin/sh\nhlv=\"\"\nfor a in \"$@\"; do hlv=\"$a\"; done\npdir=$(dirname \"$hlv\")\ndmode=$(#{stat_cmd} \"$pdir\")\nfmode=$(#{stat_cmd} \"$hlv\")\nprintf 'PATH=%s\\nDIR=%s\\nDMODE=%s\\nFMODE=%s\\nBODY=' \"$hlv\" \"$pdir\" \"$dmode\" \"$fmode\" >> '#{obs_log}'\ncat \"$hlv\" >> '#{obs_log}'\nprintf '\\n---\\n' >> '#{obs_log}'\necho \"val @ line 2 origin=~untrusted -> STEP_UP_RUNTIME(check)\"\necho \"$hlv line 1 error: mock hv check diagnostic\" >&2\nexit 1\n"
+  t.assert(fs.write_file(mock_hvc, mock_script), "write mock hvc script")
+  t.assert(fs.chmod(mock_hvc, 493), "chmod +x mock hvc script")
+
+  prev_tmp = env.get("TMPDIR")
+  prev_hvc = env.get("HVC")
+  defer restore_env_opt("TMPDIR", prev_tmp)
+  defer restore_env_opt("HVC", prev_hvc)
+
+  t.assert(env.set("TMPDIR", tmp_root), "point TMPDIR to isolated temp root")
+  t.assert(env.set("HVC", mock_hvc), "point HVC to mock script")
+
+  sp_res = process.spawn_piped(lsp_bin, Array[String].new())
+  t.assert(result.is_ok(sp_res), "spawn hl-lsp over stdio pipes")
+  match sp_res
+  when .err(emsg)
+    t.fail("spawn hl-lsp failed: #{emsg}")
+  when .ok(child)
+    lsp_pid = child.pid
+    victim = path.join(ws, "victim.txt")
+    t.assert(fs.write_file(victim, "DO_NOT_OVERWRITE"), "seed victim target")
+    old_predictable = path.join(tmp_root, "hl_lsp_hv_#{lsp_pid}.hlv")
+    t.assert(fs.symlink(victim, old_predictable), "pre-create symlink at old predictable path")
+
+    rdr = HvPipeLspReader.new(child.stdout)
+    doc_path = path.join(doc_dir, "sample.hlv")
+    uri = "file://#{doc_path}"
+
+    _ = child.stdin.write_str(frame_hv_lsp_msg(json.j_obj([
+            JsonField.new("jsonrpc", json.j_str("2.0")),
+            JsonField.new("id", json.j_int(1)),
+            JsonField.new("method", json.j_str("initialize")),
+            JsonField.new("params", json.j_obj([
+                  JsonField.new("rootUri", json.j_str("file://#{doc_dir}")),
+                  JsonField.new("capabilities", json.j_obj([]))
+                ]))
+          ])))
+    init_resp = rdr.read_json_msg()
+    t.assert(init_resp != nil, "initialize response received")
+
+    _ = child.stdin.write_str(frame_hv_lsp_msg(json.j_obj([
+            JsonField.new("jsonrpc", json.j_str("2.0")),
+            JsonField.new("method", json.j_str("initialized")),
+            JsonField.new("params", json.j_obj([]))
+          ])))
+
+    buf1 = "line1_secret_buffer\nline2_value\n"
+    _ = child.stdin.write_str(frame_hv_lsp_msg(json.j_obj([
+            JsonField.new("jsonrpc", json.j_str("2.0")),
+            JsonField.new("method", json.j_str("textDocument/didOpen")),
+            JsonField.new("params", json.j_obj([
+                  JsonField.new("textDocument", json.j_obj([
+                        JsonField.new("uri", json.j_str(uri)),
+                        JsonField.new("languageId", json.j_str("hv")),
+                        JsonField.new("version", json.j_int(1)),
+                        JsonField.new("text", json.j_str(buf1))
+                      ]))
+                ]))
+          ])))
+    diag1 = rdr.read_json_msg()
+    t.assert(diag1 != nil, "first publishDiagnostics notification received")
+    if diag1 != nil
+      ds1 = json.stringify(diag1)
+      t.assert(str.contains(ds1, "textDocument/publishDiagnostics"), "notification method is publishDiagnostics")
+      t.assert(str.contains(ds1, "mock hv check diagnostic"), "stderr diagnostic parsed and published")
+      t.assert(str.contains(ds1, "STEP_UP_RUNTIME(check)"), "stdout flow diagnostic parsed and published")
+    end
+
+    t.assert_eq_str(fs.read_file(victim) ?? "", "DO_NOT_OVERWRITE", "symlink target untouched after didOpen")
+
+    buf2 = "updated_buffer_v2\nsecond_line\n"
+    _ = child.stdin.write_str(frame_hv_lsp_msg(json.j_obj([
+            JsonField.new("jsonrpc", json.j_str("2.0")),
+            JsonField.new("method", json.j_str("textDocument/didChange")),
+            JsonField.new("params", json.j_obj([
+                  JsonField.new("textDocument", json.j_obj([
+                        JsonField.new("uri", json.j_str(uri)),
+                        JsonField.new("version", json.j_int(2))
+                      ])),
+                  JsonField.new("contentChanges", json.j_arr([
+                        json.j_obj([JsonField.new("text", json.j_str(buf2))])
+                      ]))
+                ]))
+          ])))
+    diag2 = rdr.read_json_msg()
+    t.assert(diag2 != nil, "second publishDiagnostics notification received")
+
+    _ = child.stdin.write_str(frame_hv_lsp_msg(json.j_obj([
+            JsonField.new("jsonrpc", json.j_str("2.0")),
+            JsonField.new("id", json.j_int(2)),
+            JsonField.new("method", json.j_str("shutdown")),
+            JsonField.new("params", json.j_null())
+          ])))
+    _ = rdr.read_json_msg()
+    _ = child.stdin.write_str(frame_hv_lsp_msg(json.j_obj([
+            JsonField.new("jsonrpc", json.j_str("2.0")),
+            JsonField.new("method", json.j_str("exit")),
+            JsonField.new("params", json.j_null())
+          ])))
+    child.close_pipes()
+    match child.wait()
+    when .ok(code)
+      t.assert_eq_i64(code.to_i64, 0, "hl-lsp exits cleanly with code 0")
+    when .err(we)
+      t.fail("wait on hl-lsp failed: #{we}")
+    end
+
+    t.assert_eq_str(fs.read_file(victim) ?? "", "DO_NOT_OVERWRITE", "symlink target still untouched after didChange and exit")
+
+    # Verify mock hvc observed private 0700 dirs, 0600 files, distinct paths per run, and exact contents.
+    obs = fs.read_file(obs_log) ?? ""
+    t.assert(str.contains(obs, "BODY=line1_secret_buffer\nline2_value\n"), "first buffer written accurately")
+    t.assert(str.contains(obs, "BODY=updated_buffer_v2\nsecond_line\n"), "second buffer written accurately")
+    t.assert(!str.contains(obs, "PATH=#{old_predictable}\n"), "never used old predictable temp file path")
+
+    dirs_seen = Array[String].new()
+    dmodes_seen = Array[String].new()
+    fmodes_seen = Array[String].new()
+    obs_lines = str.split(obs, '\n')
+    li: Usize = 0
+    while li < obs_lines.len
+      if str.starts_with(obs_lines[li], "DIR=")
+        dirs_seen.push(obs_lines[li].slice(4, obs_lines[li].len).to_string)
+      elsif str.starts_with(obs_lines[li], "DMODE=")
+        dmodes_seen.push(posix_mode_perm3(obs_lines[li].slice(6, obs_lines[li].len).to_string))
+      elsif str.starts_with(obs_lines[li], "FMODE=")
+        fmodes_seen.push(posix_mode_perm3(obs_lines[li].slice(6, obs_lines[li].len).to_string))
+      end
+      li += 1
+    end
+    t.assert_eq_i64(dmodes_seen.len.to_i64, 2, "observed directory mode on both runs")
+    t.assert_eq_i64(fmodes_seen.len.to_i64, 2, "observed file mode on both runs")
+    if dmodes_seen.len == 2
+      t.assert_eq_str(dmodes_seen[0], "700", "first temp directory created with 0700 mode")
+      t.assert_eq_str(dmodes_seen[1], "700", "second temp directory created with 0700 mode")
+    end
+    if fmodes_seen.len == 2
+      t.assert_eq_str(fmodes_seen[0], "600", "first temp .hlv file created with 0600 mode")
+      t.assert_eq_str(fmodes_seen[1], "600", "second temp .hlv file created with 0600 mode")
+    end
+    t.assert_eq_i64(dirs_seen.len.to_i64, 2, "mock hvc ran twice")
+    if dirs_seen.len == 2
+      t.assert(dirs_seen[0] != dirs_seen[1], "each diagnostic run uses a fresh random private directory")
+      t.assert(dirs_seen[0] != tmp_root and dirs_seen[1] != tmp_root, "temp file placed inside private subdirectory, not directly in TMPDIR")
+      t.assert(!fs.exists(dirs_seen[0]) and !fs.exists(dirs_seen[1]), "both private temp directories were cleaned up")
+    end
+
+    # Verify zero leaked temp entries remain in tmp_root (only our pre-created symlink remains).
+    match fs.list_names(tmp_root)
+    when .ok(names)
+      t.assert_eq_i64(names.len.to_i64, 1, "zero leftover temp dirs or files in TMPDIR")
+      if names.len == 1
+        t.assert_eq_str(names[0], "hl_lsp_hv_#{lsp_pid}.hlv", "only pre-created test symlink remains")
+      end
+    when .err(le)
+      t.fail("list_names tmp_root failed: #{le}")
+    end
+  end
+end

@@ -2338,6 +2338,9 @@ int64_t hl_file_open(const char *path, int32_t flags, int32_t mode) {
     if ((flags & 8) != 0) oflags |= O_TRUNC;
     if ((flags & 16) != 0) oflags |= O_APPEND;
     if ((flags & 32) != 0) oflags |= O_EXCL;
+#ifdef O_NOFOLLOW
+    if ((flags & 64) != 0 || ((flags & 4) != 0 && (flags & 32) != 0)) oflags |= O_NOFOLLOW;
+#endif
 
     int fd;
     do {

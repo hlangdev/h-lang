@@ -38,6 +38,7 @@ const open_flag_create: I32 = 4
 const open_flag_trunc: I32 = 8
 const open_flag_append: I32 = 16
 const open_flag_excl: I32 = 32
+const open_flag_nofollow: I32 = 64
 
 @[nogc]
 def seek_set() -> I32
@@ -162,10 +163,14 @@ def file_size(path: String) -> I64?
 end
 
 def mkdir(path: String) -> Bool
+  mkdir_mode(path, 493)
+end
+
+def mkdir_mode(path: String, mode: I32) -> Bool
   if fs_has_nul(path)
     return false
   end
-  c_mkdir(path.cstr, 493) == 0
+  c_mkdir(path.cstr, mode) == 0
 end
 
 def remove(path: String) -> Bool
@@ -457,6 +462,22 @@ end
 
 def open_create(p: String, mode: I32 = 420) -> Result[File, String]
   open_flags(p, open_flag_read | open_flag_write | open_flag_create | open_flag_trunc, mode)
+end
+
+def open_create_new(p: String, mode: I32 = 384) -> Result[File, String]
+  open_flags(p, open_flag_write | open_flag_create | open_flag_excl | open_flag_nofollow, mode)
+end
+
+def write_file_new(p: String, content: String, mode: I32 = 384) -> Result[Usize, String]
+  f = open_create_new(p, mode)?
+  res = f.write_str(content)
+  f.close()
+  match res
+  when .err(_)
+    _ = remove(p)
+  when .ok(_)
+  end
+  res
 end
 
 def open_append(p: String, mode: I32 = 420) -> Result[File, String]

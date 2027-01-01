@@ -2196,6 +2196,18 @@ static int64_t hl_win_neg_err(void) {
     return -(int64_t)e;
 }
 
+#ifndef ERROR_CANT_RESOLVE_FILENAME
+#define ERROR_CANT_RESOLVE_FILENAME 1921L
+#endif
+
+static int hl_win_is_reparse_handle(HANDLE h) {
+    BY_HANDLE_FILE_INFORMATION fi;
+    if (GetFileInformationByHandle(h, &fi)) {
+        return (fi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    }
+    return GetFileType(h) == FILE_TYPE_DISK;
+}
+
 int64_t hl_file_open(const char *path, int32_t flags, int32_t mode) {
     (void)mode;
     if (!path || path[0] == '\0') return -ERROR_INVALID_PARAMETER;
@@ -2208,11 +2220,13 @@ int64_t hl_file_open(const char *path, int32_t flags, int32_t mode) {
     int trunc_f = (flags & 8) != 0;
     int append_f = (flags & 16) != 0;
     int excl_f = (flags & 32) != 0;
+    int nofollow_f = ((flags & 64) != 0) || (create_f && excl_f);
 
     DWORD access = 0;
     if (read_f) access |= GENERIC_READ;
     if (write_f) access |= GENERIC_WRITE;
     if (access == 0) access = GENERIC_READ;
+    if (nofollow_f) access |= FILE_READ_ATTRIBUTES;
 
     DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     DWORD disp = OPEN_EXISTING;
@@ -2226,27 +2240,46 @@ int64_t hl_file_open(const char *path, int32_t flags, int32_t mode) {
         disp = TRUNCATE_EXISTING;
     }
 
+    DWORD file_flags = FILE_ATTRIBUTE_NORMAL;
+    if (nofollow_f) {
+        file_flags |= FILE_FLAG_OPEN_REPARSE_POINT;
+        if (disp != CREATE_NEW) {
+            DWORD pre_attrs = GetFileAttributesW(wpath);
+            if (pre_attrs != INVALID_FILE_ATTRIBUTES &&
+                (pre_attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                free(wpath);
+                return -(int64_t)ERROR_CANT_RESOLVE_FILENAME;
+            }
+        }
+    }
+
     if (append_f) {
         /* Omit FILE_WRITE_DATA so Win32 WriteFile atomically appends to EOF. */
         DWORD append_access = FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | SYNCHRONIZE;
         if (read_f) append_access |= GENERIC_READ;
+        if (nofollow_f) append_access |= FILE_READ_ATTRIBUTES;
 
         if (trunc_f && !(create_f && excl_f)) {
             /* CREATE_ALWAYS and TRUNCATE_EXISTING require GENERIC_WRITE to truncate;
              * truncate first, then reopen the handle with append-only write rights. */
             HANDLE h_trunc = CreateFileW(
                 wpath,
-                GENERIC_WRITE,
+                GENERIC_WRITE | (nofollow_f ? FILE_READ_ATTRIBUTES : 0),
                 share,
                 NULL,
                 disp,
-                FILE_ATTRIBUTE_NORMAL,
+                file_flags,
                 NULL
             );
             if (h_trunc == INVALID_HANDLE_VALUE) {
                 DWORD e = GetLastError();
                 free(wpath);
                 return e == 0 ? -1 : -(int64_t)e;
+            }
+            if (nofollow_f && hl_win_is_reparse_handle(h_trunc)) {
+                CloseHandle(h_trunc);
+                free(wpath);
+                return -(int64_t)ERROR_CANT_RESOLVE_FILENAME;
             }
             HANDLE h_app = ReOpenFile(h_trunc, append_access, share, 0);
             CloseHandle(h_trunc);
@@ -2257,13 +2290,17 @@ int64_t hl_file_open(const char *path, int32_t flags, int32_t mode) {
                     share,
                     NULL,
                     OPEN_EXISTING,
-                    FILE_ATTRIBUTE_NORMAL,
+                    file_flags,
                     NULL
                 );
             }
             DWORD err = (h_app == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
             free(wpath);
             if (h_app == INVALID_HANDLE_VALUE) return err == 0 ? -1 : -(int64_t)err;
+            if (nofollow_f && hl_win_is_reparse_handle(h_app)) {
+                CloseHandle(h_app);
+                return -(int64_t)ERROR_CANT_RESOLVE_FILENAME;
+            }
             return (int64_t)(uintptr_t)h_app;
         }
         access = append_access;
@@ -2275,12 +2312,16 @@ int64_t hl_file_open(const char *path, int32_t flags, int32_t mode) {
         share,
         NULL,
         disp,
-        FILE_ATTRIBUTE_NORMAL,
+        file_flags,
         NULL
     );
     DWORD err = (h == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
     free(wpath);
     if (h == INVALID_HANDLE_VALUE) return err == 0 ? -1 : -(int64_t)err;
+    if (nofollow_f && hl_win_is_reparse_handle(h)) {
+        CloseHandle(h);
+        return -(int64_t)ERROR_CANT_RESOLVE_FILENAME;
+    }
     return (int64_t)(uintptr_t)h;
 }
 

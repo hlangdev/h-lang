@@ -7,6 +7,7 @@ import str
 import fs
 import env
 import process
+import rand
 import "../compiler/os" as os
 import "../compiler/token" as token
 import "../compiler/lexer" as lexer
@@ -1024,97 +1025,148 @@ def parse_hv_line_num_lsp(line: String, marker: String) -> I64
   val
 end
 
-def publish_hv_diagnostics(uri: String, fpath: String, text: String) -> Void
-  diags = Array[JsonValue].new()
-  tmp_dir = os.temp_dir()
-  tmp_hlv = "#{tmp_dir}/hl_lsp_hv_#{os.getpid()}.hlv"
+def join_tmp_path_lsp(base: String, name: String) -> String
+  sep = "/"
   if os.os_name() == "windows"
-    tmp_hlv = "#{tmp_dir}\\hl_lsp_hv_#{os.getpid()}.hlv"
+    sep = "\\"
   end
-  if fs.write_file(tmp_hlv, text)
-    hvc = detect_hvc_bin_lsp()
-    args = Array[String].new()
-    args.push("check")
-    args.push("--explain-flow")
-    fdir = path_dir_lsp(fpath)
-    if fdir.len > 0 and fdir != "."
-      args.push("-I")
-      args.push(fdir)
+  end_n = base.len
+  while end_n > 1 and (base[end_n - 1] == '/' or base[end_n - 1] == '\\')
+    if end_n == 3 and base[1] == ':'
+      break
     end
-    proot = find_project_root_lsp(fpath)
-    if proot.len > 0 and proot != fdir
-      args.push("-I")
-      args.push(proot)
-    end
-    args.push(tmp_hlv)
-    cap_res = process.capture(hvc, args)
-    _ = os.remove_file(tmp_hlv)
-    match cap_res
-    when .ok(out)
-      # Parse stderr for parse/flow errors
-      err_lines = str.split(out.stderr, '\n')
-      ei: Usize = 0
-      while ei < err_lines.len
-        el = str.trim(err_lines[ei])
-        if el.len > 0
-          ln1 = parse_hv_line_num_lsp(el, "line ")
-          ln0: I64 = 0
-          if ln1 > 0
-            ln0 = ln1 - 1
-          end
-          msg = el
-          m_idx = str.index_of(el, " error: ")
-          if m_idx != nil
-            msg = el.slice(m_idx + 8, el.len).to_string
-          end
-          d = json.j_obj([
-              JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
-              JsonField.new("severity", json.j_int(1)),
-              JsonField.new("source", json.j_str("hvc")),
-              JsonField.new("message", json.j_str(msg))
-            ])
-          diags.push(d)
-        end
-        ei += 1
-      end
-      # Parse stdout --explain-flow lines for inline provenance hints/warnings
-      out_lines = str.split(out.stdout, '\n')
-      oi: Usize = 0
-      while oi < out_lines.len
-        ol = str.trim(out_lines[oi])
-        if str.contains(ol, " @ line ") and str.contains(ol, "origin=~")
-          ln1 = parse_hv_line_num_lsp(ol, " @ line ")
-          ln0: I64 = 0
-          if ln1 > 0
-            ln0 = ln1 - 1
-          end
-          sev: I64 = 4
-          if str.contains(ol, "-> ERR(")
-            sev = 1
-          elsif str.contains(ol, "-> STEP_UP_RUNTIME(")
-            sev = 2
-          end
-          d2 = json.j_obj([
-              JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
-              JsonField.new("severity", json.j_int(sev)),
-              JsonField.new("source", json.j_str("hvc-flow")),
-              JsonField.new("message", json.j_str(ol))
-            ])
-          diags.push(d2)
-        end
-        oi += 1
-      end
-    when .err(emsg)
-      d_nf = json.j_obj([
-          JsonField.new("range", make_range(0, 0, line_len_lsp(text, 0))),
-          JsonField.new("severity", json.j_int(2)),
-          JsonField.new("source", json.j_str("hvc")),
-          JsonField.new("message", json.j_str("HV diagnostics unavailable (#{emsg})"))
-        ])
-      diags.push(d_nf)
-    end
+    end_n -= 1
   end
+  trimmed = base.slice(0, end_n).to_string
+  if trimmed.len > 0 and (trimmed[trimmed.len - 1] == '/' or trimmed[trimmed.len - 1] == '\\')
+    return "#{trimmed}#{name}"
+  end
+  "#{trimmed}#{sep}#{name}"
+end
 
+def make_hv_temp_dir_in_lsp(base_dir: String) -> Result[String, String]
+  if base_dir.len == 0
+    return Result[String, String].err("temporary directory path is empty")
+  end
+  pid = os.getpid()
+  attempt: I32 = 0
+  while attempt < 32
+    tok = rand.hex_token(16)?
+    cand = join_tmp_path_lsp(base_dir, "hl_lsp_hv_#{pid}_#{tok}")
+    if fs.mkdir_mode(cand, 448)
+      return Result[String, String].ok(cand)
+    end
+    attempt += 1
+  end
+  Result[String, String].err("failed to create private temporary directory in '#{base_dir}'")
+end
+
+def cleanup_hv_temp_lsp(tmp_hlv: String, priv_dir: String) -> Void
+  if tmp_hlv.len > 0
+    _ = os.remove_file(tmp_hlv)
+  end
+  if priv_dir.len > 0
+    _ = fs.rmdir(priv_dir)
+  end
+end
+
+def run_hv_check_lsp(fpath: String, text: String) -> Result[ProcessOutput, String]
+  priv_dir = make_hv_temp_dir_in_lsp(os.temp_dir())?
+  tmp_hlv = join_tmp_path_lsp(priv_dir, "check.hlv")
+  defer cleanup_hv_temp_lsp(tmp_hlv, priv_dir)
+
+  _ = fs.write_file_new(tmp_hlv, text, 384)?
+
+  hvc = detect_hvc_bin_lsp()
+  args = Array[String].new()
+  args.push("check")
+  args.push("--explain-flow")
+  fdir = path_dir_lsp(fpath)
+  if fdir.len > 0 and fdir != "."
+    args.push("-I")
+    args.push(fdir)
+  end
+  proot = find_project_root_lsp(fpath)
+  if proot.len > 0 and proot != fdir
+    args.push("-I")
+    args.push(proot)
+  end
+  args.push(tmp_hlv)
+  process.capture(hvc, args)
+end
+
+def collect_hv_diagnostics_lsp(fpath: String, text: String) -> Array[JsonValue]
+  diags = Array[JsonValue].new()
+  cap_res = run_hv_check_lsp(fpath, text)
+  match cap_res
+  when .ok(out)
+    # Parse stderr for parse/flow errors
+    err_lines = str.split(out.stderr, '\n')
+    ei: Usize = 0
+    while ei < err_lines.len
+      el = str.trim(err_lines[ei])
+      if el.len > 0
+        ln1 = parse_hv_line_num_lsp(el, "line ")
+        ln0: I64 = 0
+        if ln1 > 0
+          ln0 = ln1 - 1
+        end
+        msg = el
+        m_idx = str.index_of(el, " error: ")
+        if m_idx != nil
+          msg = el.slice(m_idx + 8, el.len).to_string
+        end
+        d = json.j_obj([
+            JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
+            JsonField.new("severity", json.j_int(1)),
+            JsonField.new("source", json.j_str("hvc")),
+            JsonField.new("message", json.j_str(msg))
+          ])
+        diags.push(d)
+      end
+      ei += 1
+    end
+    # Parse stdout --explain-flow lines for inline provenance hints/warnings
+    out_lines = str.split(out.stdout, '\n')
+    oi: Usize = 0
+    while oi < out_lines.len
+      ol = str.trim(out_lines[oi])
+      if str.contains(ol, " @ line ") and str.contains(ol, "origin=~")
+        ln1 = parse_hv_line_num_lsp(ol, " @ line ")
+        ln0: I64 = 0
+        if ln1 > 0
+          ln0 = ln1 - 1
+        end
+        sev: I64 = 4
+        if str.contains(ol, "-> ERR(")
+          sev = 1
+        elsif str.contains(ol, "-> STEP_UP_RUNTIME(")
+          sev = 2
+        end
+        d2 = json.j_obj([
+            JsonField.new("range", make_range(ln0, 0, line_len_lsp(text, ln0))),
+            JsonField.new("severity", json.j_int(sev)),
+            JsonField.new("source", json.j_str("hvc-flow")),
+            JsonField.new("message", json.j_str(ol))
+          ])
+        diags.push(d2)
+      end
+      oi += 1
+    end
+  when .err(emsg)
+    d_nf = json.j_obj([
+        JsonField.new("range", make_range(0, 0, line_len_lsp(text, 0))),
+        JsonField.new("severity", json.j_int(2)),
+        JsonField.new("source", json.j_str("hvc")),
+        JsonField.new("message", json.j_str("HV diagnostics unavailable (#{emsg})"))
+      ])
+    diags.push(d_nf)
+  end
+  diags
+end
+
+def publish_hv_diagnostics(uri: String, fpath: String, text: String) -> Void
+  diags = collect_hv_diagnostics_lsp(fpath, text)
   notif = json.j_obj([
       JsonField.new("jsonrpc", json.j_str("2.0")),
       JsonField.new("method", json.j_str("textDocument/publishDiagnostics")),
