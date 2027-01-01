@@ -360,6 +360,18 @@ def http_parse_status_code(tok: String) -> I32?
   val
 end
 
+def http_trim_ows(s: String) -> String
+  start: Usize = 0
+  while start < s.len and (s[start] == ' ' or s[start] == '\t')
+    start += 1
+  end
+  stop = s.len
+  while stop > start and (s[stop - 1] == ' ' or s[stop - 1] == '\t')
+    stop -= 1
+  end
+  s.slice(start, stop).to_string
+end
+
 def http_te_parse_final_chunked(val: String, already_chunked: Bool) -> Result[Bool, String]
   if already_chunked
     return Result[Bool, String].err("non-final Transfer-Encoding after chunked")
@@ -369,7 +381,7 @@ def http_te_parse_final_chunked(val: String, already_chunked: Bool) -> Result[Bo
   saw_any = false
   i: Usize = 0
   while i < parts.len
-    tok = str.trim(parts[i])
+    tok = http_trim_ows(parts[i])
     if tok.len == 0
       return Result[Bool, String].err("empty Transfer-Encoding coding")
     end
@@ -377,9 +389,10 @@ def http_te_parse_final_chunked(val: String, already_chunked: Bool) -> Result[Bo
     if saw_chunked
       return Result[Bool, String].err("Transfer-Encoding chunked must be final")
     end
-    if tok == "chunked"
-      saw_chunked = true
+    if tok != "chunked"
+      return Result[Bool, String].err("unsupported Transfer-Encoding coding")
     end
+    saw_chunked = true
     i += 1
   end
   if !saw_any

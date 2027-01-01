@@ -1,0 +1,401 @@
+import "std/test" as t
+import "std/http" as http
+import "std/net" as net
+import "std/thread" as thread
+import "std/result" as result
+import "std/str" as str
+import "std/compress/gzip" as gzip
+
+def to_slice(s: String) -> Slice[U8]
+  s.slice(0, s.len)
+end
+
+def read_req_head_until_crlfcrlf(conn: TcpStream) -> String
+  acc = ""
+  while !str.contains(acc, "\r\n\r\n")
+    r = conn.read_str(4096)
+    match r
+    when .ok(ch)
+      if ch.len == 0
+        break
+      end
+      acc = acc + ch
+    when .err(_)
+      break
+    end
+  end
+  acc
+end
+
+def test_te_helper_strict_codings() -> Void
+  # Valid single chunked coding (case-insensitive, OWS-trimmed)
+  valid_vals = ["chunked", "CHUNKED", "Chunked", "  chunked  ", "\t Chunked \t"]
+  vi: Usize = 0
+  while vi < valid_vals.len
+    r = http.http_te_parse_final_chunked(valid_vals[vi], false)
+    match r
+    when .ok(is_chk)
+      t.assert(is_chk, "http_te_parse_final_chunked accepts '#{valid_vals[vi]}'")
+    when .err(e)
+      t.fail("http_te_parse_final_chunked rejected valid '#{valid_vals[vi]}': #{e}")
+    end
+    vi += 1
+  end
+
+  # Unsupported codings before chunked, duplicates, empty tokens, standalone unsupported codings, parameters, CR/LF
+  invalid_vals = [
+    "gzip, chunked",
+    "GZIP, CHUNKED",
+    "bogus, chunked",
+    "deflate, chunked",
+    "br, chunked",
+    "identity, chunked",
+    "x-gzip, chunked",
+    "gzip, deflate, chunked",
+    "chunked, chunked",
+    "chunked, gzip",
+    ", chunked",
+    "chunked,",
+    "chunked, ",
+    ",",
+    "",
+    "   ",
+    "\t",
+    "gzip",
+    "deflate",
+    "identity",
+    "chunked;q=1",
+    "chunked extra",
+    "chunked\r",
+    "\nchunked"
+  ]
+  ii: Usize = 0
+  while ii < invalid_vals.len
+    r = http.http_te_parse_final_chunked(invalid_vals[ii], false)
+    t.assert(result.is_err(r), "http_te_parse_final_chunked rejects '#{invalid_vals[ii]}'")
+    ii += 1
+  end
+
+  # Any Transfer-Encoding header after chunked was already seen must fail
+  t.assert(result.is_err(http.http_te_parse_final_chunked("chunked", true)), "rejects second chunked header")
+  t.assert(result.is_err(http.http_te_parse_final_chunked("gzip", true)), "rejects gzip after chunked")
+end
+
+def test_te_direct_parsers_and_wire_response() -> Void
+  # Valid chunked variants in parse_request, parse_response, inspect_wire_headers, wire_buffer_complete, WireRecvState, finalize_wire_response
+  valid_te_hdrs = [
+    "Transfer-Encoding: chunked",
+    "Transfer-Encoding: CHUNKED",
+    "Transfer-Encoding:  \tChunked\t "
+  ]
+  vi: Usize = 0
+  while vi < valid_te_hdrs.len
+    te_h = valid_te_hdrs[vi]
+    req_raw = "POST /up HTTP/1.1\r\nHost: example.test\r\n#{te_h}\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    t.assert(result.is_ok(http.parse_request(req_raw)), "parse_request accepts #{te_h}")
+
+    resp_head = "HTTP/1.1 200 OK\r\n#{te_h}"
+    wh = http.inspect_wire_headers(to_slice(resp_head))
+    t.assert(wh.err_msg.len == 0 and wh.is_chunked, "inspect_wire_headers accepts #{te_h}")
+
+    resp_raw = "#{resp_head}\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    t.assert(result.is_ok(http.parse_response(resp_raw)), "parse_response accepts #{te_h}")
+
+    wbc = http.wire_buffer_complete(to_slice(resp_raw), "GET")
+    match wbc
+    when .ok(done)
+      t.assert(done, "wire_buffer_complete true for #{te_h}")
+    when .err(e)
+      t.fail("wire_buffer_complete err for #{te_h}: #{e}")
+    end
+
+    ws = WireRecvState.new()
+    wfr = ws.feed(to_slice(resp_raw), "GET")
+    match wfr
+    when .ok(done)
+      t.assert(done, "WireRecvState.feed true for #{te_h}")
+    when .err(e)
+      t.fail("WireRecvState.feed err for #{te_h}: #{e}")
+    end
+
+    fin = http.finalize_wire_response(to_slice(resp_raw), "GET")
+    match fin
+    when .ok(resp)
+      t.assert_eq_i64(resp.status.to_i64, 200, "finalize_wire_response status for #{te_h}")
+      t.assert_eq_str(resp.body, "hello", "finalize_wire_response decoded body for #{te_h}")
+    when .err(e)
+      t.fail("finalize_wire_response err for #{te_h}: #{e}")
+    end
+    vi += 1
+  end
+
+  # Valid Transfer-Encoding: chunked combined with Content-Encoding: gzip still works
+  plain_s = "chunked-plus-gzip-ok"
+  gz_bytes = gzip.compress(to_slice(plain_s))
+  hex_digits = "0123456789abcdef"
+  gz_len = gz_bytes.len
+  # Format gz_len in hex (small < 256 bytes)
+  hi = (gz_len >> 4) & 15
+  lo = gz_len & 15
+  len_hex_arr = Array[U8].new()
+  if hi > 0
+    len_hex_arr.push(hex_digits[hi])
+  end
+  len_hex_arr.push(hex_digits[lo])
+  len_hex = len_hex_arr.as_slice.to_string
+  gz_wire = Array[U8].new()
+  gz_prefix = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Encoding: gzip\r\n\r\n#{len_hex}\r\n"
+  pi: Usize = 0
+  while pi < gz_prefix.len
+    gz_wire.push(gz_prefix[pi])
+    pi += 1
+  end
+  gi: Usize = 0
+  while gi < gz_bytes.len
+    gz_wire.push(gz_bytes[gi])
+    gi += 1
+  end
+  gz_suffix = "\r\n0\r\n\r\n"
+  si: Usize = 0
+  while si < gz_suffix.len
+    gz_wire.push(gz_suffix[si])
+    si += 1
+  end
+  match http.finalize_wire_response(gz_wire.as_slice, "GET")
+  when .ok(resp)
+    t.assert_eq_str(resp.body, plain_s, "TE: chunked + Content-Encoding: gzip still decodes cleanly")
+  when .err(e)
+    t.fail("TE: chunked + Content-Encoding: gzip failed: #{e}")
+  end
+
+  # Invalid single and multi-line Transfer-Encoding headers (with valid chunked body)
+  bad_te_blocks = [
+    "Transfer-Encoding: gzip, chunked",
+    "Transfer-Encoding: bogus, chunked",
+    "Transfer-Encoding: deflate, chunked",
+    "Transfer-Encoding: br, chunked",
+    "Transfer-Encoding: identity, chunked",
+    "Transfer-Encoding: chunked, chunked",
+    "Transfer-Encoding: chunked, gzip",
+    "Transfer-Encoding: , chunked",
+    "Transfer-Encoding: chunked,",
+    "Transfer-Encoding: ",
+    "Transfer-Encoding: gzip",
+    "Transfer-Encoding: identity",
+    "Transfer-Encoding: gzip\r\nTransfer-Encoding: chunked",
+    "Transfer-Encoding: bogus\r\nTransfer-Encoding: chunked",
+    "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked",
+    "Transfer-Encoding: chunked\r\nTransfer-Encoding: gzip",
+    "Transfer-Encoding: chunked\r\nContent-Length: 5",
+    "Transfer-Encoding: gzip, chunked\r\nContent-Length: 5"
+  ]
+  bi: Usize = 0
+  while bi < bad_te_blocks.len
+    hdr_blk = bad_te_blocks[bi]
+    req_raw = "POST /up HTTP/1.1\r\nHost: example.test\r\n#{hdr_blk}\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    t.assert(result.is_err(http.parse_request(req_raw)), "parse_request rejects bad TE ##{bi}")
+
+    resp_head = "HTTP/1.1 200 OK\r\n#{hdr_blk}"
+    wh = http.inspect_wire_headers(to_slice(resp_head))
+    t.assert(wh.err_msg.len > 0, "inspect_wire_headers rejects bad TE ##{bi}")
+
+    resp_raw = "#{resp_head}\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    t.assert(result.is_err(http.parse_response(resp_raw)), "parse_response rejects bad TE ##{bi}")
+    t.assert(result.is_err(http.wire_buffer_complete(to_slice(resp_raw), "GET")), "wire_buffer_complete rejects bad TE ##{bi}")
+
+    ws = WireRecvState.new()
+    t.assert(result.is_err(ws.feed(to_slice(resp_raw), "GET")), "WireRecvState.feed rejects bad TE ##{bi}")
+    t.assert(result.is_err(http.finalize_wire_response(to_slice(resp_raw), "GET")), "finalize_wire_response rejects bad TE ##{bi}")
+    bi += 1
+  end
+
+  # Unsupported TE in 1xx informational frame before 200 OK must also be rejected
+  bad_1xx = "HTTP/1.1 100 Continue\r\nTransfer-Encoding: gzip, chunked\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+  t.assert(result.is_err(http.finalize_wire_response(to_slice(bad_1xx), "GET")), "finalize_wire_response rejects bad TE in 1xx frame")
+  t.assert(result.is_err(http.parse_response(bad_1xx)), "parse_response rejects bad TE in 1xx frame")
+end
+
+def test_te_loopback_server_request_stream() -> Void
+  sres = http.http_listen("127.0.0.1", 0)
+  t.assert(result.is_ok(sres), "server listen ok")
+  match sres
+  when .ok(srv)
+    defer srv.close()
+    port = srv.local_port()
+
+    valid_reqs = [
+      "POST /v0 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /v1 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: CHUNKED\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /v2 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding:  \tChunked\t \r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    ]
+    bad_reqs = [
+      "POST /b0 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip, chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b1 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: bogus, chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b2 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: deflate, chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b3 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: br, chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b4 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked, chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b5 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: , chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b6 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked,\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b7 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: \r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b8 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b9 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b10 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "POST /b11 HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    ]
+
+    cli = thread.spawn(fn() -> Void do
+        i: Usize = 0
+        while i < valid_reqs.len
+          match net.tcp_connect("127.0.0.1", port)
+          when .ok(c)
+            _ = c.write_str(valid_reqs[i])
+            c.close()
+          when .err(_)
+          end
+          i += 1
+        end
+        j: Usize = 0
+        while j < bad_reqs.len
+          match net.tcp_connect("127.0.0.1", port)
+          when .ok(c)
+            _ = c.write_str(bad_reqs[j])
+            c.close()
+          when .err(_)
+          end
+          j += 1
+        end
+      end)
+
+    vi: Usize = 0
+    while vi < valid_reqs.len
+      match srv.accept_conn()
+      when .ok(hc)
+        defer hc.close()
+        match hc.read_request()
+        when .ok(req)
+          t.assert_eq_str(req.body, "hello", "server decoded valid chunked req ##{vi}")
+          t.assert(req.header("transfer-encoding") == nil, "server stripped TE header for valid req ##{vi}")
+        when .err(e)
+          t.fail("server rejected valid chunked req ##{vi}: #{e}")
+        end
+      when .err(e)
+        t.fail("accept valid req ##{vi} failed: #{e}")
+      end
+      vi += 1
+    end
+
+    bi: Usize = 0
+    while bi < bad_reqs.len
+      match srv.accept_conn()
+      when .ok(hc)
+        defer hc.close()
+        t.assert(result.is_err(hc.read_request()), "server rejects bad TE req ##{bi}")
+      when .err(e)
+        t.fail("accept bad req ##{bi} failed: #{e}")
+      end
+      bi += 1
+    end
+
+    t.assert(cli.join(), "server request stream client join")
+  when .err(e)
+    t.fail("server listen err: #{e}")
+  end
+end
+
+def test_te_loopback_client_response_streams() -> Void
+  ln_r = net.tcp_listen("127.0.0.1", 0)
+  t.assert(result.is_ok(ln_r), "client response test listen ok")
+  match ln_r
+  when .ok(ln)
+    defer ln.close()
+    port = ln.local_port()
+
+    valid_resps = [
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: CHUNKED\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding:  \tChunked\t \r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    ]
+    bad_resps = [
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: bogus, chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: deflate, chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: , chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked,\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+      "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+    ]
+
+    # Serve each response twice: once for http.http_get (read_http_stream) and once for http.get (exchange_tcp_http / finalize_wire_response)
+    srv_th = thread.spawn(fn() -> Void do
+        round: I32 = 0
+        while round < 2
+          vi: Usize = 0
+          while vi < valid_resps.len
+            match ln.accept()
+            when .ok(c)
+              _ = read_req_head_until_crlfcrlf(c)
+              _ = c.write_str(valid_resps[vi])
+              c.close()
+            when .err(_)
+              break
+            end
+            vi += 1
+          end
+          bi: Usize = 0
+          while bi < bad_resps.len
+            match ln.accept()
+            when .ok(c)
+              _ = read_req_head_until_crlfcrlf(c)
+              _ = c.write_str(bad_resps[bi])
+              c.close()
+            when .err(_)
+              break
+            end
+            bi += 1
+          end
+          round += 1
+        end
+      end)
+
+    # Round 1: http.http_get (read_http_stream path)
+    vi1: Usize = 0
+    while vi1 < valid_resps.len
+      match http.http_get("127.0.0.1", port, "/v#{vi1}")
+      when .ok(resp)
+        t.assert_eq_str(resp.body, "hello", "http_get decoded valid TE ##{vi1}")
+        t.assert(resp.header("transfer-encoding") == nil, "http_get stripped TE for valid ##{vi1}")
+      when .err(e)
+        t.fail("http_get failed on valid TE ##{vi1}: #{e}")
+      end
+      vi1 += 1
+    end
+    bi1: Usize = 0
+    while bi1 < bad_resps.len
+      t.assert(result.is_err(http.http_get("127.0.0.1", port, "/b#{bi1}")), "http_get rejects bad TE ##{bi1}")
+      bi1 += 1
+    end
+
+    # Round 2: http.get (WireRecvState + finalize_wire_response path)
+    vi2: Usize = 0
+    while vi2 < valid_resps.len
+      match http.get("http://127.0.0.1:#{port}/v#{vi2}", 5000)
+      when .ok(resp)
+        t.assert_eq_str(resp.body, "hello", "http.get decoded valid TE ##{vi2}")
+      when .err(e)
+        t.fail("http.get failed on valid TE ##{vi2}: #{e}")
+      end
+      vi2 += 1
+    end
+    bi2: Usize = 0
+    while bi2 < bad_resps.len
+      t.assert(result.is_err(http.get("http://127.0.0.1:#{port}/b#{bi2}", 5000)), "http.get rejects bad TE ##{bi2}")
+      bi2 += 1
+    end
+
+    t.assert(srv_th.join(), "client response stream server join")
+  when .err(e)
+    t.fail("client response test listen err: #{e}")
+  end
+end
