@@ -5065,6 +5065,140 @@ fi
 grep -Fq "H runtime crash: signal 11 (SIGSEGV)" "$TMP_DIR/sig_trace.err"
 grep -Fq "stack backtrace:" "$TMP_DIR/sig_trace.err"
 grep -Fq "crash_here" "$TMP_DIR/sig_trace.err"
+
+if [ "$HOST_OS" = "Linux" ] || [ "$HOST_OS" = "FreeBSD" ]; then
+  cat << 'EOF' > "$TMP_DIR/sig_dl_trap.c"
+#include <stdint.h>
+#include <unistd.h>
+
+static volatile int g_dl_trap_armed = 0;
+static volatile int g_dl_call_count = 0;
+
+void *__real_dlopen(const char *filename, int flags);
+void *__real_dlsym(void *handle, const char *symbol);
+char *__real_getenv(const char *name);
+
+void hl_test_arm_dl_trap(void) {
+    g_dl_trap_armed = 1;
+}
+
+int32_t hl_test_dl_calls(void) {
+    return (int32_t)g_dl_call_count;
+}
+
+void *__wrap_dlopen(const char *filename, int flags) {
+    g_dl_call_count++;
+    if (g_dl_trap_armed) {
+        const char msg[] = "TRAP: dlopen called in signal handler\n";
+        (void)write(STDERR_FILENO, msg, sizeof(msg) - 1);
+        _exit(99);
+    }
+    return __real_dlopen(filename, flags);
+}
+
+void *__wrap_dlsym(void *handle, const char *symbol) {
+    g_dl_call_count++;
+    if (g_dl_trap_armed) {
+        const char msg[] = "TRAP: dlsym called in signal handler\n";
+        (void)write(STDERR_FILENO, msg, sizeof(msg) - 1);
+        _exit(98);
+    }
+    return __real_dlsym(handle, symbol);
+}
+
+char *__wrap_getenv(const char *name) {
+    if (g_dl_trap_armed) {
+        const char msg[] = "TRAP: getenv called in signal handler\n";
+        (void)write(STDERR_FILENO, msg, sizeof(msg) - 1);
+        _exit(97);
+    }
+    return __real_getenv(name);
+}
+EOF
+  "$CC" -std=c11 -O0 -fPIC -Wall -Wextra -Werror -c "$TMP_DIR/sig_dl_trap.c" -o "$TMP_DIR/sig_dl_trap.o"
+
+  cat << 'EOF' > "$TMP_DIR/sig_dl_trap_gc.hln"
+extern "C" def raise(sig: I32) -> I32 = "raise"
+extern "C" def hl_test_arm_dl_trap() -> Void = "hl_test_arm_dl_trap"
+
+def crash_sig_gc(flag: I32) -> I32
+  if flag > 0
+    _ = raise(11)
+  end
+  0
+end
+
+def main() -> I32
+  hl_test_arm_dl_trap()
+  crash_sig_gc(1)
+end
+EOF
+  "$HLC" -g -O0 "$TMP_DIR/sig_dl_trap_gc.hln" --runtime "$RT" "$TMP_DIR/sig_dl_trap.o" -Wl,--wrap=dlopen -Wl,--wrap=dlsym -Wl,--wrap=getenv -o "$TMP_DIR/sig_dl_trap_gc_bin"
+  sig_gc_rc=0
+  (ulimit -c 0; "$TMP_DIR/sig_dl_trap_gc_bin") 2>"$TMP_DIR/sig_dl_trap_gc.err" || sig_gc_rc=$?
+  if [ "$sig_gc_rc" -eq 0 ] || [ "$sig_gc_rc" -eq 97 ] || [ "$sig_gc_rc" -eq 98 ] || [ "$sig_gc_rc" -eq 99 ]; then
+    echo "FAIL: sig_dl_trap_gc_bin unexpected exit status $sig_gc_rc" >&2
+    cat "$TMP_DIR/sig_dl_trap_gc.err" >&2
+    exit 1
+  fi
+  if grep -Fq "TRAP:" "$TMP_DIR/sig_dl_trap_gc.err"; then
+    echo "FAIL: GC crash signal handler invoked async-signal-unsafe dlopen/dlsym/getenv" >&2
+    cat "$TMP_DIR/sig_dl_trap_gc.err" >&2
+    exit 1
+  fi
+  grep -Fq "H runtime crash: signal 11 (SIGSEGV)" "$TMP_DIR/sig_dl_trap_gc.err"
+  grep -Fq "stack backtrace:" "$TMP_DIR/sig_dl_trap_gc.err"
+  grep -Fq "crash_sig_gc" "$TMP_DIR/sig_dl_trap_gc.err"
+
+  cat << 'EOF' > "$TMP_DIR/sig_dl_trap_nogc.hln"
+extern "C" def raise(sig: I32) -> I32 = "raise"
+extern "C" def hl_argc() -> I32 = "hl_argc"
+extern "C" def hl_test_arm_dl_trap() -> Void = "hl_test_arm_dl_trap"
+extern "C" def hl_test_dl_calls() -> I32 = "hl_test_dl_calls"
+
+@[nogc]
+def crash_sig_nogc(flag: I32) -> I32
+  if flag > 0
+    _ = raise(11)
+  end
+  0
+end
+
+def main() -> I32
+  if hl_argc() > 1
+    if hl_test_dl_calls() != 0
+      return 1
+    end
+    return 0
+  end
+  hl_test_arm_dl_trap()
+  crash_sig_nogc(1)
+end
+EOF
+  "$HLC" --no-gc -g -O0 "$TMP_DIR/sig_dl_trap_nogc.hln" "$TMP_DIR/sig_dl_trap.o" -Wl,--wrap=dlopen -Wl,--wrap=dlsym -Wl,--wrap=getenv -o "$TMP_DIR/sig_dl_trap_nogc_bin"
+  HL_BACKTRACE=0 "$TMP_DIR/sig_dl_trap_nogc_bin" --check-zero-dl
+  sig_nogc_rc=0
+  (ulimit -c 0; "$TMP_DIR/sig_dl_trap_nogc_bin") 2>"$TMP_DIR/sig_dl_trap_nogc.err" || sig_nogc_rc=$?
+  if [ "$sig_nogc_rc" -eq 0 ] || [ "$sig_nogc_rc" -eq 97 ] || [ "$sig_nogc_rc" -eq 98 ] || [ "$sig_nogc_rc" -eq 99 ]; then
+    echo "FAIL: sig_dl_trap_nogc_bin unexpected exit status $sig_nogc_rc" >&2
+    cat "$TMP_DIR/sig_dl_trap_nogc.err" >&2
+    exit 1
+  fi
+  if grep -Fq "TRAP:" "$TMP_DIR/sig_dl_trap_nogc.err"; then
+    echo "FAIL: --no-gc crash signal handler invoked async-signal-unsafe dlopen/dlsym/getenv" >&2
+    cat "$TMP_DIR/sig_dl_trap_nogc.err" >&2
+    exit 1
+  fi
+  grep -Fq "H runtime crash: signal 11 (SIGSEGV)" "$TMP_DIR/sig_dl_trap_nogc.err"
+  grep -Fq "stack backtrace:" "$TMP_DIR/sig_dl_trap_nogc.err"
+  grep -Fq "crash_sig_nogc" "$TMP_DIR/sig_dl_trap_nogc.err"
+  if command -v ldd >/dev/null 2>&1; then
+    if ldd "$TMP_DIR/sig_dl_trap_nogc_bin" | grep -q 'libgcc_s\.'; then
+      echo "FAIL: --no-gc binary unexpectedly links libgcc_s eagerly via DT_NEEDED" >&2
+      exit 1
+    fi
+  fi
+fi
 echo "  Runtime stack trace checks passed"
 
 # 16. SBOM generation (CycloneDX 1.5 & SPDX 2.3 JSON)

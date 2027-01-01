@@ -18,6 +18,7 @@
 #if defined(__linux__) || defined(__FreeBSD__)
 #include <link.h>
 #endif
+#include <sched.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -33,6 +34,7 @@ static volatile int g_hl_st_enabled_cached = -1;
 static const char *g_hl_st_cached_tool = NULL;
 static int g_hl_st_cached_is_atos = 0;
 static volatile int g_hl_st_tool_cached = 0;
+static volatile int g_hl_st_addr2line_enabled = -1;
 #endif
 
 static inline int hl_st_atomic_load(volatile int *p) {
@@ -192,7 +194,11 @@ static _Unwind_Reason_Code hl_st_unwind_cb(struct _Unwind_Context *ctx, void *ar
     return _URC_NO_REASON;
 }
 
-static inline void hl_st_capture_unwind(HlStUnwindBuf *bt) {
+static inline void hl_st_init_unwind(void) {
+}
+
+static inline void hl_st_capture_unwind(HlStUnwindBuf *bt, int in_signal_handler) {
+    (void)in_signal_handler;
     bt->count = 0;
     _Unwind_Backtrace(hl_st_unwind_cb, bt);
 }
@@ -204,7 +210,21 @@ typedef uintptr_t (*HlStUnwindGetIPFn)(struct _Unwind_Context *);
 
 static HlStUnwindBacktraceFn g_hl_st_unwind_bt = NULL;
 static HlStUnwindGetIPFn g_hl_st_unwind_ip = NULL;
-static volatile int g_hl_st_unwind_resolved = 0;
+/* 0 = unresolved, 1 = resolving, 2 = resolved */
+static volatile int g_hl_st_unwind_state = 0;
+
+static inline int hl_st_atomic_cas(volatile int *p, int expected, int desired) {
+#if defined(__GNUC__) || defined(__clang__)
+    int e = expected;
+    return __atomic_compare_exchange_n(p, &e, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? 1 : 0;
+#else
+    if (*p == expected) {
+        *p = desired;
+        return 1;
+    }
+    return 0;
+#endif
+}
 
 static int hl_st_unwind_cb(struct _Unwind_Context *ctx, void *arg) {
     HlStUnwindBuf *b = (HlStUnwindBuf *)arg;
@@ -217,31 +237,69 @@ static int hl_st_unwind_cb(struct _Unwind_Context *ctx, void *arg) {
     return 0;
 }
 
-static inline void hl_st_capture_unwind(HlStUnwindBuf *bt) {
-    bt->count = 0;
-    if (hl_st_atomic_load(&g_hl_st_unwind_resolved) == 0) {
-        void *bt_sym = dlsym(RTLD_DEFAULT, "_Unwind_Backtrace");
-        void *ip_sym = dlsym(RTLD_DEFAULT, "_Unwind_GetIP");
-        if (!bt_sym || !ip_sym) {
-            void *h = dlopen("libgcc_s.so.1", RTLD_LAZY | RTLD_LOCAL);
-            if (!h) {
-                h = dlopen("libgcc_s.so", RTLD_LAZY | RTLD_LOCAL);
-            }
-            if (h) {
-                if (!bt_sym) bt_sym = dlsym(h, "_Unwind_Backtrace");
-                if (!ip_sym) ip_sym = dlsym(h, "_Unwind_GetIP");
+static inline void hl_st_init_unwind(void) {
+    if (hl_st_atomic_load(&g_hl_st_unwind_state) == 2) {
+        return;
+    }
+    if (!hl_st_atomic_cas(&g_hl_st_unwind_state, 0, 1)) {
+        while (hl_st_atomic_load(&g_hl_st_unwind_state) == 1) {
+            (void)sched_yield();
+        }
+        return;
+    }
+    void *bt_sym = dlsym(RTLD_DEFAULT, "_Unwind_Backtrace");
+    void *ip_sym = dlsym(RTLD_DEFAULT, "_Unwind_GetIP");
+    if (!bt_sym || !ip_sym) {
+        bt_sym = NULL;
+        ip_sym = NULL;
+        void *h = dlopen("libgcc_s.so.1", RTLD_NOW | RTLD_LOCAL);
+        if (!h) {
+            h = dlopen("libgcc_s.so.1", RTLD_LAZY | RTLD_LOCAL);
+        }
+        if (!h) {
+            h = dlopen("libgcc_s.so", RTLD_NOW | RTLD_LOCAL);
+        }
+        if (!h) {
+            h = dlopen("libgcc_s.so", RTLD_LAZY | RTLD_LOCAL);
+        }
+        if (h) {
+            void *h_bt = dlsym(h, "_Unwind_Backtrace");
+            void *h_ip = dlsym(h, "_Unwind_GetIP");
+            if (h_bt && h_ip) {
+                bt_sym = h_bt;
+                ip_sym = h_ip;
             }
         }
-        HlStUnwindBacktraceFn fn_bt = NULL;
-        HlStUnwindGetIPFn fn_ip = NULL;
-        if (bt_sym) memcpy(&fn_bt, &bt_sym, sizeof(fn_bt));
-        if (ip_sym) memcpy(&fn_ip, &ip_sym, sizeof(fn_ip));
-        g_hl_st_unwind_bt = fn_bt;
-        g_hl_st_unwind_ip = fn_ip;
-        hl_st_atomic_store(&g_hl_st_unwind_resolved, 1);
     }
-    if (g_hl_st_unwind_bt && g_hl_st_unwind_ip) {
-        (void)g_hl_st_unwind_bt(hl_st_unwind_cb, bt);
+    HlStUnwindBacktraceFn fn_bt = NULL;
+    HlStUnwindGetIPFn fn_ip = NULL;
+    if (bt_sym && ip_sym) {
+        memcpy(&fn_bt, &bt_sym, sizeof(fn_bt));
+        memcpy(&fn_ip, &ip_sym, sizeof(fn_ip));
+    }
+    g_hl_st_unwind_bt = fn_bt;
+    g_hl_st_unwind_ip = fn_ip;
+#if defined(__GNUC__) || defined(__clang__)
+    __atomic_signal_fence(__ATOMIC_RELEASE);
+#endif
+    hl_st_atomic_store(&g_hl_st_unwind_state, 2);
+}
+
+static inline void hl_st_capture_unwind(HlStUnwindBuf *bt, int in_signal_handler) {
+    bt->count = 0;
+    if (!in_signal_handler && hl_st_atomic_load(&g_hl_st_unwind_state) != 2) {
+        hl_st_init_unwind();
+    }
+    if (hl_st_atomic_load(&g_hl_st_unwind_state) != 2) {
+        return;
+    }
+#if defined(__GNUC__) || defined(__clang__)
+    __atomic_signal_fence(__ATOMIC_ACQUIRE);
+#endif
+    HlStUnwindBacktraceFn fn_bt = g_hl_st_unwind_bt;
+    HlStUnwindGetIPFn fn_ip = g_hl_st_unwind_ip;
+    if (fn_bt && fn_ip) {
+        (void)fn_bt(hl_st_unwind_cb, bt);
     }
 }
 #endif
@@ -292,15 +350,28 @@ static inline void hl_st_reset_sig_dfl(int sig) {
     (void)sigaction(sig, &sa, NULL);
 }
 
-static const char *hl_st_find_symbolizer(int *out_is_atos) {
+static inline int hl_st_is_addr2line_enabled(int in_signal_handler) {
+    int cached = hl_st_atomic_load(&g_hl_st_addr2line_enabled);
+    if (cached >= 0) {
+        return cached;
+    }
+    if (in_signal_handler) {
+        return 1;
+    }
+    const char *dis = getenv("HL_BACKTRACE_ADDR2LINE");
+    int en = (dis && dis[0] == '0' && dis[1] == '\0') ? 0 : 1;
+    hl_st_atomic_store(&g_hl_st_addr2line_enabled, en);
+    return en;
+}
+
+static const char *hl_st_find_symbolizer(int *out_is_atos, int in_signal_handler) {
     if (hl_st_atomic_load(&g_hl_st_tool_cached) != 0) {
         *out_is_atos = g_hl_st_cached_is_atos;
         return g_hl_st_cached_tool;
     }
     *out_is_atos = 0;
     const char *tool = NULL;
-    const char *dis = getenv("HL_BACKTRACE_ADDR2LINE");
-    if (!(dis && dis[0] == '0' && dis[1] == '\0')) {
+    if (hl_st_is_addr2line_enabled(in_signal_handler)) {
 #ifdef __APPLE__
         if (access("/usr/bin/atos", X_OK) == 0) {
             *out_is_atos = 1;
@@ -314,9 +385,11 @@ static const char *hl_st_find_symbolizer(int *out_is_atos) {
         }
 #endif
     }
-    g_hl_st_cached_is_atos = *out_is_atos;
-    g_hl_st_cached_tool = tool;
-    hl_st_atomic_store(&g_hl_st_tool_cached, 1);
+    if (!in_signal_handler) {
+        g_hl_st_cached_is_atos = *out_is_atos;
+        g_hl_st_cached_tool = tool;
+        hl_st_atomic_store(&g_hl_st_tool_cached, 1);
+    }
     return tool;
 }
 
@@ -441,11 +514,15 @@ static void hl_st_batch_symbolize(
     }
 }
 
-static inline void hl_st_print_stack_trace_impl(int skip_frames, int allow_symbolizer) {
-    if (!hl_st_is_enabled()) return;
+static inline void hl_st_print_stack_trace_impl(int skip_frames, int allow_symbolizer, int in_signal_handler) {
+    if (in_signal_handler) {
+        if (hl_st_atomic_load(&g_hl_st_enabled_cached) == 0) return;
+    } else if (!hl_st_is_enabled()) {
+        return;
+    }
 
     HlStUnwindBuf bt;
-    hl_st_capture_unwind(&bt);
+    hl_st_capture_unwind(&bt, in_signal_handler);
     if (bt.count <= 0) return;
 
     Dl_info infos[32];
@@ -462,7 +539,7 @@ static inline void hl_st_print_stack_trace_impl(int skip_frames, int allow_symbo
     }
 
     int is_atos = 0;
-    const char *tool = allow_symbolizer ? hl_st_find_symbolizer(&is_atos) : NULL;
+    const char *tool = allow_symbolizer ? hl_st_find_symbolizer(&is_atos, in_signal_handler) : NULL;
     HlStResolvedLine resolved[32];
     memset(resolved, 0, sizeof(resolved));
 
@@ -563,7 +640,7 @@ static inline void hl_st_print_stack_trace_impl(int skip_frames, int allow_symbo
 }
 
 static inline void hl_st_print_stack_trace(int skip_frames) {
-    hl_st_print_stack_trace_impl(skip_frames, 1);
+    hl_st_print_stack_trace_impl(skip_frames, 1, 0);
 }
 
 static const char *hl_st_sig_name(int sig) {
@@ -597,7 +674,7 @@ static void hl_st_sig_handler(int sig) {
     hl_st_write_str(" (");
     hl_st_write_str(hl_st_sig_name(sig));
     hl_st_write_str(")\n");
-    hl_st_print_stack_trace_impl(0, 1);
+    hl_st_print_stack_trace_impl(0, 1, 1);
     hl_st_reset_sig_dfl(sig);
     raise(sig);
     _exit(128 + sig);
@@ -607,6 +684,9 @@ static inline void hl_st_install_crash_handler(void) {
     if (!hl_st_is_enabled()) return;
     static volatile int installed = 0;
     if (hl_st_atomic_swap(&installed, 1) != 0) return;
+
+    (void)hl_st_is_addr2line_enabled(0);
+    hl_st_init_unwind();
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
