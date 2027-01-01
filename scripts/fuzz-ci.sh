@@ -18,6 +18,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [ -z "$CLANG_BIN" ] && [ -x "$HLC" ]; then
+  LLVM_VER=""
+  if command -v ldd >/dev/null 2>&1; then
+    LLVM_VER="$(ldd "$HLC" 2>/dev/null | sed -n 's/.*libLLVM-\([0-9][0-9]*\)\.so.*/\1/p; s/.*libLLVM\.so\.\([0-9][0-9]*\).*/\1/p' | head -n 1 || true)"
+  elif command -v otool >/dev/null 2>&1; then
+    LLVM_VER="$(otool -L "$HLC" 2>/dev/null | sed -n 's/.*libLLVM\.\([0-9][0-9]*\)\.dylib.*/\1/p' | head -n 1 || true)"
+  fi
+  if [ -n "$LLVM_VER" ] && command -v "clang-$LLVM_VER" >/dev/null 2>&1; then
+    CLANG_BIN="clang-$LLVM_VER"
+  fi
+fi
+
 if [ -z "$CLANG_BIN" ]; then
   for cand in clang-22 clang-21 clang-20 clang-19 clang-18 clang-17 clang; do
     if command -v "$cand" >/dev/null 2>&1; then

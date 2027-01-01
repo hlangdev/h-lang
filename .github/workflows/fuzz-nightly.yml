@@ -27,13 +27,24 @@ jobs:
         run: |
           sudo apt-get update
           LLVM_PKG="llvm-dev"
+          CLANG_PKG="clang"
+          RT_PKG=""
+          CLANG_BIN="clang"
           for ver in 20 19 18 17 16 15; do
             if apt-cache show "llvm-${ver}-dev" >/dev/null 2>&1; then
               LLVM_PKG="llvm-${ver}-dev"
+              if apt-cache show "clang-${ver}" >/dev/null 2>&1; then
+                CLANG_PKG="clang-${ver}"
+                CLANG_BIN="clang-${ver}"
+              fi
+              if apt-cache show "libclang-rt-${ver}-dev" >/dev/null 2>&1; then
+                RT_PKG="libclang-rt-${ver}-dev"
+              fi
               break
             fi
           done
-          sudo apt-get install -y gcc g++ clang "$LLVM_PKG"
+          sudo apt-get install -y gcc g++ "$CLANG_PKG" $RT_PKG "$LLVM_PKG"
+          echo "CLANG=$CLANG_BIN" >> "$GITHUB_ENV"
 
       - name: Bootstrap H compiler
         run: make bootstrap
