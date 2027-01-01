@@ -81,3 +81,20 @@ def test_base64_tail_after_complete_group() -> Void
   unpadded = result.expect(base64.decode_url("YWJjZA"), "URL encoding allows omitted padding")
   test.assert_eq_str(unpadded.as_slice.to_string, "abcd", "decode unpadded URL tail")
 end
+
+def test_toml_lookup_decodes_quoted_key_escapes() -> Void
+  src = "root.\"a\\u0041\" = 1\n\"\\b\\f\" = 2\n\"\\U0001F680\\u002Ekey\".value = 3\n'\\u0041' = 4\n"
+  match toml.parse(src)
+  when .err(msg)
+    test.fail("escaped keys: #{msg}")
+  when .ok(doc)
+    test.assert_eq_i64(toml.as_i64(toml.get_path(doc, "root.\"a\\u0041\"") ?? toml.t_null()) ?? 0, 1, "short escape")
+    test.assert_eq_i64(toml.as_i64(toml.get_path(doc, "\"\\b\\f\"") ?? toml.t_null()) ?? 0, 2, "control escapes")
+    v = toml.get_path(doc, "\"\\U0001F680\\u002Ekey\".value")
+    test.assert_eq_i64(toml.as_i64(v ?? toml.t_null()) ?? 0, 3, "escaped dot stays inside the key")
+    test.assert_eq_i64(toml.as_i64(toml.get_path(doc, "'\\u0041'") ?? toml.t_null()) ?? 0, 4, "literal backslash")
+  end
+  test.assert(toml.split_dotted_path("\"\\u12\"") == nil, "truncated escape")
+  test.assert(toml.split_dotted_path("\"\\u00GH\"") == nil, "invalid hex digits")
+  test.assert(toml.split_dotted_path("\"\\U00110000\"") == nil, "out of range code point")
+end
