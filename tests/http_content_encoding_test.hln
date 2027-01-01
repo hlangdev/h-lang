@@ -1,0 +1,32 @@
+import "std/test" as t
+import "std/http" as http
+import "std/str" as str
+import "std/compress/gzip" as gzip
+
+def ce_to_slice(s: String) -> Slice[U8]
+  s.slice(0, s.len)
+end
+
+def test_finalize_wire_response_drops_content_encoding_after_gzip() -> Void
+  plain_s = "content-encoding-gzip-body"
+  gz_bytes = gzip.compress(ce_to_slice(plain_s))
+  head = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: #{gz_bytes.len}\r\n\r\n"
+  wire = Array[U8].new()
+  hi: Usize = 0
+  while hi < head.len
+    wire.push(head[hi])
+    hi += 1
+  end
+  gi: Usize = 0
+  while gi < gz_bytes.len
+    wire.push(gz_bytes[gi])
+    gi += 1
+  end
+  match http.finalize_wire_response(wire.as_slice, "GET")
+  when .ok(resp)
+    t.assert_eq_str(resp.body, plain_s, "finalize_wire_response decodes gzip body")
+    t.assert(resp.header("content-encoding") == nil, "finalize_wire_response removes stale Content-Encoding after gzip decode")
+  when .err(e)
+    t.fail("finalize_wire_response gzip response failed: #{e}")
+  end
+end

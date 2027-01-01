@@ -136,6 +136,22 @@ class HttpResponse
     @header_vals.push(val)
   end
 
+  def remove_header(name: String) -> Void
+    low = str.to_lower(name)
+    kept_names = Array[String].new()
+    kept_vals = Array[String].new()
+    i: Usize = 0
+    while i < @header_names.len
+      if str.to_lower(@header_names[i]) != low
+        kept_names.push(@header_names[i])
+        kept_vals.push(@header_vals[i])
+      end
+      i += 1
+    end
+    @header_names = kept_names
+    @header_vals = kept_vals
+  end
+
   def header(name: String) -> String?
     low = str.to_lower(name)
     i: Usize = 0
@@ -1323,6 +1339,7 @@ def finalize_wire_response(raw_bytes: Slice[U8], method: String, max_gzip_bytes:
       unpacked = gzip.decompress(decoded.as_slice, max_gzip_bytes)?
       decoded = unpacked
     end
+    resp.remove_header("content-encoding")
   end
 
   resp.set_body_bytes(decoded)
