@@ -733,3 +733,96 @@ end
 def test_slab_pool() -> Void
   slab_pool_suite()
 end
+
+@[align(32)]
+struct AlignedSlab32
+  tag: U64
+  data: U64
+end
+
+@[align(64)]
+struct AlignedSlab64
+  tag: U64
+  extra: U64
+end
+
+@[nogc]
+def slab_pool_overaligned_suite() -> Void
+  p32 = nc.slab_pool_init[AlignedSlab32](16)
+  defer p32.deinit()
+  ptrs32 = StaticArray[Ptr[AlignedSlab32]?, 80].zero()
+  i: Usize = 0
+  while i < 80
+    slot = p32.alloc()
+    slot.tag = i.to_u64
+    slot.data = (i * 11 + 3).to_u64
+    ptrs32[i] = slot
+    i += 1
+  end
+  i = 0
+  while i < 80
+    slot = ptrs32[i]
+    if slot != nil
+      t.assert_eq_u64((slot.to_usize & 31).to_u64, 0, "SlabPool align(32) slot aligned")
+      t.assert_eq_u64(slot.tag, i.to_u64, "SlabPool align(32) tag intact")
+      t.assert_eq_u64(slot.data, (i * 11 + 3).to_u64, "SlabPool align(32) data intact")
+    else
+      t.assert(false, "SlabPool align(32) slot non-nil")
+    end
+    i += 1
+  end
+
+  p64 = nc.slab_pool_init[AlignedSlab64](16)
+  defer p64.deinit()
+  ptrs64 = StaticArray[Ptr[AlignedSlab64]?, 80].zero()
+  i = 0
+  while i < 80
+    slot = p64.alloc()
+    slot.tag = (i + 100).to_u64
+    slot.extra = (i * 17).to_u64
+    ptrs64[i] = slot
+    i += 1
+  end
+  i = 0
+  while i < 80
+    slot = ptrs64[i]
+    if slot != nil
+      t.assert_eq_u64((slot.to_usize & 63).to_u64, 0, "SlabPool align(64) slot aligned")
+      t.assert_eq_u64(slot.tag, (i + 100).to_u64, "SlabPool align(64) tag intact")
+    else
+      t.assert(false, "SlabPool align(64) slot non-nil")
+    end
+    i += 1
+  end
+
+  # Free and verify reused slots preserve 64-byte alignment
+  mid = ptrs64[33]
+  if mid != nil
+    mid_addr = mid.to_usize
+    p64.free(mid)
+    reused = p64.alloc()
+    t.assert_eq_u64(reused.to_usize.to_u64, mid_addr.to_u64, "SlabPool align(64) reuses freed slot")
+    t.assert_eq_u64((reused.to_usize & 63).to_u64, 0, "SlabPool align(64) reused slot aligned")
+  else
+    t.assert(false, "SlabPool align(64) mid slot non-nil")
+  end
+
+  i = 0
+  while i < 80
+    s32 = ptrs32[i]
+    if s32 != nil
+      p32.free(s32)
+    end
+    s64 = ptrs64[i]
+    if s64 != nil
+      p64.free(s64)
+    end
+    i += 1
+  end
+  t.assert_eq_u64(p32.len().to_u64, 0, "SlabPool align(32) empty after free")
+  t.assert_eq_u64(p64.len().to_u64, 0, "SlabPool align(64) empty after free")
+end
+
+def test_slab_pool_overaligned() -> Void
+  slab_pool_overaligned_suite()
+end

@@ -1946,8 +1946,8 @@ end
 # geometrically growing backing chunks freed cleanly in deinit().
 @[cfg(not(freestanding))]
 priv struct SlabChunk
-  ptr: Ptr[U8]
-  len: Usize
+  raw_ptr: Ptr[U8]
+  raw_len: Usize
 end
 
 @[cfg(not(freestanding))]
@@ -1971,11 +1971,34 @@ struct SlabPool[T]
     if cap < 16
       cap = 16
     end
+    al = alignof[T]()
+    ptr_sz = sizeof[Ptr[U8]]()
+    if al < ptr_sz
+      al = ptr_sz
+    end
+    # Heap.alloc_slice guarantees at least pointer-size alignment; reserve al - 1
+    # bytes whenever T needs stricter alignment so we can round up safely.
+    pad: Usize = 0
+    if al > ptr_sz
+      pad = al - 1
+    end
+    usize_max: Usize = ~(0.to_usize)
+    if @slot_bytes == 0 or pad >= usize_max or cap > (usize_max - pad) / @slot_bytes
+      c_abort()
+    end
     bytes = cap * @slot_bytes
-    sl = Heap.alloc_slice[U8](bytes)
+    sl = Heap.alloc_slice[U8](bytes + pad)
     _ = @chunks.push(SlabChunk.new(sl.ptr, sl.len))
-    @cur = sl.ptr
-    @cur_end = &sl.ptr[bytes]
+    off: Usize = 0
+    if pad > 0
+      rem = sl.ptr.to_usize % al
+      if rem != 0
+        off = al - rem
+      end
+    end
+    start = &sl.ptr[off]
+    @cur = start
+    @cur_end = &start[bytes]
     if cap < 65536
       grown = cap * 2
       if grown > 65536
@@ -1996,7 +2019,7 @@ struct SlabPool[T]
     end
     c = @cur
     e = @cur_end
-    if c == nil or e == nil or c.to_usize + @slot_bytes > e.to_usize
+    if c == nil or e == nil or e.to_usize < c.to_usize or (e.to_usize - c.to_usize) < @slot_bytes
       self.grow()
       c = @cur
     end
@@ -2025,7 +2048,7 @@ struct SlabPool[T]
     i: Usize = 0
     while i < @chunks.len
       ch = @chunks.get(i)
-      Heap.free_slice(make_slice_view[U8](ch.ptr, ch.len))
+      Heap.free_slice(make_slice_view[U8](ch.raw_ptr, ch.raw_len))
       i += 1
     end
     @chunks.deinit()
@@ -2057,7 +2080,12 @@ def slab_pool_init[T](initial_chunk_cap: Usize = 256) -> SlabPool[T]
   end
   rem = tsz % al
   if rem != 0
-    tsz += al - rem
+    add = al - rem
+    usize_max: Usize = ~(0.to_usize)
+    if tsz > usize_max - add
+      c_abort()
+    end
+    tsz += add
   end
   SlabPool[T].new(raw_vec_init[SlabChunk](), nil, nil, nil, tsz, cap, 0)
 end
