@@ -1281,7 +1281,7 @@ class Parser
         elsif dexpr.kind == ExprKind.unary and dexpr.uop == UnaryOp.neg
           dl = dexpr.lhs
           if dl != nil and dl.kind == ExprKind.int_lit
-            disc_val = -dl.int_val
+            disc_val = (0.to_u64 - dl.int_val.to_u64).to_i64
           end
         end
         evd_d = EnumVariantDecl.new(vname, payload)

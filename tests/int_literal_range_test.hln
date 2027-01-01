@@ -1,0 +1,452 @@
+import "std/test" as t
+import "std/fs" as fs
+import "std/env" as env
+import "std/str" as str
+import "std/time" as time
+import "std/process" as process
+
+const c_i8_min: I8 = -128
+const c_i8_max: I8 = 127
+const c_u8_min: U8 = 0
+const c_u8_max: U8 = 255
+const c_i16_min: I16 = -32768
+const c_i16_max: I16 = 32767
+const c_u16_min: U16 = 0
+const c_u16_max: U16 = 65535
+const c_i32_min: I32 = -2147483648
+const c_i32_max: I32 = 2147483647
+const c_u32_min: U32 = 0
+const c_u32_max: U32 = 4294967295
+const c_i64_min: I64 = -9223372036854775808
+const c_i64_max: I64 = 9223372036854775807
+const c_u64_min: U64 = 0
+const c_u64_hi: U64 = 9223372036854775808
+const c_u64_max: U64 = 18446744073709551615
+const c_u64_hex: U64 = 0xFFFFFFFFFFFFFFFF
+const c_unann_min = -9223372036854775808
+
+struct BytePair
+  a: U8
+  b: I8
+end
+
+struct U64Box
+  v: U64
+
+  def +(rhs: U64) -> U64Box
+    U64Box { v: @v + rhs }
+  end
+
+  def ==(rhs: U64) -> Bool
+    @v == rhs
+  end
+end
+
+def take_u8(v: U8) -> U8
+  v
+end
+
+def take_i8(v: I8) -> I8
+  v
+end
+
+def pair_eq[T](a: T, b: T) -> Bool
+  a == b
+end
+
+def locate_hlc_bin() -> String
+  from_env = env.get("HLC")
+  if from_env != nil
+    if from_env.len > 0 and fs.exists(from_env)
+      return from_env
+    end
+  end
+  exe_sfx = ""
+  if Target.is_windows
+    exe_sfx = ".exe"
+  end
+  out_dir = env.get("OUT_DIR")
+  if out_dir != nil and out_dir.len > 0
+    cand_out = "#{out_dir}/bin/hlc#{exe_sfx}"
+    if fs.exists(cand_out)
+      return cand_out
+    end
+  end
+  build_dir = env.get("BUILD_DIR")
+  if build_dir != nil and build_dir.len > 0
+    cand_bd = "#{build_dir}/bin/hlc#{exe_sfx}"
+    if fs.exists(cand_bd)
+      return cand_bd
+    end
+  end
+  cand1 = "build/bin/hlc#{exe_sfx}"
+  if fs.exists(cand1)
+    return cand1
+  end
+  cand2 = "build-self/bin/hlc#{exe_sfx}"
+  if fs.exists(cand2)
+    return cand2
+  end
+  found = process.look_path("hlc#{exe_sfx}")
+  if found != nil
+    return found
+  end
+  cand1
+end
+
+def expect_check_err(hlc: String, path: String, src: String, needle: String, label: String) -> Void
+  t.assert(fs.write_file(path, src), "#{label}: write source")
+  res = process.capture(hlc, ["check", path])
+  match res
+  when .ok(co)
+    t.assert(co.status != 0, "#{label}: expected non-zero status, got #{co.status}")
+    t.assert(str.contains(co.stderr, needle), "#{label}: stderr missing '#{needle}' (got: #{co.stderr})")
+  when .err(e)
+    t.assert(false, "#{label}: process error #{e}")
+  end
+end
+
+def expect_check_ok(hlc: String, path: String, src: String, label: String) -> Void
+  t.assert(fs.write_file(path, src), "#{label}: write source")
+  res = process.capture(hlc, ["check", path])
+  match res
+  when .ok(co)
+    t.assert_eq_i64(co.status.to_i64, 0, "#{label}: expected status 0, got #{co.status}, stderr=#{co.stderr}")
+  when .err(e)
+    t.assert(false, "#{label}: process error #{e}")
+  end
+end
+
+def expect_target_check_err(hlc: String, target: String, path: String, src: String, needle: String, label: String) -> Void
+  t.assert(fs.write_file(path, src), "#{label}: write source")
+  res = process.capture(hlc, ["check", "--target", target, path])
+  match res
+  when .ok(co)
+    t.assert(co.status != 0, "#{label}: expected non-zero status, got #{co.status}")
+    t.assert(str.contains(co.stderr, needle), "#{label}: stderr missing '#{needle}' (got: #{co.stderr})")
+  when .err(e)
+    t.assert(false, "#{label}: process error #{e}")
+  end
+end
+
+def expect_target_check_ok(hlc: String, target: String, path: String, src: String, label: String) -> Void
+  t.assert(fs.write_file(path, src), "#{label}: write source")
+  res = process.capture(hlc, ["check", "--target", target, path])
+  match res
+  when .ok(co)
+    t.assert_eq_i64(co.status.to_i64, 0, "#{label}: expected status 0, got #{co.status}, stderr=#{co.stderr}")
+  when .err(e)
+    t.assert(false, "#{label}: process error #{e}")
+  end
+end
+
+def test_valid_integer_literal_boundaries() -> Void
+  i8_min: I8 = -128
+  i8_max: I8 = 127
+  i8_hex: I8 = 0x7F
+  i8_neg_hex: I8 = -0x80
+  u8_min: U8 = 0
+  u8_neg0: U8 = -0
+  u8_max: U8 = 255
+  u8_hex: U8 = 0xFF
+
+  i16_min: I16 = -32768
+  i16_max: I16 = 32767
+  u16_min: U16 = 0
+  u16_max: U16 = 65535
+
+  i32_min: I32 = -2147483648
+  i32_max: I32 = 2147483647
+  u32_min: U32 = 0
+  u32_max: U32 = 4294967295
+
+  i64_min: I64 = -9223372036854775808
+  i64_max: I64 = 9223372036854775807
+  u64_min: U64 = 0
+  u64_hi: U64 = 9223372036854775808
+  u64_max: U64 = 18446744073709551615
+  u64_hex: U64 = 0xFFFFFFFFFFFFFFFF
+
+  isz_min32: Isize = -2147483648
+  isz_max32: Isize = 2147483647
+  usz_min: Usize = 0
+  usz_max32: Usize = 4294967295
+
+  t.assert_eq_i64(i8_min.to_i64, -128, "I8 min")
+  t.assert_eq_i64(i8_max.to_i64, 127, "I8 max")
+  t.assert_eq_i64(i8_hex.to_i64, 127, "I8 hex max")
+  t.assert_eq_i64(i8_neg_hex.to_i64, -128, "I8 neg hex min")
+  t.assert_eq_i64(u8_min.to_i64, 0, "U8 min")
+  t.assert_eq_i64(u8_neg0.to_i64, 0, "U8 -0")
+  t.assert_eq_i64(u8_max.to_i64, 255, "U8 max")
+  t.assert_eq_i64(u8_hex.to_i64, 255, "U8 hex max")
+
+  t.assert_eq_i64(i16_min.to_i64, -32768, "I16 min")
+  t.assert_eq_i64(i16_max.to_i64, 32767, "I16 max")
+  t.assert_eq_i64(u16_min.to_i64, 0, "U16 min")
+  t.assert_eq_i64(u16_max.to_i64, 65535, "U16 max")
+
+  t.assert_eq_i64(i32_min.to_i64, -2147483648, "I32 min")
+  t.assert_eq_i64(i32_max.to_i64, 2147483647, "I32 max")
+  t.assert_eq_u64(u32_min.to_u64, 0, "U32 min")
+  t.assert_eq_u64(u32_max.to_u64, 4294967295, "U32 max")
+
+  t.assert(i64_min == c_i64_min, "I64 min")
+  t.assert(i64_min == c_unann_min, "unannotated I64 min")
+  t.assert_eq_i64(i64_max, 9223372036854775807, "I64 max")
+  t.assert_eq_u64(u64_min, 0, "U64 min")
+  t.assert_eq_u64(u64_hi, 0x8000000000000000.to_u64, "U64 2^63")
+  t.assert_eq_u64(u64_max, 0xFFFFFFFFFFFFFFFF.to_u64, "U64 max dec")
+  t.assert_eq_u64(u64_hex, 18446744073709551615.to_u64, "U64 max hex")
+  t.assert_eq_i64(isz_min32.to_i64, -2147483648, "Isize 32-bit min")
+  t.assert_eq_i64(isz_max32.to_i64, 2147483647, "Isize 32-bit max")
+  t.assert_eq_u64(usz_min.to_u64, 0, "Usize min")
+  t.assert_eq_u64(usz_max32.to_u64, 4294967295, "Usize 32-bit max")
+
+  # Module-level const boundaries
+  t.assert(c_i8_min == -128 and c_i8_max == 127, "const I8 bounds")
+  t.assert(c_u8_min == 0 and c_u8_max == 255, "const U8 bounds")
+  t.assert(c_i16_min == -32768 and c_i16_max == 32767, "const I16 bounds")
+  t.assert(c_u16_min == 0 and c_u16_max == 65535, "const U16 bounds")
+  t.assert(c_i32_min == -2147483648 and c_i32_max == 2147483647, "const I32 bounds")
+  t.assert(c_u32_min == 0 and c_u32_max == 4294967295, "const U32 bounds")
+  t.assert(c_i64_max == 9223372036854775807, "const I64 max")
+  t.assert(c_u64_min == 0 and c_u64_hi == 9223372036854775808 and c_u64_max == c_u64_hex, "const U64 bounds")
+
+  # Structs, calls, optionals, arrays, match patterns, explicit casts, generics, floats
+  bp = BytePair { a: 255, b: -128 }
+  t.assert(take_u8(255) == bp.a and take_i8(-128) == bp.b, "struct and call bounds")
+
+  opt_u8: U8? = 255
+  opt_i8: I8? = -128
+  t.assert((opt_u8 ?? 0) == 255 and (opt_i8 ?? 0) == -128, "optional bounds")
+
+  sarr: StaticArray[I8, 2] = [-128, 127]
+  t.assert(sarr[0] == -128 and sarr[1] == 127, "StaticArray I8 bounds")
+
+  matched = match i8_min
+  when -128
+    true
+  when 127
+    false
+  else
+    false
+  end
+  t.assert(matched, "match pattern I8 min")
+
+  # Explicit truncating casts remain allowed (both bare and parenthesized)
+  t.assert_eq_i64(1000.to_u8.to_i64, 232, "explicit .to_u8 cast")
+  t.assert_eq_i64(0x8000000000000000.to_u64.to_i64, c_i64_min, "explicit high U64 .to_u64.to_i64")
+  t.assert_eq_u64(0xFFFFFFFFFFFFFFFF.to_u64(), c_u64_max, "parenthesized 0xFFFFFFFFFFFFFFFF.to_u64()")
+  t.assert_eq_u64(0x8000000000000000.to_u64(), c_u64_hi, "parenthesized 0x8000000000000000.to_u64()")
+  t.assert_eq_i64(0xFFFFFFFFFFFFFFFF.to_u8().to_i64, 255, "parenthesized 0xFFFFFFFFFFFFFFFF.to_u8()")
+  t.assert(0xFFFFFFFFFFFFFFFF.to_f64() > 1000000000000000000.0, "parenthesized 0xFFFFFFFFFFFFFFFF.to_f64() positive")
+  t.assert(pair_eq(u64_max, 0xFFFFFFFFFFFFFFFF), "generic call infers U64 with high literal")
+
+  # Binary operator overloads with high U64 literals
+  b0 = U64Box { v: 0 }
+  b1 = b0 + 0xFFFFFFFFFFFFFFFF
+  t.assert(b1 == 0xFFFFFFFFFFFFFFFF, "struct + / == with 0xFFFFFFFFFFFFFFFF")
+  t.assert(b0 != 0xFFFFFFFFFFFFFFFF, "struct derived != with 0xFFFFFFFFFFFFFFFF")
+  b2 = b0 + (0xFFFFFFFFFFFFFFFF - 1)
+  t.assert(b2 == 18446744073709551614, "struct + with compound high U64 literal expr")
+
+  f_pos: F64 = 1000
+  f_neg: F64 = -1000
+  f_hi: F64 = 0xFFFFFFFFFFFFFFFF
+  f_min: F64 = -9223372036854775808
+  t.assert(f_pos == 1000.0 and f_neg == -1000.0, "float literal coercion")
+  t.assert(f_hi > 1000000000000000000.0, "float literal coercion from 0xFFFFFFFFFFFFFFFF is positive")
+  t.assert(f_min < -1000000000000000000.0, "float literal coercion from -9223372036854775808 is negative")
+end
+
+def test_out_of_range_integer_literals_rejected() -> Void
+  hlc = locate_hlc_bin()
+  ws = "#{fs.temp_dir()}/hl_int_lit_range_#{time.now_ns()}"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create workspace")
+  defer fs.remove_all(ws)
+
+  # Issue #29 exact reproducer
+  repro = "def main() -> I32\n  x: U8 = 1000\n  if 1000 == x\n    return 1\n  end\n  0\nend\n"
+  expect_check_err(hlc, "#{ws}/repro.hln", repro, "integer literal 1000 is out of range for U8 (0..255)", "issue_29_repro")
+
+  # Comparison on LHS and RHS
+  cmp_lhs = "def main() -> I32\n  x: U8 = 10\n  if 1000 == x\n    return 1\n  end\n  0\nend\n"
+  expect_check_err(hlc, "#{ws}/cmp_lhs.hln", cmp_lhs, "integer literal 1000 is out of range for U8 (0..255)", "cmp_lhs_u8")
+
+  cmp_rhs = "def main() -> I32\n  x: U8 = 10\n  if x == 256\n    return 1\n  end\n  0\nend\n"
+  expect_check_err(hlc, "#{ws}/cmp_rhs.hln", cmp_rhs, "integer literal 256 is out of range for U8 (0..255)", "cmp_rhs_u8")
+
+  cmp_neg = "def main() -> I32\n  x: U8 = 10\n  if -1 == x\n    return 1\n  end\n  0\nend\n"
+  expect_check_err(hlc, "#{ws}/cmp_neg.hln", cmp_neg, "integer literal -1 is out of range for U8 (0..255)", "cmp_neg_u8")
+
+  # Per-type boundary violations
+  expect_check_err(hlc, "#{ws}/u8_hi.hln", "def main() -> I32\n  x: U8 = 256\n  0\nend\n", "integer literal 256 is out of range for U8 (0..255)", "u8_256")
+  expect_check_err(hlc, "#{ws}/u8_neg.hln", "def main() -> I32\n  x: U8 = -1\n  0\nend\n", "integer literal -1 is out of range for U8 (0..255)", "u8_neg1")
+  expect_check_err(hlc, "#{ws}/i8_hi.hln", "def main() -> I32\n  x: I8 = 128\n  0\nend\n", "integer literal 128 is out of range for I8 (-128..127)", "i8_128")
+  expect_check_err(hlc, "#{ws}/i8_lo.hln", "def main() -> I32\n  x: I8 = -129\n  0\nend\n", "integer literal -129 is out of range for I8 (-128..127)", "i8_neg129")
+  expect_check_err(hlc, "#{ws}/i8_hex.hln", "def main() -> I32\n  x: I8 = 0x80\n  0\nend\n", "integer literal 128 is out of range for I8 (-128..127)", "i8_0x80")
+
+  expect_check_err(hlc, "#{ws}/u16_hi.hln", "def main() -> I32\n  x: U16 = 65536\n  0\nend\n", "integer literal 65536 is out of range for U16 (0..65535)", "u16_65536")
+  expect_check_err(hlc, "#{ws}/u16_neg.hln", "def main() -> I32\n  x: U16 = -1\n  0\nend\n", "integer literal -1 is out of range for U16 (0..65535)", "u16_neg1")
+  expect_check_err(hlc, "#{ws}/i16_hi.hln", "def main() -> I32\n  x: I16 = 32768\n  0\nend\n", "integer literal 32768 is out of range for I16 (-32768..32767)", "i16_32768")
+  expect_check_err(hlc, "#{ws}/i16_lo.hln", "def main() -> I32\n  x: I16 = -32769\n  0\nend\n", "integer literal -32769 is out of range for I16 (-32768..32767)", "i16_neg32769")
+
+  expect_check_err(hlc, "#{ws}/u32_hi.hln", "def main() -> I32\n  x: U32 = 4294967296\n  0\nend\n", "integer literal 4294967296 is out of range for U32 (0..4294967295)", "u32_hi")
+  expect_check_err(hlc, "#{ws}/u32_neg.hln", "def main() -> I32\n  x: U32 = -1\n  0\nend\n", "integer literal -1 is out of range for U32 (0..4294967295)", "u32_neg1")
+  expect_check_err(hlc, "#{ws}/i32_hi.hln", "def main() -> I32\n  x: I32 = 2147483648\n  0\nend\n", "integer literal 2147483648 is out of range for I32 (-2147483648..2147483647)", "i32_hi")
+  expect_check_err(hlc, "#{ws}/i32_lo.hln", "def main() -> I32\n  x: I32 = -2147483649\n  0\nend\n", "integer literal -2147483649 is out of range for I32 (-2147483648..2147483647)", "i32_lo")
+
+  expect_check_err(hlc, "#{ws}/u64_neg.hln", "def main() -> I32\n  x: U64 = -1\n  0\nend\n", "integer literal -1 is out of range for U64 (0..18446744073709551615)", "u64_neg1")
+  expect_check_err(hlc, "#{ws}/i64_hi.hln", "def main() -> I32\n  x: I64 = 9223372036854775808\n  0\nend\n", "integer literal 9223372036854775808 is out of range for I64 (-9223372036854775808..9223372036854775807)", "i64_hi")
+  expect_check_err(hlc, "#{ws}/i64_lo.hln", "def main() -> I32\n  x: I64 = -9223372036854775809\n  0\nend\n", "integer literal -9223372036854775809 is out of range for I64 (-9223372036854775808..9223372036854775807)", "i64_lo")
+  expect_check_err(hlc, "#{ws}/unann_hi.hln", "def main() -> I32\n  x = 0xFFFFFFFFFFFFFFFF\n  0\nend\n", "integer literal 18446744073709551615 is out of range for I64 (-9223372036854775808..9223372036854775807)", "unann_u64_max")
+  expect_check_err(hlc, "#{ws}/usize_neg.hln", "def main() -> I32\n  x: Usize = -1\n  0\nend\n", "integer literal -1 is out of range for Usize", "usize_neg1")
+
+  # Other syntactic contexts
+  expect_check_err(hlc, "#{ws}/const_u8.hln", "const bad: U8 = 256\ndef main() -> I32\n  0\nend\n", "out of range for U8", "const_u8")
+  expect_check_err(hlc, "#{ws}/arg_u8.hln", "def f(a: U8) -> Void\nend\ndef main() -> I32\n  f(1000)\n  0\nend\n", "out of range for U8", "arg_u8")
+  expect_check_err(hlc, "#{ws}/def_param.hln", "def f(a: U8 = 300) -> Void\nend\ndef main() -> I32\n  f()\n  0\nend\n", "out of range for U8", "default_param_u8")
+  expect_check_err(hlc, "#{ws}/ret_u8.hln", "def f() -> U8\n  300\nend\ndef main() -> I32\n  0\nend\n", "out of range for U8", "return_u8")
+  expect_check_err(hlc, "#{ws}/struct_u8.hln", "struct S\n  a: U8\nend\ndef main() -> I32\n  s = S { a: 300 }\n  0\nend\n", "out of range for U8", "struct_field_u8")
+  expect_check_err(hlc, "#{ws}/arr_u8.hln", "def main() -> I32\n  a: Array[U8] = [1, 300]\n  0\nend\n", "out of range for U8", "array_elem_u8")
+  expect_check_err(hlc, "#{ws}/sarr_u8.hln", "def main() -> I32\n  a: StaticArray[U8, 2] = [1, 300]\n  0\nend\n", "out of range for U8", "static_array_elem_u8")
+  expect_check_err(hlc, "#{ws}/opt_u8.hln", "def main() -> I32\n  x: U8? = 300\n  0\nend\n", "out of range for U8", "opt_u8")
+  expect_check_err(hlc, "#{ws}/match_u8.hln", "def main() -> I32\n  x: U8 = 1\n  match x\n  when 300\n    return 1\n  else\n    return 0\n  end\nend\n", "out of range for U8", "match_pat_u8")
+  expect_check_err(hlc, "#{ws}/comp_u8.hln", "def main() -> I32\n  x: U8 = 1\n  x += 300\n  0\nend\n", "out of range for U8", "compound_assign_u8")
+  expect_check_err(hlc, "#{ws}/for_u8.hln", "def main() -> I32\n  s: U8 = 0\n  for i in s..300\n  end\n  0\nend\n", "out of range for U8", "for_range_u8")
+  expect_check_err(hlc, "#{ws}/op_u8.hln", "struct B\n  v: U8\n  def +(rhs: U8) -> B\n    B { v: @v + rhs }\n  end\nend\ndef main() -> I32\n  b = B { v: 1 }\n  _ = b + 1000\n  0\nend\n", "integer literal 1000 is out of range for U8 (0..255)", "op_overload_u8_overflow")
+
+  # Negative high-magnitude enum discriminants must not wrap to positive values
+  expect_check_err(hlc, "#{ws}/enum_u8_neg_hi.hln", "@[repr(U8)]\nenum E\n  a = -18446744073709551615\nend\ndef main() -> I32\n  0\nend\n", "integer literal -18446744073709551615 is out of range for U8 (0..255)", "enum_u8_neg_u64_max")
+  expect_check_err(hlc, "#{ws}/enum_i64_neg_lo.hln", "@[repr(I64)]\nenum E\n  a = -9223372036854775809\nend\ndef main() -> I32\n  0\nend\n", "integer literal -9223372036854775809 is out of range for I64 (-9223372036854775808..9223372036854775807)", "enum_i64_neg_overflow")
+  expect_check_err(hlc, "#{ws}/enum_u64_neg_hi.hln", "@[repr(U64)]\nenum E\n  a = -18446744073709551615\nend\ndef main() -> I32\n  0\nend\n", "integer literal -18446744073709551615 is out of range for U64 (0..18446744073709551615)", "enum_u64_neg_u64_max")
+  expect_check_ok(hlc, "#{ws}/enum_valid_bounds.hln", "@[repr(I64)]\nenum Ei\n  a = -9223372036854775808\nend\n@[repr(U64)]\nenum Eu\n  a = 0xFFFFFFFFFFFFFFFF\nend\ndef main() -> I32\n  0\nend\n", "enum_valid_i64_min_and_u64_max")
+
+  # Target pointer width check (32-bit wasm32 target)
+  wasm_ok = "@[nogc]\ndef ok32() -> I32\n  a: Usize = 4294967295\n  b: Isize = -2147483648\n  c: Isize = 2147483647\n  0\nend\n"
+  expect_target_check_ok(hlc, "wasm32-unknown-unknown", "#{ws}/wasm_ok.hln", wasm_ok, "wasm32_isize_usize_ok")
+
+  wasm_u_hi = "@[nogc]\ndef bad_u() -> I32\n  a: Usize = 4294967296\n  0\nend\n"
+  expect_target_check_err(hlc, "wasm32-unknown-unknown", "#{ws}/wasm_u_hi.hln", wasm_u_hi, "integer literal 4294967296 is out of range for Usize (0..4294967295)", "wasm32_usize_hi")
+
+  wasm_i_hi = "@[nogc]\ndef bad_i() -> I32\n  a: Isize = 2147483648\n  0\nend\n"
+  expect_target_check_err(hlc, "wasm32-unknown-unknown", "#{ws}/wasm_i_hi.hln", wasm_i_hi, "integer literal 2147483648 is out of range for Isize (-2147483648..2147483647)", "wasm32_isize_hi")
+
+  wasm_i_lo = "@[nogc]\ndef bad_il() -> I32\n  a: Isize = -2147483649\n  0\nend\n"
+  expect_target_check_err(hlc, "wasm32-unknown-unknown", "#{ws}/wasm_i_lo.hln", wasm_i_lo, "integer literal -2147483649 is out of range for Isize (-2147483648..2147483647)", "wasm32_isize_lo")
+
+  # Valid 64-bit Usize/Isize boundaries check
+  if Target.ptr_bits == 64
+    ok64 = "def main() -> I32\n  a: Usize = 18446744073709551615\n  b: Isize = -9223372036854775808\n  c: Isize = 9223372036854775807\n  0\nend\n"
+    expect_check_ok(hlc, "#{ws}/ok64.hln", ok64, "isize_usize_64_ok")
+  end
+end
+
+def test_c_backend_integer_literal_boundaries() -> Void
+  hlc = locate_hlc_bin()
+  ws = "#{fs.temp_dir()}/hl_int_lit_c_#{time.now_ns()}"
+  _ = fs.remove_all(ws)
+  t.assert(fs.mkdir_all(ws), "create c-backend workspace")
+  defer fs.remove_all(ws)
+
+  src_ok = "const g_i32_min: I32 = -2147483648\nconst g_i64_min: I64 = -9223372036854775808\nconst g_u64_max: U64 = 18446744073709551615\nconst g_f64_u64_max: F64 = 0xFFFFFFFFFFFFFFFF\nconst g_f64_neg_min: F64 = -9223372036854775808\n@[nogc]\ndef main() -> I32\n  a: I8 = -128\n  b: I16 = -32768\n  c: I32 = -2147483648\n  d: I64 = -9223372036854775808\n  e: U64 = 18446744073709551615\n  oi32: I32? = -2147483648\n  oi64: I64? = -9223372036854775808\n  f2: F64 = 2.0\n  q = -9223372036854775808 / f2\n  of64: F64? = -9223372036854775808\n  if a != -128 or b != -32768 or c != g_i32_min or d != g_i64_min or e != g_u64_max\n    return 1\n  end\n  if (oi32 ?? 0) != g_i32_min or (oi64 ?? 0) != g_i64_min\n    return 2\n  end\n  if g_f64_u64_max < 1000000000000000000.0 or g_f64_neg_min > -1000000000000000000.0\n    return 3\n  end\n  if q > -4000000000000000000.0 or q < -5000000000000000000.0\n    return 4\n  end\n  if (of64 ?? 0.0) > -1000000000000000000.0\n    return 5\n  end\n  0\nend\n"
+  ok_path = "#{ws}/ok_c.hln"
+  exe_sfx = ""
+  if Target.is_windows
+    exe_sfx = ".exe"
+  end
+  ok_bin = "#{ws}/ok_c#{exe_sfx}"
+  t.assert(fs.write_file(ok_path, src_ok), "write c-backend ok source")
+  bld = process.capture(hlc, ["--backend", "c", "--no-gc", ok_path, "-o", ok_bin])
+  match bld
+  when .ok(bo)
+    t.assert_eq_i64(bo.status.to_i64, 0, "c-backend build ok: stderr=#{bo.stderr}")
+  when .err(e)
+    t.assert(false, "c-backend build spawn error: #{e}")
+  end
+  run = process.capture(ok_bin, Array[String].new())
+  match run
+  when .ok(ro)
+    t.assert_eq_i64(ro.status.to_i64, 0, "c-backend run exit 0")
+  when .err(e)
+    t.assert(false, "c-backend run spawn error: #{e}")
+  end
+
+  # Verify --emit-c-header emits unsigned ULL for float high-U64 and float negation for -9223372036854775808
+  hdr_path = "#{ws}/ok_c.h"
+  hdr = process.capture(hlc, ["--emit-c-header", hdr_path, "--no-gc", ok_path, "-o", "#{ws}/ok_hdr_bin#{exe_sfx}"])
+  match hdr
+  when .ok(ho)
+    t.assert_eq_i64(ho.status.to_i64, 0, "emit-c-header ok: stderr=#{ho.stderr}")
+    h_txt = fs.read_file(hdr_path) ?? ""
+    t.assert(str.contains(h_txt, "18446744073709551615ULL"), "emit-c-header float U64_MAX uses ULL (got: #{h_txt})")
+    t.assert(str.contains(h_txt, "9223372036854775808ULL"), "emit-c-header float -2^63 uses ULL (got: #{h_txt})")
+  when .err(e)
+    t.assert(false, "emit-c-header spawn error: #{e}")
+  end
+
+  # Verify emitted C compiles and runs cleanly under UBSan when gcc/clang supports it
+  c_path = "#{ws}/ok_c.c"
+  emc = process.capture(hlc, ["--emit-c", "--no-gc", ok_path, "-o", c_path])
+  match emc
+  when .ok(eco)
+    t.assert_eq_i64(eco.status.to_i64, 0, "emit-c ok: stderr=#{eco.stderr}")
+    c_txt = fs.read_file(c_path) ?? ""
+    t.assert(str.contains(c_txt, "(-2147483647 - 1)"), "emitted C avoids INT32_MIN negation UB")
+    if !Target.is_windows
+      cc_bin: String? = process.look_path("cc")
+      if cc_bin == nil
+        cc_bin = process.look_path("gcc")
+      end
+      if cc_bin == nil
+        cc_bin = process.look_path("clang")
+      end
+      if cc_bin != nil
+        ub_bin = "#{ws}/ok_c_ubsan"
+        ub_bld = process.capture(cc_bin, ["-std=c11", "-fsanitize=undefined", "-fno-sanitize-recover=undefined", c_path, "-lm", "-o", ub_bin])
+        match ub_bld
+        when .ok(ubo)
+          if ubo.status == 0
+            ub_run = process.capture(ub_bin, Array[String].new())
+            match ub_run
+            when .ok(uro)
+              t.assert_eq_i64(uro.status.to_i64, 0, "UBSan C-backend run exit 0: stderr=#{uro.stderr}")
+            when .err(e)
+              t.assert(false, "UBSan run spawn error: #{e}")
+            end
+          end
+        when .err(_)
+        end
+      end
+    end
+  when .err(e)
+    t.assert(false, "emit-c spawn error: #{e}")
+  end
+
+  # Verify 32-bit target --emit-c avoids INT32_MIN negation UB on Isize? = -2147483648
+  w32_path = "#{ws}/isz32_opt.hln"
+  w32_c = "#{ws}/isz32_opt.c"
+  t.assert(fs.write_file(w32_path, "@[nogc]\ndef f() -> I32\n  x: Isize? = -2147483648\n  (x ?? 0).to_i32\nend\n"), "write isz32_opt")
+  em32 = process.capture(hlc, ["--target", "wasm32-unknown-unknown", "--emit-c", "--no-gc", "--freestanding", w32_path, "-o", w32_c])
+  match em32
+  when .ok(e32o)
+    t.assert_eq_i64(e32o.status.to_i64, 0, "emit-c wasm32 Isize? ok: stderr=#{e32o.stderr}")
+    c32_txt = fs.read_file(w32_c) ?? ""
+    t.assert(str.contains(c32_txt, "(-2147483647 - 1)"), "wasm32 emitted C avoids Isize? INT32_MIN negation UB")
+  when .err(e)
+    t.assert(false, "emit-c wasm32 spawn error: #{e}")
+  end
+
+  bad_path = "#{ws}/bad_c.hln"
+  t.assert(fs.write_file(bad_path, "def main() -> I32\n  x: U8 = 1000\n  0\nend\n"), "write c-backend bad source")
+  bad = process.capture(hlc, ["--backend", "c", bad_path, "-o", "#{ws}/bad_c#{exe_sfx}"])
+  match bad
+  when .ok(bo2)
+    t.assert(bo2.status != 0, "c-backend rejects out-of-range literal")
+    t.assert(str.contains(bo2.stderr, "integer literal 1000 is out of range for U8 (0..255)"), "c-backend stderr has range error: #{bo2.stderr}")
+  when .err(e)
+    t.assert(false, "c-backend bad spawn error: #{e}")
+  end
+end

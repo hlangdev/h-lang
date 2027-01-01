@@ -7495,7 +7495,7 @@ class Codegen
     when .float_lit
       return e.float_val
     when .int_lit
-      return e.int_val.to_f64
+      return e.int_val.to_u64.to_f64
     when .ident
       ge = self.find_global(e.text)
       if ge != nil and ge.is_const
@@ -11256,7 +11256,7 @@ class Codegen
         if ast.type_is_int(inner_exp)
           ty = inner_exp
         elsif ast.type_is_float(inner_exp)
-          return Val.new(llvm_c.const_real(self.ll_type(inner_exp), e.int_val.to_f64), inner_exp)
+          return Val.new(llvm_c.const_real(self.ll_type(inner_exp), e.int_val.to_u64.to_f64), inner_exp)
         end
       end
       Val.new(llvm_c.const_int(self.ll_type(ty), e.int_val.to_u64, 0), ty)
@@ -15061,7 +15061,11 @@ class Codegen
       end
     end
 
-    recv = self.emit_expr_expected(recv_ex, nil)
+    recv_exp: TypeRef? = nil
+    if recv_ex.kind == ExprKind.int_lit and recv_ex.inferred_ty != nil
+      recv_exp = recv_ex.inferred_ty
+    end
+    recv = self.emit_expr_expected(recv_ex, recv_exp)
     if self.block_terminated()
       return self.dummy_val(e.inferred_ty ?? ast.type_simple(TypeKind.void_t))
     end

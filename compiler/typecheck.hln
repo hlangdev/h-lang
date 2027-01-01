@@ -4967,6 +4967,28 @@ class TypeChecker
     if repr_disp.len == 0
       repr_disp = "I32"
     end
+    repr_ty = ast.type_simple(TypeKind.i32_t)
+    if repr_disp == "I8"
+      repr_ty = ast.type_simple(TypeKind.i8_t)
+    elsif repr_disp == "U8"
+      repr_ty = ast.type_simple(TypeKind.u8_t)
+    elsif repr_disp == "I16"
+      repr_ty = ast.type_simple(TypeKind.i16_t)
+    elsif repr_disp == "U16"
+      repr_ty = ast.type_simple(TypeKind.u16_t)
+    elsif repr_disp == "I32"
+      repr_ty = ast.type_simple(TypeKind.i32_t)
+    elsif repr_disp == "U32"
+      repr_ty = ast.type_simple(TypeKind.u32_t)
+    elsif repr_disp == "I64"
+      repr_ty = ast.type_simple(TypeKind.i64_t)
+    elsif repr_disp == "U64"
+      repr_ty = ast.type_simple(TypeKind.u64_t)
+    elsif repr_disp == "Isize"
+      repr_ty = ast.type_simple(TypeKind.isize_t)
+    elsif repr_disp == "Usize"
+      repr_ty = ast.type_simple(TypeKind.usize_t)
+    end
     is_u64_repr = (repr_s == "U64") or (repr_s == "Usize" and @target_info.ptr_bits != 32)
     i64_max: I64 = 9223372036854775807
     u64_max: U64 = 0xFFFFFFFFFFFFFFFF
@@ -4988,37 +5010,56 @@ class TypeChecker
       end
       if !tce.has_payload
         if !overflowed_cur
-          high_unsigned = false
-          if vd.has_val and dv < 0
-            dex_r = vd.disc_expr
-            if dex_r == nil
-              high_unsigned = true
-            elsif dex_r != nil
-              if self.expr_is_unsigned_const_d(dex_r, 0)
-                high_unsigned = true
+          checked_lit = false
+          if vd.has_val
+            dex_lit = vd.disc_expr
+            if dex_lit == nil
+              _ = self.check_int_lit_range(dv.to_u64, false, repr_ty, tce.decl.line)
+              checked_lit = true
+            elsif dex_lit.kind == ExprKind.int_lit
+              _ = self.check_int_lit_range(dex_lit.int_val.to_u64, false, repr_ty, tce.decl.line)
+              checked_lit = true
+            elsif dex_lit.kind == ExprKind.unary and dex_lit.uop == UnaryOp.neg
+              dl_lit = dex_lit.lhs
+              if dl_lit != nil and dl_lit.kind == ExprKind.int_lit
+                _ = self.check_int_lit_range(dl_lit.int_val.to_u64, true, repr_ty, tce.decl.line)
+                checked_lit = true
               end
             end
           end
-          ok_rng = false
-          if repr_disp == "I8"
-            ok_rng = !high_unsigned and dv >= -128 and dv <= 127
-          elsif repr_disp == "U8"
-            ok_rng = dv >= 0 and dv <= 255
-          elsif repr_disp == "I16"
-            ok_rng = !high_unsigned and dv >= -32768 and dv <= 32767
-          elsif repr_disp == "U16"
-            ok_rng = dv >= 0 and dv <= 65535
-          elsif repr_disp == "I32" or (repr_disp == "Isize" and @target_info.ptr_bits == 32)
-            ok_rng = !high_unsigned and dv >= -2147483648 and dv <= 2147483647
-          elsif repr_disp == "U32" or (repr_disp == "Usize" and @target_info.ptr_bits == 32)
-            ok_rng = dv >= 0 and dv <= 4294967295
-          elsif repr_disp == "I64" or repr_disp == "Isize"
-            ok_rng = !high_unsigned
-          elsif is_u64_repr
-            ok_rng = dv >= 0 or high_unsigned
-          end
-          if !ok_rng
-            self.add_err(tce.decl.line, "enum discriminant #{dv} for '#{orig_name}.#{vd.name}' out of range for #{repr_disp}")
+          if !checked_lit
+            high_unsigned = false
+            if vd.has_val and dv < 0
+              dex_r = vd.disc_expr
+              if dex_r == nil
+                high_unsigned = true
+              elsif dex_r != nil
+                if self.expr_is_unsigned_const_d(dex_r, 0)
+                  high_unsigned = true
+                end
+              end
+            end
+            ok_rng = false
+            if repr_disp == "I8"
+              ok_rng = !high_unsigned and dv >= -128 and dv <= 127
+            elsif repr_disp == "U8"
+              ok_rng = dv >= 0 and dv <= 255
+            elsif repr_disp == "I16"
+              ok_rng = !high_unsigned and dv >= -32768 and dv <= 32767
+            elsif repr_disp == "U16"
+              ok_rng = dv >= 0 and dv <= 65535
+            elsif repr_disp == "I32" or (repr_disp == "Isize" and @target_info.ptr_bits == 32)
+              ok_rng = !high_unsigned and dv >= -2147483648 and dv <= 2147483647
+            elsif repr_disp == "U32" or (repr_disp == "Usize" and @target_info.ptr_bits == 32)
+              ok_rng = dv >= 0 and dv <= 4294967295
+            elsif repr_disp == "I64" or repr_disp == "Isize"
+              ok_rng = !high_unsigned
+            elsif is_u64_repr
+              ok_rng = dv >= 0 or high_unsigned
+            end
+            if !ok_rng
+              self.add_err(tce.decl.line, "enum discriminant #{dv} for '#{orig_name}.#{vd.name}' out of range for #{repr_disp}")
+            end
           end
         end
         dj: Usize = 0
@@ -7709,6 +7750,123 @@ class TypeChecker
     self.check_expr(e, nil)
   end
 
+  def check_int_lit_range(u: U64, neg: Bool, ty: TypeRef, line: I64) -> Bool
+    is_32 = (@target_info.ptr_bits == 32)
+    ok = true
+    ty_name = ""
+    range_str = ""
+    match ty.kind
+    when .i8_t
+      ty_name = "I8"
+      range_str = "-128..127"
+      if neg
+        ok = u <= 128
+      else
+        ok = u <= 127
+      end
+    when .u8_t
+      ty_name = "U8"
+      range_str = "0..255"
+      if neg
+        ok = u == 0
+      else
+        ok = u <= 255
+      end
+    when .i16_t
+      ty_name = "I16"
+      range_str = "-32768..32767"
+      if neg
+        ok = u <= 32768
+      else
+        ok = u <= 32767
+      end
+    when .u16_t
+      ty_name = "U16"
+      range_str = "0..65535"
+      if neg
+        ok = u == 0
+      else
+        ok = u <= 65535
+      end
+    when .i32_t
+      ty_name = "I32"
+      range_str = "-2147483648..2147483647"
+      if neg
+        ok = u <= 2147483648
+      else
+        ok = u <= 2147483647
+      end
+    when .u32_t
+      ty_name = "U32"
+      range_str = "0..4294967295"
+      if neg
+        ok = u == 0
+      else
+        ok = u <= 4294967295
+      end
+    when .i64_t
+      ty_name = "I64"
+      range_str = "-9223372036854775808..9223372036854775807"
+      if neg
+        ok = u <= 0x8000000000000000
+      else
+        ok = u <= 0x7FFFFFFFFFFFFFFF
+      end
+    when .u64_t
+      ty_name = "U64"
+      range_str = "0..18446744073709551615"
+      if neg
+        ok = u == 0
+      else
+        ok = true
+      end
+    when .isize_t
+      ty_name = "Isize"
+      if is_32
+        range_str = "-2147483648..2147483647"
+        if neg
+          ok = u <= 2147483648
+        else
+          ok = u <= 2147483647
+        end
+      else
+        range_str = "-9223372036854775808..9223372036854775807"
+        if neg
+          ok = u <= 0x8000000000000000
+        else
+          ok = u <= 0x7FFFFFFFFFFFFFFF
+        end
+      end
+    when .usize_t
+      ty_name = "Usize"
+      if is_32
+        range_str = "0..4294967295"
+        if neg
+          ok = u == 0
+        else
+          ok = u <= 4294967295
+        end
+      else
+        range_str = "0..18446744073709551615"
+        if neg
+          ok = u == 0
+        else
+          ok = true
+        end
+      end
+    else
+      return true
+    end
+    if !ok
+      val_s = "#{u}"
+      if neg
+        val_s = "-#{u}"
+      end
+      self.add_err(line, "integer literal #{val_s} is out of range for #{ty_name} (#{range_str})")
+    end
+    ok
+  end
+
   def check_expr(e: Expr, expected: TypeRef?) -> TypeRef
     res = self.check_expr_inner(e, expected)
     e.inferred_ty = res
@@ -7726,11 +7884,20 @@ class TypeChecker
     match e.kind
     when .int_lit
       if inner_exp != nil
-        if ast.type_is_int(inner_exp) or ast.type_is_float(inner_exp)
+        if ast.type_is_int(inner_exp)
+          if !self.check_int_lit_range(e.int_val.to_u64, false, inner_exp, e.line)
+            return @err_ty
+          end
+          return inner_exp
+        elsif ast.type_is_float(inner_exp)
           return inner_exp
         end
       end
-      ast.type_simple(TypeKind.i64_t)
+      i64_ty = ast.type_simple(TypeKind.i64_t)
+      if !self.check_int_lit_range(e.int_val.to_u64, false, i64_ty, e.line)
+        return @err_ty
+      end
+      i64_ty
 
     when .char_lit
       if inner_exp != nil
@@ -7967,6 +8134,22 @@ class TypeChecker
       if opd != nil
         match e.uop
         when .neg
+          if opd.kind == ExprKind.int_lit
+            if inner_exp != nil and ast.type_is_float(inner_exp)
+              opd.inferred_ty = inner_exp
+              return inner_exp
+            end
+            neg_ty = ast.type_simple(TypeKind.i64_t)
+            if inner_exp != nil and ast.type_is_int(inner_exp)
+              neg_ty = inner_exp
+            end
+            if !self.check_int_lit_range(opd.int_val.to_u64, true, neg_ty, e.line)
+              opd.inferred_ty = @err_ty
+              return @err_ty
+            end
+            opd.inferred_ty = neg_ty
+            return neg_ty
+          end
           ot = self.check_expr(opd, inner_exp)
           op_r = self.check_unary_agg_op(ot, "__op_neg", "-", e.line)
           if op_r != nil
@@ -8564,6 +8747,22 @@ class TypeChecker
           lt = self.check_expr(l, nil)
           if tc_is_plain_num(r) and ast.type_is_numeric(lt)
             rt = self.check_expr(r, lt)
+          elsif tc_is_plain_num(r) and lt.kind == TypeKind.named_t
+            op_rhs_exp: TypeRef? = nil
+            ae_op = self.find_agg_by_type(lt)
+            if ae_op != nil
+              op_m0 = tc_bop_method(e.bop)
+              if op_m0.len > 0
+                mfe0 = self.find_fn_by_sym("#{ae_op.sym_name}__#{op_m0}")
+                if mfe0 == nil and e.bop == BinOp.neq
+                  mfe0 = self.find_fn_by_sym("#{ae_op.sym_name}____op_eq")
+                end
+                if mfe0 != nil and mfe0.param_tys.len == 2
+                  op_rhs_exp = mfe0.param_tys[1]
+                end
+              end
+            end
+            rt = self.check_expr(r, op_rhs_exp)
           else
             rt = self.check_expr(r, nil)
           end
@@ -9002,7 +9201,7 @@ class TypeChecker
       end
       ai: Usize = 0
       while ai < args.len
-        if args[ai].kind == ExprKind.nil_lit
+        if args[ai].kind == ExprKind.nil_lit or (args[ai].kind == ExprKind.int_lit and args[ai].int_val < 0)
           pre_tys.push(@err_ty)
         else
           pre_tys.push(self.check_expr(args[ai], nil))
@@ -9087,7 +9286,7 @@ class TypeChecker
           else
             arg_idx_ok = true
           end
-          is_nil_defer = arg_idx_ok and aidx < args.len and args[aidx].kind == ExprKind.nil_lit
+          is_nil_defer = arg_idx_ok and aidx < args.len and (args[aidx].kind == ExprKind.nil_lit or (args[aidx].kind == ExprKind.int_lit and args[aidx].int_val < 0))
           if !self.compatible(pt, fe.param_tys[i]) or is_nil_defer
             if arg_idx_ok and aidx < args.len
               aex = args[aidx]
@@ -10286,6 +10485,17 @@ class TypeChecker
           return ast.type_opt(bt)
         end
         return @err_ty
+      end
+
+      if !e.safe_nav and rex.kind == ExprKind.int_lit and rex.int_val < 0 and e.args.len == 0 and e.type_args.len == 0 and e.block == nil
+        cast_ty = self.check_numeric_cast(e.text)
+        if cast_ty != nil
+          rty_u = self.check_expr(rex, ast.type_simple(TypeKind.u64_t))
+          if self.is_err_ty(rty_u)
+            return @err_ty
+          end
+          return self.check_chain_val(rex, rty_u, e)
+        end
       end
 
       rty = self.check_expr(rex, nil)

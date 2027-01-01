@@ -749,7 +749,7 @@ class CEmitter
     match e.kind
     when .int_lit
       if ast.type_is_float(ty)
-        return "((#{self.c_type(ty)})#{e.int_val})"
+        return "((#{self.c_type(ty)})#{e.int_val.to_u64}ULL)"
       end
       if ast.type_is_int(ty)
         if ast.type_is_unsigned_int(ty) and e.int_val < 0
@@ -813,8 +813,12 @@ class CEmitter
     when .unary
       sub = e.lhs
       if sub != nil
-        if e.uop == UnaryOp.neg and sub.kind == ExprKind.int_lit and sub.int_val == (-9223372036854775807 - 1) and ast.type_is_int(ty)
-          return "((#{self.c_type(ty)})(-9223372036854775807LL - 1LL))"
+        if e.uop == UnaryOp.neg and sub.kind == ExprKind.int_lit and ast.type_is_int(ty)
+          if sub.int_val == (-9223372036854775807 - 1)
+            return "((#{self.c_type(ty)})(-9223372036854775807LL - 1LL))"
+          elsif sub.int_val == 2147483648 and (ty.kind == TypeKind.i32_t or (ty.kind == TypeKind.isize_t and @target_info.ptr_bits == 32))
+            return "((#{self.c_type(ty)})(-2147483647 - 1))"
+          end
         end
         sv = self.try_emit_const_init(sub, ty)
         if sv != nil
@@ -3093,7 +3097,7 @@ class CEmitter
         end
       end
       if ast.type_is_float(ty)
-        return CVal.new("((#{self.c_type(ty)})#{e.int_val})", ty, false)
+        return CVal.new("((#{self.c_type(ty)})#{e.int_val.to_u64}ULL)", ty, false)
       end
       if ast.type_is_unsigned_int(ty) and e.int_val < 0
         return CVal.new("((#{self.c_type(ty)})(#{e.int_val.to_u64}ULL))", ty, false)
@@ -3396,16 +3400,24 @@ class CEmitter
           return CVal.new("(!(#{v.expr}))", ast.type_simple(TypeKind.bool_t), false)
         elsif e.uop == UnaryOp.neg
           u_exp = exp
+          if u_exp != nil and u_exp.kind == TypeKind.opt_t
+            u_exp = u_exp.inner
+          end
           lit_neg = lhs.inferred_ty
           if lit_neg != nil and lit_neg.kind == TypeKind.named_t
             u_exp = lit_neg
           end
-          if lhs.kind == ExprKind.int_lit and lhs.int_val == (-9223372036854775807 - 1)
-            neg_ty = ast.type_simple(TypeKind.i64_t)
-            if u_exp != nil and ast.type_is_int(u_exp)
-              neg_ty = u_exp
+          if lhs.kind == ExprKind.int_lit and (u_exp == nil or !ast.type_is_float(u_exp))
+            if lhs.int_val == (-9223372036854775807 - 1)
+              neg_ty = ast.type_simple(TypeKind.i64_t)
+              if u_exp != nil and ast.type_is_int(u_exp)
+                neg_ty = u_exp
+              end
+              return CVal.new("((#{self.c_type(neg_ty)})(-9223372036854775807LL - 1LL))", neg_ty, false)
             end
-            return CVal.new("((#{self.c_type(neg_ty)})(-9223372036854775807LL - 1LL))", neg_ty, false)
+            if lhs.int_val == 2147483648 and u_exp != nil and (u_exp.kind == TypeKind.i32_t or (u_exp.kind == TypeKind.isize_t and @target_info.ptr_bits == 32))
+              return CVal.new("((#{self.c_type(u_exp)})(-2147483647 - 1))", u_exp, false)
+            end
           end
           v = self.emit_expr_expected(lhs, u_exp)
           if v.ty.kind == TypeKind.named_t
@@ -3426,6 +3438,9 @@ class CEmitter
           return CVal.new("(-(#{v.expr}))", v.ty, false)
         elsif e.uop == UnaryOp.bit_not
           u_exp = exp
+          if u_exp != nil and u_exp.kind == TypeKind.opt_t
+            u_exp = u_exp.inner
+          end
           lit_bn = lhs.inferred_ty
           if lit_bn != nil and lit_bn.kind == TypeKind.named_t
             u_exp = lit_bn
@@ -4705,7 +4720,11 @@ class CEmitter
       end
     end
 
-    recv = self.emit_expr_expected(lhs, nil)
+    recv_exp: TypeRef? = nil
+    if lhs.kind == ExprKind.int_lit and lhs.inferred_ty != nil
+      recv_exp = lhs.inferred_ty
+    end
+    recv = self.emit_expr_expected(lhs, recv_exp)
 
     # StaticArray[T, N] builtins (`len`, `as_slice`) for rvalues or non-lvalues
     if recv.ty.kind == TypeKind.static_array_t
@@ -6975,6 +6994,9 @@ class CEmitter
     match e.kind
     when .int_lit, .char_lit
       it_h = e.inferred_ty
+      if it_h != nil and ast.type_is_float(it_h)
+        return "((#{self.c_type(it_h)})#{e.int_val.to_u64}ULL)"
+      end
       if it_h != nil and ast.type_is_unsigned_int(it_h)
         return "#{e.int_val.to_u64}ULL"
       end
@@ -7004,7 +7026,8 @@ class CEmitter
       if lo == nil
         return nil
       end
-      if e.uop == UnaryOp.neg and lo.kind == ExprKind.int_lit and lo.int_val == (-9223372036854775807 - 1)
+      it_u = e.inferred_ty
+      if e.uop == UnaryOp.neg and lo.kind == ExprKind.int_lit and lo.int_val == (-9223372036854775807 - 1) and (it_u == nil or !ast.type_is_float(it_u))
         return "(-9223372036854775807LL - 1LL)"
       end
       sub = self.c_hdr_const_expr(lo, mod_id)
@@ -7012,7 +7035,6 @@ class CEmitter
         return nil
       end
       ss: String = sub
-      it_u = e.inferred_ty
       match e.uop
       when .neg
         if it_u != nil and ast.type_is_int(it_u)
