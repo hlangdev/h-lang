@@ -10,6 +10,15 @@ import "compiler/pkg_archive" as pa
 import "compiler/os" as cos
 import "compiler/mcp_json" as mj
 
+def test_url_trailing_empty_segments() -> Void
+  test.assert_eq_str(url.normalize_dot_segments("/"), "/", "root stays a single slash")
+  test.assert_eq_str(url.normalize_dot_segments("//"), "//", "keep empty segment after root")
+  test.assert_eq_str(url.normalize_dot_segments("///"), "///", "keep consecutive empty segments")
+  test.assert_eq_str(url.normalize_dot_segments("/a/b//"), "/a/b//", "keep both trailing slashes")
+  test.assert_eq_str(url.normalize_dot_segments("/a//./b/.."), "/a//", "keep empty segment before resolved dots")
+  test.assert_eq_str(url.normalize_dot_segments("/a/.."), "/", "parent at root adds no extra slash")
+end
+
 def test_url_resolve_redirect_dot_segments() -> Void
   match url.parse("https://example.com/a/b/c")
   when .ok(ub)
