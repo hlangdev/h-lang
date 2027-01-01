@@ -7,6 +7,7 @@ import "../compiler/lexer" as lexer
 import "../compiler/ast" as ast
 import "../compiler/parser" as parser
 import "../compiler/diag" as diag
+import "../compiler/typecheck" as typecheck
 
 const hole_expr_tok: String = "__hole_expr__"
 const hole_type_tok: String = "HoleType"
@@ -5368,86 +5369,1226 @@ def rename_ivar_in_stmts(stmts: Array[Stmt], old_name: String, new_name: String)
   end
 end
 
-def rename_member_in_expr(e: Expr?, old_name: String, new_name: String, agg_name: String, is_field: Bool) -> Void
-  if e == nil
+def proj_tc_resolve_local_agg(tc: TypeChecker, ty: TypeRef?, allow_opt: Bool) -> String
+  if ty == nil
+    return ""
+  end
+  cur = ty
+  if allow_opt and cur.kind == TypeKind.opt_t
+    inn = cur.inner
+    if inn == nil
+      return ""
+    end
+    cur = inn
+  end
+  if cur.kind == TypeKind.ptr_t
+    inn = cur.inner
+    if inn == nil
+      return ""
+    end
+    cur = inn
+  end
+  if cur.kind != TypeKind.named_t
+    return ""
+  end
+  if tc.is_err_ty(cur)
+    return ""
+  end
+  if cur.resolved_mod > 0
+    return ""
+  end
+  if cur.resolved_mod < 0 and cur.mod_alias.len > 0
+    return ""
+  end
+  ae = tc.find_agg_in_mod(0, cur.name)
+  if ae == nil
+    return ""
+  end
+  if ae.orig_name.len > 0
+    return ae.orig_name
+  end
+  ae.decl.name
+end
+
+def proj_tc_ty_to_ast_ty(tc: TypeChecker, ty: TypeRef?, depth: I32) -> TypeRef?
+  if ty == nil or depth > 16
+    return nil
+  end
+  if tc.is_err_ty(ty)
+    return nil
+  end
+  match ty.kind
+  when .ptr_t
+    inn = proj_tc_ty_to_ast_ty(tc, ty.inner, depth + 1)
+    if inn != nil
+      return ast.type_ptr(inn)
+    end
+    return nil
+  when .opt_t
+    inn = proj_tc_ty_to_ast_ty(tc, ty.inner, depth + 1)
+    if inn != nil
+      return ast.type_opt(inn)
+    end
+    return nil
+  when .array_t
+    inn = proj_tc_ty_to_ast_ty(tc, ty.inner, depth + 1)
+    if inn != nil
+      return ast.type_array(inn)
+    end
+    return nil
+  when .slice_t
+    inn = proj_tc_ty_to_ast_ty(tc, ty.inner, depth + 1)
+    if inn != nil
+      return ast.type_slice(inn)
+    end
+    return nil
+  when .static_array_t
+    inn = proj_tc_ty_to_ast_ty(tc, ty.inner, depth + 1)
+    if inn != nil
+      return ast.type_static_array(inn, ty.arr_len)
+    end
+    return nil
+  when .simd_t
+    inn = proj_tc_ty_to_ast_ty(tc, ty.inner, depth + 1)
+    if inn != nil
+      return ast.type_simd(inn, ty.arr_len)
+    end
+    return nil
+  when .named_t
+    if ty.resolved_mod > 0
+      return nil
+    end
+    if ty.resolved_mod < 0 and ty.mod_alias.len > 0
+      return nil
+    end
+    ae = tc.find_agg_in_mod(0, ty.name)
+    if ae != nil
+      if ae.orig_name.len > 0
+        cargs = Array[TypeRef].new()
+        ai: Usize = 0
+        while ai < ae.orig_args.len
+          ca = proj_tc_ty_to_ast_ty(tc, ae.orig_args[ai], depth + 1)
+          cargs.push(ca ?? ast.type_named("__hl_err_t"))
+          ai += 1
+        end
+        return ast.type_named_gen(ae.orig_name, cargs)
+      end
+      return ast.type_named(ae.decl.name)
+    end
+    en = tc.find_enum_in_mod(0, ty.name)
+    if en != nil
+      if en.orig_name.len > 0
+        eargs = Array[TypeRef].new()
+        ei: Usize = 0
+        while ei < en.orig_args.len
+          ea = proj_tc_ty_to_ast_ty(tc, en.orig_args[ei], depth + 1)
+          eargs.push(ea ?? ast.type_named("__hl_err_t"))
+          ei += 1
+        end
+        return ast.type_named_gen(en.orig_name, eargs)
+      end
+      return ast.type_named(en.decl.name)
+    end
+    return ty
+  else
+    return ty
+  end
+end
+
+def proj_find_local_agg_decl(m: ModuleAst, name: String) -> AggDecl?
+  i: Usize = 0
+  while i < m.aggs.len
+    if m.aggs[i].name == name
+      return m.aggs[i]
+    end
+    i += 1
+  end
+  nil
+end
+
+def proj_find_local_type_alias(m: ModuleAst, name: String) -> TypeAliasDecl?
+  i: Usize = 0
+  while i < m.type_aliases.len
+    if m.type_aliases[i].name == name
+      return m.type_aliases[i]
+    end
+    i += 1
+  end
+  nil
+end
+
+def proj_is_import_alias(m: ModuleAst, name: String) -> Bool
+  i: Usize = 0
+  while i < m.imports.len
+    if m.imports[i].alias == name
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def proj_is_type_param_name(tp_names: Array[String], name: String) -> Bool
+  i: Usize = 0
+  while i < tp_names.len
+    if tp_names[i] == name
+      return true
+    end
+    i += 1
+  end
+  false
+end
+
+def proj_is_ptr_builtin_method(name: String) -> Bool
+  name == "offset" or name == "to_usize" or name == "to_isize" or name == "to_u64" or name == "volatile_load" or name == "volatile_store" or name == "atomic_load" or name == "atomic_store" or name == "atomic_add" or name == "atomic_sub" or name == "atomic_and" or name == "atomic_or" or name == "atomic_xor" or name == "atomic_xchg" or name == "atomic_cmpxchg" or name == "atomic_cas" or name == "as_ptr" or name == "as_fn"
+end
+
+def proj_env_has(env_names: Array[String], name: String) -> Bool
+  i: Usize = env_names.len
+  while i > 0
+    i -= 1
+    if env_names[i] == name
+      return true
+    end
+  end
+  false
+end
+
+def proj_env_lookup(env_names: Array[String], env_tys: Array[TypeRef], name: String) -> TypeRef?
+  i: Usize = env_names.len
+  while i > 0
+    i -= 1
+    if env_names[i] == name
+      if i < env_tys.len
+        return env_tys[i]
+      end
+      return nil
+    end
+  end
+  nil
+end
+
+def proj_resolve_ast_alias(m: ModuleAst, ty: TypeRef?, tp_names: Array[String], depth: I32) -> TypeRef?
+  if ty == nil or depth > 16
+    return ty
+  end
+  if ty.kind == TypeKind.named_t and ty.mod_alias.len == 0 and !proj_is_type_param_name(tp_names, ty.name)
+    ta = proj_find_local_type_alias(m, ty.name)
+    if ta != nil
+      target = ta.target
+      if ta.type_params.len > 0 and ta.type_params.len == ty.type_args.len
+        snames = Array[String].new()
+        ti: Usize = 0
+        while ti < ta.type_params.len
+          snames.push(ta.type_params[ti].name)
+          ti += 1
+        end
+        target = ast.type_subst(target, snames, ty.type_args)
+      end
+      return proj_resolve_ast_alias(m, target, tp_names, depth + 1)
+    end
+  end
+  ty
+end
+
+def proj_resolve_ast_ty_to_local_agg(
+    m: ModuleAst,
+    ty: TypeRef?,
+    allow_opt: Bool,
+    allow_ptr: Bool,
+    tp_names: Array[String],
+    depth: I32
+  ) -> String
+  if ty == nil or depth > 16
+    return ""
+  end
+  cur = proj_resolve_ast_alias(m, ty, tp_names, depth)
+  if cur == nil
+    return ""
+  end
+  if allow_opt and cur.kind == TypeKind.opt_t
+    return proj_resolve_ast_ty_to_local_agg(m, cur.inner, false, allow_ptr, tp_names, depth + 1)
+  end
+  if allow_ptr and cur.kind == TypeKind.ptr_t
+    return proj_resolve_ast_ty_to_local_agg(m, cur.inner, false, false, tp_names, depth + 1)
+  end
+  if cur.kind != TypeKind.named_t
+    return ""
+  end
+  if cur.mod_alias.len > 0 or cur.name == "__hl_err_t"
+    return ""
+  end
+  if proj_is_type_param_name(tp_names, cur.name)
+    return ""
+  end
+  if proj_find_local_agg_decl(m, cur.name) != nil
+    return cur.name
+  end
+  ""
+end
+
+def proj_ast_ty_is_ptr_receiver(m: ModuleAst, ty: TypeRef?, allow_opt: Bool, tp_names: Array[String], depth: I32) -> Bool
+  if ty == nil or depth > 16
+    return false
+  end
+  cur = proj_resolve_ast_alias(m, ty, tp_names, depth)
+  if cur == nil
+    return false
+  end
+  if allow_opt and cur.kind == TypeKind.opt_t
+    return proj_ast_ty_is_ptr_receiver(m, cur.inner, false, tp_names, depth + 1)
+  end
+  cur.kind == TypeKind.ptr_t
+end
+
+def proj_unwrap_to_named_ast_ty(
+    m: ModuleAst,
+    ty: TypeRef?,
+    allow_opt: Bool,
+    allow_ptr: Bool,
+    tp_names: Array[String],
+    depth: I32
+  ) -> TypeRef?
+  if ty == nil or depth > 16
+    return nil
+  end
+  cur = proj_resolve_ast_alias(m, ty, tp_names, depth)
+  if cur == nil
+    return nil
+  end
+  if allow_opt and cur.kind == TypeKind.opt_t
+    return proj_unwrap_to_named_ast_ty(m, cur.inner, false, allow_ptr, tp_names, depth + 1)
+  end
+  if allow_ptr and cur.kind == TypeKind.ptr_t
+    return proj_unwrap_to_named_ast_ty(m, cur.inner, false, false, tp_names, depth + 1)
+  end
+  if cur.kind != TypeKind.named_t
+    return nil
+  end
+  if cur.mod_alias.len > 0 or cur.name == "__hl_err_t"
+    return nil
+  end
+  if proj_is_type_param_name(tp_names, cur.name)
+    return nil
+  end
+  cur
+end
+
+def proj_infer_iter_elem_ty(m: ModuleAst, iter_ty: TypeRef?, tp_names: Array[String]) -> TypeRef?
+  cur = proj_resolve_ast_alias(m, iter_ty, tp_names, 0)
+  if cur == nil
+    return nil
+  end
+  if cur.kind == TypeKind.array_t or cur.kind == TypeKind.slice_t or cur.kind == TypeKind.static_array_t
+    return cur.inner
+  end
+  if cur.kind == TypeKind.string_t
+    return ast.type_simple(TypeKind.u8_t)
+  end
+  nil
+end
+
+def proj_collect_not_nil_narrowings(cond: Expr?, out_names: Array[String]) -> Void
+  if cond == nil
     return
   end
-  if e.kind == ExprKind.chain and e.text == old_name
-    if is_field and !e.has_parens and e.args.len == 0
-      e.text = new_name
-    elsif !is_field
-      e.text = new_name
+  if cond.kind == ExprKind.binary
+    if cond.bop == BinOp.neq
+      l = cond.lhs
+      r = cond.rhs
+      if l != nil and r != nil
+        if l.kind == ExprKind.ident and r.kind == ExprKind.nil_lit
+          out_names.push(l.text)
+        elsif r.kind == ExprKind.ident and l.kind == ExprKind.nil_lit
+          out_names.push(r.text)
+        end
+      end
+    elsif cond.bop == BinOp.and_op
+      proj_collect_not_nil_narrowings(cond.lhs, out_names)
+      proj_collect_not_nil_narrowings(cond.rhs, out_names)
     end
-  elsif is_field and e.kind == ExprKind.struct_lit
-    sname = e.text
-    rt = e.recv_type
-    if rt != nil
-      sname = rt.name
+  end
+end
+
+def proj_collect_eq_nil_narrowings(cond: Expr?, out_names: Array[String]) -> Void
+  if cond == nil
+    return
+  end
+  if cond.kind == ExprKind.binary and cond.bop == BinOp.eq
+    l = cond.lhs
+    r = cond.rhs
+    if l != nil and r != nil
+      if l.kind == ExprKind.ident and r.kind == ExprKind.nil_lit
+        out_names.push(l.text)
+      elsif r.kind == ExprKind.ident and l.kind == ExprKind.nil_lit
+        out_names.push(r.text)
+      end
     end
-    if agg_name.len == 0 or sname == agg_name
+  end
+end
+
+def proj_stmts_end_terminates(stmts: Array[Stmt]) -> Bool
+  if stmts.len == 0
+    return false
+  end
+  last_k = stmts[stmts.len - 1].kind
+  last_k == StmtKind.return_s or last_k == StmtKind.break_s or last_k == StmtKind.next_s
+end
+
+def proj_infer_fallback_expr_ty(
+    m: ModuleAst,
+    e: Expr?,
+    cur_agg_name: String,
+    env_names: Array[String],
+    env_tys: Array[TypeRef],
+    tp_names: Array[String],
+    depth: I32
+  ) -> TypeRef?
+  if e == nil or depth > 16
+    return nil
+  end
+  match e.kind
+  when .ident
+    if e.text == "self" and cur_agg_name.len > 0
+      sad = proj_find_local_agg_decl(m, cur_agg_name)
+      if sad != nil and sad.type_params.len > 0
+        stargs = Array[TypeRef].new()
+        sti: Usize = 0
+        while sti < sad.type_params.len
+          stargs.push(ast.type_named(sad.type_params[sti].name))
+          sti += 1
+        end
+        return ast.type_named_gen(cur_agg_name, stargs)
+      end
+      return ast.type_named(cur_agg_name)
+    end
+    lv = proj_env_lookup(env_names, env_tys, e.text)
+    if lv != nil
+      if lv.kind == TypeKind.named_t and lv.name == "__hl_err_t"
+        return nil
+      end
+      return lv
+    end
+    gi: Usize = 0
+    while gi < m.globals.len
+      if m.globals[gi].name == e.text
+        if m.globals[gi].has_ty
+          return m.globals[gi].ty
+        end
+        return proj_infer_fallback_expr_ty(m, m.globals[gi].init_expr, "", Array[String].new(), Array[TypeRef].new(), Array[String].new(), depth + 1)
+      end
+      gi += 1
+    end
+    return nil
+  when .ivar
+    if cur_agg_name.len > 0
+      ad = proj_find_local_agg_decl(m, cur_agg_name)
+      if ad != nil
+        fi: Usize = 0
+        while fi < ad.fields.len
+          if ad.fields[fi].name == e.text
+            return ad.fields[fi].ty
+          end
+          fi += 1
+        end
+      end
+    end
+    return nil
+  when .array_lit
+    if e.args.len > 0
+      et = proj_infer_fallback_expr_ty(m, e.args[0], cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+      if et != nil
+        return ast.type_array(et)
+      end
+    end
+    return nil
+  when .struct_lit
+    if e.mod_alias.len == 0
+      rt = e.recv_type
+      if rt != nil
+        return rt
+      end
+      return ast.type_named(e.text)
+    end
+    return nil
+  when .type_call
+    if e.mod_alias.len == 0
+      if e.aux == "new"
+        rt = e.recv_type
+        if rt != nil
+          return rt
+        end
+        return ast.type_named(e.text)
+      elsif e.text == "Heap" and e.type_arg != nil
+        ta = e.type_arg
+        if ta != nil
+          if e.aux == "alloc"
+            return ast.type_ptr(ta)
+          elsif e.aux == "alloc_slice"
+            return ast.type_slice(ta)
+          end
+        end
+      end
+    end
+    return nil
+  when .call
+    if e.mod_alias.len == 0
+      if e.text == "field_parent_ptr" and e.type_args.len == 1
+        return ast.type_ptr(e.type_args[0])
+      end
       fi: Usize = 0
-      while fi < e.field_names.len
-        if e.field_names[fi] == old_name
-          e.field_names[fi] = new_name
+      while fi < m.fns.len
+        if m.fns[fi].name == e.text
+          fd = m.fns[fi]
+          if fd.type_params.len == 0
+            return fd.ret
+          elsif fd.type_params.len == e.type_args.len
+            snames = Array[String].new()
+            ti: Usize = 0
+            while ti < fd.type_params.len
+              snames.push(fd.type_params[ti].name)
+              ti += 1
+            end
+            return ast.type_subst(fd.ret, snames, e.type_args)
+          end
+          return nil
         end
         fi += 1
       end
     end
-  elsif is_field and e.kind == ExprKind.call and e.text == "offsetof" and e.type_args.len == 1 and e.args.len == 1 and e.args[0].kind == ExprKind.str_lit and e.args[0].text == old_name
-    if agg_name.len == 0 or e.type_args[0].name == agg_name
-      e.args[0].text = new_name
+    return nil
+  when .index
+    lt = proj_infer_fallback_expr_ty(m, e.lhs, cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+    lt_r = proj_resolve_ast_alias(m, lt, tp_names, 0)
+    if lt_r != nil and (lt_r.kind == TypeKind.array_t or lt_r.kind == TypeKind.slice_t or lt_r.kind == TypeKind.static_array_t or lt_r.kind == TypeKind.ptr_t)
+      return lt_r.inner
     end
-  end
-  rename_member_in_expr(e.lhs, old_name, new_name, agg_name, is_field)
-  rename_member_in_expr(e.rhs, old_name, new_name, agg_name, is_field)
-  ai: Usize = 0
-  while ai < e.args.len
-    rename_member_in_expr(e.args[ai], old_name, new_name, agg_name, is_field)
-    ai += 1
-  end
-  ai = 0
-  while ai < e.arms.len
-    arm = e.arms[ai]
-    pi: Usize = 0
-    while pi < arm.patterns.len
-      rename_member_in_expr(arm.patterns[pi].expr, old_name, new_name, agg_name, is_field)
-      pi += 1
+    return nil
+  when .deref
+    lt = proj_infer_fallback_expr_ty(m, e.lhs, cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+    lt_r = proj_resolve_ast_alias(m, lt, tp_names, 0)
+    if lt_r != nil and lt_r.kind == TypeKind.ptr_t
+      return lt_r.inner
     end
-    rename_member_in_stmts(arm.body, old_name, new_name, agg_name, is_field)
-    ai += 1
-  end
-  rename_member_in_stmts(e.else_body, old_name, new_name, agg_name, is_field)
-  blk = e.block
-  if blk != nil
-    rename_member_in_stmts(blk.body, old_name, new_name, agg_name, is_field)
-  end
-  if e.kind == ExprKind.closure
-    rename_member_in_stmts(e.cl_body, old_name, new_name, agg_name, is_field)
+    return nil
+  when .unary
+    if e.uop == UnaryOp.addr_of
+      lt = proj_infer_fallback_expr_ty(m, e.lhs, cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+      if lt != nil
+        return ast.type_ptr(lt)
+      end
+    end
+    return nil
+  when .binary
+    if e.bop == BinOp.coalesce
+      lt = proj_infer_fallback_expr_ty(m, e.lhs, cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+      lt_r = proj_resolve_ast_alias(m, lt, tp_names, 0)
+      if lt_r != nil and lt_r.kind == TypeKind.opt_t and lt_r.inner != nil
+        return lt_r.inner
+      end
+      return proj_infer_fallback_expr_ty(m, e.rhs, cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+    end
+    return nil
+  when .try_op
+    lt = proj_infer_fallback_expr_ty(m, e.lhs, cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+    lt_r = proj_resolve_ast_alias(m, lt, tp_names, 0)
+    if lt_r != nil
+      if lt_r.kind == TypeKind.opt_t
+        return lt_r.inner
+      elsif lt_r.kind == TypeKind.named_t and lt_r.name == "Result" and lt_r.type_args.len == 2
+        return lt_r.type_args[0]
+      end
+    end
+    return nil
+  when .chain
+    lhs = e.lhs
+    if lhs == nil
+      return nil
+    end
+    if lhs.kind == ExprKind.ident and proj_is_import_alias(m, lhs.text) and !proj_env_has(env_names, lhs.text)
+      return nil
+    end
+    lt = proj_infer_fallback_expr_ty(m, lhs, cur_agg_name, env_names, env_tys, tp_names, depth + 1)
+    lt_r = proj_resolve_ast_alias(m, lt, tp_names, 0)
+    if lt_r != nil and e.safe_nav and lt_r.kind == TypeKind.opt_t
+      lt_r = proj_resolve_ast_alias(m, lt_r.inner, tp_names, 0)
+    end
+    if lt_r != nil
+      if lt_r.kind == TypeKind.arena_t
+        ta = e.type_arg
+        if ta != nil
+          if e.text == "alloc"
+            return ast.type_ptr(ta)
+          elsif e.text == "alloc_slice"
+            return ast.type_slice(ta)
+          end
+        end
+        return nil
+      elsif lt_r.kind == TypeKind.ptr_t
+        ta = e.type_arg
+        if e.text == "as_ptr" and ta != nil
+          return ast.type_ptr(ta)
+        elsif e.text == "offset"
+          return lt_r
+        elsif (e.text == "volatile_load" or e.text == "atomic_load") and lt_r.inner != nil
+          return lt_r.inner
+        end
+      elsif lt_r.kind == TypeKind.array_t or lt_r.kind == TypeKind.slice_t or lt_r.kind == TypeKind.static_array_t
+        inn = lt_r.inner
+        if inn != nil
+          if e.text == "as_slice" or e.text == "slice"
+            return ast.type_slice(inn)
+          elsif e.text == "pop"
+            if inn.kind == TypeKind.opt_t
+              return inn
+            end
+            return ast.type_opt(inn)
+          end
+        end
+      end
+    end
+    base_named = proj_unwrap_to_named_ast_ty(m, lt, e.safe_nav, true, tp_names, 0)
+    if base_named != nil
+      ad = proj_find_local_agg_decl(m, base_named.name)
+      if ad != nil
+        mem_ty: TypeRef? = nil
+        if !e.has_parens and e.args.len == 0
+          fi: Usize = 0
+          while fi < ad.fields.len
+            if ad.fields[fi].name == e.text
+              mem_ty = ad.fields[fi].ty
+              break
+            end
+            fi += 1
+          end
+        end
+        if mem_ty == nil
+          mi: Usize = 0
+          while mi < ad.methods.len
+            if ad.methods[mi].name == e.text
+              mem_ty = ad.methods[mi].ret
+              break
+            end
+            mi += 1
+          end
+        end
+        if mem_ty != nil
+          res_ty = mem_ty
+          if ad.type_params.len > 0
+            snames = Array[String].new()
+            svals = Array[TypeRef].new()
+            ti: Usize = 0
+            while ti < ad.type_params.len
+              snames.push(ad.type_params[ti].name)
+              if ti < base_named.type_args.len
+                svals.push(base_named.type_args[ti])
+              else
+                svals.push(ast.type_named("__hl_err_t"))
+              end
+              ti += 1
+            end
+            res_ty = ast.type_subst(res_ty, snames, svals)
+          end
+          if e.safe_nav and res_ty.kind != TypeKind.opt_t
+            return ast.type_opt(res_ty)
+          end
+          return res_ty
+        end
+      end
+    end
+    return nil
+  else
+    return nil
   end
 end
 
-def rename_member_in_stmts(stmts: Array[Stmt], old_name: String, new_name: String, agg_name: String, is_field: Bool) -> Void
-  i: Usize = 0
-  while i < stmts.len
-    s = stmts[i]
-    if is_field and s.kind == StmtKind.field_assign and s.name == old_name
-      s.name = new_name
+class ProjMemberRenameCtx
+  m: ModuleAst
+  tc: TypeChecker?
+  tc_globals: Array[GlobalDecl]
+  tc_static_asserts: Array[Expr]
+  tc_fns: Array[FnDecl]
+  tc_aggs: Array[AggDecl]
+  tc_agg_methods: Array[Array[FnDecl]]
+  agg_name: String
+  old_name: String
+  new_name: String
+  is_field: Bool
+  cur_agg_name: String
+
+  def initialize(
+      @m: ModuleAst,
+      @tc: TypeChecker?,
+      @tc_globals: Array[GlobalDecl],
+      @tc_static_asserts: Array[Expr],
+      @tc_fns: Array[FnDecl],
+      @tc_aggs: Array[AggDecl],
+      @tc_agg_methods: Array[Array[FnDecl]],
+      @agg_name: String,
+      @old_name: String,
+      @new_name: String,
+      @is_field: Bool
+    )
+    @cur_agg_name = ""
+  end
+
+  def field_is_fn_typed(agg_n: String, fname: String, tp_names: Array[String]) -> Bool
+    ad = proj_find_local_agg_decl(@m, agg_n)
+    if ad == nil
+      return false
     end
-    rename_member_in_expr(s.target, old_name, new_name, agg_name, is_field)
-    rename_member_in_expr(s.index_expr, old_name, new_name, agg_name, is_field)
-    rename_member_in_expr(s.expr, old_name, new_name, agg_name, is_field)
+    fi: Usize = 0
+    while fi < ad.fields.len
+      if ad.fields[fi].name == fname
+        ft = proj_resolve_ast_alias(@m, ad.fields[fi].ty, tp_names, 0)
+        return ft != nil and ft.kind == TypeKind.fn_t
+      end
+      fi += 1
+    end
+    false
+  end
+
+  def should_rename_chain(
+      e: Expr,
+      tc_e: Expr?,
+      env_names: Array[String],
+      env_tys: Array[TypeRef],
+      tp_names: Array[String]
+    ) -> Bool
+    if @agg_name.len == 0
+      return false
+    end
+    tc_v = @tc
+    if tc_e != nil and tc_v != nil and tc_e.inferred_ty != nil
+      if @is_field
+        if tc_e.aux != "field" and tc_e.aux != "field_fn"
+          return false
+        end
+      else
+        if tc_e.aux != "method"
+          return false
+        end
+      end
+      tc_lhs = tc_e.lhs
+      if tc_lhs == nil or tc_lhs.inferred_ty == nil
+        return false
+      end
+      return proj_tc_resolve_local_agg(tc_v, tc_lhs.inferred_ty, tc_e.safe_nav) == @agg_name
+    end
+    lhs = e.lhs
+    if lhs == nil
+      return false
+    end
+    if lhs.kind == ExprKind.ident and proj_is_import_alias(@m, lhs.text) and !proj_env_has(env_names, lhs.text)
+      return false
+    end
+    lt = proj_infer_fallback_expr_ty(@m, lhs, @cur_agg_name, env_names, env_tys, tp_names, 0)
+    if proj_resolve_ast_ty_to_local_agg(@m, lt, e.safe_nav, true, tp_names, 0) != @agg_name
+      return false
+    end
+    if @is_field
+      if !e.has_parens and e.args.len == 0
+        return true
+      end
+      if e.has_parens and self.field_is_fn_typed(@agg_name, @old_name, tp_names)
+        return true
+      end
+      return false
+    end
+    if proj_ast_ty_is_ptr_receiver(@m, lt, e.safe_nav, tp_names, 0) and proj_is_ptr_builtin_method(@old_name)
+      return false
+    end
+    true
+  end
+
+  def should_rename_field_assign(
+      s: Stmt,
+      tc_s: Stmt?,
+      env_names: Array[String],
+      env_tys: Array[TypeRef],
+      tp_names: Array[String]
+    ) -> Bool
+    if @agg_name.len == 0
+      return false
+    end
+    tc_v = @tc
+    if tc_s != nil and tc_v != nil
+      tc_tgt = tc_s.target
+      if tc_tgt != nil and tc_tgt.inferred_ty != nil
+        return proj_tc_resolve_local_agg(tc_v, tc_tgt.inferred_ty, false) == @agg_name
+      end
+    end
+    tgt = s.target
+    if tgt == nil
+      return false
+    end
+    if tgt.kind == ExprKind.ident and proj_is_import_alias(@m, tgt.text) and !proj_env_has(env_names, tgt.text)
+      return false
+    end
+    lt = proj_infer_fallback_expr_ty(@m, tgt, @cur_agg_name, env_names, env_tys, tp_names, 0)
+    proj_resolve_ast_ty_to_local_agg(@m, lt, false, true, tp_names, 0) == @agg_name
+  end
+
+  def rename_in_expr(
+      e: Expr?,
+      tc_e: Expr?,
+      env_names: Array[String],
+      env_tys: Array[TypeRef],
+      tp_names: Array[String]
+    ) -> Void
+    if e == nil
+      return
+    end
+    if e.kind == ExprKind.chain and e.text == @old_name
+      if self.should_rename_chain(e, tc_e, env_names, env_tys, tp_names)
+        e.text = @new_name
+      end
+    elsif @is_field and e.kind == ExprKind.struct_lit and @agg_name.len > 0
+      matched_lit = false
+      tc_v = @tc
+      if tc_e != nil and tc_v != nil and tc_e.inferred_ty != nil
+        matched_lit = proj_tc_resolve_local_agg(tc_v, tc_e.inferred_ty, false) == @agg_name
+      elsif e.mod_alias.len == 0
+        rt = e.recv_type ?? ast.type_named(e.text)
+        matched_lit = proj_resolve_ast_ty_to_local_agg(@m, rt, false, false, tp_names, 0) == @agg_name
+      end
+      if matched_lit
+        fi: Usize = 0
+        while fi < e.field_names.len
+          if e.field_names[fi] == @old_name
+            e.field_names[fi] = @new_name
+          end
+          fi += 1
+        end
+      end
+    elsif @is_field and @agg_name.len > 0 and e.kind == ExprKind.call and e.text == "offsetof" and e.type_args.len == 1 and e.args.len == 1 and (e.args[0].kind == ExprKind.str_lit or e.args[0].kind == ExprKind.ident) and e.args[0].text == @old_name
+      if e.type_args[0].mod_alias.len == 0 and proj_resolve_ast_ty_to_local_agg(@m, e.type_args[0], false, false, tp_names, 0) == @agg_name
+        e.args[0].text = @new_name
+      end
+    elsif @is_field and @agg_name.len > 0 and e.kind == ExprKind.call and e.text == "field_parent_ptr" and e.type_args.len == 1 and e.args.len == 2 and (e.args[1].kind == ExprKind.str_lit or e.args[1].kind == ExprKind.ident) and e.args[1].text == @old_name
+      if e.type_args[0].mod_alias.len == 0 and proj_resolve_ast_ty_to_local_agg(@m, e.type_args[0], false, false, tp_names, 0) == @agg_name
+        e.args[1].text = @new_name
+      end
+    end
+
+    tc_lhs: Expr? = nil
+    tc_rhs: Expr? = nil
+    if tc_e != nil
+      tc_lhs = tc_e.lhs
+      tc_rhs = tc_e.rhs
+    end
+    self.rename_in_expr(e.lhs, tc_lhs, env_names, env_tys, tp_names)
+    self.rename_in_expr(e.rhs, tc_rhs, env_names, env_tys, tp_names)
+
     ai: Usize = 0
-    while ai < s.args.len
-      rename_member_in_expr(s.args[ai], old_name, new_name, agg_name, is_field)
+    while ai < e.args.len
+      tc_arg: Expr? = nil
+      if tc_e != nil and ai < tc_e.args.len
+        tc_arg = tc_e.args[ai]
+      end
+      self.rename_in_expr(e.args[ai], tc_arg, env_names, env_tys, tp_names)
       ai += 1
     end
-    rename_member_in_stmts(s.then_body, old_name, new_name, agg_name, is_field)
-    rename_member_in_stmts(s.else_body, old_name, new_name, agg_name, is_field)
-    i += 1
+
+    ai = 0
+    while ai < e.arms.len
+      arm = e.arms[ai]
+      tc_arm: MatchArm? = nil
+      if tc_e != nil and ai < tc_e.arms.len
+        tc_arm = tc_e.arms[ai]
+      end
+      pi: Usize = 0
+      while pi < arm.patterns.len
+        tc_pat_e: Expr? = nil
+        if tc_arm != nil and pi < tc_arm.patterns.len
+          tc_pat_e = tc_arm.patterns[pi].expr
+        end
+        self.rename_in_expr(arm.patterns[pi].expr, tc_pat_e, env_names, env_tys, tp_names)
+        pi += 1
+      end
+      saved_arm = env_names.len
+      pi = 0
+      while pi < arm.patterns.len
+        bi: Usize = 0
+        while bi < arm.patterns[pi].bindings.len
+          env_names.push(arm.patterns[pi].bindings[bi])
+          env_tys.push(ast.type_named("__hl_err_t"))
+          bi += 1
+        end
+        pi += 1
+      end
+      tc_arm_body: Array[Stmt]? = nil
+      if tc_arm != nil
+        tc_arm_body = tc_arm.body
+      end
+      self.rename_in_stmts(arm.body, tc_arm_body, env_names, env_tys, tp_names)
+      while env_names.len > saved_arm
+        _ = env_names.pop
+        _ = env_tys.pop
+      end
+      ai += 1
+    end
+
+    tc_else: Array[Stmt]? = nil
+    if tc_e != nil
+      tc_else = tc_e.else_body
+    end
+    self.rename_in_stmts(e.else_body, tc_else, env_names, env_tys, tp_names)
+
+    blk = e.block
+    if blk != nil
+      saved_blk = env_names.len
+      each_elem_ty: TypeRef? = nil
+      if e.kind == ExprKind.chain and (e.text == "each" or e.text == "each_with_index") and blk.params.len > 0
+        iter_ty: TypeRef? = nil
+        tc_v_b = @tc
+        if tc_e != nil and tc_v_b != nil
+          tc_e_lhs = tc_e.lhs
+          if tc_e_lhs != nil and tc_e_lhs.inferred_ty != nil
+            iter_ty = proj_tc_ty_to_ast_ty(tc_v_b, tc_e_lhs.inferred_ty, 0)
+          end
+        end
+        if iter_ty == nil
+          iter_ty = proj_infer_fallback_expr_ty(@m, e.lhs, @cur_agg_name, env_names, env_tys, tp_names, 0)
+        end
+        each_elem_ty = proj_infer_iter_elem_ty(@m, iter_ty, tp_names)
+      end
+      bi: Usize = 0
+      while bi < blk.params.len
+        env_names.push(blk.params[bi])
+        if bi == 0 and each_elem_ty != nil
+          env_tys.push(each_elem_ty)
+        elsif bi == 1 and e.kind == ExprKind.chain and e.text == "each_with_index"
+          env_tys.push(ast.type_simple(TypeKind.usize_t))
+        else
+          env_tys.push(ast.type_named("__hl_err_t"))
+        end
+        bi += 1
+      end
+      tc_blk_body: Array[Stmt]? = nil
+      if tc_e != nil
+        tc_blk = tc_e.block
+        if tc_blk != nil
+          tc_blk_body = tc_blk.body
+        end
+      end
+      self.rename_in_stmts(blk.body, tc_blk_body, env_names, env_tys, tp_names)
+      while env_names.len > saved_blk
+        _ = env_names.pop
+        _ = env_tys.pop
+      end
+    end
+
+    if e.kind == ExprKind.closure
+      saved_cl = env_names.len
+      ci: Usize = 0
+      while ci < e.cl_params.len
+        env_names.push(e.cl_params[ci].name)
+        env_tys.push(e.cl_params[ci].ty ?? ast.type_named("__hl_err_t"))
+        ci += 1
+      end
+      tc_cl_body: Array[Stmt]? = nil
+      if tc_e != nil
+        tc_cl_body = tc_e.cl_body
+      end
+      self.rename_in_stmts(e.cl_body, tc_cl_body, env_names, env_tys, tp_names)
+      while env_names.len > saved_cl
+        _ = env_names.pop
+        _ = env_tys.pop
+      end
+    end
+  end
+
+  def rename_in_stmts(
+      stmts: Array[Stmt],
+      tc_stmts: Array[Stmt]?,
+      env_names: Array[String],
+      env_tys: Array[TypeRef],
+      tp_names: Array[String]
+    ) -> Void
+    saved_env = env_names.len
+    i: Usize = 0
+    while i < stmts.len
+      s = stmts[i]
+      tc_s: Stmt? = nil
+      if tc_stmts != nil and i < tc_stmts.len
+        tc_s = tc_stmts[i]
+      end
+      if @is_field and s.kind == StmtKind.field_assign and s.name == @old_name
+        if self.should_rename_field_assign(s, tc_s, env_names, env_tys, tp_names)
+          s.name = @new_name
+        end
+      end
+
+      tc_tgt: Expr? = nil
+      tc_idx: Expr? = nil
+      tc_ex: Expr? = nil
+      if tc_s != nil
+        tc_tgt = tc_s.target
+        tc_idx = tc_s.index_expr
+        tc_ex = tc_s.expr
+      end
+      self.rename_in_expr(s.target, tc_tgt, env_names, env_tys, tp_names)
+      self.rename_in_expr(s.index_expr, tc_idx, env_names, env_tys, tp_names)
+      self.rename_in_expr(s.expr, tc_ex, env_names, env_tys, tp_names)
+
+      ai: Usize = 0
+      while ai < s.args.len
+        tc_arg: Expr? = nil
+        if tc_s != nil and ai < tc_s.args.len
+          tc_arg = tc_s.args[ai]
+        end
+        self.rename_in_expr(s.args[ai], tc_arg, env_names, env_tys, tp_names)
+        ai += 1
+      end
+
+      if s.kind == StmtKind.var_assign
+        vty: TypeRef? = s.type_ann
+        tc_v_s = @tc
+        if vty == nil and tc_ex != nil and tc_v_s != nil and tc_ex.inferred_ty != nil
+          vty = proj_tc_ty_to_ast_ty(tc_v_s, tc_ex.inferred_ty, 0)
+        end
+        if vty == nil
+          vty = proj_infer_fallback_expr_ty(@m, s.expr, @cur_agg_name, env_names, env_tys, tp_names, 0)
+        end
+        if vty != nil
+          env_names.push(s.name)
+          env_tys.push(vty)
+        elsif !proj_env_has(env_names, s.name)
+          env_names.push(s.name)
+          env_tys.push(ast.type_named("__hl_err_t"))
+        end
+      end
+
+      saved_then = env_names.len
+      if s.kind == StmtKind.for_s and s.name.len > 0
+        iter_ty: TypeRef? = nil
+        tc_v_f = @tc
+        if tc_ex != nil and tc_v_f != nil and tc_ex.inferred_ty != nil
+          iter_ty = proj_tc_ty_to_ast_ty(tc_v_f, tc_ex.inferred_ty, 0)
+        end
+        if iter_ty == nil
+          iter_ty = proj_infer_fallback_expr_ty(@m, s.expr, @cur_agg_name, env_names, env_tys, tp_names, 0)
+        end
+        elem_ty = proj_infer_iter_elem_ty(@m, iter_ty, tp_names)
+        env_names.push(s.name)
+        env_tys.push(elem_ty ?? ast.type_named("__hl_err_t"))
+      elsif s.kind == StmtKind.with_arena_s and s.name.len > 0
+        env_names.push(s.name)
+        env_tys.push(ast.type_simple(TypeKind.arena_t))
+      elsif s.kind == StmtKind.if_s
+        nnames = Array[String].new()
+        proj_collect_not_nil_narrowings(s.expr, nnames)
+        ni: Usize = 0
+        while ni < nnames.len
+          nn = nnames[ni]
+          cur_nt = proj_resolve_ast_alias(@m, proj_env_lookup(env_names, env_tys, nn), tp_names, 0)
+          if cur_nt != nil and cur_nt.kind == TypeKind.opt_t
+            cur_inn = cur_nt.inner
+            if cur_inn != nil
+              env_names.push(nn)
+              env_tys.push(cur_inn)
+            end
+          end
+          ni += 1
+        end
+      end
+      tc_then: Array[Stmt]? = nil
+      tc_else: Array[Stmt]? = nil
+      if tc_s != nil
+        tc_then = tc_s.then_body
+        tc_else = tc_s.else_body
+      end
+      self.rename_in_stmts(s.then_body, tc_then, env_names, env_tys, tp_names)
+      while env_names.len > saved_then
+        _ = env_names.pop
+        _ = env_tys.pop
+      end
+      self.rename_in_stmts(s.else_body, tc_else, env_names, env_tys, tp_names)
+      if s.kind == StmtKind.if_s and s.else_body.len == 0 and proj_stmts_end_terminates(s.then_body)
+        en_names = Array[String].new()
+        proj_collect_eq_nil_narrowings(s.expr, en_names)
+        eni: Usize = 0
+        while eni < en_names.len
+          enn = en_names[eni]
+          cur_et = proj_resolve_ast_alias(@m, proj_env_lookup(env_names, env_tys, enn), tp_names, 0)
+          if cur_et != nil and cur_et.kind == TypeKind.opt_t
+            et_inn = cur_et.inner
+            if et_inn != nil
+              env_names.push(enn)
+              env_tys.push(et_inn)
+            end
+          end
+          eni += 1
+        end
+      end
+      i += 1
+    end
+    while env_names.len > saved_env
+      _ = env_names.pop
+      _ = env_tys.pop
+    end
+  end
+
+  def rename_in_fn(fd: FnDecl, tc_fd: FnDecl?, cur_agg: AggDecl?) -> Void
+    saved_agg = @cur_agg_name
+    env_names = Array[String].new()
+    env_tys = Array[TypeRef].new()
+    tp_names = Array[String].new()
+    if cur_agg != nil
+      @cur_agg_name = cur_agg.name
+      ti: Usize = 0
+      while ti < cur_agg.type_params.len
+        tp_names.push(cur_agg.type_params[ti].name)
+        ti += 1
+      end
+    else
+      @cur_agg_name = ""
+    end
+    ti2: Usize = 0
+    while ti2 < fd.type_params.len
+      tp_names.push(fd.type_params[ti2].name)
+      ti2 += 1
+    end
+    pi: Usize = 0
+    while pi < fd.params.len
+      p = fd.params[pi]
+      tc_dv: Expr? = nil
+      if tc_fd != nil and pi < tc_fd.params.len
+        tc_dv = tc_fd.params[pi].default_val
+      end
+      self.rename_in_expr(p.default_val, tc_dv, env_names, env_tys, tp_names)
+      if !p.is_ivar
+        env_names.push(p.name)
+        env_tys.push(p.ty ?? ast.type_named("__hl_err_t"))
+      end
+      pi += 1
+    end
+    tc_body: Array[Stmt]? = nil
+    if tc_fd != nil
+      tc_body = tc_fd.body
+    end
+    self.rename_in_stmts(fd.body, tc_body, env_names, env_tys, tp_names)
+    @cur_agg_name = saved_agg
+  end
+
+  def rename_module() -> Void
+    empty_names = Array[String].new()
+    empty_tys = Array[TypeRef].new()
+    empty_tps = Array[String].new()
+    tc_v = @tc
+
+    gi: Usize = 0
+    while gi < @m.globals.len
+      tc_g_init: Expr? = nil
+      if tc_v != nil and gi < @tc_globals.len and ast.eval_cfg(@m.globals[gi].cfg, tc_v.target_info)
+        tc_g_init = @tc_globals[gi].init_expr
+      end
+      self.rename_in_expr(@m.globals[gi].init_expr, tc_g_init, empty_names, empty_tys, empty_tps)
+      gi += 1
+    end
+
+    si: Usize = 0
+    while si < @m.static_asserts.len
+      tc_sa: Expr? = nil
+      if tc_v != nil and si < @tc_static_asserts.len
+        sa_ok = true
+        if si < @m.static_assert_cfgs.len
+          sa_ok = ast.eval_cfg(@m.static_assert_cfgs[si], tc_v.target_info)
+        end
+        if sa_ok
+          tc_sa = @tc_static_asserts[si]
+        end
+      end
+      self.rename_in_expr(@m.static_asserts[si], tc_sa, empty_names, empty_tys, empty_tps)
+      si += 1
+    end
+
+    fni: Usize = 0
+    while fni < @m.fns.len
+      fd = @m.fns[fni]
+      tc_fd: FnDecl? = nil
+      if tc_v != nil and fni < @tc_fns.len and fd.type_params.len == 0 and ast.eval_cfg(fd.cfg, tc_v.target_info)
+        tc_fd = @tc_fns[fni]
+      end
+      self.rename_in_fn(fd, tc_fd, nil)
+      fni += 1
+    end
+
+    ai: Usize = 0
+    while ai < @m.aggs.len
+      ad = @m.aggs[ai]
+      agg_cfg_ok = tc_v != nil and ast.eval_cfg(ad.cfg, tc_v.target_info)
+      mi: Usize = 0
+      while mi < ad.methods.len
+        md = ad.methods[mi]
+        tc_md: FnDecl? = nil
+        if agg_cfg_ok and tc_v != nil and ad.type_params.len == 0 and md.type_params.len == 0 and ast.eval_cfg(md.cfg, tc_v.target_info)
+          if ai < @tc_agg_methods.len and mi < @tc_agg_methods[ai].len
+            tc_md = @tc_agg_methods[ai][mi]
+          end
+        end
+        self.rename_in_fn(md, tc_md, ad)
+        mi += 1
+      end
+      ai += 1
+    end
   end
 end
 
-def rename_agg_field_in_module(m: ModuleAst, pa: AggDecl, old_name: String, new_name: String) -> Void
+def build_member_rename_ctx(
+    doc: ProjDoc,
+    m: ModuleAst,
+    agg_name: String,
+    old_name: String,
+    new_name: String,
+    is_field: Bool
+  ) -> ProjMemberRenameCtx
+  empty_g = Array[GlobalDecl].new()
+  empty_sa = Array[Expr].new()
+  empty_f = Array[FnDecl].new()
+  empty_a = Array[AggDecl].new()
+  empty_am = Array[Array[FnDecl]].new()
+
+  lex = Lexer.new(doc.source)
+  toks = lex.tokenize_all()
+  if lex.err_msg != nil
+    return ProjMemberRenameCtx.new(m, nil, empty_g, empty_sa, empty_f, empty_a, empty_am, agg_name, old_name, new_name, is_field)
+  end
+  p = Parser.new(toks)
+  tc_mod = p.parse_module(0, "main", doc.path, true)
+  tc_mod.source = doc.source
+  if p.has_err()
+    return ProjMemberRenameCtx.new(m, nil, empty_g, empty_sa, empty_f, empty_a, empty_am, agg_name, old_name, new_name, is_field)
+  end
+  if tc_mod.globals.len != m.globals.len or tc_mod.static_asserts.len != m.static_asserts.len or tc_mod.fns.len != m.fns.len or tc_mod.aggs.len != m.aggs.len
+    return ProjMemberRenameCtx.new(m, nil, empty_g, empty_sa, empty_f, empty_a, empty_am, agg_name, old_name, new_name, is_field)
+  end
+  tc_globals = tc_mod.globals
+  tc_static_asserts = tc_mod.static_asserts
+  tc_fns = tc_mod.fns
+  tc_aggs = tc_mod.aggs
+  tc_agg_methods = Array[Array[FnDecl]].new()
+  ai: Usize = 0
+  while ai < tc_aggs.len
+    if tc_aggs[ai].methods.len != m.aggs[ai].methods.len
+      return ProjMemberRenameCtx.new(m, nil, empty_g, empty_sa, empty_f, empty_a, empty_am, agg_name, old_name, new_name, is_field)
+    end
+    tc_agg_methods.push(tc_aggs[ai].methods)
+    ai += 1
+  end
+
+  # Clear unresolved import decls on the throwaway AST before single-module typechecking
+  # so TypeChecker.find_import_alias never indexes into an empty import_ids array.
+  tc_mod.imports = Array[ImportDecl].new()
+  tc = TypeChecker.new()
+  tc.check_modules([tc_mod])
+  ProjMemberRenameCtx.new(m, tc, tc_globals, tc_static_asserts, tc_fns, tc_aggs, tc_agg_methods, agg_name, old_name, new_name, is_field)
+end
+
+def rename_agg_field_in_module(doc: ProjDoc, m: ModuleAst, pa: AggDecl, old_name: String, new_name: String) -> Void
+  ctx = build_member_rename_ctx(doc, m, pa.name, old_name, new_name, true)
+  ctx.rename_module()
   fi: Usize = 0
   while fi < pa.fields.len
     if pa.fields[fi].name == old_name
@@ -5463,35 +6604,18 @@ def rename_agg_field_in_module(m: ModuleAst, pa: AggDecl, old_name: String, new_
       if md.params[pi].is_ivar and md.params[pi].name == old_name
         md.params[pi].name = new_name
       end
+      rename_ivar_in_expr(md.params[pi].default_val, old_name, new_name)
       pi += 1
     end
     rename_ivar_in_stmts(md.body, old_name, new_name)
     mi += 1
   end
-  gi: Usize = 0
-  while gi < m.globals.len
-    rename_member_in_expr(m.globals[gi].init_expr, old_name, new_name, pa.name, true)
-    gi += 1
-  end
-  si: Usize = 0
-  while si < m.static_asserts.len
-    rename_member_in_expr(m.static_asserts[si], old_name, new_name, pa.name, true)
-    si += 1
-  end
-  fni: Usize = 0
-  while fni < m.fns.len
-    rename_member_in_stmts(m.fns[fni].body, old_name, new_name, pa.name, true)
-    fni += 1
-  end
-  ai: Usize = 0
-  while ai < m.aggs.len
-    mi = 0
-    while mi < m.aggs[ai].methods.len
-      rename_member_in_stmts(m.aggs[ai].methods[mi].body, old_name, new_name, pa.name, true)
-      mi += 1
-    end
-    ai += 1
-  end
+end
+
+def rename_agg_method_in_module(doc: ProjDoc, m: ModuleAst, pa: AggDecl, af: FnDecl, old_name: String, new_name: String) -> Void
+  ctx = build_member_rename_ctx(doc, m, pa.name, old_name, new_name, false)
+  ctx.rename_module()
+  af.name = new_name
 end
 
 def rename_variant_in_expr(e: Expr?, enum_name: String, old_name: String, new_name: String) -> Void
@@ -6254,24 +7378,15 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
     end
   elsif k == "method"
     af = nd.ast_fn
-    if af != nil
-      af.name = t
-      i: Usize = 0
-      while i < m.fns.len
-        rename_member_in_stmts(m.fns[i].body, old_n, t, "", false)
-        i += 1
-      end
-      i = 0
-      while i < m.aggs.len
-        mi: Usize = 0
-        while mi < m.aggs[i].methods.len
-          rename_member_in_stmts(m.aggs[i].methods[mi].body, old_n, t, "", false)
-          mi += 1
-        end
-        i += 1
-      end
+    pa = nd.parent_agg
+    if pa == nil
+      pa = find_enclosing_agg(doc, nd)
+    end
+    if af != nil and pa != nil
+      rename_agg_method_in_module(doc, m, pa, af, old_n, t)
       return nil
     end
+    return "cannot resolve enclosing aggregate for method rename"
   elsif k == "interface_method"
     aim = nd.ast_iface_method
     if aim != nil
@@ -6282,13 +7397,13 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
     af = nd.ast_field
     pa = nd.parent_agg
     if af != nil and pa != nil
-      rename_agg_field_in_module(m, pa, old_n, t)
+      rename_agg_field_in_module(doc, m, pa, old_n, t)
       return nil
     end
   elsif k == "expr_ivar" or k == "stmt_ivar"
     pa = find_enclosing_agg(doc, nd)
     if pa != nil
-      rename_agg_field_in_module(m, pa, old_n, t)
+      rename_agg_field_in_module(doc, m, pa, old_n, t)
       return nil
     end
   elsif k == "variant"
@@ -6339,7 +7454,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
       if ap.is_ivar
         pa = find_enclosing_agg(doc, nd)
         if pa != nil
-          rename_agg_field_in_module(m, pa, old_n, t)
+          rename_agg_field_in_module(doc, m, pa, old_n, t)
           return nil
         end
       end

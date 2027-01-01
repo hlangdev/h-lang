@@ -1,0 +1,448 @@
+import "std/test" as t
+import "std/json" as json
+import "std/str" as str
+import "../tools/hlproj_core" as proj
+import "../tools/hl_lsp" as lsp
+
+def find_agg_member_id(doc: proj.ProjDoc, agg_name: String, member_kind: String, member_name: String) -> I32
+  i: Usize = 0
+  while i < doc.nodes.len
+    nd = doc.nodes[i]
+    if nd.kind == member_kind and nd.name == member_name
+      pa = nd.parent_agg
+      if pa != nil and pa.name == agg_name
+        return nd.id
+      end
+      if nd.parent_id > 0
+        pnd = proj.proj_node_by_id(doc, nd.parent_id)
+        if pnd != nil and pnd.name == agg_name
+          return nd.id
+        end
+      end
+    end
+    i += 1
+  end
+  0
+end
+
+def find_ivar_in_agg_id(doc: proj.ProjDoc, agg_name: String, ivar_name: String) -> I32
+  i: Usize = 0
+  while i < doc.nodes.len
+    nd = doc.nodes[i]
+    if nd.kind == "expr_ivar" and nd.name == ivar_name
+      cur: proj.ProjNode? = nd
+      steps: I32 = 0
+      while cur != nil and steps < 64
+        aa = cur.ast_agg
+        if aa != nil
+          if aa.name == agg_name
+            return nd.id
+          end
+          break
+        end
+        if cur.parent_id <= 0
+          break
+        end
+        cur = proj.proj_node_by_id(doc, cur.parent_id)
+        steps += 1
+      end
+    end
+    i += 1
+  end
+  0
+end
+
+def test_repro_field_rename_respects_receiver_type() -> Void
+  src = "struct A\n  x: I32\nend\n\nstruct B\n  x: I32\nend\n\ndef sum_xy(a: A, b: B) -> I32\n  a.x + b.x\nend\n\ndef make_both() -> I32\n  a = A { x: 1 }\n  b = B { x: 2 }\n  sum_xy(a, b)\nend\n"
+  doc = proj.proj_load(src, "repro_field.hln")
+  t.assert(doc.ok, "field repro parsed")
+
+  ax_id = find_agg_member_id(doc, "A", "field", "x")
+  t.assert(ax_id > 0, "found A.x field node")
+
+  res = proj.proj_apply_op(doc, "rename", ax_id, "ax")
+  t.assert(res.ok, "rename A.x to ax succeeded")
+  t.assert(str.contains(res.source, "struct A\n  ax: I32"), "A.x decl renamed")
+  t.assert(str.contains(res.source, "struct B\n  x: I32"), "B.x decl preserved")
+  t.assert(str.contains(res.source, "a.ax + b.x"), "only a.x renamed, b.x preserved")
+  t.assert(str.contains(res.source, "A { ax: 1 }"), "A struct lit renamed")
+  t.assert(str.contains(res.source, "B { x: 2 }"), "B struct lit preserved")
+
+  # Also verify via hl-lsp h/projectionalEdit entry point
+  lsp_res = lsp.handle_projectional_edit("file:///tmp/repro_field.hln", src, "rename", ax_id, "ax")
+  t.assert_eq_bool(json.obj_get_bool(lsp_res, "ok") ?? false, true, "lsp projectionalEdit field rename ok")
+  lsp_src = json.obj_get_str(lsp_res, "source") ?? ""
+  t.assert(str.contains(lsp_src, "a.ax + b.x"), "lsp field rename rewrites a.x only")
+  t.assert(str.contains(lsp_src, "struct B\n  x: I32"), "lsp field rename preserves B.x")
+end
+
+def test_repro_method_rename_respects_receiver_type() -> Void
+  src = "struct A\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nstruct B\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\ndef run_both(a: A, b: B) -> I32\n  a.go() + b.go() + a.go + b.go\nend\n"
+  doc = proj.proj_load(src, "repro_method.hln")
+  t.assert(doc.ok, "method repro parsed")
+
+  ago_id = find_agg_member_id(doc, "A", "method", "go")
+  t.assert(ago_id > 0, "found A.go method node")
+
+  res = proj.proj_apply_op(doc, "rename", ago_id, "run")
+  t.assert(res.ok, "rename A.go to run succeeded")
+  t.assert(str.contains(res.source, "struct A\n  x: I32\n\n  def run() -> I32"), "A.go decl renamed")
+  t.assert(str.contains(res.source, "struct B\n  x: I32\n\n  def go() -> I32"), "B.go decl preserved")
+  t.assert(str.contains(res.source, "a.run() + b.go() + a.run + b.go"), "only A method calls renamed")
+
+  # Also verify via hl-lsp h/projectionalEdit entry point
+  lsp_res = lsp.handle_projectional_edit("file:///tmp/repro_method.hln", src, "rename", ago_id, "run")
+  t.assert_eq_bool(json.obj_get_bool(lsp_res, "ok") ?? false, true, "lsp projectionalEdit method rename ok")
+  lsp_src = json.obj_get_str(lsp_res, "source") ?? ""
+  t.assert(str.contains(lsp_src, "a.run() + b.go() + a.run + b.go"), "lsp method rename rewrites A calls only")
+end
+
+def test_field_assign_and_compound_assign_respect_receiver() -> Void
+  src = "struct A\n  x: I32\nend\n\nstruct B\n  x: I32\nend\n\ndef mutate() -> I32\n  a = A { x: 1 }\n  b = B { x: 2 }\n  a.x = 10\n  b.x = 20\n  a.x = b.x\n  b.x = a.x\n  a.x += b.x\n  b.x += a.x\n  a.x + b.x\nend\n"
+  doc = proj.proj_load(src, "field_assign.hln")
+  t.assert(doc.ok, "field_assign fixture parsed")
+
+  ax_id = find_agg_member_id(doc, "A", "field", "x")
+  t.assert(ax_id > 0, "found A.x")
+
+  res = proj.proj_apply_op(doc, "rename", ax_id, "ax")
+  t.assert(res.ok, "field_assign rename ok")
+  t.assert(str.contains(res.source, "a.ax = 10"), "a.x = 10 renamed")
+  t.assert(str.contains(res.source, "b.x = 20"), "b.x = 20 preserved")
+  t.assert(str.contains(res.source, "a.ax = b.x"), "a.x = b.x renames lhs only")
+  t.assert(str.contains(res.source, "b.x = a.ax"), "b.x = a.x renames rhs only")
+  t.assert(str.contains(res.source, "a.ax = a.ax + b.x"), "compound a.x += b.x renames A accesses only")
+  t.assert(str.contains(res.source, "b.x = b.x + a.ax"), "compound b.x += a.x renames A access only")
+  t.assert(str.contains(res.source, "a.ax + b.x"), "final read renames a.x only")
+end
+
+def test_ivar_and_self_inside_methods_of_a_vs_b() -> Void
+  src = "struct A\n  x: I32\n  def initialize(@x: I32)\n  end\n  def read() -> I32\n    @x + self.x\n  end\n  mut def bump(b: B) -> Void\n    @x = @x + b.x\n    self.x = self.x + 1\n  end\n  def go() -> I32\n    self.read()\n  end\n  def call_self(b: B) -> I32\n    self.go() + b.go()\n  end\nend\n\nstruct B\n  x: I32\n  def initialize(@x: I32)\n  end\n  def read() -> I32\n    @x + self.x\n  end\n  mut def bump(a: A) -> Void\n    @x = @x + a.x\n    self.x = self.x + 1\n  end\n  def go() -> I32\n    self.read()\n  end\n  def call_self(a: A) -> I32\n    self.go() + a.go()\n  end\nend\n"
+  doc = proj.proj_load(src, "ivar_self.hln")
+  t.assert(doc.ok, "ivar_self fixture parsed")
+
+  # Rename A.x via @x ivar inside A
+  iv_id = find_ivar_in_agg_id(doc, "A", "x")
+  t.assert(iv_id > 0, "found @x inside A")
+  r1 = proj.proj_apply_op(doc, "rename", iv_id, "ax")
+  t.assert(r1.ok, "rename @x in A ok")
+  t.assert(str.contains(r1.source, "struct A\n  ax: I32"), "A field renamed")
+  t.assert(str.contains(r1.source, "@ax + self.ax"), "A @x and self.x renamed")
+  t.assert(str.contains(r1.source, "@ax = @ax + b.x"), "A @x renamed while b.x preserved")
+  t.assert(str.contains(r1.source, "self.ax = self.ax + 1"), "A mut self.x renamed")
+  t.assert(str.contains(r1.source, "struct B\n  x: I32"), "B field preserved")
+  t.assert(str.contains(r1.source, "@x + self.x"), "B @x and self.x preserved")
+  t.assert(str.contains(r1.source, "@x = @x + a.ax"), "B @x preserved while a.x renamed")
+  t.assert(str.contains(r1.source, "self.x = self.x + 1"), "B mut self.x preserved")
+
+  # Rename A.go -> run
+  ago_id = find_agg_member_id(doc, "A", "method", "go")
+  t.assert(ago_id > 0, "found A.go")
+  r2 = proj.proj_apply_op(doc, "rename", ago_id, "run")
+  t.assert(r2.ok, "rename A.go ok")
+  t.assert(str.contains(r2.source, "self.run() + b.go()"), "A self.go renamed, b.go preserved")
+  t.assert(str.contains(r2.source, "self.go() + a.run()"), "B self.go preserved, a.go renamed")
+end
+
+def test_ptr_optional_class_union_and_alias_receivers() -> Void
+  src = "class CA\n  x: I32\n  def initialize(@x: I32)\n  end\n  def go() -> I32\n    @x\n  end\nend\n\nclass CB\n  x: I32\n  def initialize(@x: I32)\n  end\n  def go() -> I32\n    @x\n  end\nend\n\ntype AliasCA = CA\n\nstruct SA\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nstruct SB\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\ndef test_classes(a: CA, b: CB, aa: AliasCA, oa: CA?, ob: CB?) -> I32\n  a.x = 5\n  b.x = 6\n  v1 = (oa&.x ?? 0) + (ob&.x ?? 0)\n  v2 = (oa&.go() ?? 0) + (ob&.go() ?? 0)\n  v3 = a.x + b.x + aa.x + a.go() + b.go() + aa.go()\n  if oa != nil and ob != nil\n    return v1 + v2 + v3 + oa.x + ob.x + oa.go() + ob.go()\n  end\n  v1 + v2 + v3\nend\n\ndef test_ptrs(pa: Ptr[SA], pb: Ptr[SB], opa: Ptr[SA]?, opb: Ptr[SB]?) -> I32\n  pa.x = 1\n  pb.x = 2\n  r1 = pa.x + pb.x + pa.go() + pb.go()\n  r2 = (opa&.x ?? 0) + (opb&.x ?? 0) + (opa&.go() ?? 0) + (opb&.go() ?? 0)\n  r1 + r2\nend\n"
+  doc = proj.proj_load(src, "ptr_opt_class.hln")
+  t.assert(doc.ok, "ptr_opt_class fixture parsed")
+
+  # Rename CA.x -> cx
+  cax_id = find_agg_member_id(doc, "CA", "field", "x")
+  t.assert(cax_id > 0, "found CA.x")
+  r1 = proj.proj_apply_op(doc, "rename", cax_id, "cx")
+  t.assert(r1.ok, "rename CA.x ok")
+  t.assert(str.contains(r1.source, "a.cx = 5"), "CA field_assign renamed")
+  t.assert(str.contains(r1.source, "b.x = 6"), "CB field_assign preserved")
+  t.assert(str.contains(r1.source, "(oa&.cx ?? 0) + (ob&.x ?? 0)"), "CA? safe_nav field renamed, CB? preserved")
+  t.assert(str.contains(r1.source, "a.cx + b.x + aa.cx"), "CA and AliasCA renamed, CB preserved")
+  t.assert(str.contains(r1.source, "oa.cx + ob.x"), "narrowed CA? renamed, narrowed CB? preserved")
+  t.assert(str.contains(r1.source, "pa.x = 1"), "Ptr[SA] untouched when renaming CA.x")
+
+  # Rename CA.go -> run_ca
+  cago_id = find_agg_member_id(doc, "CA", "method", "go")
+  t.assert(cago_id > 0, "found CA.go")
+  r2 = proj.proj_apply_op(doc, "rename", cago_id, "run_ca")
+  t.assert(r2.ok, "rename CA.go ok")
+  t.assert(str.contains(r2.source, "(oa&.run_ca() ?? 0) + (ob&.go() ?? 0)"), "CA? safe_nav method renamed, CB? preserved")
+  t.assert(str.contains(r2.source, "a.run_ca() + b.go() + aa.run_ca()"), "CA and AliasCA method renamed, CB preserved")
+  t.assert(str.contains(r2.source, "oa.run_ca() + ob.go()"), "narrowed CA? method renamed, CB? preserved")
+  t.assert(str.contains(r2.source, "pa.go() + pb.go()"), "Ptr[SA]/Ptr[SB] untouched when renaming CA.go")
+
+  # Rename SA.x -> sx
+  sax_id = find_agg_member_id(doc, "SA", "field", "x")
+  t.assert(sax_id > 0, "found SA.x")
+  r3 = proj.proj_apply_op(doc, "rename", sax_id, "sx")
+  t.assert(r3.ok, "rename SA.x ok")
+  t.assert(str.contains(r3.source, "pa.sx = 1"), "Ptr[SA] field_assign renamed")
+  t.assert(str.contains(r3.source, "pb.x = 2"), "Ptr[SB] field_assign preserved")
+  t.assert(str.contains(r3.source, "pa.sx + pb.x"), "Ptr[SA] read renamed, Ptr[SB] preserved")
+  t.assert(str.contains(r3.source, "(opa&.sx ?? 0) + (opb&.x ?? 0)"), "Ptr[SA]? safe_nav renamed, Ptr[SB]? preserved")
+
+  # Rename SA.go -> run_sa
+  sago_id = find_agg_member_id(doc, "SA", "method", "go")
+  t.assert(sago_id > 0, "found SA.go")
+  r4 = proj.proj_apply_op(doc, "rename", sago_id, "run_sa")
+  t.assert(r4.ok, "rename SA.go ok")
+  t.assert(str.contains(r4.source, "pa.run_sa() + pb.go()"), "Ptr[SA] method renamed, Ptr[SB] preserved")
+  t.assert(str.contains(r4.source, "(opa&.run_sa() ?? 0) + (opb&.go() ?? 0)"), "Ptr[SA]? method renamed, Ptr[SB]? preserved")
+end
+
+def test_generic_box_and_chained_expr_receivers() -> Void
+  src = "struct Box[T]\n  val: T\n  def get() -> T\n    self.val\n  end\n  def again() -> T\n    self.get()\n  end\nend\n\nstruct OtherBox[T]\n  val: T\n  def get() -> T\n    self.val\n  end\n  def again() -> T\n    self.get()\n  end\nend\n\nstruct Holder\n  b: Box[I32]\n  o: OtherBox[I32]\nend\n\ndef make_box() -> Box[I32]\n  Box[I32] { val: 7 }\nend\n\ndef make_other() -> OtherBox[I32]\n  OtherBox[I32] { val: 9 }\nend\n\ndef use_all(h: Holder, arr_b: Array[Box[I32]], arr_o: Array[OtherBox[I32]]) -> I32\n  b = make_box()\n  o = make_other()\n  b.val = 11\n  o.val = 12\n  s1 = b.val + o.val + b.get() + o.get()\n  s2 = make_box().val + make_other().val + make_box().get() + make_other().get()\n  s3 = arr_b[0].val + arr_o[0].val + arr_b[0].get() + arr_o[0].get()\n  s4 = h.b.val + h.o.val + h.b.get() + h.o.get()\n  s1 + s2 + s3 + s4\nend\n"
+  doc = proj.proj_load(src, "generic_chain.hln")
+  t.assert(doc.ok, "generic_chain fixture parsed")
+
+  # Rename Box.val -> item
+  bval_id = find_agg_member_id(doc, "Box", "field", "val")
+  t.assert(bval_id > 0, "found Box.val")
+  r1 = proj.proj_apply_op(doc, "rename", bval_id, "item")
+  t.assert(r1.ok, "rename Box.val ok")
+  t.assert(str.contains(r1.source, "struct Box[T]\n  item: T"), "Box.val decl renamed")
+  t.assert(str.contains(r1.source, "self.item"), "Box self.val renamed")
+  t.assert(str.contains(r1.source, "struct OtherBox[T]\n  val: T"), "OtherBox.val decl preserved")
+  t.assert(str.contains(r1.source, "self.val"), "OtherBox self.val preserved")
+  t.assert(str.contains(r1.source, "Box[I32] { item: 7 }"), "Box[I32] struct lit renamed")
+  t.assert(str.contains(r1.source, "OtherBox[I32] { val: 9 }"), "OtherBox[I32] struct lit preserved")
+  t.assert(str.contains(r1.source, "b.item = 11"), "Box field_assign renamed")
+  t.assert(str.contains(r1.source, "o.val = 12"), "OtherBox field_assign preserved")
+  t.assert(str.contains(r1.source, "s1 = b.item + o.val + b.get() + o.get()"), "local generic Box.val renamed only")
+  t.assert(str.contains(r1.source, "s2 = make_box().item + make_other().val + make_box().get() + make_other().get()"), "chained call Box.val renamed only")
+  t.assert(str.contains(r1.source, "s3 = arr_b[0].item + arr_o[0].val + arr_b[0].get() + arr_o[0].get()"), "indexed Array[Box] renamed only")
+  t.assert(str.contains(r1.source, "s4 = h.b.item + h.o.val + h.b.get() + h.o.get()"), "nested field chain Box renamed only")
+
+  # Rename Box.get -> fetch
+  bget_id = find_agg_member_id(doc, "Box", "method", "get")
+  t.assert(bget_id > 0, "found Box.get")
+  r2 = proj.proj_apply_op(doc, "rename", bget_id, "fetch")
+  t.assert(r2.ok, "rename Box.get ok")
+  t.assert(str.contains(r2.source, "self.fetch()"), "Box self.get() renamed")
+  t.assert(str.contains(r2.source, "self.get()"), "OtherBox self.get() preserved")
+  t.assert(str.contains(r2.source, "s1 = b.item + o.val + b.fetch() + o.get()"), "local Box.get() renamed only")
+  t.assert(str.contains(r2.source, "s2 = make_box().item + make_other().val + make_box().fetch() + make_other().get()"), "chained Box.get() renamed only")
+  t.assert(str.contains(r2.source, "s3 = arr_b[0].item + arr_o[0].val + arr_b[0].fetch() + arr_o[0].get()"), "indexed Box.get() renamed only")
+  t.assert(str.contains(r2.source, "s4 = h.b.item + h.o.val + h.b.fetch() + h.o.get()"), "nested Box.get() renamed only")
+end
+
+def test_interface_ufcs_and_unresolved_receiver_safety() -> Void
+  src = "interface Runner\n  def go() -> I32\nend\n\nstruct A < Runner\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nstruct C\n  v: I32\nend\n\ndef go(c: C) -> I32\n  c.v\nend\n\ndef check_all(a: A, r: Runner, c: C) -> I32\n  u = missing_factory()\n  u.x = 1\n  v1 = u.x + u.go() + missing_var.x + missing_var.go()\n  v2 = r.go() + c.go()\n  v3 = a.x + a.go()\n  v1 + v2 + v3\nend\n"
+  doc = proj.proj_load(src, "safety.hln")
+  t.assert(doc.ok, "safety fixture parsed")
+
+  # Rename A.x -> ax: must NOT touch u.x, u.x = 1, missing_var.x
+  ax_id = find_agg_member_id(doc, "A", "field", "x")
+  t.assert(ax_id > 0, "found A.x")
+  r1 = proj.proj_apply_op(doc, "rename", ax_id, "ax")
+  t.assert(r1.ok, "rename A.x with unresolved receivers ok")
+  t.assert(str.contains(r1.source, "u.x = 1"), "unresolved field_assign NOT rewritten")
+  t.assert(str.contains(r1.source, "v1 = u.x + u.go() + missing_var.x + missing_var.go()"), "unresolved reads NOT rewritten")
+  t.assert(str.contains(r1.source, "v3 = a.ax + a.go()"), "resolved a.x IS rewritten")
+
+  # Rename A.go -> run: must NOT touch u.go(), missing_var.go(), r.go() (interface), c.go() (UFCS)
+  ago_id = find_agg_member_id(doc, "A", "method", "go")
+  t.assert(ago_id > 0, "found A.go")
+  r2 = proj.proj_apply_op(doc, "rename", ago_id, "run")
+  t.assert(r2.ok, "rename A.go with unresolved/iface/ufcs ok")
+  t.assert(str.contains(r2.source, "v1 = u.x + u.go() + missing_var.x + missing_var.go()"), "unresolved method calls NOT rewritten")
+  t.assert(str.contains(r2.source, "v2 = r.go() + c.go()"), "interface and UFCS calls NOT rewritten")
+  t.assert(str.contains(r2.source, "v3 = a.ax + a.run()"), "resolved a.go() IS rewritten")
+end
+
+def test_union_and_alias_struct_lit_and_offsetof() -> Void
+  src = "union UA\n  x: I32\n  y: F32\n  def go() -> I32\n    @x\n  end\nend\n\nunion UB\n  x: I32\n  y: F32\n  def go() -> I32\n    @x\n  end\nend\n\ntype AliasUA = UA\n\ndef use_unions(a: UA, b: UB, aa: AliasUA) -> I32\n  _ = offsetof[AliasUA](\"x\") + offsetof[UB](\"x\")\n  a.x + b.x + aa.x + a.go() + b.go() + aa.go()\nend\n"
+  doc = proj.proj_load(src, "union_alias.hln")
+  t.assert(doc.ok, "union_alias fixture parsed")
+
+  uax_id = find_agg_member_id(doc, "UA", "field", "x")
+  t.assert(uax_id > 0, "found UA.x")
+  r1 = proj.proj_apply_op(doc, "rename", uax_id, "ux")
+  t.assert(r1.ok, "rename UA.x ok")
+  t.assert(str.contains(r1.source, "offsetof[AliasUA, ux]() + offsetof[UB, x]()"), "offsetof alias UA renamed, UB preserved")
+  t.assert(str.contains(r1.source, "a.ux + b.x + aa.ux + a.go() + b.go() + aa.go()"), "union UA and AliasUA field renamed, UB preserved")
+
+  uago_id = find_agg_member_id(doc, "UA", "method", "go")
+  t.assert(uago_id > 0, "found UA.go")
+  r2 = proj.proj_apply_op(doc, "rename", uago_id, "run_u")
+  t.assert(r2.ok, "rename UA.go ok")
+  t.assert(str.contains(r2.source, "a.ux + b.x + aa.ux + a.run_u() + b.go() + aa.run_u()"), "union UA and AliasUA method renamed, UB preserved")
+end
+
+def test_uninstantiated_generic_template_rename() -> Void
+  src = "struct Wrap[T]\n  val: T\n  def read(o: Plain) -> T\n    _ = o.val + o.get()\n    self.val\n  end\n  def get() -> T\n    self.val\n  end\n  def call_self(o: Plain) -> T\n    _ = o.get()\n    self.get()\n  end\nend\n\nstruct Plain\n  val: I32\n  def get() -> I32\n    @val\n  end\nend\n"
+  doc = proj.proj_load(src, "uninst_gen.hln")
+  t.assert(doc.ok, "uninst_gen fixture parsed")
+
+  wval_id = find_agg_member_id(doc, "Wrap", "field", "val")
+  t.assert(wval_id > 0, "found Wrap.val")
+  r1 = proj.proj_apply_op(doc, "rename", wval_id, "inner")
+  t.assert(r1.ok, "rename Wrap.val ok")
+  t.assert(str.contains(r1.source, "struct Wrap[T]\n  inner: T"), "Wrap.val decl renamed")
+  t.assert(str.contains(r1.source, "_ = o.val + o.get()"), "Plain o.val preserved inside Wrap")
+  t.assert(str.contains(r1.source, "self.inner"), "Wrap self.val renamed")
+  t.assert(str.contains(r1.source, "struct Plain\n  val: I32"), "Plain.val decl preserved")
+
+  wget_id = find_agg_member_id(doc, "Wrap", "method", "get")
+  t.assert(wget_id > 0, "found Wrap.get")
+  r2 = proj.proj_apply_op(doc, "rename", wget_id, "take")
+  t.assert(r2.ok, "rename Wrap.get ok")
+  t.assert(str.contains(r2.source, "_ = o.take()") == false, "Plain o.get() NOT renamed")
+  t.assert(str.contains(r2.source, "_ = o.get()"), "Plain o.get() preserved")
+  t.assert(str.contains(r2.source, "self.take()"), "Wrap self.get() renamed")
+end
+
+def test_generic_type_param_receiver_not_rewritten() -> Void
+  src = "struct A\n  def go() -> I32\n    1\n  end\nend\n\nstruct B\n  def go() -> I32\n    2\n  end\nend\n\ndef call_any[T](v: T) -> I32\n  v.go()\nend\n\ndef main() -> I32\n  a = A {}\n  b = B {}\n  call_any[A](a) + call_any[B](b) + a.go() + b.go()\nend\n"
+  doc = proj.proj_load(src, "gen_tp.hln")
+  t.assert(doc.ok, "gen_tp fixture parsed")
+
+  ago_id = find_agg_member_id(doc, "A", "method", "go")
+  t.assert(ago_id > 0, "found A.go")
+  res = proj.proj_apply_op(doc, "rename", ago_id, "run")
+  t.assert(res.ok, "rename A.go with generic T ok")
+  t.assert(str.contains(res.source, "def call_any[T](v: T) -> I32\n  v.go()\nend"), "generic T receiver v.go() NOT rewritten")
+  t.assert(str.contains(res.source, "a.run() + b.go()"), "concrete a.go() renamed, b.go() preserved")
+end
+
+def test_import_alias_ptr_builtin_fn_field_and_global_init() -> Void
+  src = "import \"std/str\" as str\n\nstruct A\n  cb: Fn() -> I32\n  def offset() -> I32\n    1\n  end\nend\n\nstruct B\n  cb: Fn() -> I32\n  def offset() -> I32\n    2\n  end\nend\n\ndef mk_a() -> A\n  A { cb: fn() -> I32 do 1 end }\nend\n\ndef mk_b() -> B\n  B { cb: fn() -> I32 do 2 end }\nend\n\nconst g_val: I32 = mk_a().offset() + mk_b().offset()\n\ndef test_misc(a: A, b: B, pa: Ptr[A]) -> I32\n  _ = str.offset(\"hi\")\n  _ = pa.offset(1)\n  a.cb() + b.cb() + a.offset() + b.offset()\nend\n"
+  doc = proj.proj_load(src, "misc_edges.hln")
+  t.assert(doc.ok, "misc_edges fixture parsed")
+
+  # Rename A.cb (function-typed field) -> handler
+  acb_id = find_agg_member_id(doc, "A", "field", "cb")
+  t.assert(acb_id > 0, "found A.cb")
+  r1 = proj.proj_apply_op(doc, "rename", acb_id, "handler")
+  t.assert(r1.ok, "rename A.cb ok")
+  t.assert(str.contains(r1.source, "a.handler() + b.cb()"), "function-typed field A.cb() renamed, B.cb() preserved")
+  t.assert(str.contains(r1.source, "A { handler: fn()"), "A struct lit field cb renamed")
+  t.assert(str.contains(r1.source, "B { cb: fn()"), "B struct lit field cb preserved")
+
+  # Rename A.offset (method colliding with Ptr.offset builtin & import alias str.offset) -> shift
+  aoff_id = find_agg_member_id(doc, "A", "method", "offset")
+  t.assert(aoff_id > 0, "found A.offset")
+  r2 = proj.proj_apply_op(doc, "rename", aoff_id, "shift")
+  t.assert(r2.ok, "rename A.offset ok")
+  t.assert(str.contains(r2.source, "const g_val: I32 = mk_a().shift() + mk_b().offset()"), "global init A.offset renamed, B.offset preserved")
+  t.assert(str.contains(r2.source, "_ = str.offset(\"hi\")"), "import alias str.offset NOT renamed")
+  t.assert(str.contains(r2.source, "_ = pa.offset(1)"), "Ptr[A] builtin pa.offset(1) NOT renamed")
+  t.assert(str.contains(r2.source, "a.shift() + b.offset()"), "A.offset() renamed, B.offset() preserved")
+end
+
+def test_imported_calls_unknown_calls_and_dead_code_subtrees() -> Void
+  src = "import \"std/io\" as io\nimport \"std/str\" as str\nimport \"./other\" as o\n\nstruct A\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nstruct B\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\ndef exercise(a: A, b: B, oa: A?, ob: B?) -> I32\n  ma = A { x: 1 }\n  mb = B { x: 2 }\n  imp = o.make_thing()\n  _ = imp.x + imp.go()\n  io.eputs(\"\#{a.x} \#{b.x} \#{imp.x}\")\n  _ = str.starts_with(\"\#{a.go()}\", \"\#{b.go()}\")\n  _ = o.check(a.x, b.x, a.go(), b.go(), imp.x, imp.go())\n  _ = o.Other { v: a.x, w: b.x }\n  _ = o.OtherCls.new(a.x, b.x)\n  o.global_v = a.x + b.x\n  o.with_ctx do |c|\n    ma.x = 10\n    mb.x = 20\n    c.x = 30\n    _ = ma.x + mb.x + c.x + ma.go() + mb.go() + c.go()\n  end\n  _ = unknown_fn(a.x, b.x, a.go(), b.go())\n  b.x = a.x\n  if oa != nil and ob != nil\n    io.eputs(\"\#{oa.x} \#{ob.x} \#{oa.go()} \#{ob.go()}\")\n  end\n  return 0\n  ma.x = 99\n  mb.x = 100\n  _ = ma.x + mb.x + ma.go() + mb.go()\nend\n"
+  doc = proj.proj_load(src, "imported_subtrees.hln")
+  t.assert(doc.ok, "imported_subtrees fixture parsed")
+
+  ax_id = find_agg_member_id(doc, "A", "field", "x")
+  t.assert(ax_id > 0, "found A.x")
+  r1 = proj.proj_apply_op(doc, "rename", ax_id, "ax")
+  t.assert(r1.ok, "rename A.x across imported/unknown/dead subtrees ok")
+  t.assert(str.contains(r1.source, "_ = imp.x + imp.go()"), "unresolved imp.x preserved")
+  t.assert(str.contains(r1.source, "io.eputs(\"\#{a.ax} \#{b.x} \#{imp.x}\")"), "io.eputs child a.x renamed, b.x and imp.x preserved")
+  t.assert(str.contains(r1.source, "o.check(a.ax, b.x, a.go(), b.go(), imp.x, imp.go())"), "o.check args rename a.x only")
+  t.assert(str.contains(r1.source, "o.Other { v: a.ax, w: b.x }"), "o.Other struct lit args rename a.x only")
+  t.assert(str.contains(r1.source, "o.OtherCls.new(a.ax, b.x)"), "o.OtherCls.new args rename a.x only")
+  t.assert(str.contains(r1.source, "o.global_v = a.ax + b.x"), "o.global_v rhs renames a.x only")
+  t.assert(str.contains(r1.source, "ma.ax = 10"), "do block field_assign ma.x renamed")
+  t.assert(str.contains(r1.source, "mb.x = 20"), "do block field_assign mb.x preserved")
+  t.assert(str.contains(r1.source, "c.x = 30"), "do block unknown param c.x preserved")
+  t.assert(str.contains(r1.source, "_ = ma.ax + mb.x + c.x + ma.go() + mb.go() + c.go()"), "do block reads rename ma.x only")
+  t.assert(str.contains(r1.source, "unknown_fn(a.ax, b.x, a.go(), b.go())"), "unknown_fn args rename a.x only")
+  t.assert(str.contains(r1.source, "b.x = a.ax"), "immutable b.x = a.x renames rhs a.x only")
+  t.assert(str.contains(r1.source, "io.eputs(\"\#{oa.ax} \#{ob.x} \#{oa.go()} \#{ob.go()}\")"), "narrowed oa.x inside io.eputs renamed")
+  t.assert(str.contains(r1.source, "ma.ax = 99"), "dead code ma.x assign renamed")
+  t.assert(str.contains(r1.source, "mb.x = 100"), "dead code mb.x assign preserved")
+  t.assert(str.contains(r1.source, "_ = ma.ax + mb.x + ma.go() + mb.go()"), "dead code reads rename ma.x only")
+
+  ago_id = find_agg_member_id(doc, "A", "method", "go")
+  t.assert(ago_id > 0, "found A.go")
+  r2 = proj.proj_apply_op(doc, "rename", ago_id, "run")
+  t.assert(r2.ok, "rename A.go across imported/unknown/dead subtrees ok")
+  t.assert(str.contains(r2.source, "_ = imp.x + imp.go()"), "unresolved imp.go() preserved")
+  t.assert(str.contains(r2.source, "str.starts_with(\"\#{a.run()}\", \"\#{b.go()}\")"), "str.starts_with child a.go() renamed only")
+  t.assert(str.contains(r2.source, "o.check(a.ax, b.x, a.run(), b.go(), imp.x, imp.go())"), "o.check child a.go() renamed only")
+  t.assert(str.contains(r2.source, "_ = ma.ax + mb.x + c.x + ma.run() + mb.go() + c.go()"), "do block ma.go() renamed only")
+  t.assert(str.contains(r2.source, "unknown_fn(a.ax, b.x, a.run(), b.go())"), "unknown_fn child a.go() renamed only")
+  t.assert(str.contains(r2.source, "io.eputs(\"\#{oa.ax} \#{ob.x} \#{oa.run()} \#{ob.go()}\")"), "narrowed oa.go() inside io.eputs renamed")
+  t.assert(str.contains(r2.source, "_ = ma.ax + mb.x + ma.run() + mb.go()"), "dead code ma.go() renamed only")
+end
+
+def test_polymorphic_generic_indirect_container_wrappers_not_corrupted() -> Void
+  src = "struct A\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nstruct B\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nstruct HasA\n  item: A\nend\n\nstruct HasB\n  item: B\nend\n\ndef read_nested[T](h: T) -> I32\n  h.item.x + h.item.go()\nend\n\nstruct Holder[T]\n  inner: T\n  def read() -> I32\n    self.inner.item.x + self.inner.item.go()\n  end\nend\n\nstruct WrapBox[U]\n  val: U\nend\n\nstruct Outer[T]\n  wb: WrapBox[T]\n  def read_val() -> I32\n    self.wb.val.x + self.wb.val.go()\n  end\nend\n\ndef main() -> I32\n  ha = HasA { item: A { x: 1 } }\n  hb = HasB { item: B { x: 2 } }\n  hd_a = Holder[HasA] { inner: ha }\n  hd_b = Holder[HasB] { inner: hb }\n  oa = Outer[A] { wb: WrapBox[A] { val: A { x: 3 } } }\n  ob = Outer[B] { wb: WrapBox[B] { val: B { x: 4 } } }\n  read_nested[HasA](ha) + read_nested[HasB](hb) + hd_a.read() + hd_b.read() + oa.read_val() + ob.read_val() + ha.item.x + hb.item.x + ha.item.go() + hb.item.go()\nend\n"
+  doc = proj.proj_load(src, "indirect_gen.hln")
+  t.assert(doc.ok, "indirect_gen fixture parsed")
+
+  ax_id = find_agg_member_id(doc, "A", "field", "x")
+  t.assert(ax_id > 0, "found A.x")
+  r1 = proj.proj_apply_op(doc, "rename", ax_id, "ax")
+  t.assert(r1.ok, "rename A.x with indirect generic wrappers ok")
+  t.assert(str.contains(r1.source, "h.item.x + h.item.go()"), "polymorphic read_nested[T] h.item.x NOT corrupted")
+  t.assert(str.contains(r1.source, "self.inner.item.x + self.inner.item.go()"), "polymorphic Holder[T] self.inner.item.x NOT corrupted")
+  t.assert(str.contains(r1.source, "self.wb.val.x + self.wb.val.go()"), "polymorphic Outer[T] self.wb.val.x NOT corrupted")
+  t.assert(str.contains(r1.source, "ha.item.ax + hb.item.x + ha.item.go() + hb.item.go()"), "concrete ha.item.x renamed, hb.item.x preserved")
+
+  ago_id = find_agg_member_id(doc, "A", "method", "go")
+  t.assert(ago_id > 0, "found A.go")
+  r2 = proj.proj_apply_op(doc, "rename", ago_id, "run")
+  t.assert(r2.ok, "rename A.go with indirect generic wrappers ok")
+  t.assert(str.contains(r2.source, "h.item.x + h.item.go()"), "polymorphic read_nested[T] h.item.go() NOT corrupted")
+  t.assert(str.contains(r2.source, "self.inner.item.x + self.inner.item.go()"), "polymorphic Holder[T] self.inner.item.go() NOT corrupted")
+  t.assert(str.contains(r2.source, "self.wb.val.x + self.wb.val.go()"), "polymorphic Outer[T] self.wb.val.go() NOT corrupted")
+  t.assert(str.contains(r2.source, "ha.item.ax + hb.item.x + ha.item.run() + hb.item.go()"), "concrete ha.item.go() renamed, hb.item.go() preserved")
+end
+
+def test_offsetof_ident_and_field_parent_ptr_rename() -> Void
+  src = "struct A\n  x: I32\nend\n\nstruct B\n  x: I32\nend\n\ntype AliasA = A\n\ndef low_level(pa: Ptr[I32], pb: Ptr[I32]) -> I32\n  o1 = offsetof[A](x) + offsetof[B](x) + offsetof[AliasA](x)\n  p1 = field_parent_ptr[A](pa, x)\n  p2 = field_parent_ptr[A](pa, \"x\")\n  p3 = field_parent_ptr[B](pb, x)\n  p4 = field_parent_ptr[B](pb, \"x\")\n  p5 = field_parent_ptr[AliasA](pa, x)\n  o1.to_i32 + p1.x + p2.x + p3.x + p4.x + p5.x\nend\n"
+  doc = proj.proj_load(src, "fpp_offsetof.hln")
+  t.assert(doc.ok, "fpp_offsetof fixture parsed")
+
+  ax_id = find_agg_member_id(doc, "A", "field", "x")
+  t.assert(ax_id > 0, "found A.x")
+  res = proj.proj_apply_op(doc, "rename", ax_id, "ax")
+  t.assert(res.ok, "rename A.x for offsetof/field_parent_ptr ok")
+  t.assert(str.contains(res.source, "offsetof[A](ax) + offsetof[B](x) + offsetof[AliasA](ax)"), "ident-form offsetof renamed for A and AliasA only")
+  t.assert(str.contains(res.source, "p1 = field_parent_ptr[A](pa, ax)"), "field_parent_ptr[A] ident form renamed")
+  t.assert(str.contains(res.source, "p2 = field_parent_ptr[A](pa, \"ax\")"), "field_parent_ptr[A] string form renamed")
+  t.assert(str.contains(res.source, "p3 = field_parent_ptr[B](pb, x)"), "field_parent_ptr[B] ident form preserved")
+  t.assert(str.contains(res.source, "p4 = field_parent_ptr[B](pb, \"x\")"), "field_parent_ptr[B] string form preserved")
+  t.assert(str.contains(res.source, "p5 = field_parent_ptr[AliasA](pa, ax)"), "field_parent_ptr[AliasA] renamed")
+  t.assert(str.contains(res.source, "p1.ax + p2.ax + p3.x + p4.x + p5.ax"), "derived Ptr[A] reads renamed, Ptr[B] preserved")
+end
+
+def test_fallback_for_loop_arena_try_op_and_unannotated_globals() -> Void
+  src = "import \"std/io\" as io\n\nenum Result[T, E]\n  ok(T)\n  err(E)\nend\n\nstruct A\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nstruct B\n  x: I32\n  def go() -> I32\n    @x\n  end\nend\n\nconst g_a = A { x: 1 }\nconst g_b = B { x: 2 }\n\ndef mk_opt_a() -> A?\n  A { x: 3 }\nend\n\ndef mk_opt_b() -> B?\n  B { x: 4 }\nend\n\ndef mk_res_a() -> Result[A, I32]\n  Result[A, I32].ok(A { x: 5 })\nend\n\ndef mk_res_b() -> Result[B, I32]\n  Result[B, I32].ok(B { x: 6 })\nend\n\ndef generic_fallback[T](arr_a: Array[A], arr_b: Array[B], _t: T) -> Result[I32, I32]\n  total: I32 = g_a.x + g_b.x + g_a.go() + g_b.go()\n  for a in arr_a\n    io.eputs(\"\#{a.x} \#{a.go()}\")\n  end\n  for b in arr_b\n    io.eputs(\"\#{b.x} \#{b.go()}\")\n  end\n  with_arena(4096) do |ar|\n    pa = ar.alloc[A]()\n    pb = ar.alloc[B]()\n    pa.x = 7\n    pb.x = 8\n    total = total + pa.x + pb.x + pa.go() + pb.go()\n  end\n  ra = mk_res_a()?\n  rb = mk_res_b()?\n  total = total + ra.x + rb.x + ra.go() + rb.go()\n  Result[I32, I32].ok(total)\nend\n\ndef opt_try_generic[T](_t: T) -> I32?\n  oa = mk_opt_a()?\n  ob = mk_opt_b()?\n  oa.x + ob.x + oa.go() + ob.go()\nend\n\ndef early_return_and_each(oa: A?, ob: B?, arr_a: Array[A], arr_b: Array[B]) -> I32\n  if oa == nil\n    return 0\n  end\n  if ob == nil\n    return 0\n  end\n  io.eputs(\"\#{oa.x} \#{ob.x} \#{oa.go()} \#{ob.go()}\")\n  arr_a.each do |ea|\n    io.eputs(\"\#{ea.x} \#{ea.go()}\")\n  end\n  arr_b.each do |eb|\n    io.eputs(\"\#{eb.x} \#{eb.go()}\")\n  end\n  0\nend\n"
+  doc = proj.proj_load(src, "fallback_rich.hln")
+  t.assert(doc.ok, "fallback_rich fixture parsed")
+
+  ax_id = find_agg_member_id(doc, "A", "field", "x")
+  t.assert(ax_id > 0, "found A.x")
+  r1 = proj.proj_apply_op(doc, "rename", ax_id, "ax")
+  t.assert(r1.ok, "rename A.x in fallback_rich ok")
+  t.assert(str.contains(r1.source, "g_a.ax + g_b.x + g_a.go() + g_b.go()"), "unannotated globals g_a.x renamed, g_b.x preserved")
+  t.assert(str.contains(r1.source, "io.eputs(\"\#{a.ax} \#{a.go()}\")"), "for-loop A elem renamed inside imported call")
+  t.assert(str.contains(r1.source, "io.eputs(\"\#{b.x} \#{b.go()}\")"), "for-loop B elem preserved")
+  t.assert(str.contains(r1.source, "pa.ax = 7"), "with_arena ar.alloc[A]() field_assign renamed")
+  t.assert(str.contains(r1.source, "pb.x = 8"), "with_arena ar.alloc[B]() field_assign preserved")
+  t.assert(str.contains(r1.source, "pa.ax + pb.x + pa.go() + pb.go()"), "with_arena reads rename pa.x only")
+  t.assert(str.contains(r1.source, "ra.ax + rb.x + ra.go() + rb.go()"), "Result try_op unwraps A only")
+  t.assert(str.contains(r1.source, "oa.ax + ob.x + oa.go() + ob.go()"), "Opt try_op unwraps A only")
+  t.assert(str.contains(r1.source, "io.eputs(\"\#{oa.ax} \#{ob.x} \#{oa.go()} \#{ob.go()}\")"), "early-return narrowed oa.x renamed inside imported call")
+  t.assert(str.contains(r1.source, "io.eputs(\"\#{ea.ax} \#{ea.go()}\")"), "each block A elem renamed inside imported call")
+  t.assert(str.contains(r1.source, "io.eputs(\"\#{eb.x} \#{eb.go()}\")"), "each block B elem preserved")
+
+  ago_id = find_agg_member_id(doc, "A", "method", "go")
+  t.assert(ago_id > 0, "found A.go")
+  r2 = proj.proj_apply_op(doc, "rename", ago_id, "run")
+  t.assert(r2.ok, "rename A.go in fallback_rich ok")
+  t.assert(str.contains(r2.source, "g_a.ax + g_b.x + g_a.run() + g_b.go()"), "unannotated globals g_a.go() renamed only")
+  t.assert(str.contains(r2.source, "io.eputs(\"\#{a.ax} \#{a.run()}\")"), "for-loop A elem method renamed")
+  t.assert(str.contains(r2.source, "io.eputs(\"\#{b.x} \#{b.go()}\")"), "for-loop B elem method preserved")
+  t.assert(str.contains(r2.source, "pa.ax + pb.x + pa.run() + pb.go()"), "with_arena pa.go() renamed only")
+  t.assert(str.contains(r2.source, "ra.ax + rb.x + ra.run() + rb.go()"), "Result try_op ra.go() renamed only")
+  t.assert(str.contains(r2.source, "oa.ax + ob.x + oa.run() + ob.go()"), "Opt try_op oa.go() renamed only")
+  t.assert(str.contains(r2.source, "io.eputs(\"\#{oa.ax} \#{ob.x} \#{oa.run()} \#{ob.go()}\")"), "early-return narrowed oa.go() renamed inside imported call")
+  t.assert(str.contains(r2.source, "io.eputs(\"\#{ea.ax} \#{ea.run()}\")"), "each block A elem method renamed")
+  t.assert(str.contains(r2.source, "io.eputs(\"\#{eb.x} \#{eb.go()}\")"), "each block B elem method preserved")
+end
