@@ -5,12 +5,34 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
 ## [Unreleased]
 
 ### Added
+- **`std/fs` Exclusive No-Follow File & Mode Helpers (`runtime/hl_os.c`, `runtime/hl_os_win32.c`, `std/fs.hln`):**
+  - Added `open_flag_nofollow` (`O_NOFOLLOW` on POSIX; `FILE_FLAG_OPEN_REPARSE_POINT`, `FILE_READ_ATTRIBUTES`, and handle reparse checks on Win32), `fs.mkdir_mode`, `fs.open_create_new`, and `fs.write_file_new`.
 - **`hlfmt` Standard Input Support (`tools/hlfmt.hln`, `man/man1/hlfmt.1`, `scripts/test-all.sh`):**
   - Added `hlfmt -` and `hlfmt --check -` to read H source from standard input, rejecting `--write -`, duplicate `-`, and mixed file arguments, with a regression test in `scripts/test-all.sh` (closes #6).
 - **Parser Edge-Case Coverage (`tests/stdlib_parsers_edge_test.hln`):**
   - Added regression tests covering CSV record endings, nested TOML arrays, and Base64 tail padding (#23, closes #19).
 
 ### Fixed
+- **`std/http` Strict `Transfer-Encoding` Validation (`std/http.hln`, `tests/http_te_strict_test.hln`):**
+  - Added strict RFC 9110 OWS trimming (`http_trim_ows`) and rejected any unsupported `Transfer-Encoding` coding token other than `chunked` in `http_te_parse_final_chunked` across client, server, single-header, multi-header, and 1xx paths, with regression tests (closes #50).
+- **`hlproj_core` Receiver-Aware Field & Method Rename (`tools/hlproj_core.hln`, `tests/hlproj_receiver_rename_test.hln`):**
+  - Resolved receiver types via non-mutating `TypeChecker` lockstep analysis plus AST fallback for unvisited subtrees and generic templates before rewriting `.field`, `field_assign`, `.method`, `offsetof`, and `field_parent_ptr` nodes, keeping unrelated types intact while keeping `hlproj` and `hl-lsp` zero-LLVM/zero-`libgc` (closes #45).
+- **`hlfmt_core` Unified Indent Stack & Multi-Closer Alignment (`tools/hlfmt_core.hln`, `tests/hlfmt_multiline_indent_test.hln`):**
+  - Replaced separate `indent`/`paren_depth` counters with a unified `IndentFrame` stack so `do..end` inside multiline calls does not double-indent, lines starting with multiple closing delimiters (`)]`, `})]`) align accurately, multiline `@[cfg(...)]` closing into declarations opens blocks properly, and formatting remains idempotent across H and HV sources (closes #40).
+- **Integer Literal Narrowing Range Validation (`compiler/{parser,typecheck,codegen,c_emit}.hln`, `tests/int_literal_range_test.hln`, `bootstrap/hlc_seed*.c.gz`):**
+  - Validated integer literal and negated integer literal ranges against `I8`..`I64`, `U8`..`U64`, target-width `Isize`/`Usize`, and enum discriminants instead of silently truncating out-of-range values, while preserving signed minimums, high `U64` explicit `.to_*` casts, `U64` binary operator overloads, and UB-free C11/header emission for float and optional-min coercions (closes #29).
+- **`SlabPool[T]` Over-Alignment & Overflow Guards (`std/nogc_collections.hln`, `tests/arena_and_nogc_collections_test.hln`):**
+  - Preserved the raw backing slice in `SlabChunk` for `Heap.free_slice`, reserved `alignof[T]() - 1` padding when `T` needs stricter alignment than pointer size, guarded chunk-size and slot-rounding arithmetic against `Usize` overflow, and added `@[align(32)]`/`@[align(64)]` regression coverage (closes #52).
+- **`std/json` `F64` Precision & `DBL_MAX` Scaling (`std/json.hln`, `tests/json_number_precision_test.hln`):**
+  - Replaced repeated-`F64` `pow10_f64` scaling with 128-bit normalized fixed-point scaling plus an exact base-`2^32` midpoint fallback for ambiguous intervals, preserving `-0.0` and RFC 8259 syntax checks, with bit-exact regression coverage for `DBL_MAX`, `DBL_MIN`, subnormals, powers of 10, and midpoints (closes #48).
+- **`hl-lsp` HV Diagnostics Temp-File Hardening (`tools/hl_lsp.hln`, `tests/lsp_hv_temp_security_test.hln`):**
+  - Replaced the predictable PID-only temp path in `publish_hv_diagnostics` with a per-run CSPRNG `0700` temp directory, exclusive `0600` `fs.write_file_new` writes, `defer` cleanup, and warning diagnostics on temp/write failures (closes #42).
+- **POSIX Crash Handler Async-Signal Safety (`runtime/hl_stacktrace.h`, `scripts/test-all.sh`):**
+  - Pre-resolved `_Unwind_Backtrace`, `_Unwind_GetIP`, and `HL_BACKTRACE_ADDR2LINE` once in `hl_st_install_crash_handler()` so POSIX crash signal handlers never invoke async-signal-unsafe `dlopen`, `dlsym`, or `getenv`, waited on concurrent non-signal init, and added `-Wl,--wrap` signal-handler regression tests (closes #34).
+- **`std/args` Negative Option Values & `hlcheck` Missing-Argument Reporting (`std/args.hln`, `apps/hlcheck/main.hln`, `tests/stdlib_full_test.hln`, `scripts/test-all.sh`):**
+  - Accepted negative numeric values for registered short and long options, kept a following flag or `--` available to the parser, added `first_missing_value()`, and reported missing option values in `hlcheck` with exit status 2 (#61, closes #57).
+- **`std/csv` Headerless `stringify_doc` Leading Blank Line (`std/csv.hln`, `tests/stdlib_parsers_edge_test.hln`):**
+  - Omitted the leading blank header line in `csv.stringify_doc` when `headers` is empty while keeping the configured delimiter (closes #58).
 - **C Backend `for .. in` Over `StaticArray[T, N]` (`compiler/c_emit.hln`, `scripts/test-all.sh`, `bootstrap/hlc_seed*.c.gz`):**
   - Added `StaticArray[T, N]` iteration support to `--backend c` / `--emit-c` (matching `SPEC.md` and LLVM snapshot semantics by copying the array into a local C temp and indexing `.data[idx]` with `arr_len`), closing #27.
   - Added regression coverage for mutation snapshot semantics, nested `StaticArray` loops, and single evaluation of rvalue helper calls across `-O0`/`-O2` `--no-gc` and `-O2` GC runs.
@@ -18,6 +40,8 @@ All notable changes to the H compiler (`hlc`), runtime, standard library, and de
   - Handled embedded NUL bytes safely in the front-end fuzz harness and added `tests/fuzz_entry_test.hln` (#24, closes #8).
 
 ### Changed
+- **Benchmark Docs & Wiki Refresh (`README.md`, `wiki/`, `.github/workflows/{ci,ci-macos}.yml`):**
+  - Removed static `BENCHMARKS.md`, `wiki/Benchmarks.md`, and `assets/benchmarks/*.png` in favor of `langbench.org`, and refreshed the compiler architecture and tooling wiki pages.
 - **Workflow Permissions (`.github/workflows/{ci,ci-freebsd,ci-macos,fuzz-nightly,release}.yml`):**
   - Set least-privilege `permissions: { contents: read }` across all five workflows.
 - **Documentation (`SPEC.md`, `CONTRIBUTING.md`, `README.md`):**
