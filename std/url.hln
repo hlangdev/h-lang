@@ -293,7 +293,8 @@ def normalize_dot_segments(path: String) -> String
     out = out + segs[si]
     si += 1
   end
-  if trailing and segs.len > 0 and out[out.len - 1] != '/'
+  # Joining segments emits only the separators between them, not the final slash.
+  if trailing and segs.len > 0
     out = out + "/"
   end
   out
