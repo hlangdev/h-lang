@@ -286,6 +286,459 @@ def stringify(v: JsonValue) -> String
   buf.as_slice.to_string
 end
 
+priv struct JsonU128
+  hi: U64
+  lo: U64
+end
+
+priv struct JsonFp128
+  hi: U64
+  lo: U64
+  exp2: I64
+end
+
+@[nogc]
+priv def json_mul64(a: U64, b: U64) -> JsonU128
+  a0 = a & 0xFFFFFFFF
+  a1 = a >> 32
+  b0 = b & 0xFFFFFFFF
+  b1 = b >> 32
+  p00 = a0 * b0
+  p01 = a0 * b1
+  p10 = a1 * b0
+  p11 = a1 * b1
+  mid = (p00 >> 32) + (p01 & 0xFFFFFFFF) + (p10 & 0xFFFFFFFF)
+  lo = (p00 & 0xFFFFFFFF) | ((mid & 0xFFFFFFFF) << 32)
+  hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32)
+  JsonU128.new(hi, lo)
+end
+
+@[nogc]
+priv def json_mul128_norm(a: JsonFp128, b: JsonFp128) -> JsonFp128
+  hh = json_mul64(a.hi, b.hi)
+  hl = json_mul64(a.hi, b.lo)
+  lh = json_mul64(a.lo, b.hi)
+  ll = json_mul64(a.lo, b.lo)
+
+  w1 = ll.hi + hl.lo
+  c1: U64 = 0
+  if w1 < ll.hi
+    c1 += 1
+  end
+  w1b = w1 + lh.lo
+  if w1b < w1
+    c1 += 1
+  end
+  w1 = w1b
+
+  w2 = hh.lo + hl.hi
+  c2: U64 = 0
+  if w2 < hh.lo
+    c2 += 1
+  end
+  w2b = w2 + lh.hi
+  if w2b < w2
+    c2 += 1
+  end
+  w2c = w2b + c1
+  if w2c < w2b
+    c2 += 1
+  end
+  w2 = w2c
+
+  w3 = hh.hi + c2
+  exp2 = a.exp2 + b.exp2 + 128
+
+  if (w3 & 0x8000000000000000) == 0
+    w3 = (w3 << 1) | (w2 >> 63)
+    w2 = (w2 << 1) | (w1 >> 63)
+    w1 = (w1 << 1) | (ll.lo >> 63)
+    exp2 -= 1
+  end
+
+  if (w1 & 0x8000000000000000) != 0
+    w2 += 1
+    if w2 == 0
+      w3 += 1
+      if w3 == 0
+        w3 = 0x8000000000000000
+        exp2 += 1
+      end
+    end
+  end
+
+  JsonFp128.new(w3, w2, exp2)
+end
+
+@[nogc]
+priv def json_pow10_pos_fp128(k: I64) -> JsonFp128
+  if k == 0
+    return JsonFp128.new(0xA000000000000000, 0x0000000000000000, -124)
+  elsif k == 1
+    return JsonFp128.new(0xC800000000000000, 0x0000000000000000, -121)
+  elsif k == 2
+    return JsonFp128.new(0x9C40000000000000, 0x0000000000000000, -114)
+  elsif k == 3
+    return JsonFp128.new(0xBEBC200000000000, 0x0000000000000000, -101)
+  elsif k == 4
+    return JsonFp128.new(0x8E1BC9BF04000000, 0x0000000000000000, -74)
+  elsif k == 5
+    return JsonFp128.new(0x9DC5ADA82B70B59D, 0xF020000000000000, -21)
+  elsif k == 6
+    return JsonFp128.new(0xC2781F49FFCFA6D5, 0x3CBF6B71C76B25FB, 85)
+  elsif k == 7
+    return JsonFp128.new(0x93BA47C980E98CDF, 0xC66F336C36B10137, 298)
+  end
+  JsonFp128.new(0xAA7EEBFB9DF9DE8D, 0xDDBB901B98FEEAB8, 723)
+end
+
+@[nogc]
+priv def json_pow10_neg_fp128(k: I64) -> JsonFp128
+  if k == 0
+    return JsonFp128.new(0xCCCCCCCCCCCCCCCC, 0xCCCCCCCCCCCCCCCD, -131)
+  elsif k == 1
+    return JsonFp128.new(0xA3D70A3D70A3D70A, 0x3D70A3D70A3D70A4, -134)
+  elsif k == 2
+    return JsonFp128.new(0xD1B71758E219652B, 0xD3C36113404EA4A9, -141)
+  elsif k == 3
+    return JsonFp128.new(0xABCC77118461CEFC, 0xFDC20D2B36BA7C3D, -154)
+  elsif k == 4
+    return JsonFp128.new(0xE69594BEC44DE15B, 0x4C2EBE687989A9B4, -181)
+  elsif k == 5
+    return JsonFp128.new(0xCFB11EAD453994BA, 0x67DE18EDA5814AF2, -234)
+  elsif k == 6
+    return JsonFp128.new(0xA87FEA27A539E9A5, 0x3F2398D747B36224, -340)
+  elsif k == 7
+    return JsonFp128.new(0xDDD0467C64BCE4A0, 0xAC7CB3F6D05DDBDF, -553)
+  end
+  JsonFp128.new(0xC0314325637A1939, 0xFA911155FEFB5309, -978)
+end
+
+@[nogc]
+priv def json_scale_fp128(sig: U64, exp10: I64) -> JsonFp128
+  hi = sig
+  exp2: I64 = -64
+  while (hi & 0x8000000000000000) == 0
+    hi = hi << 1
+    exp2 -= 1
+  end
+  fp = JsonFp128.new(hi, 0, exp2)
+
+  if exp10 > 0
+    rem = exp10
+    k: I64 = 0
+    while rem > 0
+      if (rem & 1) != 0
+        fp = json_mul128_norm(fp, json_pow10_pos_fp128(k))
+      end
+      rem = rem >> 1
+      k += 1
+    end
+  elsif exp10 < 0
+    rem = -exp10
+    k: I64 = 0
+    while rem > 0
+      if (rem & 1) != 0
+        fp = json_mul128_norm(fp, json_pow10_neg_fp128(k))
+      end
+      rem = rem >> 1
+      k += 1
+    end
+  end
+  fp
+end
+
+@[nogc]
+priv def json_fp128_sub(fp: JsonFp128, err_hi: U64, err_lo: U64) -> JsonFp128
+  borrow: U64 = 0
+  if fp.lo < err_lo
+    borrow = 1
+  end
+  lo = fp.lo - err_lo
+  hi = fp.hi - err_hi - borrow
+  exp2 = fp.exp2
+  if (hi & 0x8000000000000000) == 0
+    hi = (hi << 1) | (lo >> 63)
+    lo = lo << 1
+    exp2 -= 1
+  end
+  JsonFp128.new(hi, lo, exp2)
+end
+
+@[nogc]
+priv def json_fp128_add(fp: JsonFp128, err_hi: U64, err_lo: U64) -> JsonFp128
+  lo2 = fp.lo + err_lo
+  carry: U64 = 0
+  if lo2 < fp.lo
+    carry = 1
+  end
+  hi2 = fp.hi + err_hi
+  ov: U64 = 0
+  if hi2 < fp.hi
+    ov += 1
+  end
+  hi3 = hi2 + carry
+  if hi3 < hi2
+    ov += 1
+  end
+  exp2 = fp.exp2
+  if ov > 0
+    sticky = lo2 & 1
+    lo2 = (lo2 >> 1) | ((hi3 & 1) << 63) | sticky
+    hi3 = (hi3 >> 1) | 0x8000000000000000
+    exp2 += 1
+  end
+  JsonFp128.new(hi3, lo2, exp2)
+end
+
+@[nogc]
+priv def json_fp128_to_f64_bits(fp: JsonFp128) -> U64
+  e2 = fp.exp2 + 127
+  if e2 > 1023
+    return 0x7FF0000000000000
+  end
+
+  if e2 < -1022
+    shift = -1011 - e2
+    if shift > 64
+      return 0
+    end
+    m: U64 = 0
+    rb: U64 = 0
+    sticky = false
+    if shift == 64
+      rb = (fp.hi >> 63) & 1
+      sticky = ((fp.hi & 0x7FFFFFFFFFFFFFFF) != 0) or (fp.lo != 0)
+    else
+      m = fp.hi >> shift.to_u64
+      rb = (fp.hi >> (shift - 1).to_u64) & 1
+      low_mask = (1.to_u64 << (shift - 1).to_u64) - 1
+      sticky = ((fp.hi & low_mask) != 0) or (fp.lo != 0)
+    end
+    if rb != 0 and (sticky or (m & 1) != 0)
+      m += 1
+    end
+    return m
+  end
+
+  m = fp.hi >> 11
+  rb = (fp.hi >> 10) & 1
+  sticky = ((fp.hi & 0x3FF) != 0) or (fp.lo != 0)
+  if rb != 0 and (sticky or (m & 1) != 0)
+    m += 1
+    if m == (1.to_u64 << 53)
+      m = 1.to_u64 << 52
+      e2 += 1
+      if e2 > 1023
+        return 0x7FF0000000000000
+      end
+    end
+  end
+
+  ((e2 + 1023).to_u64 << 52) | (m & 0x000FFFFFFFFFFFFF)
+end
+
+@[nogc]
+priv def json_scale_dec_f64_bits(sig: U64, exp10: I64) -> U64
+  if sig == 0
+    return 0
+  end
+  if exp10 > 310
+    return 0x7FF0000000000000
+  end
+  if exp10 < -345
+    return 0
+  end
+  json_fp128_to_f64_bits(json_scale_fp128(sig, exp10))
+end
+
+priv def json_big_mul_add(a: Array[U32], mul: U32, add: U32) -> Void
+  carry: U64 = add.to_u64
+  i: Usize = 0
+  while i < a.len
+    p = a[i].to_u64 * mul.to_u64 + carry
+    a[i] = (p & 0xFFFFFFFF).to_u32
+    carry = p >> 32
+    i += 1
+  end
+  if carry != 0
+    a.push(carry.to_u32)
+  end
+end
+
+priv def json_big_mul_pow5(a: Array[U32], p: I64) -> Void
+  rem = p
+  while rem >= 13
+    json_big_mul_add(a, 1220703125, 0)
+    rem -= 13
+  end
+  if rem > 0
+    m: U32 = 1
+    while rem > 0
+      m *= 5
+      rem -= 1
+    end
+    json_big_mul_add(a, m, 0)
+  end
+end
+
+priv def json_big_shl(a: Array[U32], shift: I64) -> Void
+  if shift <= 0 or a.len == 0
+    return
+  end
+  words = (shift >> 5).to_usize
+  bits = (shift & 31).to_u64
+  if bits > 0
+    carry: U32 = 0
+    rshift = 32 - bits
+    i: Usize = 0
+    while i < a.len
+      v = a[i]
+      a[i] = ((v.to_u64 << bits) & 0xFFFFFFFF).to_u32 | carry
+      carry = (v.to_u64 >> rshift).to_u32
+      i += 1
+    end
+    if carry != 0
+      a.push(carry)
+    end
+  end
+  if words > 0
+    old_len = a.len
+    w: Usize = 0
+    while w < words
+      a.push(0)
+      w += 1
+    end
+    j = old_len
+    while j > 0
+      j -= 1
+      a[j + words] = a[j]
+    end
+    w = 0
+    while w < words
+      a[w] = 0
+      w += 1
+    end
+  end
+end
+
+priv def json_big_cmp(a: Array[U32], b: Array[U32]) -> I32
+  if a.len < b.len
+    return -1
+  end
+  if a.len > b.len
+    return 1
+  end
+  i = a.len
+  while i > 0
+    i -= 1
+    if a[i] < b[i]
+      return -1
+    end
+    if a[i] > b[i]
+      return 1
+    end
+  end
+  0
+end
+
+# Compare exact decimal value in src[mant_start..mant_end] * 10^signed_exp
+# against the exact IEEE-754 midpoint between bits_lo and bits_lo + 1.
+# Returns -1 if decimal < midpoint, 0 if equal, 1 if decimal > midpoint.
+priv def json_cmp_exact_dec_to_midpoint(src: String, mant_start: Usize, mant_end: Usize, signed_exp: I64, bits_lo: U64) -> I32
+  lhs = Array[U32].new()
+  sig_count: I64 = 0
+  dec_exp10 = signed_exp
+  seen_dot = false
+  has_more_nz = false
+  chunk: U32 = 0
+  chunk_mul: U32 = 1
+
+  i = mant_start
+  while i < mant_end
+    c = src[i]
+    if c == '.'
+      seen_dot = true
+    else
+      d = (c - '0').to_u32
+      if sig_count == 0
+        if d != 0
+          chunk = d
+          chunk_mul = 10
+          sig_count = 1
+          if seen_dot
+            dec_exp10 -= 1
+          end
+        elsif seen_dot
+          dec_exp10 -= 1
+        end
+      elsif sig_count < 780
+        chunk = chunk * 10 + d
+        chunk_mul *= 10
+        sig_count += 1
+        if seen_dot
+          dec_exp10 -= 1
+        end
+        if chunk_mul == 1000000000
+          json_big_mul_add(lhs, chunk_mul, chunk)
+          chunk = 0
+          chunk_mul = 1
+        end
+      else
+        if !seen_dot
+          dec_exp10 += 1
+        end
+        if d != 0
+          has_more_nz = true
+        end
+      end
+    end
+    i += 1
+  end
+  if chunk_mul > 1
+    json_big_mul_add(lhs, chunk_mul, chunk)
+  end
+
+  exp_field = ((bits_lo >> 52) & 0x7FF).to_i64
+  frac = bits_lo & 0x000FFFFFFFFFFFFF
+  mid_sig: U64 = 0
+  mid_exp2: I64 = 0
+  if exp_field == 0
+    mid_sig = (frac << 1) | 1
+    mid_exp2 = -1075
+  else
+    m = (1.to_u64 << 52) | frac
+    mid_sig = (m << 1) | 1
+    mid_exp2 = exp_field - 1076
+  end
+
+  rhs = Array[U32].new()
+  rhs.push((mid_sig & 0xFFFFFFFF).to_u32)
+  hi_mid = (mid_sig >> 32).to_u32
+  if hi_mid != 0
+    rhs.push(hi_mid)
+  end
+
+  if dec_exp10 > 0
+    json_big_mul_pow5(lhs, dec_exp10)
+  elsif dec_exp10 < 0
+    json_big_mul_pow5(rhs, -dec_exp10)
+  end
+
+  e2_diff = dec_exp10 - mid_exp2
+  if e2_diff > 0
+    json_big_shl(lhs, e2_diff)
+  elsif e2_diff < 0
+    json_big_shl(rhs, -e2_diff)
+  end
+
+  cmp = json_big_cmp(lhs, rhs)
+  if cmp == 0 and has_more_nz
+    return 1
+  end
+  cmp
+end
+
 class JsonParser
   src: String
   pos: Usize
@@ -431,19 +884,10 @@ class JsonParser
   end
 
   def pow10_f64(exp: I64) -> F64
-    pow10: F64 = 1.0
-    base10: F64 = 10.0
-    rem = exp
-    while rem > 0
-      if (rem & 1) != 0
-        pow10 *= base10
-      end
-      rem = rem >> 1
-      if rem > 0
-        base10 *= base10
-      end
+    if exp <= 0
+      return 1.0
     end
-    pow10
+    bitcast[F64](json_scale_dec_f64_bits(1, exp))
   end
 
   def parse_number() -> Result[F64, String]
@@ -456,9 +900,11 @@ class JsonParser
     if @pos >= @src.len or @src[@pos] < '0' or @src[@pos] > '9'
       return Result[F64, String].err("invalid number at offset #{start}")
     end
+    mant_start = @pos
     sig: U64 = 0
     sig_digits: I64 = 0
     sig_exp: I64 = 0
+    truncated = false
     if @src[@pos] == '0'
       @pos += 1
       if @pos < @src.len and @src[@pos] >= '0' and @src[@pos] <= '9'
@@ -466,10 +912,14 @@ class JsonParser
       end
     else
       while @pos < @src.len and @src[@pos] >= '0' and @src[@pos] <= '9'
+        ch = @src[@pos]
         if sig_digits < 19
-          sig = sig * 10 + (@src[@pos] - '0').to_u64
+          sig = sig * 10 + (ch - '0').to_u64
           sig_digits += 1
         else
+          if ch != '0'
+            truncated = true
+          end
           sig_exp += 1
         end
         @pos += 1
@@ -492,10 +942,15 @@ class JsonParser
           sig = sig * 10 + (ch - '0').to_u64
           sig_digits += 1
           sig_exp -= 1
+        else
+          if ch != '0'
+            truncated = true
+          end
         end
         @pos += 1
       end
     end
+    mant_end = @pos
     exp_neg = false
     exp: I64 = 0
     if self.peek() == 'e' or self.peek() == 'E'
@@ -510,50 +965,58 @@ class JsonParser
         return Result[F64, String].err("expected digit in exponent at offset #{@pos}")
       end
       while @pos < @src.len and @src[@pos] >= '0' and @src[@pos] <= '9'
-        if exp < 1000000000
+        if exp < 1000000000000
           exp = exp * 10 + (@src[@pos] - '0').to_i64
         end
         @pos += 1
       end
     end
 
-    val: F64 = 0.0
+    bits: U64 = 0
     if sig != 0
-      val = sig.to_f64
       signed_exp = exp
       if exp_neg
         signed_exp = -exp
       end
       total_exp = sig_exp + signed_exp
-      if total_exp < 0
-        rem_e = -total_exp
-        while rem_e > 0 and val != 0.0
-          step = rem_e
-          if step > 308
-            step = 308
-          end
-          val /= self.pow10_f64(step)
-          rem_e -= step
+      dec_exp = total_exp + sig_digits
+      if dec_exp > 309
+        bits = 0x7FF0000000000000
+      elsif dec_exp < -325
+        bits = 0
+      else
+        fp = json_scale_fp128(sig, total_exp)
+        fp_lo = json_fp128_sub(fp, 0, 64)
+        err_hi: U64 = 0
+        if truncated
+          err_hi = 32
         end
-      elsif total_exp > 0
-        rem_e = total_exp
-        while rem_e > 0 and ((bitcast[U64](val) >> 52) & 0x7FF) != 0x7FF
-          step = rem_e
-          if step > 308
-            step = 308
+        fp_hi = json_fp128_add(fp, err_hi, 64)
+        bits_lo = json_fp128_to_f64_bits(fp_lo)
+        bits_hi = json_fp128_to_f64_bits(fp_hi)
+        if bits_lo == bits_hi
+          bits = bits_lo
+        else
+          cmp = json_cmp_exact_dec_to_midpoint(@src, mant_start, mant_end, signed_exp, bits_lo)
+          if cmp < 0
+            bits = bits_lo
+          elsif cmp > 0
+            bits = bits_lo + 1
+          elsif (bits_lo & 1) == 0
+            bits = bits_lo
+          else
+            bits = bits_lo + 1
           end
-          val *= self.pow10_f64(step)
-          rem_e -= step
         end
       end
     end
-    if ((bitcast[U64](val) >> 52) & 0x7FF) == 0x7FF
+    if ((bits >> 52) & 0x7FF) == 0x7FF
       return Result[F64, String].err("JSON number out of F64 range at offset #{start}")
     end
     if neg
-      val = -val
+      bits |= 0x8000000000000000
     end
-    Result[F64, String].ok(val)
+    Result[F64, String].ok(bitcast[F64](bits))
   end
 
   def parse_value() -> Result[JsonValue, String]

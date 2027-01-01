@@ -1,0 +1,149 @@
+import "std/test" as test
+import "std/json" as json
+import result
+
+def assert_json_bits(src: String, expected_bits: U64, label: String) -> Void
+  match json.parse(src)
+  when .err(msg)
+    test.fail("#{label}: unexpected error for '#{src}': #{msg}")
+  when .ok(v)
+    nv = json.as_f64(v)
+    if nv == nil
+      test.fail("#{label}: expected JSON number for '#{src}'")
+      return
+    end
+    got = bitcast[U64](nv)
+    test.assert_eq_u64(got, expected_bits, "#{label} ('#{src}')")
+  end
+end
+
+def test_json_dbl_max_and_overflow_boundary() -> Void
+  # Issue #48 reproducers near DBL_MAX
+  assert_json_bits("1.7976931348623157e308", 0x7FEFFFFFFFFFFFFF, "DBL_MAX")
+  assert_json_bits("1.797693134862315e308", 0x7FEFFFFFFFFFFFFB, "near DBL_MAX")
+  assert_json_bits("-1.7976931348623157e308", 0xFFEFFFFFFFFFFFFF, "-DBL_MAX")
+  assert_json_bits("1.7976931348623158e308", 0x7FEFFFFFFFFFFFFF, "just below overflow midpoint")
+  assert_json_bits("1.797693134862315807937289714052e308", 0x7FEFFFFFFFFFFFFF, "31-digit below overflow midpoint")
+  assert_json_bits("1.797693134862315807937289714053e308", 0x7FEFFFFFFFFFFFFF, "31-digit just below exact overflow midpoint")
+
+  # Above or at exact round-to-even overflow midpoint -> out of range error
+  test.assert(result.is_err(json.parse("1.7976931348623158079372897140531e308")), "32-digit just above overflow midpoint overflows")
+  test.assert(result.is_err(json.parse("1.7976931348623159e308")), "1.7976931348623159e308 overflows")
+  test.assert(result.is_err(json.parse("-1.7976931348623159e308")), "-1.7976931348623159e308 overflows")
+  test.assert(result.is_err(json.parse("1e309")), "1e309 overflows")
+  test.assert(result.is_err(json.parse("1e999999999999")), "huge positive exponent overflows")
+  test.assert(result.is_err(json.parse("-1e999999999999")), "negative huge positive exponent overflows")
+
+  # Exact 309-digit overflow midpoint (2^54 - 1) * 2^970 rounds to even (+Inf) -> Err;
+  # exact midpoint minus 1 rounds to DBL_MAX -> Ok.
+  ovf_mid = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792"
+  ovf_below = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497791"
+  test.assert(result.is_err(json.parse(ovf_mid)), "exact overflow midpoint rounds to +Inf and errors")
+  assert_json_bits(ovf_below, 0x7FEFFFFFFFFFFFFF, "exact overflow midpoint minus 1 equals DBL_MAX")
+end
+
+def test_json_dbl_min_and_subnormals() -> Void
+  # Issue #48 reproducer: DBL_MIN
+  assert_json_bits("2.2250738585072014e-308", 0x0010000000000000, "DBL_MIN")
+  assert_json_bits("-2.2250738585072014e-308", 0x8010000000000000, "-DBL_MIN")
+
+  # Subnormal-to-normal boundary
+  assert_json_bits("2.225073858507201e-308", 0x000FFFFFFFFFFFFF, "largest subnormal")
+  assert_json_bits("2.2250738585072011e-308", 0x000FFFFFFFFFFFFF, "largest subnormal 17 digits")
+  assert_json_bits("2.2250738585072012e-308", 0x0010000000000000, "rounds up to DBL_MIN")
+  assert_json_bits("2.2250738585072011360574097967091e-308", 0x000FFFFFFFFFFFFF, "below subnormal/normal midpoint")
+  assert_json_bits("2.2250738585072011360574097967092e-308", 0x0010000000000000, "above subnormal/normal midpoint")
+
+  # Smallest subnormals and underflow boundary (2^-1075 = 2.4703282292062327208828439643411...e-324)
+  assert_json_bits("5e-324", 0x0000000000000001, "smallest positive subnormal 5e-324")
+  assert_json_bits("-5e-324", 0x8000000000000001, "smallest negative subnormal -5e-324")
+  assert_json_bits("4.9406564584124654e-324", 0x0000000000000001, "smallest positive subnormal full")
+  assert_json_bits("2.5e-324", 0x0000000000000001, "2.5e-324 > 2^-1075 rounds to 5e-324")
+  assert_json_bits("2.4e-324", 0x0000000000000000, "2.4e-324 < 2^-1075 rounds to 0.0")
+  assert_json_bits("2.4703282292062327208828439643411e-324", 0x0000000000000000, "just below 2^-1075 rounds to 0.0")
+  assert_json_bits("2.4703282292062327208828439643412e-324", 0x0000000000000001, "just above 2^-1075 rounds to 5e-324")
+
+  # Exact 751-digit midpoint 2^-1075 ties to even (0.0); adding a nonzero digit past 780 digits breaks tie to 5e-324
+  min_mid_mant = "2.4703282292062327208828439643411068618252990130716238221279284125033775363510437593264991818081799618989828234772285886546332835517796989819938739800539093906315035659515570226392290858392449105184435931802849936536152500319370457678249219365623669863658480757001585769269903706311928279558551332927834338409351978015531246597263579574622766465272827220056374006485499977096599470454020828166226237857393450736339007967761930577506740176324673600968951340535537458516661134223766678604162159680461914467291840300530057530849048765391711386591646239524912623653881879636239373280423891018672348497668235089863388587925628302755995657524455507255189313690836254779186948667994968324049705821028513185451396213837722826145437693412532098591327667236328125"
+  assert_json_bits(min_mid_mant + "e-324", 0x0000000000000000, "exact 2^-1075 ties to even 0.0")
+  assert_json_bits(min_mid_mant + "000000000000000000000000000000000001e-324", 0x0000000000000001, "2^-1075 + tail > 780 digits rounds to 5e-324")
+end
+
+def test_json_powers_of_10_and_midpoints() -> Void
+  # Issue #48 reproducer: 1.0e25 and surrounding exact/inexact powers of 10
+  assert_json_bits("1.0e25", 0x45208B2A2C280291, "1.0e25 exact IEEE-754")
+  assert_json_bits("1e22", 0x4480F0CF064DD592, "1e22 exact")
+  assert_json_bits("1e23", 0x44B52D02C7E14AF6, "1e23 exact")
+  assert_json_bits("1e24", 0x44EA784379D99DB4, "1e24 exact")
+  assert_json_bits("1e25", 0x45208B2A2C280291, "1e25 exact")
+  assert_json_bits("1e292", 0x7C9008896BCF54FA, "1e292 exact")
+  assert_json_bits("1e308", 0x7FE1CCF385EBC8A0, "1e308 exact")
+  assert_json_bits("1e-308", 0x000730D67819E8D2, "1e-308 exact")
+  assert_json_bits("1e-323", 0x0000000000000002, "1e-323 exact")
+
+  # Many leading zeros + cancelling exponent
+  assert_json_bits("0.000000000000000000001e300", 0x79DC34C70A777A4D, "many leading zeros cancelled by e300")
+
+  # Exact round-to-even tie-breaking past 19 significant digits (1 + 2^-53)
+  assert_json_bits("1.00000000000000011102230246251565404236316680908203125", 0x3FF0000000000000, "exact 1 + 2^-53 ties to even 1.0")
+  assert_json_bits("1.000000000000000111022302462515654042363166809082031251", 0x3FF0000000000001, "1 + 2^-53 + eps rounds up")
+  assert_json_bits("4503599627370496.5", 0x4330000000000000, "2^52 + 0.5 ties to even")
+  assert_json_bits("4503599627370497.5", 0x4330000000000002, "2^52 + 1.5 ties to even")
+  assert_json_bits("9007199254740992", 0x4340000000000000, "2^53 exact")
+  assert_json_bits("-9007199254740992", 0xC340000000000000, "-2^53 exact")
+  assert_json_bits("9007199254740993", 0x4340000000000000, "2^53 + 1 ties to even 2^53")
+  assert_json_bits("1e+000000000000000025", 0x45208B2A2C280291, "leading zeros in exponent")
+
+  # Direct JsonParser.pow10_f64 accuracy (issue #48 cited pow10_f64(292))
+  jp = json.JsonParser.new("")
+  test.assert_eq_u64(bitcast[U64](jp.pow10_f64(292)), 0x7C9008896BCF54FA, "pow10_f64(292) exact 1e292")
+  test.assert_eq_u64(bitcast[U64](jp.pow10_f64(25)), 0x45208B2A2C280291, "pow10_f64(25) exact 1e25")
+  test.assert_eq_u64(bitcast[U64](jp.pow10_f64(0)), 0x3FF0000000000000, "pow10_f64(0) == 1.0")
+
+  # Integer extraction compatibility (I64.MIN and exact F64 integers)
+  match json.parse("-9223372036854775808")
+  when .ok(v)
+    iv = json.as_i64(v)
+    test.assert(iv != nil, "as_i64 accepts I64.MIN")
+    if iv != nil
+      test.assert_eq_u64(iv.to_u64, 0x8000000000000000, "I64.MIN exact bit pattern")
+    end
+  when .err(msg)
+    test.fail("I64.MIN parse failed: #{msg}")
+  end
+  match json.parse("9223372036854774784")
+  when .ok(v)
+    iv = json.as_i64(v)
+    test.assert(iv != nil, "as_i64 accepts 2^63 - 1024")
+    if iv != nil
+      test.assert_eq_i64(iv, 9223372036854774784, "2^63 - 1024 exact value")
+    end
+  when .err(msg)
+    test.fail("2^63 - 1024 parse failed: #{msg}")
+  end
+end
+
+def test_json_negative_zero_underflow_and_rfc8259_syntax() -> Void
+  # Negative zero sign bit preservation
+  assert_json_bits("0", 0x0000000000000000, "0 is +0.0")
+  assert_json_bits("-0", 0x8000000000000000, "-0 is -0.0")
+  assert_json_bits("-0.0", 0x8000000000000000, "-0.0 is -0.0")
+  assert_json_bits("-0e0", 0x8000000000000000, "-0e0 is -0.0")
+  assert_json_bits("-1e-400", 0x8000000000000000, "-1e-400 underflows to -0.0")
+  assert_json_bits("-1e-999999999999", 0x8000000000000000, "-1e-999999999999 underflows to -0.0")
+  assert_json_bits("1e-999999999999", 0x0000000000000000, "1e-999999999999 underflows to +0.0")
+  assert_json_bits("0e999999999999", 0x0000000000000000, "0e999999999999 is +0.0")
+  assert_json_bits("-0e999999999999", 0x8000000000000000, "-0e999999999999 is -0.0")
+
+  # RFC 8259 invalid number syntax must still be rejected
+  test.assert(result.is_err(json.parse("01")), "reject leading zero 01")
+  test.assert(result.is_err(json.parse("-01")), "reject leading zero -01")
+  test.assert(result.is_err(json.parse("00")), "reject leading zero 00")
+  test.assert(result.is_err(json.parse("1.")), "reject trailing dot 1.")
+  test.assert(result.is_err(json.parse(".5")), "reject leading dot .5")
+  test.assert(result.is_err(json.parse("+1")), "reject leading plus +1")
+  test.assert(result.is_err(json.parse("1e")), "reject missing exponent digits 1e")
+  test.assert(result.is_err(json.parse("1e+")), "reject missing exponent digits 1e+")
+  test.assert(result.is_err(json.parse("1e-")), "reject missing exponent digits 1e-")
+  test.assert(result.is_err(json.parse("-")), "reject bare minus")
+end
