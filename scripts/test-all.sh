@@ -1417,6 +1417,18 @@ grep -Fq "define" "$TMP_DIR/cli_out.ll"
 test -s "$TMP_DIR/cli_out.h"
 printf '#include "%s"\nint dummy(void) { return add_cli(1, (int32_t)G_main__cli_magic); }\n' "$TMP_DIR/cli_out.h" > "$TMP_DIR/cli_hdr_chk.c"
 "$CC" -std=c11 -Wall -Wextra -Werror -fsyntax-only "$TMP_DIR/cli_hdr_chk.c"
+check_missing_ext() {
+  rc=0
+  output="$("$BUILD_DIR/bin/hlcheck" --ext "$@" 2>&1)" || rc=$?
+  if [ "$rc" -ne 2 ] || ! printf '%s\n' "$output" | grep -Fq "missing value for option '--ext'"; then
+    echo "FAIL: expected missing --ext value (exit 2), got $rc: $output" >&2
+    exit 1
+  fi
+}
+check_missing_ext
+check_missing_ext --json foo
+check_missing_ext -- -foo
+
 if "$BUILD_DIR/bin/hlcheck" --unknown-flag apps/hlcheck >/dev/null 2>&1; then
   echo "FAIL: hlcheck accepted unknown flag" >&2
   exit 1

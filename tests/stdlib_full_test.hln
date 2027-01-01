@@ -55,6 +55,48 @@ def test_env_and_args() -> Void
   test.assert_eq_str(ap.positionals[1], "--literal", "pos 1 after --")
 end
 
+def test_args_registered_values() -> Void
+  ap = ArgParser.new()
+  ap.register_opt("offset")
+  ap.register_opt("n")
+  ap.parse(["--offset", "-5", "-n", "-2.5"], 0)
+  test.assert_eq_str(ap.get_opt("offset") ?? "", "-5", "long negative option")
+  test.assert_eq_str(ap.get_opt("n") ?? "", "-2.5", "short negative option")
+  test.assert(!ap.has_flag("5"), "negative value is not a flag")
+
+  strict = ArgParser.new()
+  strict.set_strict(true)
+  strict.register_opt("offset")
+  strict.register_opt("n")
+  strict.register_flag("all")
+  strict.parse(["-n", "-3", "--offset", "--all", "--", "-5"], 0)
+  test.assert_eq_str(strict.get_opt("n") ?? "", "-3", "strict negative option")
+  test.assert(strict.has_flag("all"), "missing value leaves the next flag alone")
+  test.assert_eq_str(strict.first_missing_value() ?? "", "--offset", "missing long value")
+  test.assert(strict.first_unknown() == nil, "registered option is not unknown")
+  test.assert_eq_str(strict.positionals[0], "-5", "literal after double dash")
+
+  decimal = ArgParser.new()
+  decimal.set_strict(true)
+  decimal.register_opt("offset")
+  decimal.register_opt("n")
+  decimal.parse(["--offset", "-3.14", "-n", "-.5"], 0)
+  test.assert_eq_str(decimal.get_opt("offset") ?? "", "-3.14", "long negative decimal")
+  test.assert_eq_str(decimal.get_opt("n") ?? "", "-.5", "short negative fraction")
+
+  stop = ArgParser.new()
+  stop.register_opt("n")
+  stop.parse(["-n", "--", "-v"], 0)
+  test.assert_eq_str(stop.first_missing_value() ?? "", "-n", "terminator is not a value")
+  test.assert_eq_str(stop.positionals[0], "-v", "terminator still ends flag parsing")
+
+  last = ArgParser.new()
+  last.register_opt("n")
+  last.parse(["-n"], 0)
+  test.assert_eq_str(last.first_missing_value() ?? "", "-n", "missing short value")
+  test.assert(!last.has_flag("n"), "missing option is not a boolean flag")
+end
+
 def test_time_stopwatch() -> Void
   t0 = time.now_ms()
   test.assert(t0 > 1000000000000, "wall clock ms sane")

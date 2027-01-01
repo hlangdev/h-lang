@@ -7,6 +7,7 @@ class ArgParser
   bool_flags: Set[String]
   value_opts: Set[String]
   unknown_flags: Array[String]
+  missing_values: Array[String]
   strict_mode: Bool
 
   def initialize()
@@ -16,6 +17,7 @@ class ArgParser
     @bool_flags = Set[String].new()
     @value_opts = Set[String].new()
     @unknown_flags = Array[String].new()
+    @missing_values = Array[String].new()
     @strict_mode = false
   end
 
@@ -36,6 +38,61 @@ class ArgParser
       return @unknown_flags[0]
     end
     nil
+  end
+
+  def first_missing_value() -> String?
+    if @missing_values.len > 0
+      return @missing_values[0]
+    end
+    nil
+  end
+
+  # Accept negative integers and decimals without swallowing the next flag.
+  def negative_number(value: String) -> Bool
+    if value.len < 2 or value[0] != '-'
+      return false
+    end
+    dot = false
+    digit = false
+    j: Usize = 1
+    while j < value.len
+      c = value[j]
+      if c >= '0' and c <= '9'
+        digit = true
+      elsif c == '.' and !dot
+        dot = true
+      else
+        return false
+      end
+      j += 1
+    end
+    digit
+  end
+
+  # Return the index of the last argument consumed by this option.
+  def parse_option(argv: Array[String], i: Usize, name: String) -> Usize
+    if @bool_flags.has(name)
+      _ = @flags.add(name)
+      return i
+    end
+    registered = @value_opts.has(name)
+    if @strict_mode and !registered
+      @unknown_flags.push(argv[i])
+      return i
+    end
+    if i + 1 < argv.len
+      value = argv[i + 1]
+      if value.len <= 1 or value[0] != '-' or (registered and self.negative_number(value))
+        @opts.set(name, value)
+        return i + 1
+      end
+    end
+    if registered
+      @missing_values.push(argv[i])
+    else
+      _ = @flags.add(name)
+    end
+    i
   end
 
   def parse(argv: Array[String], start_idx: Usize) -> Void
@@ -72,38 +129,11 @@ class ArgParser
           else
             @opts.set(k, v)
           end
-        elsif @bool_flags.has(rest)
-          _ = @flags.add(rest)
-        elsif @strict_mode
-          if @value_opts.has(rest) and i + 1 < argv.len and !(argv[i + 1].len > 1 and argv[i + 1][0] == '-')
-            i += 1
-            @opts.set(rest, argv[i])
-          else
-            @unknown_flags.push(arg)
-          end
-        elsif i + 1 < argv.len and !(argv[i + 1].len > 1 and argv[i + 1][0] == '-')
-          i += 1
-          @opts.set(rest, argv[i])
         else
-          _ = @flags.add(rest)
+          i = self.parse_option(argv, i, rest)
         end
       elsif arg.len == 2 and arg[0] == '-'
-        k = arg.slice(1, 2).to_string
-        if @bool_flags.has(k)
-          _ = @flags.add(k)
-        elsif @strict_mode
-          if @value_opts.has(k) and i + 1 < argv.len and !(argv[i + 1].len > 1 and argv[i + 1][0] == '-')
-            i += 1
-            @opts.set(k, argv[i])
-          else
-            @unknown_flags.push(arg)
-          end
-        elsif i + 1 < argv.len and !(argv[i + 1].len > 1 and argv[i + 1][0] == '-')
-          i += 1
-          @opts.set(k, argv[i])
-        else
-          _ = @flags.add(k)
-        end
+        i = self.parse_option(argv, i, arg.slice(1, 2).to_string)
       else
         @positionals.push(arg)
       end

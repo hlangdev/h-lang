@@ -34,6 +34,13 @@ def main() -> I32
     return 0
   end
 
+  missing = ap.first_missing_value()
+  if missing != nil
+    process.eputs("hlcheck: missing value for option '#{missing}'")
+    print_usage()
+    return 2
+  end
+
   unk = ap.first_unknown()
   if unk != nil
     process.eputs("hlcheck: unknown option '#{unk}'")
