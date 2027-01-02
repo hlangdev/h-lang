@@ -893,6 +893,10 @@ def test_stdlib_audit_fixes() -> Void
   t.assert_eq_str(path.basename("/foo/bar/"), "bar", "path.basename strips trailing /")
   t.assert_eq_str(path.dirname("/foo/bar/"), "/foo", "path.dirname strips trailing /")
   t.assert_eq_str(path.dirname("///"), "/", "path.dirname on ///")
+  t.assert_eq_str(path.dirname("C://foo"), "C:/", "keep drive root before repeated slashes")
+  t.assert_eq_str(path.dirname("C:\\\\foo"), "C:\\", "keep drive root before repeated backslashes")
+  t.assert_eq_str(path.dirname("D:\\//foo/"), "D:\\", "retain first drive separator with mixed slashes")
+  t.assert_eq_str(path.dirname("D:/dir//foo"), "D:/dir", "collapse repeated separators below drive root")
   t.assert_eq_str(path.join("/a", "/b"), "/b", "path.join with absolute rhs")
 
   # 3. std/url case-insensitive scheme, userinfo, port sign rejection, #fragment redirect
