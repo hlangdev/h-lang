@@ -5017,48 +5017,61 @@ end
 
 # ---- AST-Aware Scoped Renaming Helpers ----
 
-def rename_type_ref(t: TypeRef?, old_name: String, new_name: String) -> Void
+# Type names and import qualifiers share the same recursive type positions.
+# Value receivers such as s.trim() are handled separately with lexical scope.
+def rename_type_ref(t: TypeRef?, old_name: String, new_name: String, rename_alias: Bool) -> Void
   if t == nil
     return
   end
-  if (t.kind == TypeKind.named_t or t.kind == TypeKind.iface_t) and t.mod_alias.len == 0 and t.name == old_name
+  if rename_alias
+    if t.mod_alias == old_name
+      t.mod_alias = new_name
+    end
+  elsif (t.kind == TypeKind.named_t or t.kind == TypeKind.iface_t) and t.mod_alias.len == 0 and t.name == old_name
     t.name = new_name
   end
-  rename_type_ref(t.inner, old_name, new_name)
-  rename_type_ref(t.fn_ret, old_name, new_name)
+  rename_type_ref(t.inner, old_name, new_name, rename_alias)
+  rename_type_ref(t.fn_ret, old_name, new_name, rename_alias)
   i: Usize = 0
   while i < t.fn_params.len
-    rename_type_ref(t.fn_params[i], old_name, new_name)
+    rename_type_ref(t.fn_params[i], old_name, new_name, rename_alias)
     i += 1
   end
   i = 0
   while i < t.type_args.len
-    rename_type_ref(t.type_args[i], old_name, new_name)
+    rename_type_ref(t.type_args[i], old_name, new_name, rename_alias)
     i += 1
   end
-  rename_type_in_expr(t.arr_len_expr, old_name, new_name)
+  rename_type_in_expr(t.arr_len_expr, old_name, new_name, rename_alias)
 end
 
-def rename_type_in_expr(e: Expr?, old_name: String, new_name: String) -> Void
+def rename_type_in_expr(e: Expr?, old_name: String, new_name: String, rename_alias: Bool) -> Void
   if e == nil
     return
   end
-  rename_type_ref(e.recv_type, old_name, new_name)
-  rename_type_ref(e.type_arg, old_name, new_name)
-  rename_type_ref(e.cl_ret, old_name, new_name)
+  rename_type_ref(e.recv_type, old_name, new_name, rename_alias)
+  rename_type_ref(e.type_arg, old_name, new_name, rename_alias)
+  rename_type_ref(e.cl_ret, old_name, new_name, rename_alias)
   ti: Usize = 0
   while ti < e.type_args.len
-    rename_type_ref(e.type_args[ti], old_name, new_name)
+    rename_type_ref(e.type_args[ti], old_name, new_name, rename_alias)
     ti += 1
   end
-  if (e.kind == ExprKind.type_call or e.kind == ExprKind.struct_lit) and e.mod_alias.len == 0 and e.text == old_name
+  if rename_alias
+    if e.mod_alias == old_name
+      e.mod_alias = new_name
+    end
+    if e.kind == ExprKind.fn_ref and e.aux == old_name
+      e.aux = new_name
+    end
+  elsif (e.kind == ExprKind.type_call or e.kind == ExprKind.struct_lit) and e.mod_alias.len == 0 and e.text == old_name
     e.text = new_name
   end
-  rename_type_in_expr(e.lhs, old_name, new_name)
-  rename_type_in_expr(e.rhs, old_name, new_name)
+  rename_type_in_expr(e.lhs, old_name, new_name, rename_alias)
+  rename_type_in_expr(e.rhs, old_name, new_name, rename_alias)
   ai: Usize = 0
   while ai < e.args.len
-    rename_type_in_expr(e.args[ai], old_name, new_name)
+    rename_type_in_expr(e.args[ai], old_name, new_name, rename_alias)
     ai += 1
   end
   ai = 0
@@ -5067,75 +5080,77 @@ def rename_type_in_expr(e: Expr?, old_name: String, new_name: String) -> Void
     pi: Usize = 0
     while pi < arm.patterns.len
       pat = arm.patterns[pi]
-      if pat.is_enum_pat and pat.mod_alias.len == 0 and pat.enum_name == old_name
+      if rename_alias and pat.mod_alias == old_name
+        pat.mod_alias = new_name
+      elsif !rename_alias and pat.is_enum_pat and pat.mod_alias.len == 0 and pat.enum_name == old_name
         pat.enum_name = new_name
       end
-      rename_type_in_expr(pat.expr, old_name, new_name)
+      rename_type_in_expr(pat.expr, old_name, new_name, rename_alias)
       pi += 1
     end
-    rename_type_in_stmts(arm.body, old_name, new_name)
+    rename_type_in_stmts(arm.body, old_name, new_name, rename_alias)
     ai += 1
   end
-  rename_type_in_stmts(e.else_body, old_name, new_name)
+  rename_type_in_stmts(e.else_body, old_name, new_name, rename_alias)
   blk = e.block
   if blk != nil
-    rename_type_in_stmts(blk.body, old_name, new_name)
+    rename_type_in_stmts(blk.body, old_name, new_name, rename_alias)
   end
   pi2: Usize = 0
   while pi2 < e.cl_params.len
-    rename_type_ref(e.cl_params[pi2].ty, old_name, new_name)
+    rename_type_ref(e.cl_params[pi2].ty, old_name, new_name, rename_alias)
     pi2 += 1
   end
-  rename_type_in_stmts(e.cl_body, old_name, new_name)
+  rename_type_in_stmts(e.cl_body, old_name, new_name, rename_alias)
 end
 
-def rename_type_in_stmts(stmts: Array[Stmt], old_name: String, new_name: String) -> Void
+def rename_type_in_stmts(stmts: Array[Stmt], old_name: String, new_name: String, rename_alias: Bool) -> Void
   i: Usize = 0
   while i < stmts.len
     s = stmts[i]
-    rename_type_ref(s.type_ann, old_name, new_name)
-    rename_type_in_expr(s.target, old_name, new_name)
-    rename_type_in_expr(s.index_expr, old_name, new_name)
-    rename_type_in_expr(s.expr, old_name, new_name)
+    rename_type_ref(s.type_ann, old_name, new_name, rename_alias)
+    rename_type_in_expr(s.target, old_name, new_name, rename_alias)
+    rename_type_in_expr(s.index_expr, old_name, new_name, rename_alias)
+    rename_type_in_expr(s.expr, old_name, new_name, rename_alias)
     ai: Usize = 0
     while ai < s.args.len
-      rename_type_in_expr(s.args[ai], old_name, new_name)
+      rename_type_in_expr(s.args[ai], old_name, new_name, rename_alias)
       ai += 1
     end
-    rename_type_in_stmts(s.then_body, old_name, new_name)
-    rename_type_in_stmts(s.else_body, old_name, new_name)
+    rename_type_in_stmts(s.then_body, old_name, new_name, rename_alias)
+    rename_type_in_stmts(s.else_body, old_name, new_name, rename_alias)
     i += 1
   end
 end
 
-def rename_type_in_fn(fd: FnDecl, old_name: String, new_name: String) -> Void
+def rename_type_in_fn(fd: FnDecl, old_name: String, new_name: String, rename_alias: Bool) -> Void
   i: Usize = 0
   while i < fd.type_params.len
-    if fd.type_params[i].bound == old_name
+    if !rename_alias and fd.type_params[i].bound == old_name
       fd.type_params[i].bound = new_name
     end
     i += 1
   end
   i = 0
   while i < fd.params.len
-    rename_type_ref(fd.params[i].ty, old_name, new_name)
-    rename_type_in_expr(fd.params[i].default_val, old_name, new_name)
+    rename_type_ref(fd.params[i].ty, old_name, new_name, rename_alias)
+    rename_type_in_expr(fd.params[i].default_val, old_name, new_name, rename_alias)
     i += 1
   end
-  rename_type_ref(fd.ret, old_name, new_name)
-  rename_type_in_stmts(fd.body, old_name, new_name)
+  rename_type_ref(fd.ret, old_name, new_name, rename_alias)
+  rename_type_in_stmts(fd.body, old_name, new_name, rename_alias)
 end
 
-def rename_type_in_module(m: ModuleAst, old_name: String, new_name: String) -> Void
+def rename_type_in_module(m: ModuleAst, old_name: String, new_name: String, rename_alias: Bool) -> Void
   i: Usize = 0
   while i < m.externs.len
     ed = m.externs[i]
     pi: Usize = 0
     while pi < ed.params.len
-      rename_type_ref(ed.params[pi].ty, old_name, new_name)
+      rename_type_ref(ed.params[pi].ty, old_name, new_name, rename_alias)
       pi += 1
     end
-    rename_type_ref(ed.ret, old_name, new_name)
+    rename_type_ref(ed.ret, old_name, new_name, rename_alias)
     i += 1
   end
   i = 0
@@ -5146,10 +5161,10 @@ def rename_type_in_module(m: ModuleAst, old_name: String, new_name: String) -> V
       ms = id_d.methods[mi]
       pi: Usize = 0
       while pi < ms.params.len
-        rename_type_ref(ms.params[pi].ty, old_name, new_name)
+        rename_type_ref(ms.params[pi].ty, old_name, new_name, rename_alias)
         pi += 1
       end
-      rename_type_ref(ms.ret, old_name, new_name)
+      rename_type_ref(ms.ret, old_name, new_name, rename_alias)
       mi += 1
     end
     i += 1
@@ -5161,7 +5176,7 @@ def rename_type_in_module(m: ModuleAst, old_name: String, new_name: String) -> V
     while vi < ed.variants.len
       pi: Usize = 0
       while pi < ed.variants[vi].payload.len
-        rename_type_ref(ed.variants[vi].payload[pi], old_name, new_name)
+        rename_type_ref(ed.variants[vi].payload[pi], old_name, new_name, rename_alias)
         pi += 1
       end
       vi += 1
@@ -5173,62 +5188,80 @@ def rename_type_in_module(m: ModuleAst, old_name: String, new_name: String) -> V
     ad = m.aggs[i]
     ii: Usize = 0
     while ii < ad.interfaces.len
-      if ad.interfaces[ii] == old_name
+      if !rename_alias and ad.interfaces[ii] == old_name
         ad.interfaces[ii] = new_name
       end
       ii += 1
     end
     fi: Usize = 0
     while fi < ad.fields.len
-      rename_type_ref(ad.fields[fi].ty, old_name, new_name)
+      rename_type_ref(ad.fields[fi].ty, old_name, new_name, rename_alias)
       fi += 1
     end
     mi: Usize = 0
     while mi < ad.methods.len
-      rename_type_in_fn(ad.methods[mi], old_name, new_name)
+      rename_type_in_fn(ad.methods[mi], old_name, new_name, rename_alias)
       mi += 1
     end
     i += 1
   end
   i = 0
   while i < m.type_aliases.len
-    rename_type_ref(m.type_aliases[i].target, old_name, new_name)
+    rename_type_ref(m.type_aliases[i].target, old_name, new_name, rename_alias)
     i += 1
   end
   i = 0
   while i < m.globals.len
-    rename_type_ref(m.globals[i].ty, old_name, new_name)
-    rename_type_in_expr(m.globals[i].init_expr, old_name, new_name)
+    rename_type_ref(m.globals[i].ty, old_name, new_name, rename_alias)
+    rename_type_in_expr(m.globals[i].init_expr, old_name, new_name, rename_alias)
     i += 1
   end
   i = 0
   while i < m.fns.len
-    rename_type_in_fn(m.fns[i], old_name, new_name)
+    rename_type_in_fn(m.fns[i], old_name, new_name, rename_alias)
     i += 1
   end
   i = 0
   while i < m.static_asserts.len
-    rename_type_in_expr(m.static_asserts[i], old_name, new_name)
+    rename_type_in_expr(m.static_asserts[i], old_name, new_name, rename_alias)
     i += 1
   end
 end
 
-def rename_local_in_expr(e: Expr?, old_name: String, new_name: String, rename_calls: Bool) -> Void
+enum ValueRename
+  local_binding
+  module_symbol
+  import_alias
+end
+
+# Parsed module calls are chains whose receiver is an ordinary identifier.
+# Use the local binding walk so a parameter or local of the same name wins.
+def rename_module_receiver(recv: Expr?, old_name: String, new_name: String) -> Void
+  if recv != nil and recv.kind == ExprKind.ident and recv.text == old_name
+    recv.text = new_name
+  end
+end
+
+def rename_local_in_expr(e: Expr?, old_name: String, new_name: String, mode: ValueRename) -> Void
   if e == nil
     return
   end
-  if e.kind == ExprKind.ident and e.text == old_name
+  if mode == ValueRename.import_alias
+    if e.kind == ExprKind.chain
+      rename_module_receiver(e.lhs, old_name, new_name)
+    end
+  elsif e.kind == ExprKind.ident and e.text == old_name
     e.text = new_name
-  elsif rename_calls and e.kind == ExprKind.call and e.text == old_name
+  elsif mode == ValueRename.module_symbol and e.kind == ExprKind.call and e.text == old_name
     e.text = new_name
-  elsif rename_calls and e.kind == ExprKind.fn_ref and e.aux.len == 0 and e.text == old_name
+  elsif mode == ValueRename.module_symbol and e.kind == ExprKind.fn_ref and e.aux.len == 0 and e.text == old_name
     e.text = new_name
   end
-  rename_local_in_expr(e.lhs, old_name, new_name, rename_calls)
-  rename_local_in_expr(e.rhs, old_name, new_name, rename_calls)
+  rename_local_in_expr(e.lhs, old_name, new_name, mode)
+  rename_local_in_expr(e.rhs, old_name, new_name, mode)
   ai: Usize = 0
   while ai < e.args.len
-    rename_local_in_expr(e.args[ai], old_name, new_name, rename_calls)
+    rename_local_in_expr(e.args[ai], old_name, new_name, mode)
     ai += 1
   end
   ai = 0
@@ -5238,7 +5271,7 @@ def rename_local_in_expr(e: Expr?, old_name: String, new_name: String, rename_ca
     pi: Usize = 0
     while pi < arm.patterns.len
       pat = arm.patterns[pi]
-      rename_local_in_expr(pat.expr, old_name, new_name, rename_calls)
+      rename_local_in_expr(pat.expr, old_name, new_name, mode)
       bi: Usize = 0
       while bi < pat.bindings.len
         if pat.bindings[bi] == old_name
@@ -5249,11 +5282,11 @@ def rename_local_in_expr(e: Expr?, old_name: String, new_name: String, rename_ca
       pi += 1
     end
     if !shadowed
-      rename_local_in_stmts(arm.body, old_name, new_name, rename_calls)
+      rename_local_in_stmts(arm.body, old_name, new_name, mode)
     end
     ai += 1
   end
-  rename_local_in_stmts(e.else_body, old_name, new_name, rename_calls)
+  rename_local_in_stmts(e.else_body, old_name, new_name, mode)
   blk = e.block
   if blk != nil
     bshadow = false
@@ -5265,7 +5298,7 @@ def rename_local_in_expr(e: Expr?, old_name: String, new_name: String, rename_ca
       bi += 1
     end
     if !bshadow
-      rename_local_in_stmts(blk.body, old_name, new_name, rename_calls)
+      rename_local_in_stmts(blk.body, old_name, new_name, mode)
     end
   end
   if e.kind == ExprKind.closure
@@ -5278,25 +5311,28 @@ def rename_local_in_expr(e: Expr?, old_name: String, new_name: String, rename_ca
       ci += 1
     end
     if !cshadow
-      rename_local_in_stmts(e.cl_body, old_name, new_name, rename_calls)
+      rename_local_in_stmts(e.cl_body, old_name, new_name, mode)
     end
   end
 end
 
-def rename_local_in_stmts(stmts: Array[Stmt], old_name: String, new_name: String, rename_calls: Bool) -> Void
+def rename_local_in_stmts(stmts: Array[Stmt], old_name: String, new_name: String, mode: ValueRename) -> Void
   i: Usize = 0
   while i < stmts.len
     s = stmts[i]
-    rename_local_in_expr(s.target, old_name, new_name, rename_calls)
-    rename_local_in_expr(s.index_expr, old_name, new_name, rename_calls)
-    rename_local_in_expr(s.expr, old_name, new_name, rename_calls)
+    if mode == ValueRename.import_alias and s.kind == StmtKind.field_assign
+      rename_module_receiver(s.target, old_name, new_name)
+    end
+    rename_local_in_expr(s.target, old_name, new_name, mode)
+    rename_local_in_expr(s.index_expr, old_name, new_name, mode)
+    rename_local_in_expr(s.expr, old_name, new_name, mode)
     ai: Usize = 0
     while ai < s.args.len
-      rename_local_in_expr(s.args[ai], old_name, new_name, rename_calls)
+      rename_local_in_expr(s.args[ai], old_name, new_name, mode)
       ai += 1
     end
     if s.kind == StmtKind.var_assign and s.name == old_name
-      if !rename_calls
+      if mode == ValueRename.local_binding
         s.name = new_name
       else
         # Local binding shadows module-level symbol for the rest of this block
@@ -5306,8 +5342,8 @@ def rename_local_in_stmts(stmts: Array[Stmt], old_name: String, new_name: String
     if (s.kind == StmtKind.for_s or s.kind == StmtKind.with_arena_s) and s.name == old_name
       # Loop / arena binder shadows outer symbol inside its body (header expr was already renamed above).
     else
-      rename_local_in_stmts(s.then_body, old_name, new_name, rename_calls)
-      rename_local_in_stmts(s.else_body, old_name, new_name, rename_calls)
+      rename_local_in_stmts(s.then_body, old_name, new_name, mode)
+      rename_local_in_stmts(s.else_body, old_name, new_name, mode)
     end
     i += 1
   end
@@ -6699,15 +6735,15 @@ def stmts_declares_var(stmts: Array[Stmt], name: String) -> Bool
   false
 end
 
-def rename_global_or_fn_in_module(m: ModuleAst, old_name: String, new_name: String) -> Void
+def rename_module_values(m: ModuleAst, old_name: String, new_name: String, mode: ValueRename) -> Void
   i: Usize = 0
   while i < m.globals.len
-    rename_local_in_expr(m.globals[i].init_expr, old_name, new_name, true)
+    rename_local_in_expr(m.globals[i].init_expr, old_name, new_name, mode)
     i += 1
   end
   i = 0
   while i < m.static_asserts.len
-    rename_local_in_expr(m.static_asserts[i], old_name, new_name, true)
+    rename_local_in_expr(m.static_asserts[i], old_name, new_name, mode)
     i += 1
   end
   i = 0
@@ -6716,13 +6752,14 @@ def rename_global_or_fn_in_module(m: ModuleAst, old_name: String, new_name: Stri
     shadowed = false
     pi: Usize = 0
     while pi < fd.params.len
+      rename_local_in_expr(fd.params[pi].default_val, old_name, new_name, mode)
       if fd.params[pi].name == old_name
         shadowed = true
       end
       pi += 1
     end
     if !shadowed
-      rename_local_in_stmts(fd.body, old_name, new_name, true)
+      rename_local_in_stmts(fd.body, old_name, new_name, mode)
     end
     i += 1
   end
@@ -6735,13 +6772,14 @@ def rename_global_or_fn_in_module(m: ModuleAst, old_name: String, new_name: Stri
       shadowed = false
       pi: Usize = 0
       while pi < md.params.len
+        rename_local_in_expr(md.params[pi].default_val, old_name, new_name, mode)
         if md.params[pi].name == old_name
           shadowed = true
         end
         pi += 1
       end
       if !shadowed
-        rename_local_in_stmts(md.body, old_name, new_name, true)
+        rename_local_in_stmts(md.body, old_name, new_name, mode)
       end
       mi += 1
     end
@@ -7347,7 +7385,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
     if ata != nil
       ata.name = t
     end
-    rename_type_in_module(m, old_n, t)
+    rename_type_in_module(m, old_n, t, false)
     return nil
   end
 
@@ -7359,21 +7397,21 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
     af = nd.ast_fn
     if af != nil
       af.name = t
-      rename_global_or_fn_in_module(m, old_n, t)
+      rename_module_values(m, old_n, t, ValueRename.module_symbol)
       return nil
     end
   elsif k == "extern"
     aex = nd.ast_extern
     if aex != nil
       aex.name = t
-      rename_global_or_fn_in_module(m, old_n, t)
+      rename_module_values(m, old_n, t, ValueRename.module_symbol)
       return nil
     end
   elsif k == "global" or k == "const"
     ag = nd.ast_global
     if ag != nil
       ag.name = t
-      rename_global_or_fn_in_module(m, old_n, t)
+      rename_module_values(m, old_n, t, ValueRename.module_symbol)
       return nil
     end
   elsif k == "method"
@@ -7446,7 +7484,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
           ce = pnd.ast_expr
           if ce != nil
             ap.name = t
-            rename_local_in_stmts(ce.cl_body, old_n, t, false)
+            rename_local_in_stmts(ce.cl_body, old_n, t, ValueRename.local_binding)
             return nil
           end
         end
@@ -7461,7 +7499,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
       ap.name = t
       pf = find_enclosing_fn(doc, nd)
       if pf != nil
-        rename_local_in_stmts(pf.body, old_n, t, false)
+        rename_local_in_stmts(pf.body, old_n, t, ValueRename.local_binding)
       end
       return nil
     end
@@ -7469,7 +7507,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
     ast_s = nd.ast_stmt
     if ast_s != nil
       ast_s.name = t
-      rename_local_in_stmts(ast_s.then_body, old_n, t, false)
+      rename_local_in_stmts(ast_s.then_body, old_n, t, ValueRename.local_binding)
       return nil
     end
   elsif k == "stmt_var" or k == "expr_ident"
@@ -7486,7 +7524,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
         ps = pnd.ast_stmt
         if ps != nil and ps.name == old_n
           ps.name = t
-          rename_local_in_stmts(ps.then_body, old_n, t, false)
+          rename_local_in_stmts(ps.then_body, old_n, t, ValueRename.local_binding)
           return nil
         end
       elsif pnd.kind == "match_arm" and child_nd.role == "arm_stmt"
@@ -7506,7 +7544,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
             pi += 1
           end
           if bound_here
-            rename_local_in_stmts(arm.body, old_n, t, false)
+            rename_local_in_stmts(arm.body, old_n, t, ValueRename.local_binding)
             return nil
           end
         end
@@ -7523,7 +7561,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
             bi += 1
           end
           if bound_here
-            rename_local_in_stmts(blk.body, old_n, t, false)
+            rename_local_in_stmts(blk.body, old_n, t, ValueRename.local_binding)
             return nil
           end
         end
@@ -7540,7 +7578,7 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
             ci += 1
           end
           if bound_here
-            rename_local_in_stmts(ce.cl_body, old_n, t, false)
+            rename_local_in_stmts(ce.cl_body, old_n, t, ValueRename.local_binding)
             return nil
           end
         end
@@ -7563,26 +7601,26 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
         pi += 1
       end
       if has_local_param or k == "stmt_var" or stmts_declares_var(pf.body, old_n)
-        rename_local_in_stmts(pf.body, old_n, t, false)
+        rename_local_in_stmts(pf.body, old_n, t, ValueRename.local_binding)
         return nil
       end
       gi: Usize = 0
       while gi < m.globals.len
         if m.globals[gi].name == old_n
           m.globals[gi].name = t
-          rename_global_or_fn_in_module(m, old_n, t)
+          rename_module_values(m, old_n, t, ValueRename.module_symbol)
           return nil
         end
         gi += 1
       end
-      rename_local_in_stmts(pf.body, old_n, t, false)
+      rename_local_in_stmts(pf.body, old_n, t, ValueRename.local_binding)
       return nil
     else
       gi: Usize = 0
       while gi < m.globals.len
         if m.globals[gi].name == old_n
           m.globals[gi].name = t
-          rename_global_or_fn_in_module(m, old_n, t)
+          rename_module_values(m, old_n, t, ValueRename.module_symbol)
           return nil
         end
         gi += 1
@@ -7593,11 +7631,22 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
     while fi < m.fns.len
       if m.fns[fi].name == old_n
         m.fns[fi].name = t
+        rename_module_values(m, old_n, t, ValueRename.module_symbol)
+        return nil
       end
       fi += 1
     end
-    rename_global_or_fn_in_module(m, old_n, t)
-    return nil
+    ei: Usize = 0
+    while ei < m.externs.len
+      if m.externs[ei].name == old_n
+        # Only the H name changes. The linker still needs the original symbol.
+        m.externs[ei].name = t
+        rename_module_values(m, old_n, t, ValueRename.module_symbol)
+        return nil
+      end
+      ei += 1
+    end
+    return "no function or extern declaration for '#{old_n}' in this module"
   elsif k == "expr_chain"
     ae = nd.ast_expr
     if ae != nil
@@ -7614,6 +7663,8 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
     aimp = nd.ast_import
     if aimp != nil
       aimp.alias = t
+      rename_type_in_module(m, old_n, t, true)
+      rename_module_values(m, old_n, t, ValueRename.import_alias)
       return nil
     end
   end
