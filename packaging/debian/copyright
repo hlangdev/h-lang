@@ -4,17 +4,17 @@ Upstream-Contact: https://github.com/hlangdev/h-lang/issues
 Source: https://github.com/hlangdev/h-lang
 
 Files: *
-Copyright: 2026 buntatoes
+Copyright: 2026 The H Project Contributors
 License: Apache-2.0
 
 Files: logo.png
-Copyright: 2026 buntatoes
+Copyright: 2026 The H Project Contributors
 License: All-Rights-Reserved-Trademark
- Copyright 2026 buntatoes. All rights reserved.
+ Copyright 2026 The H Project Contributors. All rights reserved.
  The H logo and marks are trademarks of buntatoes.
 
 Files: debian/*
-Copyright: 2026 buntatoes
+Copyright: 2026 The H Project Contributors
 License: Apache-2.0
 
 License: Apache-2.0

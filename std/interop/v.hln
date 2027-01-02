@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (c) 2026 buntatoes
+# Copyright (c) 2026 The H Project Contributors
 #
 # V (vlang 0.5+) C-ABI interop bridge for H.
 # Matches V's exact `string`, `array`, `DenseArray`, `VMapData`, and `map`

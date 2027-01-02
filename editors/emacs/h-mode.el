@@ -1,6 +1,6 @@
 ;;; h-mode.el --- Major mode for the H programming language (.hln) -*- lexical-binding: t; -*-
 
-;; Copyright (c) 2026 buntatoes
+;; Copyright (c) 2026 The H Project Contributors
 ;; License: Apache-2.0
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "27.1"))
