@@ -43,6 +43,9 @@ def dirname(path: String) -> String
       end
       j = i
       while j > 1 and is_sep(path[j - 1])
+        if j == 3 and path[1] == ':'
+          break
+        end
         j -= 1
       end
       return path.slice(0, j).to_string
