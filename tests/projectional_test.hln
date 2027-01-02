@@ -224,6 +224,81 @@ def test_fill_hole_all_four_sorts_and_validation() -> Void
   test.assert(str.contains(r5.source, "when 42"), "Pattern hole replaced with 42")
 end
 
+def test_rename_extern_call_preserves_link_name() -> Void
+  src = "extern \"C\" def ext_fn() -> I32\n\ndef main() -> I32\n  ext_fn() + ext_fn()\nend\n"
+  doc = proj.proj_load(src, "extern_call.hln")
+  test.assert(doc.ok, "extern call fixture parsed")
+  id = find_node_id(doc, "expr_call", "ext_fn")
+  res = proj.proj_apply_op(doc, "rename", id, "new_fn")
+  test.assert(res.ok, "rename from extern call")
+  test.assert(str.contains(res.source, "def new_fn() -> I32 = \"ext_fn\""), "original C symbol preserved")
+  test.assert(str.contains(res.source, "new_fn() + new_fn()"), "both call sites renamed")
+end
+
+def test_rename_call_updates_all_cfg_declarations() -> Void
+  src = "@[cfg(os = \"linux\")]\ndef platform_id() -> I32\n  1\nend\n\n@[cfg(os = \"windows\")]\ndef platform_id() -> I32\n  2\nend\n\n@[cfg(os = \"freebsd\")]\nextern \"C\" def platform_id() -> I32 = \"bsd_id\"\n\n@[cfg(os = \"macos\")]\nextern \"C\" def platform_id() -> I32 = \"mac_id\"\n\ndef main() -> I32\n  platform_id()\nend\n"
+  doc = proj.proj_load(src, "cfg_call.hln")
+  test.assert(doc.ok, "conditional declarations parsed")
+  id = find_node_id(doc, "expr_call", "platform_id")
+  res = proj.proj_apply_op(doc, "rename", id, "system_id")
+  test.assert(res.ok, "rename from the shared call")
+  test.assert(str.contains(res.source, "def system_id() -> I32\n  1"), "first function renamed")
+  test.assert(str.contains(res.source, "def system_id() -> I32\n  2"), "second function renamed")
+  test.assert(str.contains(res.source, "def system_id() -> I32 = \"bsd_id\""), "first extern keeps its symbol")
+  test.assert(str.contains(res.source, "def system_id() -> I32 = \"mac_id\""), "second extern keeps its symbol")
+  test.assert(str.contains(res.source, "  system_id()"), "shared call renamed")
+  test.assert(!str.contains(res.source, "platform_id"), "no declaration left with the old name")
+end
+
+def test_rename_import_updates_qualified_references() -> Void
+  src = "import str as s\nimport math as m\n\ndef run() -> I32\n  s.trim(\"hi\").len.to_i32\nend\n\ndef local(s: String) -> I32\n  s.len.to_i32\nend\n\ndef other() -> I32\n  s = \"s.trim\"\n  s.len.to_i32\nend\n"
+  doc = proj.proj_load(src, "import_alias.hln")
+  test.assert(doc.ok, "import alias fixture parsed")
+  id = find_node_id(doc, "import", "s")
+  res = proj.proj_apply_op(doc, "rename", id, "st")
+  test.assert(res.ok, "rename import")
+  test.assert(str.contains(res.source, "import str as st"), "alias renamed")
+  test.assert(str.contains(res.source, "st.trim(\"hi\").len.to_i32"), "chain uses new alias")
+  test.assert(str.contains(res.source, "import math as m"), "other import preserved")
+  test.assert(str.contains(res.source, "local(s: String) -> I32\n  s.len"), "shadowing parameter preserved")
+  test.assert(str.contains(res.source, "s = \"s.trim\"\n  s.len"), "local binding and string preserved")
+end
+
+def test_rename_import_updates_types_and_literals() -> Void
+  src = "import \"shapes\" as sh\n\nstruct Box\n  points: Array[sh.Point]\nend\n\ndef make(p: sh.Point) -> sh.Point\n  q = sh.Point.new()\n  sh.Point { x: p.x, y: q.y }\nend\n"
+  doc = proj.proj_load(src, "qualified_types.hln")
+  test.assert(doc.ok, "qualified types fixture parsed")
+  id = find_node_id(doc, "import", "sh")
+  res = proj.proj_apply_op(doc, "rename", id, "geo")
+  test.assert(res.ok, "rename alias in types and literals")
+  test.assert(str.contains(res.source, "Array[geo.Point]"), "nested field type updated")
+  test.assert(str.contains(res.source, "make(p: geo.Point) -> geo.Point"), "parameter and return types updated")
+  test.assert(str.contains(res.source, "geo.Point.new()"), "type call updated")
+  test.assert(str.contains(res.source, "geo.Point { x: p.x, y: q.y }"), "struct literal updated")
+  test.assert(!str.contains(res.source, "sh."), "no stale qualifier left")
+end
+
+def test_rename_call_requires_a_module_declaration() -> Void
+  src = "def main() -> I32\n  puts(\"hello\")\n  0\nend\n"
+  doc = proj.proj_load(src, "builtin_call.hln")
+  test.assert(doc.ok, "builtin call fixture parsed")
+  id = find_node_id(doc, "expr_call", "puts")
+  test.assert(id > 0, "found builtin call")
+  res = proj.proj_apply_op(doc, "rename", id, "write_message")
+  test.assert(!res.ok, "refuse a call without a declaration in this module")
+end
+
+def test_rename_import_in_defaults_and_enum_patterns() -> Void
+  src = "import shapes as sh\n\ndef size(p: sh.Kind = sh.Kind.small) -> I32\n  match p\n  when sh.Kind.small\n    return 1\n  else\n    return 2\n  end\nend\n"
+  doc = proj.proj_load(src, "import_pattern.hln")
+  test.assert(doc.ok, "qualified pattern fixture parsed")
+  id = find_node_id(doc, "import", "sh")
+  res = proj.proj_apply_op(doc, "rename", id, "geo")
+  test.assert(res.ok, "rename alias in default and pattern")
+  test.assert(str.contains(res.source, "p: geo.Kind = geo.Kind.small"), "default updated")
+  test.assert(str.contains(res.source, "when geo.Kind.small"), "enum pattern updated")
+end
+
 def test_scoped_ast_rename() -> Void
   src = "enum Mode\n  fast\n  slow\nend\n\nstruct Config\n  rate: I64\n\n  def initialize(@rate: I64)\n  end\n\n  def get_rate() -> I64\n    @rate\n  end\nend\n\ndef helper(val: I64, cfg: Config) -> I64\n  val + cfg.rate\nend\n\ndef other(val: I64, m: Mode) -> I64\n  c = Config { rate: val }\n  match m\n  when .fast\n    return helper(val, c)\n  when .slow\n    return 0\n  end\nend\n"
   doc = proj.proj_load(src, "ren.hln")
