@@ -1,0 +1,28 @@
+import "std/test" as t
+import "std/hex" as hex
+import "std/hash/sha1" as sha1
+import "std/hash/sha256" as sha256
+
+def test_sha256_and_sha1_finish_resets_state() -> Void
+  h = sha256.Sha256.new()
+  h.update("abc".slice(0, 3))
+  _ = h.finish()
+  h.update("abc".slice(0, 3))
+  d2 = h.finish()
+  t.assert_eq_str(
+    hex.encode(d2.as_slice),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "sha256 reuse after finish"
+  )
+
+  g = sha1.Sha1.new()
+  g.update("abc".slice(0, 3))
+  _ = g.finish()
+  g.update("abc".slice(0, 3))
+  e2 = g.finish()
+  t.assert_eq_str(
+    hex.encode(e2.as_slice),
+    "a9993e364706816aba3e25717850c26c9cd0d89d",
+    "sha1 reuse after finish"
+  )
+end

@@ -221,6 +221,7 @@ class Sha256
       binary.put_u32_be(out.as_slice, i * 4, @h[i])
       i += 1
     end
+    self.reset()
     out
   end
 
