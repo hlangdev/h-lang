@@ -6,7 +6,7 @@
   "keywords": ["tree-sitter", "h", "hln", "parser"],
   "repository": {
     "type": "git",
-    "url": "https://github.com/hlangdev/h-lang.git",
+    "url": "https://github.com/hlangdev/H.git",
     "directory": "editors/tree-sitter-h"
   },
   "tree-sitter": [

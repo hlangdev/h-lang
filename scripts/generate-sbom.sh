@@ -364,7 +364,7 @@ fi
   printf '        },\n'
   printf '        {\n'
   printf '          "type": "vcs",\n'
-  printf '          "url": "https://github.com/hlangdev/h-lang"\n'
+  printf '          "url": "https://github.com/hlangdev/H"\n'
   printf '        }\n'
   printf '      ]\n'
   printf '    }\n'
@@ -606,7 +606,7 @@ fi
   printf '      "SPDXID": "SPDXRef-Package-h",\n'
   printf '      "name": "h",\n'
   printf '      "versionInfo": "%s",\n' "$V_ESC"
-  printf '      "downloadLocation": "https://github.com/hlangdev/h-lang/releases",\n'
+  printf '      "downloadLocation": "https://github.com/hlangdev/H/releases",\n'
   printf '      "filesAnalyzed": false,\n'
   printf '      "homepage": "https://h-lang.dev",\n'
   printf '      "supplier": "Organization: H Language Project",\n'

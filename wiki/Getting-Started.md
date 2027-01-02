@@ -47,7 +47,7 @@ pkg install lang/h
 make -C /usr/ports/lang/h install clean
 ```
 
-Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, `libhl_runtime_win.lib`, and `libhl_runtime_nogc_win.lib`) are published on [GitHub Releases](https://github.com/hlangdev/h-lang/releases). Release archives and checksums include CycloneDX 1.5 (`.cdx.json`) and SPDX 2.3 (`.spdx.json`) SBOMs (`make sbom` generates them locally).
+Prebuilt `.tar.gz` and Windows `x86_64` `.zip` archives (bundling `LLVM-C.dll`, `libhl_runtime_win.lib`, and `libhl_runtime_nogc_win.lib`) are published on [GitHub Releases](https://github.com/hlangdev/H/releases). Release archives and checksums include CycloneDX 1.5 (`.cdx.json`) and SPDX 2.3 (`.spdx.json`) SBOMs (`make sbom` generates them locally).
 
 ## Building from Source
 
@@ -72,8 +72,8 @@ Only required when building or running the corresponding interop examples or pro
 ### Full Bootstrap & Verification
 
 ```bash
-git clone https://github.com/hlangdev/h-lang.git
-cd h-lang
+git clone https://github.com/hlangdev/H.git
+cd H
 make bootstrap
 make test
 ```
@@ -321,7 +321,7 @@ See [Tooling and LSP](Tooling-and-LSP.md#10-standalone-installation--editor-inte
 
 ## Related Dialect: HV ("H Vigil")
 
-If you need a dual-plane hosted-userspace runtime with OS kernel sandboxing, see **HV ("H Vigil")** at [`hlangdev/hv-lang`](https://github.com/hlangdev/hv-lang) and [h-lang.dev/hv/](https://h-lang.dev/hv/). HV is a separate hosted-userspace dialect (not freestanding). It shares H's syntax, the `hlc` compiler, and `@[nogc]` drop-downs, and can import pure-H packages directly with `-I`.
+If you need a dual-plane hosted-userspace runtime with OS kernel sandboxing, see **HV ("H Vigil")** at [`hlangdev/hv-lang`](https://github.com/hlangdev/HV) and [h-lang.dev/hv/](https://h-lang.dev/hv/). HV is a separate hosted-userspace dialect (not freestanding). It shares H's syntax, the `hlc` compiler, and `@[nogc]` drop-downs, and can import pure-H packages directly with `-I`.
 
 ---
 

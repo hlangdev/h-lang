@@ -1,6 +1,6 @@
 # Contributing to H
 
-The language is **H**. This repository is `h-lang`.
+The language is **H**. This repository is `hlangdev/H`.
 
 [SPEC.md](SPEC.md) is the blueprint. Do not edit it unless the task is a spec change that has already been agreed. When the compiler and the spec disagree, fix the compiler and add a test.
 
@@ -17,7 +17,7 @@ make test
 
 ## License
 
-All contributions to **H** (`hlangdev/h-lang`) are submitted under the [Apache License 2.0](LICENSE) (Section 5, Submission of Contributions). By opening a pull request, you confirm your changes are original work (or properly attributed permissive-licensed code) that you have the right to submit under the Apache License 2.0.
+All contributions to **H** (`hlangdev/H`) are submitted under the [Apache License 2.0](LICENSE) (Section 5, Submission of Contributions). By opening a pull request, you confirm your changes are original work (or properly attributed permissive-licensed code) that you have the right to submit under the Apache License 2.0.
 
 ## Pull requests
 

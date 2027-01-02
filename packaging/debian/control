@@ -7,8 +7,8 @@ Build-Depends:
  llvm-dev (>= 1:15) | llvm-23-dev | llvm-22-dev | llvm-21-dev | llvm-20-dev | llvm-19-dev | llvm-18-dev | llvm-17-dev | llvm-16-dev | llvm-15-dev
 Standards-Version: 4.6.2
 Homepage: https://h-lang.dev
-Vcs-Browser: https://github.com/hlangdev/h-lang
-Vcs-Git: https://github.com/hlangdev/h-lang.git
+Vcs-Browser: https://github.com/hlangdev/H
+Vcs-Git: https://github.com/hlangdev/H.git
 Rules-Requires-Root: no
 
 Package: h-lang

@@ -12,7 +12,7 @@
 | [Contributing](CONTRIBUTING.md)
 
 <p>
-  <a href="https://github.com/hlangdev/h-lang/actions/workflows/ci.yml"><img src="https://github.com/hlangdev/h-lang/actions/workflows/ci.yml/badge.svg" alt="CI" height="18" /></a>
+  <a href="https://github.com/hlangdev/H/actions/workflows/ci.yml"><img src="https://github.com/hlangdev/H/actions/workflows/ci.yml/badge.svg" alt="CI" height="18" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache-2.0" height="18" /></a>
   <img alt="Views" src="https://raw.githubusercontent.com/hlangdev/.github/main/badges/views-h-lang.svg" height="18" />
   <img alt="OS: Windows" src="assets/badges/os-windows.svg" height="18" />
@@ -23,7 +23,7 @@
 
 </div>
 
-`h-lang` is the repository for the **H** programming language (`.hln`).
+`hlangdev/H` is the repository for the **H** programming language (`.hln`).
 
 > [!WARNING]
 > **H** is pre-1.0, early software and has **not** been thoroughly security-tested or independently audited. Its syntax, grammar, and features are frozen, but do not treat the compiler, runtime, or TLS/certificate verification as hardened for security-critical production workloads yet. See [SECURITY.md](SECURITY.md) for current scope and limitations.
@@ -89,7 +89,7 @@ curl -fsSL https://h-lang.dev/install.sh | sh
 ```powershell
 winget install buntatoes.h-lang
 ```
-A per-user `.msi` installer is also available on [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
+A per-user `.msi` installer is also available on [GitHub Releases](https://github.com/hlangdev/H/releases).
 
 **Ubuntu PPA (`x86_64`):**
 ```bash
@@ -104,15 +104,15 @@ brew tap hlangdev/hlang
 brew install hlangdev/hlang/h-lang
 ```
 
-Release archives and checksums are published on [GitHub Releases](https://github.com/hlangdev/h-lang/releases).
+Release archives and checksums are published on [GitHub Releases](https://github.com/hlangdev/H/releases).
 
 ### Building from source
 
 Requires a C11 compiler (GCC or Clang) and optionally LLVM 15 or newer (`NO_LLVM=1 ./scripts/bootstrap.sh` builds without LLVM using the C backend). See [Getting Started](wiki/Getting-Started.md) for platform prerequisites.
 
 ```bash
-git clone https://github.com/hlangdev/h-lang.git
-cd h-lang
+git clone https://github.com/hlangdev/H.git
+cd H
 make bootstrap
 ./scripts/install.sh
 make test

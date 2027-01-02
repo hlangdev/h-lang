@@ -17,4 +17,4 @@ auto-format = false
 
 [[grammar]]
 name = "h"
-source = { git = "https://github.com/hlangdev/h-lang", rev = "testing", subpath = "editors/tree-sitter-h" }
+source = { git = "https://github.com/hlangdev/H", rev = "testing", subpath = "editors/tree-sitter-h" }

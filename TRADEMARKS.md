@@ -10,7 +10,7 @@ You may use the **H** name in plain text to accurately describe your work or rel
 
 - Stating that a project is written in **H**, built with `hlc`, or compatible with **H** (for example, `"HTTP parser written in H"`).
 - Referring to **H** in tutorials, blog posts, benchmarks, books, talks, and package repositories.
-- Linking to `https://h-lang.dev` or `https://github.com/hlangdev/h-lang`.
+- Linking to `https://h-lang.dev` or `https://github.com/hlangdev/H`.
 - Using unmodified **H** marks strictly inside factual directories, package indexes, or news coverage.
 
 ## Uses Requiring Written Permission
@@ -23,6 +23,6 @@ Please ask before doing any of the following:
 
 ## Contact
 
-For permission requests or questions, open an issue at `https://github.com/hlangdev/h-lang/issues`.
+For permission requests or questions, open an issue at `https://github.com/hlangdev/H/issues`.
 
 This policy describes how project marks may be used and is not formal legal advice. It may be updated as the project grows.

@@ -30,7 +30,7 @@ Technical documentation for **H** (`.hln`), an ahead-of-time compiled language t
 
 - Language specification: `SPEC.md`
 - Browser playground: [h-lang.dev/playground/](https://h-lang.dev/playground/) (try H in the browser without installing the toolchain)
-- HV ("H Vigil"): [`hlangdev/hv-lang`](https://github.com/hlangdev/hv-lang) and [h-lang.dev/hv/](https://h-lang.dev/hv/) (a separate hosted-userspace dialect, not freestanding, sharing H's syntax, `hlc` compiler, and `@[nogc]` drop-downs)
+- HV ("H Vigil"): [`hlangdev/hv-lang`](https://github.com/hlangdev/HV) and [h-lang.dev/hv/](https://h-lang.dev/hv/) (a separate hosted-userspace dialect, not freestanding, sharing H's syntax, `hlc` compiler, and `@[nogc]` drop-downs)
 - Example programs: `examples/`
 - Benchmarks: [langbench.org](https://langbench.org), [`hlangdev/hbench`](https://github.com/hlangdev/hbench) (`hlbench` CLI and `hlbench-gui`), and smoke scripts in `benchmarks/`
 - Official libraries (45 packages): [`hlangdev/hllibs`](https://github.com/hlangdev/hllibs)

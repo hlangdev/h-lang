@@ -336,7 +336,7 @@ def test_pkg_shorthand_and_latest_ref_parsers() -> Void
   t.assert(d5 == nil and e5.msg != nil, "unknown bare shorthand rejected")
 
   # Redirect Location tag extraction
-  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/hlangdev/h-lang/releases/tag/v0.3.4"), "v0.3.4", "extract v0.3.4 from Location")
+  t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/hlangdev/H/releases/tag/v0.3.4"), "v0.3.4", "extract v0.3.4 from Location")
   t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/hlangdev/hllibs/releases"), "", "no tag when Location ends in /releases")
   t.assert_eq_str(pk.pk_extract_tag_from_release_location("https://github.com/a/b/releases/tag/v1.0.0?foo=1"), "v1.0.0", "strip query after tag")
 

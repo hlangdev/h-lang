@@ -1,6 +1,6 @@
-# H (`h-lang`) — Agent & Contributor Guide
+# H (`hlangdev/H`) — Agent & Contributor Guide
 
-Short guide for contributors and coding agents working in **H** (`h-lang`). Always refer to the language as **H** (never `"H-lang"`).
+Short guide for contributors and coding agents working in **H** (`hlangdev/H`). Always refer to the language as **H** (never `"H-lang"`).
 
 Full reference: [SPEC.md](SPEC.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [agent-quickstart.md](https://h-lang.dev/agent-quickstart.md)
 
