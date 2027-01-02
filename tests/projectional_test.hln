@@ -235,6 +235,21 @@ def test_rename_extern_call_preserves_link_name() -> Void
   test.assert(str.contains(res.source, "new_fn() + new_fn()"), "both call sites renamed")
 end
 
+def test_rename_call_updates_all_cfg_declarations() -> Void
+  src = "@[cfg(os = \"linux\")]\ndef platform_id() -> I32\n  1\nend\n\n@[cfg(os = \"windows\")]\ndef platform_id() -> I32\n  2\nend\n\n@[cfg(os = \"freebsd\")]\nextern \"C\" def platform_id() -> I32 = \"bsd_id\"\n\n@[cfg(os = \"macos\")]\nextern \"C\" def platform_id() -> I32 = \"mac_id\"\n\ndef main() -> I32\n  platform_id()\nend\n"
+  doc = proj.proj_load(src, "cfg_call.hln")
+  test.assert(doc.ok, "conditional declarations parsed")
+  id = find_node_id(doc, "expr_call", "platform_id")
+  res = proj.proj_apply_op(doc, "rename", id, "system_id")
+  test.assert(res.ok, "rename from the shared call")
+  test.assert(str.contains(res.source, "def system_id() -> I32\n  1"), "first function renamed")
+  test.assert(str.contains(res.source, "def system_id() -> I32\n  2"), "second function renamed")
+  test.assert(str.contains(res.source, "def system_id() -> I32 = \"bsd_id\""), "first extern keeps its symbol")
+  test.assert(str.contains(res.source, "def system_id() -> I32 = \"mac_id\""), "second extern keeps its symbol")
+  test.assert(str.contains(res.source, "  system_id()"), "shared call renamed")
+  test.assert(!str.contains(res.source, "platform_id"), "no declaration left with the old name")
+end
+
 def test_rename_import_updates_qualified_references() -> Void
   src = "import str as s\nimport math as m\n\ndef run() -> I32\n  s.trim(\"hi\").len.to_i32\nend\n\ndef local(s: String) -> I32\n  s.len.to_i32\nend\n\ndef other() -> I32\n  s = \"s.trim\"\n  s.len.to_i32\nend\n"
   doc = proj.proj_load(src, "import_alias.hln")

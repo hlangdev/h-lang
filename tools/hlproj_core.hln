@@ -7627,12 +7627,13 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
       end
     end
   elsif k == "expr_call"
+    # Different cfg branches can declare the same name as a function or an extern.
+    found = false
     fi: Usize = 0
     while fi < m.fns.len
       if m.fns[fi].name == old_n
         m.fns[fi].name = t
-        rename_module_values(m, old_n, t, ValueRename.module_symbol)
-        return nil
+        found = true
       end
       fi += 1
     end
@@ -7641,12 +7642,15 @@ def apply_rename_op(doc: ProjDoc, m: ModuleAst, nd: ProjNode, new_name: String) 
       if m.externs[ei].name == old_n
         # Only the H name changes. The linker still needs the original symbol.
         m.externs[ei].name = t
-        rename_module_values(m, old_n, t, ValueRename.module_symbol)
-        return nil
+        found = true
       end
       ei += 1
     end
-    return "no function or extern declaration for '#{old_n}' in this module"
+    if !found
+      return "no function or extern declaration for '#{old_n}' in this module"
+    end
+    rename_module_values(m, old_n, t, ValueRename.module_symbol)
+    return nil
   elsif k == "expr_chain"
     ae = nd.ast_expr
     if ae != nil
